@@ -118,15 +118,16 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
   const submit = async (file?: File) => {
     if (props.busy || (!file && (!name.trim() || !url.trim())) || !editor.review(reviewed)) return;
     const options = { kind, loop: kind !== "sfx" };
+    function accepted() {
+      if (editor.snapshot() !== reviewed) return;
+      // Keep the kind handy for a batch of uploads, only until the panel closes.
+      device.reset(file ? { name: "", kind } : emptyTrack);
+      setUrl(current => current === url ? "" : current);
+    }
     const saved = file
-      ? await props.onUploadTrack(file, { ...options, name: name.trim() || audioTrackNameFromFile(file) })
-      : await props.onCreateTrack({ ...options, name: name.trim(), url: url.trim() });
-    if (!saved) return;
-    setRefreshNeeded(saved === "refresh-needed");
-    if (editor.snapshot() !== reviewed) return;
-    // Keep the kind handy for a batch of uploads, only until the panel closes.
-    device.reset(file ? { name: "", kind } : emptyTrack);
-    setUrl(current => current === url ? "" : current);
+      ? await props.onUploadTrack(file, { ...options, name: name.trim() || audioTrackNameFromFile(file) }, accepted)
+      : await props.onCreateTrack({ ...options, name: name.trim(), url: url.trim() }, accepted);
+    if (saved) setRefreshNeeded(saved === "refresh-needed");
   };
 
   return <div className="audio-track-library">

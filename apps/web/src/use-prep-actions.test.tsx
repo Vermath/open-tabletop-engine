@@ -260,26 +260,37 @@ describe("soundboard actions", () => {
   it("reports failed file and link requests to the open form so it can keep the draft", async () => {
     vi.stubGlobal("window", { crypto: globalThis.crypto });
     const { controls, refresh, setStatus } = prepWorkspace();
-    vi.spyOn(api, "apiUploadAsset").mockRejectedValue(new Error("File rejected"));
+    const upload = vi.spyOn(api, "apiUploadAsset").mockRejectedValueOnce(new Error("File rejected"));
     vi.spyOn(api, "apiPost").mockRejectedValue(new Error("Link rejected"));
     const options = { kind: "music", name: "Retain me", loop: true } as const;
-    await expect(controls.onCreateTrack({ ...options, url: "unsupported:example" })).rejects.toThrow("Link rejected");
-    await expect(controls.onUploadTrack(new File(["bad"], "bad.mp3"), options)).rejects.toThrow("File rejected");
+    const accepted = vi.fn();
+    await expect(controls.onCreateTrack({ ...options, url: "unsupported:example" }, accepted)).rejects.toThrow("Link rejected");
+    await expect(controls.onUploadTrack(new File(["bad"], "bad.mp3"), options, accepted)).rejects.toThrow("File rejected");
+    const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
+    upload.mockResolvedValueOnce({ asset });
+    await expect(controls.onUploadTrack(new File(["song"], "theme.mp3"), options, accepted)).rejects.toThrow("Link rejected");
+    expect(accepted).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(setStatus).not.toHaveBeenCalled();
   });
 
-  it.each(["link", "upload"])("acknowledges a saved %s even if refreshing the track list fails", async source => {
+  it.each(["link", "upload"])("retires a saved %s once before a failed track list refresh", async source => {
     vi.stubGlobal("window", { crypto: globalThis.crypto });
     const { controls, refresh, setStatus } = prepWorkspace();
     const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
     vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ id: "theme" });
-    refresh.mockRejectedValueOnce(new Error("Read failed"));
+    const steps: string[] = [];
+    const accepted = () => { steps.push("accepted"); };
+    refresh.mockImplementationOnce(async () => {
+      steps.push("refresh");
+      throw new Error("Read failed");
+    });
     const options = { name: "Theme", kind: "music", loop: true } as const;
     const result = source === "link"
-      ? await controls.onCreateTrack({ ...options, url: asset.url })
-      : await controls.onUploadTrack(new File(["song"], "theme.mp3"), options);
+      ? await controls.onCreateTrack({ ...options, url: asset.url }, accepted)
+      : await controls.onUploadTrack(new File(["song"], "theme.mp3"), options, accepted);
+    expect(steps).toEqual(["accepted", "refresh"]);
     expect(result).toBe("refresh-needed");
     expect(post).toHaveBeenCalledOnce();
     expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Theme"));
@@ -305,9 +316,11 @@ describe("soundboard actions", () => {
     const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
     const upload = vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({});
-    const pending = controls.onUploadTrack(new File(["song"], "theme.mp3", { type: "audio/mpeg" }), { kind: "ambient", loop: true });
+    const accepted = vi.fn();
+    const pending = controls.onUploadTrack(new File(["song"], "theme.mp3", { type: "audio/mpeg" }), { kind: "ambient", loop: true }, accepted);
     realtimeSelectionRef.current.userId = "guest";
     await expect(pending).resolves.toBeUndefined();
+    expect(accepted).not.toHaveBeenCalled();
     expect(upload).toHaveBeenCalledOnce();
     expect(post).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();

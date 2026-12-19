@@ -122,7 +122,8 @@ export function useSoundboard(options: SoundboardOptions) {
   }
 
   // An acknowledged add is complete even if the subsequent read fails.
-  async function afterTrackAdded(message: string): Promise<TrackSave> {
+  async function afterTrackAdded(message: string, accepted?: () => void): Promise<TrackSave> {
+    accepted?.();
     setStatus(message);
     try {
       await refreshAudio(campaignId);
@@ -132,7 +133,7 @@ export function useSoundboard(options: SoundboardOptions) {
     }
   }
 
-  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
+  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }, accepted?: () => void) {
     let saved: TrackSave | undefined;
     const attemptScope = "audio-track:url";
     const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
@@ -140,13 +141,13 @@ export function useSoundboard(options: SoundboardOptions) {
       (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
       async () => {
         completeAppendMutation(attemptScope, attempt);
-        saved = await afterTrackAdded(`Added ${input.name} to the soundboard`);
+        saved = await afterTrackAdded(`Added ${input.name} to the soundboard`, accepted);
       }
     );
     return saved;
   }
 
-  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
+  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }, accepted?: () => void) {
     let saved: TrackSave | undefined;
     const name = input.name?.trim() || audioTrackNameFromFile(file);
     const uploadScope = "asset-audio";
@@ -172,9 +173,10 @@ export function useSoundboard(options: SoundboardOptions) {
         return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
       },
       async () => {
+        if (!trackAttempt) return;
         completeAppendMutation(uploadScope, uploadAttempt);
-        if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-        saved = await afterTrackAdded(`Uploaded ${name} to the soundboard`);
+        completeAppendMutation(trackScope, trackAttempt);
+        saved = await afterTrackAdded(`Uploaded ${name} to the soundboard`, accepted);
       }
     );
     return saved;
