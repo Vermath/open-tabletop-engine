@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectCurrentCampaign, tableApi, temporaryCampaign } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableRoute, temporaryCampaign } from "./table-seats.js";
 
 test("an invited player claims a GM-prepared character, reconnects to its token and rolls from its sheet", async ({ page, browser }) => {
   test.slow();
@@ -15,6 +15,9 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
       return response.json();
     };
     const { actor } = await create(campaign.url + "/systems/dnd-5e-srd/characters", { templateId: "fighter", name });
+    const { actor: guide } = await create(campaign.url + "/systems/dnd-5e-srd/characters", {
+      templateId: "fighter", name: "Ferry guide", ownerUserId: "usr_demo_gm",
+    });
     const scenes = await page.request.get(campaign.url + "/scenes");
     await expect(scenes).toBeOK();
     const scene = (await scenes.json() as { id: string; active: boolean; updatedAt: string }[]).find(entry => entry.active)!;
@@ -34,17 +37,49 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     const invite = await manage.locator('input[aria-label="Invite token"][readonly]').inputValue();
 
     const player = await context.newPage();
+    const actorRoute = (id: string, endpoint = "sheet") => tableRoute(campaign.url + "/systems/dnd-5e-srd/actors/" + id + "/" + endpoint);
+    const guideSheet = actorRoute(guide.id);
+    const offeredSheet = actorRoute(actor.id);
+    const readsActor = [guideSheet, offeredSheet, actorRoute(guide.id, "advancement"), actorRoute(actor.id, "advancement")];
+    const privateReads: string[] = [];
+    player.on("request", request => {
+      if (request.method() === "GET" && readsActor.some(matches => matches(request.url()))) {
+        privateReads.push(request.url());
+      }
+    });
     await player.goto("/join?invite=" + encodeURIComponent(invite));
     await player.getByRole("textbox", { name: "Join email" }).fill(email);
     await player.getByRole("textbox", { name: "Display name" }).fill("Invited player");
     await player.getByLabel("Join password").fill("correct horse battery staple");
+    const joining = player.waitForResponse(response => response.ok() &&
+      new URL(response.url()).pathname.endsWith("/campaigns/" + campaign.id + "/snapshot"));
     await player.getByRole("button", { name: "Accept Invite" }).click();
+    const snapshot = await joining;
+    expect((await snapshot.json()).actors).toEqual(expect.arrayContaining(
+      [guide, actor].map(row => expect.objectContaining({ id: row.id, redacted: true, data: {} }))
+    ));
     const choice = player.getByRole("button", { name: "Claim " + name, exact: true });
     await expect(choice).toBeVisible();
+    // Both identities are public. Even the offered character is private until the claim succeeds.
+    const party = player.getByRole("region", { name: "Party", exact: true });
+    const inspector = player.locator("#workspace-inspector");
+    for (const row of [guide, actor]) {
+      await party.getByRole("button").filter({ hasText: row.name }).click();
+      await expect(inspector.getByRole("heading", { name: row.name, exact: true })).toBeVisible();
+      expect(privateReads).toEqual([]);
+      await expect(inspector.getByRole("status", { name: "Private character sheet" })).toBeVisible();
+      await expect(inspector).not.toContainText(/actor\.readPrivate|HP\s*\?\s*\/\s*\?/);
+    }
+
+    const sheet = player.waitForResponse(response => response.request().method() === "GET" && offeredSheet(response.url()));
     await choice.click();
     const token = player.locator(`button[data-token-id="${created.id}"]`);
     await expect(token).toHaveAttribute("aria-pressed", "true");
     await expect(player.getByRole("region", { name: "Choose your character" })).toHaveCount(0);
+    const response = await sheet;
+    expect(response.status(), await response.text()).toBe(200);
+    await expect(inspector.getByRole("button", { name: /Roll Strength check/ })).toBeEnabled();
+    await expect(inspector).not.toContainText(/actor\.readPrivate/);
     await player.reload();
     await expect(token).toHaveAttribute("aria-pressed", "true");
     const rollResponse = player.waitForResponse((response) => {
@@ -57,6 +92,7 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     const roll = await rollResponse;
     expect(roll.status(), await roll.text()).toBe(200);
     expect((await roll.json()).roll.total).toEqual(expect.any(Number));
+    expect(privateReads.filter(guideSheet)).toEqual([]);
   } finally {
     await context.close();
     await campaign.remove();
