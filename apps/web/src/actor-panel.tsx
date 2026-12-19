@@ -43,7 +43,7 @@ import { actorActionPreviewRequiresInput, additionalActionWarnings, type ActorAc
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
-import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
+import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actorActionPreviewRevisions, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scheduleActionPreview, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
 import { TokenInspectorField, tokenMeasurements, tokenSizePatch } from "./token-inspector-field.js";
 import type { UpdateInspector } from "./token-inspector-state.js";
@@ -222,24 +222,6 @@ export function ActionContinuationTicketPicker(props: {
       </select>
     </label>
   );
-}
-
-export function actorActionPreviewRevisions(
-  actors: ReadonlyArray<Actor>,
-  items: ReadonlyArray<Item>,
-  actorIds: ReadonlyArray<string | undefined>
-): { actorRevisions: Array<{ id: string; updatedAt: string }>; itemRevisions: Array<{ id: string; updatedAt: string }> } {
-  const relevantActorIds = new Set(actorIds.filter((value): value is string => Boolean(value)));
-  return {
-    actorRevisions: actors
-      .filter((actor) => relevantActorIds.has(actor.id))
-      .map((actor) => ({ id: actor.id, updatedAt: actor.updatedAt }))
-      .sort((left, right) => left.id.localeCompare(right.id)),
-    itemRevisions: items
-      .filter((item) => item.actorId && relevantActorIds.has(item.actorId))
-      .map((item) => ({ id: item.id, updatedAt: item.updatedAt }))
-      .sort((left, right) => left.id.localeCompare(right.id))
-  };
 }
 
 export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { sheetAccess: "readable" | "private" | "choose"; setActionPick?(pick?: ActionMapPick): void; tokenNoteDrafts?: TokenNoteDrafts; deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
@@ -478,10 +460,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { shee
       dispatchActionPreview({ type: "reset" });
       return;
     }
-    const controller = new AbortController();
     const requestId = ++actionPreviewRequestRef.current;
     dispatchActionPreview({ type: "request", requestId, fingerprint: actionPreviewFingerprint });
-    apiPost<{ resolution?: ActorActionResolutionPreview }>(`/api/v1/campaigns/${props.campaignId}/systems/${props.actor.systemId}/actors/${props.actor.id}/roll`, {
+    const path = `/api/v1/campaigns/${props.campaignId}/systems/${props.actor.systemId}/actors/${props.actor.id}/roll`;
+    const input = {
       rollId: selectedPreviewAction.rollId,
       expectedUpdatedAt: props.actor.updatedAt,
       targetActorId: selectedPreviewTargetId,
@@ -491,10 +473,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { shee
       saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
       effectChoice: actionEffectChoice || undefined,
       continuationId: selectedActionContinuationId,
-      weaponMastery: weaponMasteryUseForSelection(weaponMasterySelectionForAction(props.actor, previewActorItems, selectedPreviewAction.rollId), weaponMasteryDraft),
+      weaponMastery: selectedPreviewWeaponMasteryUse,
       commit: false
-    }, { signal: controller.signal })
-      .then((result) => {
+    };
+    return scheduleActionPreview(async (signal) => {
+      try {
+        const result = await apiPost<{ resolution?: ActorActionResolutionPreview }>(path, input, { signal });
+        if (signal.aborted) return;
         if (!result.resolution) {
           dispatchActionPreview({ type: "reject", requestId, fingerprint: actionPreviewFingerprint, message: "Preview unavailable; retry the current action." });
           return;
@@ -504,9 +489,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { shee
           return;
         }
         dispatchActionPreview({ type: "resolve", requestId, fingerprint: actionPreviewFingerprint, preview: result.resolution });
-      })
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+      } catch (error) {
+        if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
         const message = error instanceof Error ? error.message : String(error);
         const stale = /changed|conflict|revision|stale/i.test(message);
         dispatchActionPreview({
@@ -515,8 +499,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { shee
           fingerprint: actionPreviewFingerprint,
           message: stale ? `Preview stale: ${message}. Retry after the current state is refreshed.` : message
         });
-      });
-    return () => controller.abort();
+      }
+    });
   }, [actionPreviewFingerprint, actionPreviewState.refreshToken, props.canUseAction]);
   useEffect(() => {
     setActionSaveOutcomes({});

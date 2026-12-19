@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActorActionResolutionPreview } from "./actor-action-review.js";
 import { ActionPreviewCommitButton } from "./action-preview-binding.js";
 import {
   createActionPreviewFingerprint,
   initialActionPreviewState,
   reduceActionPreviewState,
+  scheduleActionPreview,
   type ActionPreviewState
 } from "./action-preview-state.js";
 import { upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
@@ -32,6 +33,48 @@ function preview(continuationId: string): ActorActionResolutionPreview {
     }
   } as ActorActionResolutionPreview;
 }
+
+describe("action preview scheduling", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function mockFrames() {
+    const frames: FrameRequestCallback[] = [];
+    const cancelAnimationFrame = vi.fn();
+    vi.stubGlobal("window", {
+      requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
+      cancelAnimationFrame
+    });
+    return { frames, cancelAnimationFrame };
+  }
+
+  it("starts only the latest preview when target and actor updates arrive before the same frame", () => {
+    const { frames, cancelAnimationFrame } = mockFrames();
+    const stale = vi.fn();
+    const current = vi.fn();
+    const cancelStale = scheduleActionPreview(stale);
+    cancelStale();
+    const cleanup = scheduleActionPreview(current);
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(1);
+    expect(current).not.toHaveBeenCalled();
+
+    frames[0]!(16); // The cancelled callback was already queued for delivery.
+    frames[1]!(16);
+    expect(stale).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it("aborts an in-flight preview on cleanup", () => {
+    const { frames } = mockFrames();
+    const start = vi.fn<(signal: AbortSignal) => void>();
+    const cleanup = scheduleActionPreview(start);
+    frames[0]!(16);
+    const [signal] = start.mock.calls[0]!;
+    expect(signal.aborted).toBe(false);
+    cleanup();
+    expect(signal.aborted).toBe(true);
+  });
+});
 
 describe("action preview HTTP and realtime ordering", () => {
   it("renders only the continuation bound to the newest actor, item, and combat revisions", async () => {
