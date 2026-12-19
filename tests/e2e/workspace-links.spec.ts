@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, sceneTab, tableApi, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
 
@@ -155,5 +155,51 @@ test("a slow, failed switch cannot mix two campaigns and Back restores the origi
     const current = await (await request.get(api, { headers: gm })).json();
     const removed = await request.delete(api, { headers: headers(), params: { expectedUpdatedAt: current.updatedAt } });
     expect(removed.ok(), await removed.text()).toBe(true);
+  }
+});
+
+test("a GM keeps Prep across two owned campaigns and returns to Live as a player", async ({ page }) => {
+  await prepareTableSeat(page, "player");
+  const campaigns: Array<{ id: string; name: string; updatedAt: string }> = [];
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  try {
+    for (const label of ["First", "Second"]) {
+      const created = await page.request.post(tableApi + "/campaigns", {
+        headers: headers(), data: { name: label + " " + randomUUID().slice(0, 8), starterContent: true },
+      });
+      await expect(created).toBeOK();
+      campaigns.push(await created.json());
+    }
+    const [first, second] = campaigns;
+    await page.goto("/#/c/" + first.id + "/live");
+    await expectCurrentCampaign(page, first.name);
+    const prep = page.getByRole("button", { name: "Prep", exact: true });
+    const agent = page.getByRole("button", { name: "AI Agent", exact: true });
+    const switchTo = async (name: string) => {
+      await page.locator("details.campaign-switcher > summary").click();
+      await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
+      await expectCurrentCampaign(page, name);
+    };
+    await prep.click();
+    await agent.click();
+    await expect(agent).toHaveAttribute("aria-expanded", "true");
+    await switchTo(second.name);
+    await expect(prep).toHaveAttribute("aria-pressed", "true");
+    await expect(agent).toHaveAttribute("aria-expanded", "true");
+    await switchTo("The Ember Vault");
+    await expect(page).toHaveURL(/#\/c\/camp_demo\/live\//);
+    await expect(prep).toHaveCount(0);
+    await expect(agent).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "AI Agent" })).toHaveCount(0);
+    await page.goBack();
+    await expectCurrentCampaign(page, second.name);
+    await expect(prep).toHaveAttribute("aria-pressed", "true");
+    await expect(agent).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    for (const campaign of campaigns) {
+      await expect(await page.request.delete(tableApi + "/campaigns/" + campaign.id, {
+        headers: headers(), params: { expectedUpdatedAt: campaign.updatedAt },
+      })).toBeOK();
+    }
   }
 });
