@@ -5,6 +5,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as 
 import { memo, useId } from "react";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { previewFrame, tokenPosition, useTokenMotion, type TokenMotion } from "./board-token-motion.js";
+import { watchPhoneName } from "./phone-token-name.js";
 import { formatNumber } from "./sheet-format.js";
 import "./board-token.css";
 
@@ -144,7 +145,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
         <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
       </span>
-      <span className="token-nameplate" aria-hidden="true">
+      <span className="token-nameplate" aria-hidden="true" ref={props.primarySelected && !props.readOnly ? watchPhoneName : undefined}>
         {props.name}
         {props.auraCount ? <small className="token-aura-count" title={props.auraDescription} aria-hidden={props.auraDescription ? true : undefined}>{props.auraCount}</small> : null}
       </span>

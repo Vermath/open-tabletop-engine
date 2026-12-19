@@ -1,5 +1,52 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
+import type { Actor, Scene } from "../../packages/core/src/types.js";
+import { placeSceneToken } from "./active-scene-fixture.js";
+import { temporaryChat } from "./chat-fixture.js";
+import { expectCurrentCampaign, tableApi } from "./table-seats.js";
+
+type OpenTextTable = (seat: "gm" | "player", viewport: { width: number; height: number }) => Promise<Page>;
+
+// Other journeys can leave the demo on an empty map or change the fighter's rolls.
+const test = base.extend<{ openTextTable: OpenTextTable }>({
+  openTextTable: async ({ page: gm, browser }, use) => {
+    const name = "West Gate " + crypto.randomUUID().slice(0, 8);
+    const campaign = await temporaryChat(gm, name);
+    const player = await browser.newPage();
+    try {
+      await campaign.invitePlayer(player);
+      const ownerUserId = "usr_demo_player";
+      const created = await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+        headers: { "idempotency-key": crypto.randomUUID() },
+        data: { templateId: "fighter", name: "Valen Ash", ownerUserId },
+      });
+      await expect(created).toBeOK();
+      const { actor } = await created.json() as { actor: Actor };
+      await expect(await gm.request.patch(tableApi + "/actors/" + actor.id, {
+        headers: { "idempotency-key": crypto.randomUUID() },
+        data: {
+          expectedUpdatedAt: actor.updatedAt, data: { ...actor.data, conditions: ["blessed", "prone"] },
+          manualOverrideReason: "Start the fighter prone with a blessing on saving throws",
+        },
+      })).toBeOK();
+      const scenes = await gm.request.get(campaign.url + "/scenes");
+      await expect(scenes).toBeOK();
+      const scene = (await scenes.json() as Scene[]).find(row => row.active)!;
+      await placeSceneToken(gm.request, scene.id, {
+        name: actor.name, actorId: actor.id, ownerUserIds: [ownerUserId], x: 700, y: 550,
+      });
+      await use(async (seat, viewport) => {
+        const page = seat === "gm" ? gm : player;
+        await page.setViewportSize(viewport);
+        await page.goto(campaign.live);
+        await expectCurrentCampaign(page, name);
+        return page;
+      });
+    } finally {
+      await player.close();
+      await campaign.remove();
+    }
+  },
+});
 
 const textSize = (page: Page) => page.getByRole("combobox", { name: "Text size", exact: true });
 const closeAccount = (page: Page) => page.getByRole("region", { name: "Manage workspace panel" })
@@ -22,8 +69,10 @@ async function expectScale(page: Page, multiplier: number) {
 async function expectWholeRollLabels(page: Page) {
   const buttons = page.locator(".ability-roll-actions button:not([data-roll-mode])");
   await expect(buttons.first()).toBeVisible();
+  await expect(buttons.filter({ hasText: /Save.*1d4/ })).toHaveCount(6);
   // Label and modifier can stack on a phone, but neither should split in two.
   expect(await buttons.evaluateAll(rows => rows.flatMap(button => {
+    if (button.scrollWidth > button.clientWidth + 1) return [button.getAttribute("aria-label")];
     const range = document.createRange();
     for (const label of [button.firstChild, button.querySelector("strong")?.firstChild]) {
       if (!label) continue;
@@ -49,17 +98,18 @@ async function expectReadablePhoneName(page: Page) {
   await expect(label).toBeInViewport({ ratio: 1 });
   await expect.poll(() => label.evaluate(element => {
     const name = element.getBoundingClientRect();
-    return Array.from(document.querySelectorAll(".map-layer-dock, .scene-canvas-tools, .scene-board .token.primary-selected")).every(control => {
+    const obstacles = document.querySelectorAll(".map-layer-dock, .scene-canvas-tools, .scene-board .token.primary-selected, " +
+      ".scene-board .token.primary-selected :is(.token-conditions, .token-hp, .token-resize-corner)");
+    return Array.from(obstacles).every(control => {
       const box = control.getBoundingClientRect();
       return box.right <= name.left || box.left >= name.right || box.bottom <= name.top || box.top >= name.bottom;
     });
   })).toBe(true);
 }
 
-test("a GM can resize text by keyboard without changing the browser default or board coordinates", async ({ page }, info) => {
+test("a GM can resize text by keyboard without changing the browser default or board coordinates", async ({ openTextTable }, info) => {
   test.setTimeout(75_000);
-  await page.setViewportSize({ width: 1366, height: 810 });
-  await tableSeat(page, "gm");
+  const page = await openTextTable("gm", { width: 1366, height: 810 });
   const original = await boardCoordinates(page);
   const zoom = await page.locator(".map-zoom-value").textContent();
   const rootSize = await page.locator("html").evaluate(root => getComputedStyle(root).fontSize);
@@ -109,10 +159,9 @@ test("a GM can resize text by keyboard without changing the browser default or b
   await capture(page, info, "prep-largest");
 });
 
-test("a player keeps larger type local with sync enabled and can reach the controls at 320px", async ({ page }, info) => {
+test("a player keeps larger type local with sync enabled and can reach the controls at 320px", async ({ openTextTable }, info) => {
   test.setTimeout(75_000);
-  await page.setViewportSize({ width: 320, height: 740 });
-  await tableSeat(page, "player");
+  const page = await openTextTable("player", { width: 320, height: 740 });
   await expectReadablePhoneName(page);
   await capture(page, info, "phone-system");
   const profileWrites: string[] = [];
@@ -156,6 +205,16 @@ test("a player keeps larger type local with sync enabled and can reach the contr
   await expectReadablePhoneName(page);
   await capture(page, info, "phone-largest");
   await expectWholeRollLabels(page);
+  const tokenPositions = await boardCoordinates(page);
+  for (const width of [360, 390, 412]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expectReadablePhoneName(page);
+  }
+  await page.setViewportSize({ width: 740, height: 320 });
+  await expect(page.locator(".scene-board .token.primary-selected .token-nameplate")).toHaveCSS("translate", "none");
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expectReadablePhoneName(page);
+  expect(await boardCoordinates(page)).toEqual(tokenPositions);
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   await tabs.getByRole("tab", { name: "Actors", exact: true }).press("End");
   await expect(tabs.getByRole("tab", { name: "Combat", exact: true })).toBeFocused();
