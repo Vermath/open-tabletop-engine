@@ -79,23 +79,31 @@ export function workspaceSharePath(campaignId: string, kind: "scene" | "actor" |
   return hash ? tableRoot + hash : "";
 }
 
-interface WorkspaceAccess {
+interface WorkspacePermissions {
+  canUsePrepWorkspace: boolean;
+  canUseAiStudioWorkspace: boolean;
+}
+
+export function canOpenWorkspace(mode: WorkspaceMode, permissions: WorkspacePermissions) {
+  if (mode === "prep") return permissions.canUsePrepWorkspace;
+  if (mode === "ai") return permissions.canUseAiStudioWorkspace;
+  return true;
+}
+
+interface WorkspaceAccess extends WorkspacePermissions {
   campaignId: string;
   campaigns: readonly { id: string }[];
   accessibleScenes: readonly { id: string; campaignId: string }[];
   actors: readonly { id: string; campaignId: string }[];
   journals: readonly { id: string; campaignId: string }[];
   handouts?: readonly { id: string; campaignId: string }[];
-  canUsePrepWorkspace: boolean;
-  canUseAiStudioWorkspace: boolean;
 }
 
 /** Compare only with the current seat's filtered snapshot. Never fetch a record named in a URL. */
 export function resolveWorkspaceRoute(route: WorkspaceRoute, access: WorkspaceAccess): "campaign" | "open" | "denied" {
   if (!access.campaigns.some((campaign) => campaign.id === route.campaignId)) return "denied";
   if (route.campaignId !== access.campaignId) return "campaign";
-  if (route.workspace === "prep" && !access.canUsePrepWorkspace) return "denied";
-  if (route.workspace === "ai" && !access.canUseAiStudioWorkspace) return "denied";
+  if (!canOpenWorkspace(route.workspace, access)) return "denied";
   const visible = (record: { id: string; campaignId: string }, id?: string) =>
     record.campaignId === route.campaignId && record.id === id;
   if (route.sceneId && !access.accessibleScenes.some((scene) => visible(scene, route.sceneId))) return "denied";

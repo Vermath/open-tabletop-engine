@@ -84,7 +84,7 @@ import { sceneSelectionDestination } from "./scene-tabs.js";
 import { TableSkipLink } from "./table-skip-link.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
 import { useWorkspaceHistory } from "./use-workspace-history.js";
-import { initialWorkspaceSelection } from "./workspace-route.js";
+import { canOpenWorkspace, initialWorkspaceSelection } from "./workspace-route.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
 import { useSceneMapPreparation } from "./scene-map-preparation.js";
@@ -602,6 +602,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canUsePrepWorkspace = canManageScenes || hasPermission("world.create") || hasPermission("world.update") || hasPermission("handout.create") || hasPermission("handout.update") || hasPermission("journal.create") || hasPermission("journal.update") || hasPermission("plugin.install") || hasPermission("plugin.configure") || hasPermission("actor.create");
   const canUseAiStudioWorkspace = hasPermission("ai.proposeChanges") || hasPermission("ai.applyChanges") || hasPermission("ai.readGmMemory") || hasPermission("combat.manage");
   const canUseAiAgent = hasPermission("ai.use");
+  const workspaceReady = snapshotReady && canOpenWorkspace(workspaceMode, { canUsePrepWorkspace, canUseAiStudioWorkspace });
 
   useEffect(() => {
     setSelectedOverlay(null);
@@ -1203,7 +1204,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [tab, workspaceMode]);
 
   useEffect(() => {
-    if (!snapshotReady || workspaceMode !== "prep" || canonicalPrepSceneId === sceneId || sceneSwitchRef.current) return;
+    if (!workspaceReady || workspaceMode !== "prep" || canonicalPrepSceneId === sceneId || sceneSwitchRef.current) return;
     // Keep prep selection scoped even when a scene list is being reconciled.
     if (accessibleScenes.some((scene) => scene.campaignId !== campaignId)) return;
     const request = { campaignId, userId: currentUserId };
@@ -1214,7 +1215,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         setStatus(`Scene selection changed; refresh failed: ${errorMessage(syncError)}`);
       }
     });
-  }, [campaignId, canonicalPrepSceneId, currentUserId, sceneId, sceneSwitchTarget, snapshotReady, workspaceMode]);
+  }, [campaignId, canonicalPrepSceneId, currentUserId, sceneId, sceneSwitchTarget, workspaceReady, workspaceMode]);
 
   useEffect(() => {
     if (workspaceMode !== "live" && workspaceMode !== "prep") setTableFocusMode(false);
@@ -1228,11 +1229,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [campaignId, currentUserId]);
 
   useEffect(() => {
-    if (workspaceMode === "prep" && !canUsePrepWorkspace) setWorkspaceMode("live");
-    if (workspaceMode === "ai" && !canUseAiStudioWorkspace) setWorkspaceMode("live");
-  }, [canUseAiStudioWorkspace, canUsePrepWorkspace, workspaceMode]);
-
-  useEffect(() => { if (!canUseAiAgent && aiAgentOpen) setAiAgentOpen(false); }, [aiAgentOpen, canUseAiAgent]);
+    // A pending campaign has no permissions yet. Only dismiss open tools once the seat is known.
+    if (!snapshotReady) return;
+    if (!workspaceReady) setWorkspaceMode("live");
+    if (!canUseAiAgent && aiAgentOpen) setAiAgentOpen(false);
+  }, [aiAgentOpen, canUseAiAgent, snapshotReady, workspaceReady]);
 
   useEffect(() => {
     if (!aiAgentOpen) return;
@@ -2938,7 +2939,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const { selectedJournalId, selectJournal, selectedHandoutId, selectHandout } = useWorkspaceHistory({
     handouts,
-    ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
+    ready: workspaceReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
     actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
     accessibleScenes, canUsePrepWorkspace, canUseAiStudioWorkspace,
@@ -2969,7 +2970,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     void refresh().catch(() => setStatus("Could not reach the campaign. Check your connection and try again."));
   }} />;
   if (loadPhase === "switching") return <WorkspaceLoading status="Opening the selected table" />;
-  if (!snapshotReady) return <WorkspaceLoading status={status} />;
+  if (!workspaceReady) return <WorkspaceLoading status={status} />;
 
   const characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read") && (
     <DeferredPanel label="character transfers">

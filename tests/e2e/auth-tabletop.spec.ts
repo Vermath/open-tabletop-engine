@@ -2135,6 +2135,7 @@ test("AI auto-apply consent is scoped to the current user and campaign", async (
 
   try {
     await page.reload();
+    await expectEmberTable(page);
     await openDetails(page.locator("details.campaign-switcher"));
     await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name: campaignName }).click();
     await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();

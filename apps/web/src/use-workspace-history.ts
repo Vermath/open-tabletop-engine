@@ -94,7 +94,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       return;
     }
     if (!options.ready || !isWorkspaceAddress(window.location) || snapshot.session?.user.id !== currentUserId) return;
-    // Switching campaigns briefly renders the prior snapshot under the new campaign id.
+    // Only record a route for a snapshot verified against this campaign and user.
     if (snapshot.campaigns.length && (snapshot.membershipScope?.campaignId !== campaignId
       || snapshot.membershipScope.userId !== currentUserId)) return;
     if (previous && previous.userId !== currentUserId) {
