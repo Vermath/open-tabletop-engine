@@ -2,6 +2,7 @@ import { Socket } from "node:net";
 import { makeArchive, seedState, type Scene, type VisionSnapshot, type Wall } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { MemoryStateStore } from "./store.js";
@@ -137,7 +138,7 @@ describe("secret passages", () => {
 
   it("never broadcasts the door identity before the GM explicitly reveals it", async () => {
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + seat, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + seat, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (message: unknown) => {
       if (JSON.parse(String(message)).type === "scene.updated") events.push(String(message));

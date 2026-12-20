@@ -90,6 +90,10 @@
   .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
   .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
 }
+@media (any-pointer: coarse) and (max-width: 380px) {
+  .map-layer-dock .map-zoom-control > .tool,
+  .map-layer-dock .map-motion-controls > .map-atmosphere-button { min-height: 44px; min-width: 44px; }
+}
 /* Weather, zoom and layers fit one row even on a 320px touch screen.
    Keep the map between this dock and the bottom tools free for gestures. */
 @media (max-width: 380px) {

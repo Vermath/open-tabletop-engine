@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { makeArchive, seedState, type FogPreset, type Scene } from "@open-tabletop/core";
 import { expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -129,7 +130,7 @@ it("broadcasts only a private refresh and rejects clipping before changing any p
   await app.ready();
   const watch = async (userId: string) => {
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (raw: unknown) => {
       if (JSON.parse(String(raw)).type === "fogPresets.updated") events.push(String(raw));

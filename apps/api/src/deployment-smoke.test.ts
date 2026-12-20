@@ -28,12 +28,35 @@ describe("deployment smoke", () => {
     }
   });
 
-  it("pins every third-party workflow action to an immutable commit", () => {
+  it("pins third-party actions and uses the same Node release in CI and Docker", () => {
+    const nodeVersion = readWorkspaceFile(".nvmrc").trim();
+    expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    for (const service of ["api", "web", "worker"]) {
+      const base = readWorkspaceFile(`infra/docker/${service}.Dockerfile`).split("\n")[0];
+      expect(base).toContain(`FROM node:${nodeVersion}-alpine@sha256:`);
+      expect(base).toMatch(/@sha256:[a-f0-9]{64} AS base$/);
+    }
+
     const workflowDirectory = resolve(rootDir, ".github/workflows");
     for (const file of readdirSync(workflowDirectory).filter((name) =>
       name.endsWith(".yml"),
     )) {
       const workflow = readWorkspaceFile(`.github/workflows/${file}`);
+      if (/^  pull_request:/m.test(workflow)) {
+        const runners = [...workflow.matchAll(/^    runs-on: (.*)$/gm)];
+        expect(runners.length, file).toBeGreaterThan(0);
+        for (const [, runner] of runners) {
+          expect(runner, file).toBe("ubuntu-latest");
+        }
+      }
+      const nodeSetups = workflow.split("uses: actions/setup-node@").slice(1);
+      for (const setup of nodeSetups) {
+        const step = setup.split(/\n\s*- /, 1)[0];
+        const version = file === "v1-completion-audit.yml"
+          ? `node-version: ${nodeVersion}`
+          : "node-version-file: .nvmrc";
+        expect(step, file).toContain(version);
+      }
       const actionReferences = [
         ...workflow.matchAll(
           /^\s*(?:-\s+)?uses:\s+["']?([^#\s"']+)["']?\s*(?:#.*)?$/gm,
@@ -127,6 +150,17 @@ describe("deployment smoke", () => {
     }
 
     const workflow = readWorkspaceFile(".github/workflows/release-smoke.yml");
+    expect(workflow).toContain(
+      "group: release-smoke-${{ github.event.pull_request.number || github.run_id }}",
+    );
+    expect(workflow).toContain(
+      "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    );
+    expect(workflow).toContain(
+      "retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}",
+    );
+    const shortRetention = "retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}";
+    expect(workflow.split("\n").filter((line) => line.trim() === shortRetention)).toHaveLength(2);
     expect(workflow).toContain("contents: read");
     expect(workflow).toContain("issues: read");
     expect(workflow).toContain("pnpm release:smoke:offline");

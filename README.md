@@ -62,8 +62,9 @@ pnpm docs:site:check
 
 ## Development
 
+Use Node.js 26.15.1 and pnpm 10.28.0. With nvm, run `nvm install` in the repository root to use the version in `.nvmrc`. Node.js 26 ships without Corepack. If you need pnpm, run `npm install --global pnpm@10.28.0` once.
+
 ```bash
-corepack enable # one-time: provides the pinned pnpm from package.json
 pnpm install --frozen-lockfile
 pnpm check
 ```

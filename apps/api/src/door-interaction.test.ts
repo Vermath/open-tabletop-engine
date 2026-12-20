@@ -5,6 +5,7 @@ import { buildApp } from "./app.js";
 import { mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { doorHandle } from "./door-offers.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm", owner = "usr_demo_player", guest = "usr_scout";
@@ -215,7 +216,7 @@ describe("nearby door and window interactions", () => {
     wall().playerAccess = "ask";
     const connect = async (userId: string) => {
       const socket = new Socket();
-      const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, { socket });
+      const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, wsUpgradeContext(socket));
       const events: string[] = [];
       ws.on("message", (message: unknown) => {
         if (JSON.parse(String(message)).type === "scene.doors.changed") events.push(String(message));

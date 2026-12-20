@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveWithRegeneratedIds, mergeArchive, stateForArchiveMerge } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 import { applyTableToolsCommand, tableToolsForUser } from "./table-tools.js";
@@ -52,7 +53,7 @@ async function harness(store: StateStore = seats()) {
   const socket = async (userId: string) => {
     await app.ready();
     const client = new Socket();
-    const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, { socket: client });
+    const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, wsUpgradeContext(client));
     const events: EngineEvent<TableTools>[] = [];
     connection.on("message", (raw: unknown) => {
       const event = JSON.parse(String(raw));
