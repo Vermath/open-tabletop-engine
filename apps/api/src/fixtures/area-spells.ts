@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import type { AreaSpell, AreaSpellAim, AreaSpellReceipt, AreaSpellRulings, CombatZone } from "@open-tabletop/api-contracts";
 import { createTimestamped, seedState, type Actor, type Combat, type Item } from "@open-tabletop/core";
 import { dnd5eSrdCompendiumEntry } from "@open-tabletop/system-sdk";
+import type { LightMyRequestResponse } from "fastify";
 import { afterEach, expect } from "vitest";
 import { buildApp } from "../app.js";
 import { MemoryStateStore } from "../store.js";
@@ -72,7 +73,7 @@ export async function table() {
     return response.json() as { areaSpells: AreaSpell[]; combatZones: CombatZone[]; tokens: typeof state.tokens; chat: typeof state.chat; rolls: typeof state.rolls };
   };
   const pending = async (userId = gm) => (await snapshot(userId)).areaSpells[0]!;
-  const post = (userId: string, payload: object, key: string = randomUUID()) =>
+  const post = (userId: string, payload: object, key: string = randomUUID()): Promise<LightMyRequestResponse> =>
     app.inject({ method: "POST", url: campaign + "/area-spells",
       headers: { "x-user-id": userId, "idempotency-key": key }, payload: { expectedUserId: userId, ...payload } });
   const success = async (userId: string, payload: object, key?: string) => {
