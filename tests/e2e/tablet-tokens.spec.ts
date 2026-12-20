@@ -183,6 +183,8 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(toggle).toBeHidden();
   await expect(foreground).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
+  // The inspector can cover the map once the phone layout finishes switching.
+  await expect(page.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
   if (await button("Show scene").isVisible()) await button("Show scene").tap();
   await expect(board).toBeVisible();
   await reachable(toggle);
