@@ -233,6 +233,11 @@ export interface World extends Timestamps {
   description: string;
 }
 
+/** Older hosts may return the world without the new campaign revision. */
+export interface WorldCreationReceipt extends World {
+  campaignUpdatedAt?: string;
+}
+
 export type WorldRecordKind = "npc" | "location" | "quest" | "faction";
 export type WorldRecordLifecycle = "draft" | "active" | "inactive" | "resolved" | "archived";
 
@@ -436,6 +441,12 @@ export interface Scene extends Timestamps {
   /** Optional member-specific delegation scoped to this scene only. */
   permissions?: Record<ID, PermissionName[]>;
   sceneEditHistory?: SceneEditSnapshot[];
+}
+
+/** Returned by scene creation. Older hosts may return the scene alone. */
+export interface SceneCreationReceipt extends Scene {
+  /** Campaign revision after creation, separate from the new scene's updatedAt. */
+  campaignUpdatedAt?: string;
 }
 
 export interface SceneDuplicationSource {

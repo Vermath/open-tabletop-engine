@@ -1,5 +1,5 @@
 import { sceneWorldId, worldFilterMatchesScene, type WorldAtlasFilter, type LoreCollectionLoadState } from "./world-scene-filter.js";
-import type { Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { Scene, World, WorldCreationReceipt, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import { Globe2, MapPin, Plus, Save, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
@@ -10,14 +10,7 @@ import { loreMutationFeedback } from "./lore-mutation-feedback.js";
 import { sameWorldWorkspace, useWorldDraft, validWorldFields, type WorldWorkspace } from "./world-device-draft.js";
 import { WorldGraphPanel } from "./world-graph-panel.js";
 
-export interface WorldAtlasWorld {
-  id: string;
-  campaignId: string;
-  name: string;
-  description: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type WorldAtlasWorld = World;
 
 export function worldDraftFromWorld(world?: WorldAtlasWorld) {
   return { name: world?.name ?? "", description: world?.description ?? "" };
@@ -31,8 +24,8 @@ export function filterWorldAtlas(worlds: WorldAtlasWorld[], query: string): Worl
   return worlds.filter((world) => [world.name, world.description].some((value) => value.toLocaleLowerCase().includes(normalized)));
 }
 
-export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }, onReplay?: () => void): Promise<WorldAtlasWorld> {
-  return apiPost<WorldAtlasWorld>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
+export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }, onReplay?: () => void): Promise<WorldCreationReceipt> {
+  return apiPost<WorldCreationReceipt>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
     idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input), onReplay
   });
 }
@@ -71,6 +64,7 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
   loadError?: string;
   onRetryLoad?(): void;
   onWorldsChange(worlds: WorldAtlasWorld[]): void;
+  onCampaignRevision?(updatedAt: string): void;
   onWorldRecordsChange(records: WorldRecord[]): void;
   onWorldRelationsChange(relations: WorldRelation[]): void;
   onSelectWorld(worldId: WorldAtlasFilter): void;
@@ -112,24 +106,28 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
     if (!props.canCreate || !name || busy) return;
     const attempt = creating.creation.begin(props.campaignUpdatedAt);
     if (!attempt) return;
+    const canConfirm = () => current() && latest.current.canCreate;
+    const feedback = loreMutationFeedback(props, canConfirm);
     setBusy(true);
     try {
-      const world = await attempt.send((expectedUpdatedAt, onReplay) => createWorldAtlasWorld(props.campaignId, {
+      const { campaignUpdatedAt, ...world } = await attempt.send((expectedUpdatedAt, onReplay) => createWorldAtlasWorld(props.campaignId, {
         name,
         description: creating.fields.description.trim(),
         expectedUpdatedAt,
       }, onReplay));
-      if (!current() || !latest.current.canCreate || world.campaignId !== props.campaignId) return;
+      if (!canConfirm() || world.campaignId !== props.campaignId) return;
       attempt.confirm();
-      if (attempt.retry) props.onStatus("World save confirmed. Check the current atlas.");
-      else {
+      if (attempt.retry || (campaignUpdatedAt && campaignUpdatedAt < latest.current.campaignUpdatedAt)) {
+        props.onStatus("World save confirmed. Check the current atlas.");
+      } else {
+        if (campaignUpdatedAt) props.onCampaignRevision?.(campaignUpdatedAt);
         replaceWorld(world, true);
         props.onSelectWorld(world.id);
         props.onStatus(`${world.name} added to the atlas`);
       }
-      void refreshAfterSave("World created. Refresh to update the atlas.");
+      void feedback.refreshAfterSave("World created. Refresh to update the atlas.");
     } catch (error) {
-      await handleMutationError("World creation failed", error);
+      await feedback.handleMutationError("World creation failed", error);
     } finally {
       setBusy(false);
     }

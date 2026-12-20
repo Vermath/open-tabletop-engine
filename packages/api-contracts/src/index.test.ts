@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { apiContractPolicy, dnd5eSrdRageActionRollIds, openApiSpec, routes } from "./index.js";
 
 describe("api contracts", () => {
+  it("includes an optional campaign revision only in the world creation receipt", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/worlds"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/WorldCreationReceipt" } } },
+    });
+    const { World, WorldWriteRequest, WorldCreationReceipt } = openApiSpec.components.schemas;
+    expect(WorldCreationReceipt.properties).toMatchObject({
+      ...World.properties,
+      campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true },
+    });
+    expect(WorldCreationReceipt.required).not.toContain("campaignUpdatedAt");
+    expect(World.properties).not.toHaveProperty("campaignUpdatedAt");
+    expect(WorldWriteRequest.properties).not.toHaveProperty("campaignUpdatedAt");
+  });
+
   it("publishes one campaign cursor for persisted and stable AI state while naming every transient exception", () => {
     expect(apiContractPolicy.realtime.authoritativeSequence).toContain("one monotonic per-campaign sequence");
     expect(apiContractPolicy.realtime.transientUnsequencedEventTypes).toEqual([
@@ -213,6 +228,22 @@ describe("api contracts", () => {
         },
       },
     });
+  });
+
+  it("documents the optional campaign revision only on the scene creation response", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/SceneCreationReceipt" } } },
+    });
+    const { Scene, SceneCreateRequest, ScenePatchRequest, SceneCreationReceipt } = openApiSpec.components.schemas;
+    expect(SceneCreationReceipt).toMatchObject({
+      allOf: [{ $ref: "#/components/schemas/Scene" }],
+      properties: { campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true } },
+    });
+    expect(SceneCreationReceipt).not.toHaveProperty("required");
+    for (const schema of [Scene, SceneCreateRequest, ScenePatchRequest]) {
+      expect(schema.properties).not.toHaveProperty("campaignUpdatedAt");
+    }
   });
 
   it("publishes exact-revision preview and atomic commit contracts for scene graph duplication", () => {

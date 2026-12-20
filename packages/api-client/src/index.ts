@@ -150,6 +150,7 @@ import type {
   RulesEffectScheduleEvent,
   RulesEffectScheduleTiming,
   Scene,
+  SceneCreationReceipt,
   SceneLevelCommand,
   SceneLevelResult,
   SceneMemoryCommand,
@@ -190,14 +191,16 @@ import type {
   Wall,
   DoorInteraction,
   World,
+  WorldCreationReceipt,
   WorldRecord,
   WorldRelation,
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
-export type { SceneAnnotationGroupRequest };
+export type { SceneAnnotationGroupRequest, SceneCreationReceipt };
 export type { SessionWorkspaceResources };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
+export type { WorldCreationReceipt };
 export type { PageClipInput, PageClipResult };
 export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
@@ -3278,7 +3281,7 @@ export class OpenTabletopClient {
     campaignId: string,
     input: Partial<Scene> & { expectedUpdatedAt: string },
     idempotencyKey: string,
-  ): Promise<Scene> {
+  ): Promise<SceneCreationReceipt> {
     return this.post(routes.scenes(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });
@@ -6202,7 +6205,7 @@ export class OpenTabletopClient {
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
-  ): Promise<World> {
+  ): Promise<WorldCreationReceipt> {
     return this.post(routes.worlds(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });

@@ -598,15 +598,19 @@ describe("world editor revision safety", () => {
     const props = worldProps();
     props.seat = seat;
     props.onRefreshSharedState = vi.fn(asyncNoop);
+    props.onCampaignRevision = vi.fn();
+    props.onSelectWorld = vi.fn();
     const atlas = () => render(() => WorldAtlasPanel(props));
     hooks.apiPost.mockImplementationOnce(async (_url, _body, options) => {
       options.onReplay();
-      return { ...world(), id: "removed" };
+      return { ...world(), id: "removed", campaignUpdatedAt: newRevision };
     });
     change(atlas(), "New world name", "Lakeshore");
     call(find(atlas(), (node) => node.type === "form" && !node.props["aria-label"]), "onSubmit", { preventDefault: noop });
     await vi.waitFor(() => expect(props.onRefreshSharedState).toHaveBeenCalledOnce());
     expect(props.onWorldsChange).not.toHaveBeenCalled();
+    expect(props.onCampaignRevision).not.toHaveBeenCalled();
+    expect(props.onSelectWorld).not.toHaveBeenCalled();
     expect(field(atlas(), "New world name").props.value).toBe("");
   });
 
@@ -636,6 +640,51 @@ describe("world editor revision safety", () => {
     expect(hooks.apiPost.mock.calls[0]?.[1]).toMatchObject({ expectedUpdatedAt: oldRevision, name: "Lakeshore" });
     expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: newRevision, name: "A different lake" });
     expect(hooks.apiPost.mock.calls[0]?.[2]?.idempotencyKey).not.toEqual(hooks.apiPost.mock.calls[1]?.[2]?.idempotencyKey);
+  });
+
+  it.each([false, true])("hands off the campaign revision unless a newer snapshot arrived first (%s)", async (newerSnapshot) => {
+    const onCampaignRevision = vi.fn();
+    const onSelectWorld = vi.fn();
+    const onRefreshSharedState = vi.fn(asyncNoop);
+    let props = { ...worldProps(), seat, selectedWorldId: "all", onCampaignRevision, onSelectWorld, onRefreshSharedState };
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    const created = { ...world(), id: "world-2", name: "Gull Rock" };
+    hooks.apiPost.mockResolvedValue({ ...created, campaignUpdatedAt: newRevision });
+    change(atlas(), "New world name", created.name);
+    submit(atlas());
+    if (newerSnapshot) {
+      props = { ...props, campaignUpdatedAt: "2026-09-05T12:02:00.000Z" };
+      atlas();
+    }
+    await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
+    if (newerSnapshot) {
+      expect(onCampaignRevision).not.toHaveBeenCalled();
+      expect(props.onWorldsChange).not.toHaveBeenCalled();
+      expect(onSelectWorld).not.toHaveBeenCalled();
+    } else {
+      expect(onCampaignRevision).toHaveBeenCalledWith(newRevision);
+      expect(props.onWorldsChange).toHaveBeenCalledWith([world(), created]);
+      expect(onSelectWorld).toHaveBeenCalledWith(created.id);
+    }
+  });
+
+  it.each(["seat change", "permission loss"])("keeps a delayed atlas refresh failure out of the new workspace after %s", async (changeKind) => {
+    let rejectRefresh!: (error: Error) => void;
+    const pending = new Promise<void>((_, reject) => { rejectRefresh = reject; });
+    const onRefreshSharedState = vi.fn(() => pending);
+    const onStatus = vi.fn();
+    let props = { ...worldProps(), selectedWorldId: "all", seat, onRefreshSharedState, onStatus };
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    hooks.apiPost.mockResolvedValue({ ...world(), id: "world-2", name: "Gull Rock", campaignUpdatedAt: newRevision });
+    change(atlas(), "New world name", "Gull Rock");
+    submit(atlas());
+    await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
+    expect(onStatus).toHaveBeenCalledWith("Gull Rock added to the atlas");
+    props = changeKind === "seat change" ? { ...props, seat: { ...seat, id: "reassigned" } } : { ...props, canCreate: false };
+    atlas();
+    rejectRefresh(new Error("Disconnected"));
+    await expect(pending).rejects.toThrow("Disconnected");
+    expect(onStatus).toHaveBeenCalledOnce();
   });
 
   it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {

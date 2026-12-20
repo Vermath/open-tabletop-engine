@@ -37,7 +37,7 @@ import { compendiumPlacementActions, type PlacementAttempts } from "./compendium
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -51,7 +51,7 @@ import { useBoardImages } from "./board-image-import.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applySceneResponse } from "./active-scene-state.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -803,13 +803,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   // Apply the mutation response immediately. Realtime reconciles derived vision in the background.
-  function applySceneToSnapshot(scene: Scene) {
+  function applySceneToSnapshot(scene: SceneCreationReceipt) {
     if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      scenes: applyAuthoritativeScene(current.scenes, scene)
-    }));
+    setSnapshot(current => applySceneResponse(current, scene));
   }
 
   function applyEncounterToSnapshot(encounter: Encounter) {
@@ -1535,11 +1532,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
   });
 
-  function selectCreatedScene(scene: Scene) {
+  function selectCreatedScene(scene: SceneCreationReceipt) {
     if (!workspaceRequestIsCurrent(scene.campaignId, currentUserId)) return false;
     // The URL follows the rendered scene. Selecting an unknown id first would
     // bookmark the previously active scene until the next snapshot arrives.
-    if (!snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
+    if (scene.campaignUpdatedAt || !snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
     if (realtimeSelectionRef.current.sceneId !== sceneId || sceneSwitchRef.current || sceneDraftDirtyRef.current) return false;
     realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: scene.id };
     setSceneId(scene.id);
@@ -2915,6 +2912,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);
+  function applyWorldCampaignRevision(updatedAt: string) {
+    if (!loreIsCurrent() || !snapshotRef.current.campaigns.some(item => item.id === campaignId && item.updatedAt < updatedAt)) return;
+    invalidateInFlightRefreshes();
+    setSnapshot(current => ({
+      ...current,
+      campaigns: current.campaigns.map(item => item.id === campaignId && item.updatedAt < updatedAt ? { ...item, updatedAt } : item)
+    }));
+  }
   const loreCallbacks = workspaceLoreCallbacks({
     current: loreIsCurrent,
     refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
@@ -3906,7 +3911,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               </>
             )}
             {tab === "sessions" && <SessionDeskPanel tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} {...loreCallbacks} />}
-            {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onWorldsChange={(nextWorlds) => { if (loreIsCurrent()) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { if (!loreIsCurrent()) return; setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} {...loreCallbacks} />}
+            {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onCampaignRevision={applyWorldCampaignRevision} onWorldsChange={(nextWorlds) => { if (loreIsCurrent()) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { if (!loreIsCurrent()) return; setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} {...loreCallbacks} />}
             {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{
               scene: !blankCanvasDemoOpen && hasPermission("scene.create"),
               handout: !blankCanvasDemoOpen && hasPermission("scene.create") && hasPermission("handout.create") && hasPermission("handout.readSecret"),

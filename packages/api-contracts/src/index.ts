@@ -1707,6 +1707,18 @@ const annotationSelection = {
   expectedUpdatedAt: dateTimeSchema,
 };
 
+const worldSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "campaignId", "name", "description", "createdAt", "updatedAt"],
+  properties: {
+    ...idTimestampProperties,
+    campaignId: idSchema,
+    name: stringSchema,
+    description: stringSchema,
+  },
+};
+
 const componentSchemas = {
   ...tableRuleSchemas,
   ...pluginLifecycleSchemas,
@@ -5858,22 +5870,16 @@ const componentSchemas = {
       deleted: { type: "boolean", enum: [true] },
     },
   },
-  World: {
-    type: "object",
-    additionalProperties: false,
-    required: [
-      "id",
-      "campaignId",
-      "name",
-      "description",
-      "createdAt",
-      "updatedAt",
-    ],
+  World: worldSchema,
+  WorldCreationReceipt: {
+    ...worldSchema,
     properties: {
-      ...idTimestampProperties,
-      campaignId: idSchema,
-      name: stringSchema,
-      description: stringSchema,
+      ...worldSchema.properties,
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The world's own revision remains in updatedAt.",
+      },
     },
   },
   WorldWriteRequest: {
@@ -6270,6 +6276,17 @@ const componentSchemas = {
       permissions: {
         type: "object",
         additionalProperties: { type: "array", items: { type: "string", enum: ["scene.read", "scene.update"] }, uniqueItems: true }
+      },
+    },
+  },
+  SceneCreationReceipt: {
+    type: "object",
+    allOf: [schemaRef("Scene")],
+    properties: {
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The scene's own revision remains in updatedAt.",
       },
     },
   },
@@ -15249,7 +15266,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/campaigns/{campaignId}/scenes": {
     requestBody: jsonRequestBody(schemaRef("SceneCreateRequest")),
     responses: {
-      "200": jsonResponse("Created scene", schemaRef("Scene")),
+      "200": jsonResponse("Created scene and campaign revision", schemaRef("SceneCreationReceipt")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt": {
@@ -18029,7 +18046,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/worlds": {
     requestBody: jsonRequestBody(schemaRef("WorldWriteRequest")),
-    responses: { "200": jsonResponse("Created world", schemaRef("World")) },
+    responses: { "200": jsonResponse("Created world and campaign revision", schemaRef("WorldCreationReceipt")) },
   },
   "GET /api/v1/worlds/{worldId}": {
     responses: { "200": jsonResponse("Requested world", schemaRef("World")) },

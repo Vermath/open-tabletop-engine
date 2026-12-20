@@ -1837,6 +1837,10 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
   const sessionNotes = "Bring the linked handout into play.";
   let vaultSceneId = "";
   let originalWorldId: string | undefined;
+  const snapshots = "**/api/v1/campaigns/camp_demo/snapshot*";
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let delayedReads = 0;
 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
@@ -1862,7 +1866,20 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await openDetails(addWorld);
     await addWorld.getByRole("textbox", { name: "New world name" }).fill(worldName);
     await addWorld.getByRole("textbox", { name: "New world description" }).fill(worldDescription);
-    await addWorld.getByRole("button", { name: "Create world" }).click();
+    // The scene assignment can supersede a pending atlas refresh. The next
+    // campaign write must already have the revision from world creation.
+    await page.route(snapshots, async route => {
+      delayedReads++;
+      await gate;
+      await route.continue();
+    });
+    const [created] = await Promise.all([
+      page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/campaigns/camp_demo/worlds")),
+      addWorld.getByRole("button", { name: "Create world" }).click(),
+    ]);
+    const { campaignUpdatedAt } = await expectJsonResponse<{ campaignUpdatedAt: string }>(created);
+    expect(campaignUpdatedAt).toBe(await currentCampaignUpdatedAt(page));
+    await expect.poll(() => delayedReads).toBeGreaterThan(0);
     await expect(statusMessage(page, `${worldName} added to the atlas`)).toBeVisible();
     const worldEditor = worldAtlas.getByRole("form", { name: `Edit world ${worldName}` });
     await expect(worldEditor.getByRole("textbox", { name: "World name" })).toHaveValue(worldName);
@@ -1885,7 +1902,14 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await handoutForm.getByRole("combobox", { name: "Handout world" }).selectOption({ label: worldName });
     await handoutForm.getByRole("combobox", { name: "Handout visibility" }).selectOption("public");
     await handoutForm.getByRole("textbox", { name: "Handout tags" }).fill("atlas, ember-bell");
-    await handoutForm.getByRole("button", { name: "Share handout" }).click();
+    const [shared] = await Promise.all([
+      page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/campaigns/camp_demo/handouts")),
+      handoutForm.getByRole("button", { name: "Share handout" }).click(),
+    ]);
+    expect(shared.request().postDataJSON().expectedUpdatedAt).toBe(campaignUpdatedAt);
+    await expectJsonResponse(shared);
+    resume();
+    await page.unroute(snapshots);
     await expect(statusMessage(page, `${handoutTitle} shared`)).toBeVisible();
     const handoutRow = handoutLibrary.getByRole("listitem").filter({ hasText: handoutTitle });
     await expect(handoutRow).toContainText("Everyone");
@@ -1939,6 +1963,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     const reloadedSessions = page.getByRole("region", { name: "Session Desk" });
     await expect(reloadedSessions.getByRole("listitem").filter({ hasText: sessionTitle })).toContainText("planned");
   } finally {
+    resume();
     try {
       const sessionsResponse = await page.request.get(`${apiBaseUrl}/api/v1/campaigns/camp_demo/sessions`, { headers: gmApiHeaders });
       if (sessionsResponse.ok()) {
@@ -4500,42 +4525,85 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
   }, { apiBaseUrl, sceneId: createdScene?.id });
 });
 
-test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
+async function reviewPrepPair(page: Page, prefix: string, holdAfter: "A" | "B") {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Scenes");
   await expect(page.getByText("Scene Manager")).toBeVisible();
-
-  const prefix = `Bulk Prep ${Date.now()}`;
+  await expect(page.getByRole("status", { name: /Session connection: Connected/ })).toBeVisible();
   await openCreateDrawer(page, "New scene");
-  const activeForPlayers = page.getByRole("checkbox", { name: "Activate for players", exact: true });
-  if (await activeForPlayers.isChecked()) await activeForPlayers.uncheck();
+  await page.getByRole("checkbox", { name: "Activate for players", exact: true }).uncheck();
+  const name = page.getByRole("textbox", { name: "Scene name", exact: true });
+  const add = page.getByRole("button", { name: "Add Scene", exact: true });
+  const create = async (suffix: string) => {
+    const label = prefix + " " + suffix;
+    await name.fill(label);
+    const expected = await currentCampaignUpdatedAt(page);
+    const posted = page.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/scenes"));
+    await add.click();
+    const result = await posted;
+    expect(result.request().postDataJSON().expectedUpdatedAt).toBe(expected);
+    await expectJsonResponse(result);
+    await expect(sceneTab(page, label)).toBeVisible();
+  };
 
-  await page.getByRole("textbox", { name: "Scene name", exact: true }).fill(`${prefix} A`);
-  await page.getByRole("button", { name: "Add Scene", exact: true }).click();
-  await expect(sceneTab(page, `${prefix} A`)).toBeVisible();
-  await page.getByRole("textbox", { name: "Scene name", exact: true }).fill(`${prefix} B`);
-  await page.getByRole("button", { name: "Add Scene", exact: true }).click();
-  await expect(sceneTab(page, `${prefix} B`)).toBeVisible();
+  // A new scene is usable immediately. Do not rely on a background
+  // snapshot to supply the revision needed by the next mutation.
+  let release!: () => void;
+  const gate = new Promise<void>(done => { release = done; });
+  let reads = 0;
+  let resume!: () => void;
+  const superseded = new Promise<void>(done => { resume = done; });
+  if (holdAfter === "B") {
+    await create("A");
+    await expect(add).toBeEnabled();
+  }
+  await page.route("**/campaigns/camp_demo/snapshot*", async route => {
+    if (++reads === 1 && holdAfter === "A") await superseded;
+    else await gate;
+    await route.continue();
+  });
+  try {
+    if (holdAfter === "A") {
+      // Let the realtime read supersede the creation read. Only the latter
+      // finishes before B is submitted, so neither can update the campaign.
+      await create("A");
+      await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+      resume();
+    }
+    await create("B");
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
+    await expect(page.getByRole("status", { name: "Scene filter summary" })).toHaveText(/^2 of /);
+    await page.getByRole("button", { name: "Select visible scenes" }).click();
+    await expect(page.getByRole("status", { name: "Scene selection summary" })).toHaveText("2 selected");
+    const expectedUpdatedAt = await currentCampaignUpdatedAt(page);
+    const sent = page.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/scene-duplications"));
+    await page.getByRole("button", { name: "Duplicate selected scenes" }).click();
+    const preview = await sent;
+    expect(preview.request().postDataJSON()).toMatchObject({ expectedUpdatedAt, dryRun: true, sources: [{}, {}] });
+    await expectJsonResponse(preview);
+    const review = page.getByRole("region", { name: "Scene duplication review" });
+    await expect(review).toBeVisible();
+    const copies = review.getByRole("list", { name: "Planned scene copies" });
+    await expect(copies).toContainText(prefix + " A Copy");
+    await expect(copies).toContainText(prefix + " B Copy");
+    return review;
+  } finally {
+    resume();
+    release();
+  }
+}
 
-  await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
-  await expect(page.getByRole("status", { name: "Scene filter summary" })).toContainText("2 of");
-  await page.getByRole("button", { name: "Select visible scenes" }).click();
-  await expect(page.getByRole("status", { name: "Scene selection summary" })).toContainText("2 selected");
-  const previewRequestPromise = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/scene-duplications"));
-  await page.getByRole("button", { name: "Duplicate selected scenes" }).click();
-  const previewRequest = await previewRequestPromise;
-  expect(previewRequest.postDataJSON()).toMatchObject({ dryRun: true, sources: [{}, {}] });
-  const review = page.getByRole("region", { name: "Scene duplication review" });
-  await expect(review).toBeVisible();
-  await expect(review.getByRole("list", { name: "Planned scene copies" })).toContainText(`${prefix} A Copy`);
-  await expect(review.getByRole("list", { name: "Planned scene copies" })).toContainText(`${prefix} B Copy`);
+test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
+  const prefix = `Bulk Prep ${Date.now()}`;
+  const review = await reviewPrepPair(page, prefix, "A");
   const commitResponsePromise = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/scene-duplications") && response.status() === 201);
   await review.getByRole("button", { name: "Confirm duplicate selected scenes" }).click();
   const commitResponse = await commitResponsePromise;
   expect(commitResponse.request().postDataJSON()).toMatchObject({ dryRun: false, sources: [{}, {}] });
   await expect(statusMessage(page, /Duplicated 2 scenes, \d+ tokens, and \d+ actors atomically/)).toBeVisible();
-  await expect(page.getByRole("status", { name: "Scene selection summary" })).toContainText("2 selected");
+  await expect(page.getByRole("status", { name: "Scene selection summary" })).toHaveText("2 selected");
 
   await page.reload();
   await openManageCategory(page, "Scenes");
@@ -4546,27 +4614,8 @@ test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
 });
 
 test("failed prep scene duplication leaves no partial copies", async ({ page }) => {
-  await page.goto("/");
-  const manageButton = page.getByRole("button", { name: "Manage", exact: true });
-  await page.getByRole("button", { name: "Explore demo" }).click();
-  await expect(manageButton).toBeVisible();
-  await openManageCategory(page, "Scenes");
-
   const prefix = `Failed Bulk Prep ${Date.now()}`;
-  await openCreateDrawer(page, "New scene");
-  const activeForPlayers = page.getByRole("checkbox", { name: "Activate for players", exact: true });
-  if (await activeForPlayers.isChecked()) await activeForPlayers.uncheck();
-  for (const suffix of ["A", "B"]) {
-    await page.getByRole("textbox", { name: "Scene name", exact: true }).fill(`${prefix} ${suffix}`);
-    await page.getByRole("button", { name: "Add Scene", exact: true }).click();
-    await expect(sceneTab(page, `${prefix} ${suffix}`)).toBeVisible();
-  }
-
-  await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
-  await page.getByRole("button", { name: "Select visible scenes" }).click();
-  await page.getByRole("button", { name: "Duplicate selected scenes" }).click();
-  const review = page.getByRole("region", { name: "Scene duplication review" });
-  await expect(review).toBeVisible();
+  const review = await reviewPrepPair(page, prefix, "B");
   await page.route("**/scene-duplications", async (route) => {
     const body = route.request().postDataJSON() as { dryRun?: boolean };
     if (body.dryRun === false) {
@@ -4580,8 +4629,8 @@ test("failed prep scene duplication leaves no partial copies", async ({ page }) 
 
   await page.reload();
   await openManageCategory(page, "Scenes");
-  await page.getByRole("textbox", { name: "Scene search" }).fill(`${prefix} Copy`);
-  await expect(page.getByRole("status", { name: "Scene filter summary" })).toContainText("0 of");
+  await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
+  await expect(page.getByRole("status", { name: "Scene filter summary" })).toHaveText(/^2 of /);
   await expect(sceneTab(page, `${prefix} A Copy`)).toHaveCount(0);
   await expect(sceneTab(page, `${prefix} B Copy`)).toHaveCount(0);
 });

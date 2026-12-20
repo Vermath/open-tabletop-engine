@@ -18,6 +18,7 @@ import {
   type EncounterUpdateInput,
   type PluginCampaignInfo,
   type PluginInstallResult,
+  type SceneCreationReceipt,
   type SceneVisionOptions,
   type SystemActorAdvanceResult,
   type SystemActorAdvancementInfo,
@@ -104,6 +105,21 @@ describe("OpenTabletopClient", () => {
       { ...identity, body: "Hello" },
       { ...identity, formula: "2d6" },
     ]);
+  });
+
+  it("keeps the campaign revision separate from the newly created world's revision", async () => {
+    const world = { id: "world-1", campaignId, name: "Gull Rock", updatedAt: "2026-07-13T10:00:00.001Z" };
+    const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
+    const client = new OpenTabletopClient("https://table.test", {
+      fetch: async (_url, init) => Response.json(
+        new Headers(init?.headers).get("Idempotency-Key") === "legacy" ? world : { ...world, campaignUpdatedAt },
+      ),
+    });
+    const draft = { name: world.name, expectedUpdatedAt: "2026-07-13T10:00:00.000Z" };
+    const receipt = await client.createWorld(campaignId, draft, "create");
+    expectTypeOf(receipt.campaignUpdatedAt).toEqualTypeOf<string | undefined>();
+    expect(receipt).toEqual({ ...world, campaignUpdatedAt });
+    expect(await client.createWorld(campaignId, draft, "legacy")).toEqual(world);
   });
 
   it("requests a board activation preview only when explicitly selected", async () => {
@@ -1355,6 +1371,22 @@ describe("OpenTabletopClient", () => {
         conflictChoice: "merge_existing",
       }),
     );
+  });
+
+  it("keeps the post-create campaign revision separate from the scene revision", async () => {
+    const scene = { id: sceneId, campaignId, updatedAt: "2026-07-13T10:00:00.001Z" };
+    const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
+    const client = new OpenTabletopClient("https://table.test", {
+      fetch: async (_url, init) => Response.json(
+        new Headers(init?.headers).get("Idempotency-Key") === "legacy" ? scene : { ...scene, campaignUpdatedAt },
+      ),
+    });
+    const draft = { name: "Bridge", expectedUpdatedAt: "2026-07-13T10:00:00.000Z" };
+    const receipt = await client.createScene(campaignId, draft, "create");
+    expectTypeOf(receipt).toEqualTypeOf<SceneCreationReceipt>();
+    expectTypeOf(receipt.campaignUpdatedAt).toEqualTypeOf<string | undefined>();
+    expect(receipt).toEqual({ ...scene, campaignUpdatedAt });
+    expect(await client.createScene(campaignId, draft, "legacy")).toEqual(scene);
   });
 
   it("sends scene tactical revisions and stable replay keys", async () => {
