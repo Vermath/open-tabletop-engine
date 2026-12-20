@@ -41,19 +41,8 @@ export async function openGmDeviceStorage(page: Page) {
   return device;
 }
 
-/** The first visitor also waits for the dev server to compile the workspace.
- * Keep ordinary interaction assertions on their shorter default timeout. */
+/** Cold browsers still have to load the table and restore a session. */
 export async function expectCurrentCampaign(page: Page, name: string) {
-  // Vite's experimental lazy bundler can send its fallback document during a
-  // cold reload. A different tab may consume the only HMR reload notification.
-  const bundling = page.getByRole("heading", { name: "Bundling in progress", exact: true });
-  if (await bundling.isVisible()) {
-    try { await bundling.waitFor({ state: "hidden", timeout: 3_000 }); }
-    catch (error) {
-      if (!await bundling.isVisible()) throw error;
-      await page.reload();
-    }
-  }
   const current = page.getByLabel("Current campaign", { exact: true });
   await expect(current).toBeVisible({ timeout: 20_000 });
   await expect(current).toHaveText(name, { timeout: 20_000 });

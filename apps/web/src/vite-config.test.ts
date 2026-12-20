@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
+import browserConfig, {
   ENTRY_CHUNK_BUDGET_BYTES,
   apiSourceFingerprintInputChanged,
+  bundledClientReadiness,
   checkDevApiCompatibility,
   devApiSourceFingerprint,
   devApiProxyTarget,
@@ -135,6 +136,50 @@ describe("web bundle boundaries", () => {
     expect(webManualChunk("D:/repo/node_modules/html-to-image/es/index.js")).toBe("image-export");
     expect(webManualChunk("D:/repo/node_modules/@3d-dice/dice-box-threejs/dist/index.js")).toBe("dice-runtime");
     expect(webManualChunk("D:/repo/packages/dice-engine/src/index.ts")).toBeUndefined();
+  });
+});
+
+describe("multi-seat development server", () => {
+  it("reports readiness only after the development client is available", () => {
+    const use = vi.fn();
+    const client = { bundledDev: { hasBuildOutput: false } };
+    const configure = bundledClientReadiness().configureServer as (server: unknown) => void;
+    configure({ environments: { client }, middlewares: { use } });
+    expect(use).toHaveBeenCalledWith("/@otte/ready", expect.any(Function));
+    const check = use.mock.calls[0]?.[1];
+    for (const ready of [false, true]) {
+      client.bundledDev.hasBuildOutput = ready;
+      const response = { setHeader: vi.fn(), statusCode: 0, end: vi.fn() };
+      check({}, response);
+      expect(response.statusCode).toBe(ready ? 204 : 503);
+      expect(response.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+      expect(response.end).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("compiles dynamic modules before opening more tabs without changing normal builds", async () => {
+    try {
+      vi.stubEnv("OTTE_BUNDLED_DEV", "true");
+      vi.stubEnv("OTTE_E2E_STATIC_DEV", "false");
+      const server = await browserConfig({ command: "serve", mode: "development" });
+      expect(server.experimental?.bundledDev).toBe(true);
+      expect(server.server?.watch).toBeUndefined();
+      expect(server.build?.rollupOptions?.experimental?.devMode).toEqual({ lazy: false });
+      vi.stubEnv("OTTE_E2E_STATIC_DEV", "true");
+      const testServer = await browserConfig({ command: "serve", mode: "development" });
+      expect(testServer.server?.watch).toBeNull();
+      const build = await browserConfig({ command: "build", mode: "production" });
+      expect(build.experimental?.bundledDev).toBe(false);
+      expect(build.server?.watch).toBeUndefined();
+      expect(build.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+      vi.stubEnv("OTTE_BUNDLED_DEV", "false");
+      const ordinary = await browserConfig({ command: "serve", mode: "development" });
+      expect(ordinary.experimental?.bundledDev).toBe(false);
+      expect(ordinary.server?.watch).toBeUndefined();
+      expect(ordinary.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

@@ -18,6 +18,11 @@
     "test": {
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
+    },
+    "@open-tabletop/api#test": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"],
+      "env": ["OTTE_API_TEST_SEED"]
     }
   }
 }
