@@ -173,7 +173,7 @@ const uploadTraces = workflowStep("Upload failed browser traces");
 strictEqual(uploadTraces.includes(`if: failure() && (${failedBrowserSteps.join(" || ")})`), true);
 match(uploadTraces, /name: failed-\$\{\{ matrix\.stage \}\}-traces/);
 match(uploadTraces, /path: test-results\/\*\*\/trace\.zip/);
-match(uploadTraces, /retention-days: 7\b/);
+strictEqual(uploadTraces.includes("retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}"), true);
 
 const issueAudit = workflowStep("Audit open release issues");
 match(issueAudit, /if: github\.event_name == 'push'/);

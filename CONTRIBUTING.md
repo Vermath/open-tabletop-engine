@@ -4,8 +4,9 @@ OpenTabletop Engine is organized as a TypeScript monorepo. Keep changes API-firs
 
 ## Local Setup
 
+Use Node.js 26.15.1 and pnpm 10.28.0. With nvm, run `nvm install` in the repository root to use the version in `.nvmrc`. Node.js 26 ships without Corepack. If you need pnpm, run `npm install --global pnpm@10.28.0` once.
+
 ```bash
-corepack enable # one-time: provides the pinned pnpm from package.json
 pnpm install --frozen-lockfile
 pnpm check
 pnpm --filter @open-tabletop/api dev
@@ -50,6 +51,14 @@ pnpm gate:fast
 ```
 
 It runs the deployment wiring smoke and API contract package tests. It is intentionally smaller than `pnpm check` and the browser suites; release candidates still need the full gates.
+
+### GitHub Actions costs
+
+Pull requests use standard Ubuntu runners. A newer run on the same pull request cancels the earlier one. Download failed browser traces within one day. Pull request gate evidence and software bills of materials are retained for seven days. On `main`, traces last seven days and other release artifacts follow the repository policy.
+
+For a backup with no CI, GitHub supports [skipping a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/skipping-workflow-runs) with `[skip actions]` in the head commit. Skipped required checks can stay pending. Push a normal commit when ready to run the checks before merging. The repository owner can set an [Actions budget](https://docs.github.com/en/billing/how-tos/set-up-budgets) with **Stop usage when budget limit is reached** for an account-level spending limit.
+
+### Full release evidence
 
 To persist a full-gate run as machine-readable evidence, use one of these commands from a clean release-candidate worktree:
 

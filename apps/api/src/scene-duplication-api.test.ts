@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { seedState, type Actor, type EngineEvent, type EngineState, type Encounter, type Item, type MapAsset, type Scene, type SceneCreationReceipt, type Token } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { FileStateStore, MemoryStateStore } from "./store.js";
 
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
@@ -70,7 +71,7 @@ describe("scene duplication API", () => {
     const app = await buildApp({ store });
     await app.ready();
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=usr_demo_gm", { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=usr_demo_gm", wsUpgradeContext(socket));
     const events: EngineEvent[] = [];
     ws.on("message", (raw: unknown) => events.push(JSON.parse(String(raw))));
     try {

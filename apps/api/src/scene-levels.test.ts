@@ -8,6 +8,7 @@ import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE } from "./archive-stream.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { prepareSceneDuplication } from "./scene-duplication.js";
 import { planLanding } from "./scene-level-landing.js";
 import { MemoryStateStore } from "./store.js";
@@ -182,7 +183,7 @@ describe("linked floors", () => {
     });
     expect((await activate(cellar)).statusCode).toBe(200);
     const socket = new Socket();
-    const watcher = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+    const watcher = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     watcher.on("message", (message: unknown) => {
       const event = JSON.parse(String(message));
@@ -462,10 +463,10 @@ describe("linked floors", () => {
   it("sends a refresh signal across seats without the names, IDs, private map or token positions", async () => {
     const socketA = new Socket();
     const socketB = new Socket();
-    const watcher = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + other, { socket: socketA });
+    const watcher = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + other, wsUpgradeContext(socketA));
     const events: string[] = [];
     watcher.on("message", (message: unknown) => events.push(String(message)));
-    const visitor = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket: socketB });
+    const visitor = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socketB));
     try {
       await connectFloors();
       expect((await post(ground, travel(), player)).statusCode).toBe(200);

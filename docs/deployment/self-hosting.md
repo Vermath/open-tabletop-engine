@@ -6,7 +6,7 @@ For drag-and-drop local hosting without Docker or cloud game hosting, see [Deskt
 
 ## Run a persistent local table
 
-With Node 24 and pnpm 10.28.0, open the repository root and run
+With Node.js 26.15.1 and pnpm 10.28.0, open the repository root and run
 
 ```sh
 pnpm install --frozen-lockfile

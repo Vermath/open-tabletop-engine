@@ -7,6 +7,7 @@ import {
 } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { archiveForExportScope, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication } from "./scene-duplication.js";
@@ -55,7 +56,7 @@ describe("private token faces", () => {
 
   it("sends only the current image to an owner, including ordinary movement, public previews, display and realtime", async () => {
     const socket = new Socket();
-    const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + player, { socket });
+    const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     connection.on("message", (message: unknown) => events.push(String(message)));
     try {

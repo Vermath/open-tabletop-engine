@@ -10,6 +10,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -58,7 +59,7 @@ async function table() {
   const app = await buildApp({ store });
   await app.ready();
   const client = new Socket();
-  const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + peer, { socket: client });
+  const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + peer, wsUpgradeContext(client));
   const events: EngineEvent<Item>[] = [];
   socket.on("message", (raw: unknown) => {
     const message = JSON.parse(String(raw));

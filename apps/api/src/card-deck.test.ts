@@ -10,6 +10,7 @@ import { buildApp } from "./app.js";
 import { cardFaces, restoreCardDeck, shuffleCards } from "./card-deck.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 
@@ -66,7 +67,7 @@ async function harness(store: StateStore = sandbox()) {
   };
   const listen = async (as: string) => {
     const client = new Socket();
-    const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + as, { socket: client });
+    const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + as, wsUpgradeContext(client));
     const events: EngineEvent[] = [];
     socket.on("message", (message: unknown) => {
       const event = JSON.parse(String(message)) as EngineEvent;

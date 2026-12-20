@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import { seedState, type Scene, type SceneAnnotation } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm", player = "usr_demo_player";
@@ -44,7 +45,7 @@ describe("editing a scene annotation group", () => {
     const { app, patch, current, url } = await fixture({ quantity: 100 });
     await app.ready();
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + gm, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + gm, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (raw: unknown) => { if (JSON.parse(String(raw)).type === "scene.updated") events.push(String(raw)); });
     try {
@@ -80,7 +81,7 @@ describe("editing a scene annotation group", () => {
     const { app, current, patch, url } = await fixture({ delegated: true });
     await app.ready();
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (raw: unknown) => { if (JSON.parse(String(raw)).type === "scene.updated") events.push(String(raw)); });
     try {

@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import { createTimestamped, type EngineEvent, type Item, type RollableTable } from "@open-tabletop/core";
 import { expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm", player = "usr_demo_player", peer = "usr_peer", witness = "usr_witness";
@@ -32,7 +33,7 @@ async function table() {
   await app.ready();
   const subscribe = async (userId: string) => {
     const client = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, { socket: client });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, wsUpgradeContext(client));
     const events: EngineEvent[] = [];
     ws.on("message", (raw: unknown) => events.push(JSON.parse(String(raw))));
     return {
