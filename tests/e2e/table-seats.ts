@@ -81,3 +81,25 @@ export function sceneTab(page: Page, sceneName: string) {
 export function expectEmberTable(page: Page) {
   return expectCurrentCampaign(page, "The Ember Vault");
 }
+
+/** Isolate new membership, character and token fixtures from other demo journeys. */
+export async function temporaryCampaign(page: Page, name: string, defaultSystemId: string) {
+  await prepareTableSeat(page, "gm");
+  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
+  const created = await page.request.post(tableApi + "/campaigns", {
+    headers: headers(), data: { name, defaultSystemId, starterContent: true },
+  });
+  await expect(created).toBeOK();
+  const { id } = await created.json() as { id: string };
+  const url = tableApi + "/campaigns/" + id;
+  return {
+    url,
+    live: "/#/c/" + id + "/live",
+    async remove() {
+      const current = await page.request.get(url);
+      await expect(current).toBeOK();
+      const { updatedAt } = await current.json();
+      await expect(await page.request.delete(url, { headers: headers(), params: { expectedUpdatedAt: updatedAt } })).toBeOK();
+    },
+  };
+}
