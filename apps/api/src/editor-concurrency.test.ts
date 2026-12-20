@@ -5,6 +5,40 @@ import { MemoryStateStore } from "./store.js";
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 
 describe("editor optimistic concurrency", () => {
+  it("returns the campaign revision for a handout after world creation and replays only the original receipt", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const currentRevision = () => store.state.campaigns.find(item => item.id === "camp_demo")!.updatedAt;
+      const before = currentRevision();
+      const create = () => app.inject({
+        method: "POST",
+        url: "/api/v1/campaigns/camp_demo/worlds",
+        headers: { ...gmHeaders, "idempotency-key": "atlas-create" },
+        payload: { name: "Gull Rock", expectedUpdatedAt: before }
+      });
+      const result = await create();
+      expect(result.statusCode).toBe(200);
+      const { campaignUpdatedAt, ...world } = result.json();
+      expect(campaignUpdatedAt).toBe(currentRevision());
+      expect(campaignUpdatedAt).not.toBe(before);
+      expect(store.state.worlds.find(item => item.id === world.id)).toEqual(world);
+      const share = (expectedUpdatedAt: string, key: string) => app.inject({
+        method: "POST",
+        url: "/api/v1/campaigns/camp_demo/handouts",
+        headers: { ...gmHeaders, "idempotency-key": key },
+        payload: { title: "The wreck", body: "Bring a lantern.", worldId: world.id, visibility: "public", expectedUpdatedAt }
+      });
+      expect((await share(before, "atlas-stale")).statusCode).toBe(409);
+      expect((await share(campaignUpdatedAt, "atlas-current")).statusCode).toBe(200);
+      expect(currentRevision()).not.toBe(campaignUpdatedAt);
+      expect((await create()).json()).toEqual(result.json());
+      expect(store.state.handouts.filter(item => item.worldId === world.id)).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects a stale journal save without overwriting the newer entry", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

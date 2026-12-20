@@ -45,7 +45,7 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
       after: world
     });
     if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return world;
+    return { ...world, campaignUpdatedAt: campaign?.updatedAt };
   });
 
   app.get<{ Params: { worldId: string } }>("/api/v1/worlds/:worldId", async (request, reply) => {

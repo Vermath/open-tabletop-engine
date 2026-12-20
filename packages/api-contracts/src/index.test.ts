@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { apiContractPolicy, dnd5eSrdRageActionRollIds, openApiSpec, routes } from "./index.js";
 
 describe("api contracts", () => {
+  it("includes an optional campaign revision only in the world creation receipt", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/worlds"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/WorldCreationReceipt" } } },
+    });
+    const { World, WorldWriteRequest, WorldCreationReceipt } = openApiSpec.components.schemas;
+    expect(WorldCreationReceipt.properties).toMatchObject({
+      ...World.properties,
+      campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true },
+    });
+    expect(WorldCreationReceipt.required).not.toContain("campaignUpdatedAt");
+    expect(World.properties).not.toHaveProperty("campaignUpdatedAt");
+    expect(WorldWriteRequest.properties).not.toHaveProperty("campaignUpdatedAt");
+  });
+
   it("publishes one campaign cursor for persisted and stable AI state while naming every transient exception", () => {
     expect(apiContractPolicy.realtime.authoritativeSequence).toContain("one monotonic per-campaign sequence");
     expect(apiContractPolicy.realtime.transientUnsequencedEventTypes).toEqual([

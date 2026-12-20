@@ -177,6 +177,7 @@ import type {
   Wall,
   DoorInteraction,
   World,
+  WorldCreationReceipt,
   WorldRecord,
   WorldRelation,
 } from "@open-tabletop/api-contracts";
@@ -184,6 +185,7 @@ import type {
 export { campaignArchiveStreamContentType };
 export type { SceneCreationReceipt };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
+export type { WorldCreationReceipt };
 export type { PageClipInput, PageClipResult };
 export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
@@ -6148,7 +6150,7 @@ export class OpenTabletopClient {
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
-  ): Promise<World> {
+  ): Promise<WorldCreationReceipt> {
     return this.post(routes.worlds(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });
