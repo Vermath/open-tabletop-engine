@@ -4,6 +4,7 @@ import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, F
 import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { ActorEditInput } from "./actor-edit-input.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
@@ -958,6 +959,7 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
   }
   const hp = props.actor.data.hp as { current?: number; max?: number } | undefined;
   const damageRequiresReview = props.actor.systemId === "dnd-5e-srd";
+  const editScope = JSON.stringify([props.campaignId, props.currentUserId, props.actor.id, props.canUpdateActor]);
   const typedDamageSectionId = `actor-typed-damage-${props.actor.id}`;
   const openReviewedDamage = () => {
     setDamageReviewOpen(true);
@@ -1271,7 +1273,7 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
           )}
           <div className="sheet-row">
             <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Heal to HP" : "Set HP"}</label>
-            <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            <ActorEditInput key={editScope} id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
           </div>
           {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage below.</p>}
           {!demoActor && props.xpProgress && (
@@ -1327,7 +1329,7 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
           )}
           <div className="sheet-row">
             <label htmlFor="actor-conditions-tab">Custom conditions</label>
-            <input id="actor-conditions-tab" aria-label="Actor sheet conditions" key={formatActorConditions(props.actor)} defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+            <ActorEditInput key={editScope} id="actor-conditions-tab" aria-label="Actor sheet conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
           </div>
             </div>
           </details>
@@ -1687,12 +1689,12 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
       )}
       <div className="sheet-row">
         <label htmlFor="actor-hp">{damageRequiresReview ? "Heal to HP" : "Current HP"}</label>
-        <input id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} key={`detail:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        <ActorEditInput key={editScope} id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
       </div>
       {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage in Stats.</p>}
       <div className="sheet-row">
         <label htmlFor="actor-conditions">Actor conditions</label>
-        <input id="actor-conditions" aria-label="Actor conditions" defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+        <ActorEditInput key={editScope} id="actor-conditions" aria-label="Actor conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
       </div>
       {resourceControls.map((resource) => (
         <div className="sheet-row" key={resource.key}>

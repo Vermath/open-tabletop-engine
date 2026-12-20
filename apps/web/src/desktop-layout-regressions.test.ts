@@ -25,6 +25,7 @@ const campaignSetupStepsSource = readFileSync(resolve(__dirname, "campaign-setup
 const movablePanelSource = readFileSync(resolve(__dirname, "movable-panel.ts"), "utf8").replace(/\r\n/g, "\n");
 const toolbarSource = sceneCanvasSource.slice(sceneCanvasSource.indexOf("function Toolbar("), sceneCanvasSource.indexOf("function TabButton("));
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actorEditInputSource = readFileSync(resolve(__dirname, "actor-edit-input.tsx"), "utf8");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const chatRailSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
 const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
@@ -515,10 +516,15 @@ describe("desktop layout regressions", () => {
     expect(importBody).toContain("finishWorkspaceBoundRequest(request);");
   });
 
-  it("keeps direct actor HP edits local until blur", () => {
-    expect(actorPanelSource).toContain('key={`sheet:${props.actor.id}:${hp?.current ?? 0}`}');
-    expect(actorPanelSource).toContain('key={`detail:${props.actor.id}:${hp?.current ?? 0}`}');
-    expect(countOccurrences(actorPanelSource, "defaultValue={hp?.current ?? 0}")).toBe(2);
+  it("keeps actor HP and condition edits local until blur, across server revisions", () => {
+    expect(actorPanelSource).toContain("JSON.stringify([props.campaignId, props.currentUserId, props.actor.id, props.canUpdateActor])");
+    for (const id of ["actor-hp", "actor-hp-tab", "actor-conditions", "actor-conditions-tab"]) {
+      expect(actorPanelSource).toContain(`<ActorEditInput key={editScope} id="${id}"`);
+    }
+    expect(countOccurrences(actorPanelSource, "value={hp?.current ?? 0}")).toBe(2);
+    expect(actorEditInputSource).toContain("value={draft ?? value}");
+    expect(actorEditInputSource).toContain("onChange={(event) => setDraft(event.currentTarget.value)}");
+    expect(actorEditInputSource).toContain("draft !== undefined && draft !== String(value)");
     expect(countOccurrences(actorPanelSource, "onBlur={(event) => commitHitPointInput(event.currentTarget)}")).toBe(2);
     expect(actorPanelSource).toContain("input.value = String(decision.value);");
     expect(actorPanelSource).not.toContain("onChange={(event) => props.updateActorHp(props.actor!, Number(event.target.value))}");
