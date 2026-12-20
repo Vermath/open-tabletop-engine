@@ -9,7 +9,8 @@ import {
   replaySources, replayTranscript, selectedHighlights, suggestedHighlights, type Replay, type ReplaySource,
 } from "./session-replay.js";
 import { replayDocument } from "./session-replay-download.js";
-import { initialReplayHistory, loadReplayHistory, withReplayHistory } from "./session-replay-history.js";
+import { createChatCorrections, invalidatesEarlierHistory, type ChatCorrection } from "./chat-corrections.js";
+import { correctReplayHistory, initialReplayHistory, loadReplayHistory, withReplayHistory, type ReplayHistory } from "./session-replay-history.js";
 import { ReplayTimeline } from "./session-replay-timeline.js";
 
 const campaignId = "camp";
@@ -194,6 +195,66 @@ describe("bounded source history", () => {
     snapshot.rolls = [roll];
     return snapshot;
   }
+
+  it("resets earlier pages for cascading or redacted removals but keeps unrelated history", () => {
+    expect(invalidatesEarlierHistory("scene.deleted", false)).toBe(true);
+    expect(invalidatesEarlierHistory("chat.message.deleted", true)).toBe(true);
+    expect(invalidatesEarlierHistory("chat.message.deleted", false)).toBe(false);
+    expect(invalidatesEarlierHistory("handout.updated", true)).toBe(false);
+  });
+
+  it("forwards corrections to active readers of this table only, without replaying them to the next reader", () => {
+    const table = createChatCorrections();
+    const notify = vi.fn();
+    const stop = table.subscribe(notify);
+    const edit: ChatCorrection = { kind: "message", message, edit: true };
+    const deletion: ChatCorrection = { kind: "delete", id: message.id };
+    createChatCorrections().publish(edit);
+    table.publish({ kind: "message", message });
+    table.publish({ kind: "roll", roll });
+    expect(notify).not.toHaveBeenCalled();
+    table.publish(edit);
+    table.publish(deletion);
+    table.invalidate();
+    table.publish({ kind: "roll", roll: { ...roll, heroicInspiration: {
+      kind: "reroll", actorId: "hero", originalRollId: "prior", selectedTermIndex: 0,
+      selectedResultIndex: 0, originalResult: 3, replacementResult: 20,
+    } } });
+    expect(notify.mock.calls).toEqual([[edit], [deletion], [{ kind: "invalidate" }], [{ kind: "invalidate" }]]);
+    stop();
+    table.publish(edit);
+    const next = vi.fn();
+    table.subscribe(next);
+    expect(notify).toHaveBeenCalledTimes(4);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("honors moderation on earlier messages and ignores missing, repeated and superseded edits", () => {
+    const snapshot = bounded();
+    const old = { ...message, id: "old" };
+    const history = { ...initialReplayHistory(snapshot), chat: { records: [old], more: true, cursor: "next" } };
+    const edit: ChatCorrection = { kind: "message", edit: true, message: { ...old, updatedAt: finish, moderationStatus: "follow_up" } };
+    const updated = correctReplayHistory(history, edit);
+    expect(updated.chat).toEqual({ ...history.chat, records: [edit.message] });
+    expect(history.chat.records).toEqual([old]);
+    expect(correctReplayHistory(updated, edit)).toBe(updated);
+    expect(correctReplayHistory(updated, { ...edit, message: old })).toBe(updated);
+    expect(correctReplayHistory(updated, { ...edit, message })).toBe(updated);
+    const sources = (pages: ReplayHistory) => replaySources(withReplayHistory(snapshot, pages), sessionScope(snapshot), "public");
+    expect(sources(history)).toHaveLength(2);
+    expect(sources(updated)).toHaveLength(1);
+  });
+
+  it("removes the linked roll from earlier sources even if the deleted message is on another page", () => {
+    const chat = { records: [{ ...message, rollId: roll.id }], more: true, cursor: "chat-page" };
+    const rolls = { records: [roll], more: false };
+    const removed = correctReplayHistory({ chat, rolls }, { kind: "delete", id: message.id });
+    expect(removed.chat.records).toEqual([]);
+    expect(removed.rolls.records).toEqual([]);
+    const unlinked = correctReplayHistory({ chat, rolls }, { kind: "delete", id: "unloaded", rollId: roll.id });
+    expect(unlinked.chat.records).toEqual(chat.records);
+    expect(unlinked.rolls.records).toEqual([]);
+  });
 
   it("requires a public link for a roll while chat is partial, then follows campaign-scoped cursors without duplicates", async () => {
     const snapshot = bounded();

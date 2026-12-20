@@ -280,7 +280,7 @@ test.describe("short phone viewport", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-    await expect(currentCampaign).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     const campaignName = `Phone switch ${randomUUID().slice(0, 8)}`;
     const headers = { "x-user-id": "usr_demo_gm" };
     const create = await page.request.post(`${apiBaseUrl}/api/v1/campaigns`, {
@@ -292,8 +292,7 @@ test.describe("short phone viewport", () => {
 
     try {
       await page.reload();
-      await expect(currentCampaign).toBeVisible();
-      await expect(currentCampaign).toHaveText("The Ember Vault");
+      await expectEmberTable(page);
       const switcher = page.locator("details.campaign-switcher");
       const summary = switcher.locator(":scope > summary");
       await expect(summary).toBeInViewport();

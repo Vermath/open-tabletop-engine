@@ -3518,6 +3518,44 @@ export async function verifyDiceRoll(campaignId: string, rollId: string): Promis
   return apiGet<DiceRollVerification>(`/api/v1/campaigns/${campaignId}/rolls/${rollId}/verify`);
 }
 
+export function createEmptySnapshot(): Snapshot {
+  return {
+    campaigns: [],
+    organizations: [],
+    organizationMembers: [],
+    organizationInvites: [],
+    members: [],
+    presences: [],
+    eventSequence: 0,
+    realtimeRecovery: "refetch_snapshot_on_gap",
+    scenes: [],
+    worldRecords: [],
+    worldRelations: [],
+    fogPresets: [],
+    assets: [],
+    tokens: [],
+    actors: [],
+    calculationOverrides: [],
+    items: [],
+    journals: [],
+    chat: [],
+    rolls: [],
+    diceMacros: [],
+    audioTracks: [],
+    encounters: [],
+    combats: [],
+    combatAudit: [],
+    proposals: [],
+    contentImports: [],
+    memory: [],
+    aiThreads: [],
+    aiToolCalls: [],
+    plugins: [],
+    systems: [],
+    characterTemplates: []
+  };
+}
+
 export async function loadSnapshot(campaignId?: string, sceneId?: string): Promise<Snapshot> {
   const snapshotHeaders = await sessionHeaders();
   const snapshotSessionEpoch = getSessionTransportEpoch();
@@ -3539,42 +3577,14 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   if (!selectedCampaignId) {
     if (getSessionTransportEpoch() === snapshotSessionEpoch) reconcileOfflineSheet(session.user.id, campaigns);
     return {
+      ...createEmptySnapshot(),
       session,
       workspaceDefaults,
       organizations: session.organizations ?? [],
       organizationMembers,
       organizationInvites,
       campaigns,
-      members: [],
-      presences: [],
-      eventSequence: 0,
-      realtimeRecovery: "refetch_snapshot_on_gap",
-      scenes: [],
-      worldRecords: [],
-      worldRelations: [],
-      fogPresets: [],
-      assets: [],
-      assetStorage: undefined,
-      tokens: [],
-      actors: [],
-      calculationOverrides: [],
-      items: [],
-      journals: [],
-      chat: [],
-      rolls: [],
-      diceMacros: [],
-      audioTracks: [],
-      encounters: [],
-      combats: [],
-      combatAudit: [],
-      proposals: [],
-      contentImports: [],
-      memory: [],
-      aiThreads: [],
-      aiToolCalls: [],
-      plugins: [],
-      systems: [],
-      characterTemplates: []
+      assetStorage: undefined
     };
   }
   const snapshotQuery = new URLSearchParams();

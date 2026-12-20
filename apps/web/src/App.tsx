@@ -40,7 +40,7 @@ import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent }
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
 import { assetThumbnailUrl } from "./api.js";
@@ -67,6 +67,8 @@ import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type Rea
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { applyHistoryChange, historyChange } from "./realtime-history.js";
+import { activeTableSeat } from "./table-seat.js";
+import { ChatCorrections, createChatCorrections, invalidatesEarlierHistory } from "./chat-corrections.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
@@ -268,41 +270,7 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
 export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLaunch }) {
   boardRenderCounts.app += 1;
   const sceneMapPreparation = useSceneMapPreparation();
-  const [snapshot, setSnapshot] = useState<Snapshot>({
-    campaigns: [],
-    organizations: [],
-    organizationMembers: [],
-    organizationInvites: [],
-    members: [],
-    presences: [],
-    eventSequence: 0,
-    realtimeRecovery: "refetch_snapshot_on_gap",
-    scenes: [],
-    worldRecords: [],
-    worldRelations: [],
-    fogPresets: [],
-    assets: [],
-    tokens: [],
-    actors: [],
-    calculationOverrides: [],
-    items: [],
-    journals: [],
-    chat: [],
-    rolls: [],
-    diceMacros: [],
-    audioTracks: [],
-    encounters: [],
-    combats: [],
-    combatAudit: [],
-    proposals: [],
-    contentImports: [],
-    memory: [],
-    aiThreads: [],
-    aiToolCalls: [],
-    plugins: [],
-    systems: [],
-    characterTemplates: []
-  });
+  const [snapshot, setSnapshot] = useState(createEmptySnapshot);
   const [currentUserId, setCurrentUserId] = useState(getSessionUserId());
   const { credentials, status, setStatus } = entry;
   const {
@@ -479,6 +447,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
+  const deviceSeat = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open
+    ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const chatCorrections = useMemo(createChatCorrections, [
+    campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.createdAt,
+    deviceSeat?.role, deviceSeat?.updatedAt, deviceSeat?.permissions.join(","),
+  ]);
   const canonicalPrepSceneId = workspaceMode === "prep"
     ? canonicalSceneIdForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : sceneId;
@@ -776,6 +750,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;
     visionRequestRef.current += 1;
+    // A bounded read can skip corrections to older records before the socket delivers them.
+    if (next.eventSequence > realtimeSequenceRef.current) chatCorrections.invalidate();
     realtimeSequenceRef.current = next.eventSequence;
     snapshotRef.current = next;
     setSnapshot(next);
@@ -948,6 +924,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!event || typeof event.type !== "string" || event.campaignId !== campaignId) return "ignored";
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
+    if (invalidatesEarlierHistory(event.type, payload?.refreshRequired === true)) chatCorrections.invalidate();
     if (payload?.refreshRequired === true) {
       invalidateInFlightRefreshes();
       if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true;
@@ -1002,6 +979,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     const change = historyChange(event, campaignId);
     if (change) {
+      chatCorrections.publish(change);
       setSnapshot(current => applyHistoryChange(current, change));
       // Linked deletes can revoke private roll access. Heroic Inspiration
       // also revises a previous roll that is absent from the event.
@@ -1218,7 +1196,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
     connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
     selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
-    setSnapshot, setStatus, refresh: refreshLiveTable, reconcile: reconcileLiveTable,
+    setSnapshot, setStatus, reconcile: reconcileLiveTable,
+    refresh: () => {
+      chatCorrections.invalidate();
+      return refreshLiveTable();
+    },
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
   });
   const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
@@ -3908,7 +3890,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   );
 
   return (
-    <>
+    <ChatCorrections.Provider value={chatCorrections.subscribe}>
     {reviewDialog}
     {sceneMapPreparation.dialog}
     {playerPresentation.dialog}
@@ -4741,7 +4723,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <ToastStack key={`${campaignId}:${currentUserId}`} toasts={toasts} onDismiss={dismissToast} />
     </main>
     {realtimeUiState === "syncing" && <RealtimeSyncGuard />}
-    </>
+    </ChatCorrections.Provider>
   );
 }
 
