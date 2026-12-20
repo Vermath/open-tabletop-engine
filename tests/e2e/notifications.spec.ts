@@ -66,8 +66,9 @@ test("an informative toast sits clear of the map dock", async ({ page }) => {
 });
 
 async function denyDeletion(page: Page, token: Locator, message: string) {
-  await token.click({ force: true }); // A token whose turn it is pulses and never reports as still.
-  await expect(token).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+  const tokenId = await token.getAttribute("data-token-id");
+  expect(tokenId).toBeTruthy();
 
   // Keep this page-scoped route until teardown. Removing it as the toast appears
   // can interrupt media requests in the board's recovery snapshot.
@@ -75,7 +76,15 @@ async function denyDeletion(page: Page, token: Locator, message: string) {
     if (route.request().method() !== "DELETE") return route.continue();
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ statusCode: 503, error: "Service Unavailable", message }) });
   });
-  await page.keyboard.press("Delete");
+  await token.click({ force: true }); // A token whose turn it is pulses and never reports as still.
+  await expect(token).toHaveAttribute("aria-pressed", "true");
+
+  // The optimistic deletion can precede the response. Check the rejection before the warning.
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.request().method() === "DELETE" && new URL(res.url()).pathname === `/api/v1/tokens/${tokenId}`),
+    page.keyboard.press("Delete")
+  ]);
+  expect(response.status()).toBe(503);
   await expect(page.locator(".toast.toast-error").filter({ hasText: message })).toBeVisible();
 }
 
