@@ -12,6 +12,8 @@ Use **Live Table → Table tools → Rest** for D&D 5.5e SRD characters. A GM de
 
 A safety pause blocks new rest commands apart from cancellation. If a sheet or its owner's seat changes, leave that character out or select its current version again without optional spending. To collect fresh choices, cancel and invite again. A change during review requires cancelling the review. **Refresh rest** retrieves the current state. If a request loses its reply, **Retry same request** repeats the same operation with its original key.
 
+The host uses each class's current level for supported recharges, including on imported sheets. For example, a short rest restores Monk Focus and Action Surge, but only one use of Second Wind. It restores Bardic Inspiration starting at Bard level 5. Check the proposed changes before completing the rest.
+
 ## What is saved
 
 Before the first invitation or review, the GM's selection stays on this device for the current account, campaign and seat. It contains the rest length, character IDs and revisions. **Discard selection** clears it. Unsent personal Hit Die picks last only in the open editor.

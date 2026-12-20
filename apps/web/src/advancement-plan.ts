@@ -1,3 +1,4 @@
+import { dnd5eFightingStyles, dnd5eFightingStyleChoices } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import {
   progressionBoost, progressionResourceMaximum, unmetClassRequirements,
@@ -12,6 +13,7 @@ export interface PlannedStep {
   classId: string;
   subclassId?: string;
   featId?: string;
+  fightingStyle?: string;
   abilityChoices?: Record<string, number>;
 }
 
@@ -28,9 +30,10 @@ function id(value: unknown) {
 }
 function validChoice(value: unknown): value is PlannedStep {
   if (!record(value) || !id(value.classId) || (value.subclassId !== undefined && !id(value.subclassId)) ||
+      (value.fightingStyle !== undefined && !dnd5eFightingStyles.some(({ id }) => id === value.fightingStyle)) ||
       (value.featId !== undefined && !id(value.featId))) return false;
   const points = value.abilityChoices;
-  return Object.keys(value).every((key) => ["classId", "subclassId", "featId", "abilityChoices"].includes(key)) &&
+  return Object.keys(value).every((key) => ["classId", "subclassId", "featId", "fightingStyle", "abilityChoices"].includes(key)) &&
     (points === undefined || (record(points) && Object.entries(points)
       .every(([ability, amount]) => dnd5eAbilities.some((name) => name === ability) && (amount === 1 || amount === 2))));
 }
@@ -148,6 +151,7 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
   let scores = model.attributes;
   let hp = model.hitPointMaximum;
   const features = new Set([...model.prerequisitesMet, ...path.flatMap(learnedFeatures)]);
+  const learnedStyles = [...(model.learnedFightingStyles ?? [])];
   const taken = new Set(model.feats.filter((feat) => feat.alreadySelected).map((feat) => feat.id));
   let firstIncomplete: number | undefined;
   return Array.from({ length: 20 - start }, (_, index) => {
@@ -168,6 +172,13 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
     if (entry) Object.assign(entry, next);
     else path.push(next);
     const gained = learnedFeatures(next).filter((feature) => !features.has(feature));
+    const styleChoices = dnd5eFightingStyleChoices(profile.name, classLevel, subclass?.id, learnedStyles);
+    const style = styleChoices?.find(({ id }) => id === choice?.fightingStyle);
+    if (choice?.fightingStyle && !style) problems.push("This Fighting Style is already learned or unavailable. Choose another or clear this level.");
+    if (style) {
+      learnedStyles.push(style.id);
+      gained.push("Fighting Style: " + style.name);
+    }
     gained.forEach((feature) => features.add(feature));
     const before = scores;
     scores = { ...scores };
@@ -195,7 +206,7 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
     previous = profile;
     if (problems.length) firstIncomplete ??= level;
     return {
-      level, classLevel, profile, milestone, needsSubclass, subclasses, subclass, feats, feat, allocation, scores,
+      level, classLevel, profile, milestone, needsSubclass, subclasses, subclass, styleChoices, feats, feat, allocation, scores,
       before, gained, hp, hpGain, problems, firstIncomplete, entryTraining: entry ? undefined : profile.training,
       classes: path.map((held) => ({ name: held.profile.name, level: held.level, hitDie: held.profile.hitDie })),
       ...summarize(model, path, level, scores, features),

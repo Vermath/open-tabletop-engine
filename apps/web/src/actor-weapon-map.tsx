@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import {
-  describeWeaponPath, weaponCover, weaponDistance, weaponRanges,
+  describeWeaponPath, monsterAttackRanges, weaponCover, weaponDistance, weaponRanges,
   type Actor, type Item, type Scene, type Token,
 } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
+import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { rulesReviewSeat } from "./rules-review-seat.js";
 
 interface Attack {
@@ -16,6 +17,7 @@ interface Attack {
   tokens: Token[];
   items: Item[];
   rollId?: string;
+  quickRoll?: ActorSheetQuickRoll;
   scope: string;
   turn?: string;
 }
@@ -28,14 +30,14 @@ interface Choice {
   ruling?: { revision: string; value: DndWeaponTargetingInput["ruling"] };
 }
 
-export function weaponPathOptions({ seat, actor, target, scene, selected, rollId, items, tokens, scope, turn }: Attack) {
+export function weaponPathOptions({ seat, actor, target, scene, selected, rollId, quickRoll, items, tokens, scope, turn }: Attack) {
   if (!rulesReviewSeat(seat) || !scene || scene.gridType === "gridless" ||
       actor?.systemId !== "dnd-5e-srd" || target?.systemId !== actor.systemId || actor.id === target.id ||
       seat.campaignId !== actor.campaignId || seat.campaignId !== target.campaignId || seat.campaignId !== scene.campaignId ||
       (seat.role === "player" && actor.ownerUserId !== seat.userId)) return;
   const weapon = items.find(row => row.actorId === actor.id && rollId === "item-" + row.id + "-attack");
-  if (!weapon) return;
-  const ranges = weaponRanges(weapon);
+  const monster = quickRoll && quickRoll.id === rollId && quickRoll.metadata?.attackType === "monster";
+  const ranges = weapon ? weaponRanges(weapon) : monster ? monsterAttackRanges(quickRoll.metadata?.range) : [];
   if (!ranges.length) return;
   const pieces = (id: string) => tokens.filter(token => token.sceneId === scene.id && token.actorId === id && token.layer !== "map");
   const attackers = pieces(actor.id), targets = pieces(target.id);
@@ -46,7 +48,7 @@ export function weaponPathOptions({ seat, actor, target, scene, selected, rollId
   return {
     scene, attackers, targets, ranges, manager: seat.role !== "player",
     initial: { scope: key, from: from?.id, to: to?.id, mode: ranges[0]!.mode },
-    revision: [actor.updatedAt, target.updatedAt, weapon.updatedAt, turn],
+    revision: [actor.updatedAt, target.updatedAt, weapon?.updatedAt, turn],
   };
 }
 
@@ -103,7 +105,9 @@ export function weaponPath(
     {ranges.length > 1 && <label className="actor-target-field">
       <span>Weapon attack type</span>
       <select value={range.mode} onChange={event => select({ ...active, mode: ranges.find(r => r.mode === event.target.value)?.mode, ruling: undefined })}>
-        {ranges.map(row => <option key={row.mode} value={row.mode}>{row.mode === "melee" ? "Melee" : "Thrown"}</option>)}
+        {ranges.map(row => <option key={row.mode} value={row.mode}>
+          {row.mode === "melee" ? "Melee" : row.mode === "ranged" ? "Ranged" : "Thrown"}
+        </option>)}
       </select>
     </label>}
     <small className="actor-effect-mode">{describeWeaponPath(range, weaponDistance(scene, source, target), weaponCover(scene, source, target))}</small>

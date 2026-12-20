@@ -131,11 +131,13 @@ test("a player upcasts from the action sheet, can cancel without spending, then 
     await expect(cost).toHaveValue("1");
     await cost.selectOption("2");
     await expect(preview(page)).toContainText("Level 2 Spell Slot 1");
+    await expect(preview(page)).toContainText("spends the listed resources without changing HP");
     await expect(preview(page)).toContainText("+2d4");
     await cost.scrollIntoViewIfNeeded();
     await photo(page, info, "upcast");
     await confirm(page).click();
     await expect(review(page)).toContainText("Level 2 Spell Slot");
+    await expect(review(page)).toContainText("spends the listed resources without changing HP");
     await expect(review(page)).toContainText("+2d4");
     await expect(review(page).getByRole("heading", { level: 2 })).toBeFocused();
     await photo(page, info, "upcast-review");
@@ -212,6 +214,7 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await expect(confirm(page)).toBeDisabled();
     await input.fill("3");
     await expect(preview(page)).toContainText("Lay On Hands 3");
+    await expect(preview(page)).toContainText("Apply to target is off");
     await page.setViewportSize({ width: 390, height: 740 });
     await input.scrollIntoViewIfNeeded();
     await expect(input).toBeInViewport();
@@ -219,6 +222,8 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await photo(page, info, "healing-points-phone");
     await confirm(page).click();
     await expect(review(page)).toContainText("Spend 3");
+    await expect(review(page).locator("#consequence-review-summary")).toContainText(`Spend 3 (${points - 3} left)`);
+    await expect(review(page)).toContainText("spends the listed resources without changing HP");
     await expect(review(page).getByRole("status")).toContainText("Nothing has been committed yet.");
     await expect(page.locator(".toast").filter({ hasText: "final exact-action review" })).toHaveCount(0);
     await expect(review(page).getByRole("button", { name: "Commit exact action" })).toBeInViewport();

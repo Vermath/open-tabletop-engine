@@ -260,6 +260,41 @@ describe("ActorPanel campaign-scale actor placement", () => {
     expect(html).not.toMatch(/Actor at a glance|Actor sheet views|Actor details|Raw actor data|Character sheet status|unknown secret|Retry sheet/);
   });
 
+  it("guides active participants from an empty inspector without sending a plan or creating on mount", () => {
+    const start = vi.fn();
+    const player = { id: "seat", userId: "user-1", user: { id: "user-1" }, campaignId: "campaign-1",
+      active: true, role: "player", permissions: ["campaign.read", "actor.read", "actor.updateOwned"],
+    } as NonNullable<ComponentProps<typeof ActorPanel>["deviceSeat"]>;
+    const render = (seat: typeof player) => renderToStaticMarkup(<ActorPanel {...props()} actors={[]} actor={undefined}
+      deviceSeat={seat} onPlanCharacter={start} onCreateCharacter={start} />);
+    expect(render(player)).toContain("Open character planner");
+    expect(render(player)).not.toContain("Create a character");
+    expect(render({ ...player, role: "gm", permissions: ["actor.create"] })).toContain("Create a character");
+    for (const seat of [{ ...player, active: false }, { ...player, userId: "other" }, { ...player, campaignId: "other" },
+      { ...player, permissions: [] }]) {
+      expect(render(seat)).toContain("No actor selected.");
+    }
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("offers the player's own readable characters from a private profile, leaving the current selection intact", () => {
+    const player = { id: "seat", userId: "user-1", user: { id: "user-1" }, campaignId: "campaign-1",
+      active: true, role: "player", permissions: ["actor.read", "actor.updateOwned"],
+    } as NonNullable<ComponentProps<typeof ActorPanel>["deviceSeat"]>;
+    const own = { ...actors[1]!, ownerUserId: "user-1" };
+    const select = vi.fn();
+    const html = renderToStaticMarkup(<ActorPanel {...props()} sheetAccess="private" deviceSeat={player} canCreateToken={false}
+      onPlanCharacter={vi.fn()} onShowCharacter={select} actors={[
+        actors[0]!, own, { ...actors[3]!, ownerUserId: "user-1" },
+        { ...own, campaignId: "other", name: "Unrelated" }, { ...own, redacted: true, name: "Hidden" } as Actor
+      ]} />);
+    expect(html).toContain("Private character sheet");
+    expect(html).toContain("Open Sentinel 02");
+    expect(html).toContain("Sentinel 04");
+    expect(html).not.toMatch(/Hidden|Unrelated|Open character planner|Actor at a glance/);
+    expect(select).not.toHaveBeenCalled();
+  });
+
   it("keeps a matching actor and token linked in the actor header", () => {
     const actor = actors[0]!;
     const token = tokenFixture({ actorId: actor.id, name: "Sentinel on the board" });

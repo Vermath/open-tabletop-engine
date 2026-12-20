@@ -70,7 +70,14 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     await command(player, "font size");
     await player.getByRole("combobox", { name: "Text size", exact: true }).selectOption("largest");
     await player.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: "Close", exact: true }).click();
-    await command(player, "Plan a character");
+    const entry = (page: Page) => page.getByRole("region", { name: "Character options" });
+    await expect(button(entry(gm), "Create a character")).toBeVisible();
+    await button(player, "Sheet · full screen").click();
+    const start = button(entry(player), "Open character planner");
+    await expect(start).toBeInViewport();
+    await expect(button(entry(player), "Create a character")).toHaveCount(0);
+    await capture(player, info, "phone-start");
+    await start.press("Enter");
     const panel = playerEditor(player);
     await panel.getByRole("radio", { name: /^Wizard/ }).click();
     await button(panel, "Quick build").click();
@@ -81,8 +88,19 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     await expect(panel).toContainText("Draft saved in this browser");
     await fits(panel);
     await capture(player, info, "phone-ready");
+    // The player opens a public actor identity, not the GM's private sheet.
+    // Include it in the incoming snapshot before following its link.
+    const keeper = await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+      headers: { "idempotency-key": randomUUID() },
+      data: { templateId: "fighter", name: "Gate keeper", ownerUserId: "usr_demo_gm" }
+    });
+    await expect(keeper).toBeOK();
+    const keeperId = (await keeper.json()).actor.id;
     await player.reload();
     await expectCurrentCampaign(player, table);
+    await open(player, campaign.live + "/actor/" + keeperId, table);
+    await expect(player.locator(".actor-identity h2")).toHaveText("Gate keeper");
+    await expect(player.locator('[aria-label="Private character sheet"]')).toBeVisible();
     await command(player, "Plan a character");
     await button(player, "Resume saved draft").click();
     await expect(title(panel)).toHaveValue(name);
@@ -133,6 +151,25 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
       const current = await player.request.get(campaign.url + "/snapshot");
       return (await current.json()).actors.find((row: { id: string }) => row.id === actor.id)?.ownerUserId;
     }).toBe("usr_demo_player");
+
+    const own = button(entry(player), "Open " + actor.name);
+    await expect(player.locator('[aria-label="Private character sheet"]')).toBeVisible();
+    await expect(own).toBeVisible({ timeout: 15_000 });
+    await own.scrollIntoViewIfNeeded();
+    await capture(player, info, "phone-return");
+    // The clickable area includes both 1px borders. Measure the contents separately.
+    const layout = await own.evaluate((button) => ({
+      targetHeight: button.getBoundingClientRect().height,
+      overflowX: button.scrollWidth - button.clientWidth,
+      overflowY: button.scrollHeight - button.clientHeight
+    }));
+    expect(layout.targetHeight).toBeGreaterThanOrEqual(44);
+    expect(layout).toMatchObject({ overflowX: 0, overflowY: 0 });
+    await own.press("Enter");
+    await expect(player.locator("#inspector-tab-actors")).toBeFocused();
+    await expect(player.locator(".actor-identity h2")).toHaveText(actor.name);
+    await expect(player.getByRole("region", { name: "Actor at a glance" })).toBeVisible();
+    await expect(entry(player)).toHaveCount(0);
   } finally {
     await player.close();
     await campaign.remove();

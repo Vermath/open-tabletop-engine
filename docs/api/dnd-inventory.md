@@ -17,7 +17,17 @@ Carrying capacity uses Strength, size, supported traits such as Powerful Build a
 
 **Equipped** and **Attune** are separate. Use **Attune** or **Unattune** after the required short rest. The host checks remaining slots, known prerequisites and repeated copies of the same catalog entry. Unknown prerequisites and exceptions require a GM ruling. Breaking a cursed bond requires an explicit documented ruling. The GM handles other ways a bond can end, including losing a prerequisite or spending too long away from an item.
 
-Consumable actions spend a dose when resources are enabled. Supported activations with a fixed charge cost spend that cost. The preview shows the resource change before commitment. **Spend one**, **Add one**, **Restore 1** and the quantity field record manual use, replenishment or corrections. They do not roll an effect or deduct money. Use the purchase controls for a paid restock. Check the item's recovery schedule before restoring charges.
+Supported activations with a fixed charge cost spend that cost. The preview shows the resource change before commitment. **Spend one**, **Add one**, **Restore 1** and the quantity field record manual use, replenishment or corrections. They do not roll an effect or deduct money. Use the purchase controls for a paid restock. Check the item's recovery schedule before restoring charges.
+
+## Drink or give a potion
+
+Unpack the potion and find it in **Loadout**. **Drink now** spends one dose and applies the effect to your character. In combat it also uses the listed action on your turn. The host checks the sheet, stack and turn together. Routine drinks take one click. An extra cost or warning opens a review first.
+
+- Healing potions show the dice and stop at maximum HP. The result shows the HP change and doses left. **Undo** restores the whole change if records still match and you have permission. Reversing a combat change requires combat management.
+- For resistance, select the damage type agreed with the GM. For invisibility, the host adds the condition. The GM handles token visibility separately. Track the listed durations and any early ending conditions at the table.
+- To help someone else, choose **Administer to another → Recipient → Review dose**. Confirm they are willing or unconscious and within 5 feet. The host does not check consent or distance. In combat, a player can request help for an ally whose sheet they cannot edit. The GM must confirm before the dose or turn resource is spent. A character at 0 HP needs someone else to administer it.
+
+For a roll without applying an effect or using a dose, use **Actions** with resource spending and target changes off. In combat, the action can still count against the turn limit. Applying a consumable healing or potion effect requires spending the dose. Supplying a dose does not grant access to the recipient's private sheet.
 
 ## Shots and recovery
 

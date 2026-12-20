@@ -9,6 +9,7 @@ import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open
 import { DeferredPanel, LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { gearDrop, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
 import { GearControls, GearSummary } from "./dnd-gear-controls.js";
+import { ConsumableControls, type DoseControls } from "./consumable-controls.js";
 import { DndSpellPreparationPanel, type SpellPreparationOptions } from "./dnd-spell-preparation-panel.js";
 
 import { loadoutFilters, type ActorLoadoutFilter } from "./actor-sheet-preferences.js";
@@ -30,6 +31,7 @@ export interface ActorLoadoutPanelProps {
   actors: Actor[];
   items: Item[];
   commerce?: { combat?: Combat; canManageCampaign: boolean; canManageCombat: boolean };
+  consumables?: DoseControls;
   requestedItemId?: string;
   search: string;
   filter: ActorLoadoutFilter;
@@ -93,6 +95,7 @@ function LoadoutItems({
   actors,
   items: sheetItems,
   commerce,
+  consumables,
   gear,
   requestedItemId,
   search,
@@ -120,7 +123,14 @@ function LoadoutItems({
   const activeActorIdRef = useRef(actor.id);
   const requestedItemFocusRef = useRef("");
   const assignItemRef = useRef<HTMLSelectElement | null>(null);
-  const mutationPending = operation?.kind === "pending" || Boolean(gear?.busy);
+  const [usingDose, setUsingDose] = useState(false);
+  const mutationPending = usingDose || operation?.kind === "pending" || Boolean(gear?.busy);
+  const doseControls = consumables && { ...consumables, use: async (...args: Parameters<DoseControls["use"]>) => {
+    if (mutationPending) return;
+    setUsingDose(true);
+    try { await consumables.use(...args); }
+    finally { setUsingDose(false); }
+  } };
   const allowLoose = canUpdateActor && (!commerce || canManageActorRules);
 
   useEffect(() => {
@@ -527,6 +537,10 @@ function LoadoutItems({
                   </label>
                 )}
               </div>
+              {gear && physicalItem && doseControls && data.consumable === true && <ConsumableControls
+                key={item.updatedAt} actor={actor} item={item} combat={commerce?.combat} controls={doseControls}
+                disabled={!canUpdateActor || mutationPending || actor.updatedAt !== sheetActor.updatedAt}
+                active={!requiresAttunement || (isAttuned && !inactive)} />}
               {gear && physicalItem && <GearControls
                 item={item} layout={layout} gear={gear} disabled={!canUpdateActor || mutationPending}
                 attuned={isAttuned} canSpend={!requiresAttunement || (isAttuned && !inactive)} recipients={recipients}

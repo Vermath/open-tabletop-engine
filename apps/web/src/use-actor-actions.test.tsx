@@ -44,7 +44,7 @@ function concentrationFixture() {
   return { ...context, reason, ally, preview, revisions };
 }
 
-function actionFixture() {
+function actionFixture(canManageCombat = true) {
   vi.stubGlobal("window", { crypto: globalThis.crypto });
   const snapshot = createBlankCanvasDemoSnapshot(timestamp);
   const { campaignId, id: sceneId } = snapshot.scenes[0]!;
@@ -71,7 +71,7 @@ function actionFixture() {
   function Probe() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
     actions = useActorActions({
-      campaignId, currentUserId: "gm", selectedActor: actor, diceVisibility: "public", snapshotRef,
+      canManageCombat, campaignId, currentUserId: "gm", selectedActor: actor, diceVisibility: "public", snapshotRef,
       setSnapshot: (update) => {
         snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
       },
@@ -173,6 +173,59 @@ describe("actor decisions", () => {
     expect(post.mock.calls[1]?.[2]?.signal).toBe(post.mock.calls[0]?.[2]?.signal);
     expect(snapshotRef.current.actors).toEqual([updated]);
     expect(notifications.reportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { active: false, manager: false, offerUndo: true },
+    { active: true, manager: true, offerUndo: true },
+    { active: true, manager: false, offerUndo: false },
+  ])("updates the stack and HP with the confirmed one-dose result, combat $active, manager $manager", async ({ active, manager, offerUndo }) => {
+    const { actions, actor, review, notifications, snapshotRef } = actionFixture(manager);
+    const item = {
+      id: "dose", actorId: actor.id, name: "Remedy", type: "item", campaignId: actor.campaignId, systemId: actor.systemId,
+      data: { quantity: 2 }, createdAt: timestamp, updatedAt: timestamp,
+    };
+    snapshotRef.current.items = [item];
+    const combatUpdatedAt = active ? timestamp : undefined;
+    const input = {
+      consumeResources: true, applyEffect: true, oneStep: true, targetActorId: actor.id,
+      consumable: {
+        actorId: actor.id, actorUpdatedAt: timestamp, targetActorId: actor.id, itemId: item.id, itemUpdatedAt: timestamp,
+        combatUpdatedAt, kind: "bonusAction" as const, quantity: 2, formula: "2d4+2", effect: "healing" as const,
+      },
+    };
+    const next = "2026-07-17T12:00:01.000Z";
+    const resolution = {
+      action: { label: "Remedy", kind: "bonusAction" },
+      resourceConsumption: [{ key: item.id, type: "itemQuantity", label: item.name, amount: 1, remaining: 1 }],
+      effects: [{ targetActorId: actor.id, targetActorName: actor.name, type: "healing", pool: "hp", before: 2, after: 9 }],
+      itemUpdates: [{ ...item, updatedAt: next, data: { quantity: 1 } }],
+    };
+    const revisions = { itemUpdatedAt: { dose: timestamp }, actorUpdatedAt: { hero: timestamp }, combatUpdatedAt };
+    const preview = {
+      preparation: { ...prepared.preparation, sourceActorId: actor.id, revisions }, resolution,
+      rolls: [{ formula: "2d4+2", total: 7 }],
+    };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValueOnce(preview).mockResolvedValueOnce({
+      actor: { ...actor, updatedAt: next, data: { hp: { current: 9 } } }, resolution,
+      undo: { ...undo, expectedCombatUpdatedAt: active ? next : undefined },
+    });
+    await actions.commitActorAction("item-dose-healing", input);
+    expect(review).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("consumable");
+    expect(post.mock.calls[1]?.[1]).toEqual({ preparedPreviewKey: "server-ticket", expectedUpdatedAt: timestamp });
+    expect(snapshotRef.current.items).toEqual(resolution.itemUpdates);
+    expect(snapshotRef.current.actors[0]?.data.hp).toEqual({ current: 9 });
+    expect(notifications.pushToast).toHaveBeenCalledWith("Ari · HP 2 → 9 · Remedy · 1 left", "info", 12000,
+      offerUndo ? expect.objectContaining({ label: "Undo" }) : undefined);
+
+    post.mockResolvedValueOnce({ ...preview, preparation: {
+      ...preview.preparation, revisions: { ...revisions, itemUpdatedAt: { dose: next } },
+    } });
+    await actions.commitActorAction("item-dose-healing", input);
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(notifications.reportError).toHaveBeenCalledOnce();
   });
 
   it("will not bypass an unresolved warning even with one-step use selected", async () => {

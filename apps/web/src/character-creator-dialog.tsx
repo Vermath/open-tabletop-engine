@@ -672,8 +672,8 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   );
 }
 
-function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }: {
-  name: string; busy: boolean; saved: boolean; error: string; close(): void; check(): void; edit?(): void;
+function CheckCharacterCreation({ name, busy, saved, error, close, check, edit, reviewing }: {
+  name: string; busy: boolean; saved: boolean; error: string; reviewing?: boolean; close(): void; check(): void; edit?(): void;
 }) {
   const ref = useModalAccessibility<HTMLDivElement>(close, { closeOnEscape: !busy && saved });
   return <div className="modal-backdrop" role="presentation">
@@ -683,15 +683,17 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
       <div className="creator-body">
         <p>Check the original submission without creating another character or adding gear twice.</p>
         {error && <p className="creator-error" role="alert">{error}</p>}
-        {!saved && <p role="alert">This browser couldn’t save the submission. Keep this tab open until you’ve checked the party.</p>}
+        {!saved && <p role="alert">{reviewing ? "Edits to a player’s plan stay in this tab." : "This browser couldn’t save the submission."} Keep this tab open until you’ve checked the party.</p>}
         <button type="button" className="primary-button wide" disabled={busy} onClick={check}>
           {busy ? "Checking…" : "Check original submission"}
         </button>
-        <p className="creator-note">{edit ? "If the character is missing, choose Edit as new to review the draft before creating a separate character." : originRecoveryNotice}</p>
+        <p className="creator-note">{!edit ? originRecoveryNotice
+          : reviewing ? "You can approve this plan only if it’s still waiting for review."
+          : "If the character is missing, choose Edit as new to review the draft before creating a separate character."}</p>
       </div>
       <footer className="creator-footer">
         <button type="button" className="ghost-button" disabled={busy} onClick={close}>{saved ? "Keep and close" : "Close without saving"}</button>
-        {edit && <button type="button" className="ghost-button" disabled={busy} onClick={edit}>Edit as new</button>}
+        {edit && <button type="button" className="ghost-button" disabled={busy} onClick={edit}>{reviewing ? "Return to review" : "Edit as new"}</button>}
       </footer>
     </div>
   </div>;
@@ -1249,7 +1251,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   if (withdrawn) return <CharacterPlanUnavailable onClose={props.onClose} />;
   if (unconfirmed) {
-    return <CheckCharacterCreation name={unconfirmed.input.name} busy={creating} error={error}
+    return <CheckCharacterCreation name={unconfirmed.input.name} busy={creating} error={error} reviewing={reviewing}
       saved={draftSaveStatus === "saved"} close={props.onClose} check={() => void submit()}
       edit={!origins && needsOriginCatalog(unconfirmed) ? undefined : () => {
         setError("");

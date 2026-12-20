@@ -39,7 +39,9 @@ export function OpportunityOutcome({ result, option }: { result: OpportunityResu
     <h3>{title} · {result.total} vs AC {result.ac}</h3>
     <p>{result.formula} · Kept d20 rolled {result.natural}.</p>
     {result.damage !== undefined && <>
-      <p>{result.damageFormula} rolled {result.raw} · <strong>{result.damage} {option.damageType}</strong> after defenses.</p>
+      <p>{result.damageFormula} rolled {result.raw}
+        {result.greatWeaponBonus !== undefined && ` + ${result.greatWeaponBonus} from Great Weapon Fighting`}
+        {" · "}<strong>{result.damage} {option.damageType}</strong> after defenses.</p>
       <p>{result.absorbed ? result.absorbed + " absorbed by temporary HP · " : ""}{result.hpAfter} HP remaining.</p>
       {result.hpAfter === 0 && <strong>Stop here. The mover would be {result.lifeState}.</strong>}
       {check && <p>Concentration {check.passed ? "held" : "lost"}{check.total !== undefined && " · " + check.total + " vs DC " + check.dc}.</p>}

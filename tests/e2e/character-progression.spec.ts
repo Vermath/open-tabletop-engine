@@ -54,6 +54,11 @@ test("a player plans levels before earning XP and reviews new class spells befor
     await expect(plan).toContainText("Draft saved on this device.");
     if (process.env.OTTE_E2E_EVIDENCE === "true") await player.screenshot({ path: info.outputPath("build-plan.png") });
 
+    await plan.getByLabel("Preview level").selectOption("6");
+    await plan.getByLabel("Class at level 6", { exact: true }).selectOption({ label: "Fighter" });
+    const plannedStyle = plan.getByLabel("Planned Fighting Style");
+    await plannedStyle.selectOption("two-weapon-fighting");
+    await expect(plan).toContainText("Fighting Style: Two-Weapon Fighting");
     const actorUrl = tableApi + "/actors/" + actor.id;
     const latest = await gm.request.get(actorUrl);
     await expect(latest).toBeOK();
@@ -68,6 +73,8 @@ test("a player plans levels before earning XP and reviews new class spells befor
     await openPlan(true);
     await expect(plan).toContainText("Draft restored from this device.");
     await expect(nextClass).toHaveValue("druid");
+    await plan.getByLabel("Preview level").selectOption("6");
+    await expect(plannedStyle).toHaveValue("two-weapon-fighting");
     await plan.getByLabel("Preview level").selectOption("5");
     await expect(plan.getByLabel("Planned Constitution increase")).toHaveValue("2");
     await plan.getByRole("button", { name: "Use level 2 choices" }).click();
@@ -101,6 +108,8 @@ test("a player plans levels before earning XP and reviews new class spells befor
     await expect(plan.getByLabel("Class at level 3", { exact: true })).toHaveValue("druid");
     await plan.getByLabel("Preview level").selectOption("5");
     await expect(plan.getByLabel("Planned Constitution increase")).toHaveValue("2");
+    await plan.getByLabel("Preview level").selectOption("6");
+    await expect(plannedStyle).toHaveValue("two-weapon-fighting");
     await plan.getByRole("button", { name: "Discard plan" }).click();
     await expect(plan.getByRole("button", { name: "Discard plan" })).toHaveCount(0);
     expect(writes.map((path) => path.split("/").at(-1))).toEqual(["rules-preview", "advance"]);

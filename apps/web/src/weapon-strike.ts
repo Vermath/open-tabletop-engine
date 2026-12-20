@@ -1,5 +1,5 @@
 import type { Actor, Combat, Item } from "@open-tabletop/core";
-import { dndRuleDamageTypes } from "@open-tabletop/api-contracts/table-rules";
+import { dndStrikeDamage } from "@open-tabletop/api-contracts/dnd-gear";
 import { actionPreviewContinuationMetadata } from "./action-preview-state.js";
 import { recordValue } from "./sheet-format.js";
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
@@ -11,15 +11,13 @@ export function weaponStrikeOption(
   attack: ActorSheetQuickRoll | undefined, items: Item[], actions?: ActorSheetQuickRoll[],
 ) {
   if (!actor || !target || actor.id === target.id || actor.systemId !== "dnd-5e-srd" || target.systemId !== actor.systemId ||
-      attack?.metadata?.attackType !== "weapon" || !combat?.active ||
+      !attack || !combat?.active ||
       ![actor, target].every((row) => combat.combatants.some((turn) => turn.actorId === row.id))) return;
-  const weapon = items.find((row) => row.actorId === actor.id && row.type === "item" && attack.id === "item-" + row.id + "-attack");
-  if (!weapon || weapon.data.equipped !== true || !dndRuleDamageTypes.some((type) => type === weapon.data.damageType)) return;
-  const damage = actions?.find((roll) => roll.id === "item-" + weapon.id + "-damage");
-  if (!damage || damage.metadata?.damageTypeOptions || damage.metadata?.damageBreakdown || damage.metadata?.damageTypes) return;
+  const pair = dndStrikeDamage(actor.id, attack, items, actions ?? []);
+  if (!pair) return;
   return {
-    scope: JSON.stringify([combat.id, combat.round, combat.turnIndex, actor.id, target.id, weapon.id]),
-    label: damage.formula + " " + weapon.data.damageType,
+    scope: JSON.stringify([combat.id, combat.round, combat.turnIndex, actor.id, target.id, attack.id, pair.damage.formula, pair.type]),
+    label: pair.damage.formula + " " + pair.type,
   };
 }
 

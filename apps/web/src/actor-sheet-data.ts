@@ -1,3 +1,4 @@
+import { dnd5eDefenseStyleBonus, dnd5eHasFightingStyle } from "@open-tabletop/api-contracts/dnd-gear";
 import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
@@ -549,7 +550,7 @@ export function actorArmorClass(actor: Actor, items: Item[]): { value: number; l
       const armorBase = numericValue(data.armorBase, NaN);
       if (!Number.isFinite(armorBase)) return [];
       const dexContribution = data.dexBonus === false ? 0 : Math.min(dexModifier, numericValue(data.dexCap, dexModifier));
-      return [{ value: armorBase + dexContribution, label: item.name }];
+      return [{ value: armorBase + dexContribution + dnd5eDefenseStyleBonus(actor.data, data), label: item.name }];
     })
   ];
   const armor = armorOptions.sort((left, right) => right.value - left.value)[0]!;
@@ -697,7 +698,7 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   if (actor.data.familiarCannotAttack === true) return [];
-  const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)];
+  const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
   for (const roll of homebrewFeatureActions(actor, dnd5eSrdClassLevel)) {
     const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
@@ -722,11 +723,12 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
 }
 
 
-export function dnd5eSrdMonsterActionOptions(actor: Actor): ActorActionOption[] {
+export function dnd5eSrdMonsterActionOptions(actor: Actor, quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   const monster = recordValue(actor.data.monster);
   const statBlock = recordValue(monster.statBlock);
   const actions = Array.isArray(statBlock.actions) ? statBlock.actions.map(recordValue) : [];
-  return actions.flatMap((action) => {
+  const sheet = quickRolls?.filter((roll) => roll.id.startsWith("monster-"));
+  const local = actions.flatMap((action) => {
     const name = stringValue(action.name);
     if (!name) return [];
     const id = slugId(name);
@@ -743,6 +745,13 @@ export function dnd5eSrdMonsterActionOptions(actor: Actor): ActorActionOption[] 
       options.push({ rollId: `monster-${id}-effect`, label: `${name} Effect`, description: `${name} Effect: ${dnd5eSrdMonsterActionEffectSummary(action)}` });
     }
     return options;
+  });
+  if (!sheet?.length) return local;
+  // Save and condition data on a damage roll need not imply a second
+  // effect. The host also supplies named spell replacements for Multiattack.
+  const known = new Map(local.map((row) => [row.rollId, row]));
+  return sheet.map((roll) => known.get(roll.id) ?? {
+    rollId: roll.id, label: roll.label, description: stringValue(roll.metadata?.summary) ?? roll.label,
   });
 }
 
@@ -2039,7 +2048,8 @@ export function dnd5eSrdWeaponAttackFormula(actor: Actor, items: Item[], item: I
   const ability = dnd5eSrdWeaponAttackAbility(actor, data);
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
   const proficiencyBonus = dnd5eSrdProficiencyBonus(actor) * dnd5eSrdWeaponProficiencyMultiplier(actor, items, data);
-  return appendActionFormulaBonus("1d20", abilityBonus + proficiencyBonus + numericValue(data.attackBonus, 0));
+  const archery = data.weaponKind === "ranged" && dnd5eHasFightingStyle(actor.data, "archery") ? 2 : 0;
+  return appendActionFormulaBonus("1d20", abilityBonus + proficiencyBonus + archery + numericValue(data.attackBonus, 0));
 }
 
 

@@ -1,6 +1,8 @@
 # Build a level 1 character
 
-In a D&D SRD 5.2.1 campaign, search for **Plan a character** as a player or **Create a character** as a GM. Pick a class and choose **Quick build** for a playable character with standard scores, starting gear, proficiencies and any spells the class or origin grants. A GM creating a character directly can choose **Played by** and select **Create character**.
+In a D&D SRD 5.2.1 campaign, open **Actors** on an empty table. Players can choose **Open character planner** and GMs can choose **Create a character**. On a phone, tap **Sheet**. At any time, search for **Plan a character** or **Create a character** in the command palette.
+
+Pick a class and choose **Quick build** for a playable character with standard scores, starting gear, proficiencies and any spells the class or origin grants. A GM creating a character directly can choose **Played by** and select **Create character**.
 
 For your own build, choose **Next**. On **Origin** or **Background**, **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
 
@@ -9,6 +11,7 @@ For your own build, choose **Next**. On **Origin** or **Background**, **Fill cho
 1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.
 2. GMs open **Review character plans** from Party or the command palette. Choose a player’s plan, then **Request changes** to send private feedback or **Approve and create** to add the character for that player. Edits during GM review are temporary. A separate campaign requirement for sheet approval still applies.
 3. Open **Plan a character** again to read feedback. **Edit plan** and **Resend to GM** replace your previous submission. **Withdraw plan** removes it and the feedback. A stale review cannot create a character.
+4. After approval, open your character in **Party**. If you’re viewing someone else’s private profile in **Actors**, you can switch directly to your own sheet there.
 
 For a separate copy, **Download plan** on Finish saves the name and choices in a JSON file. From a fresh Class step choose **Load plan**. Choose the owner again when creating directly. Recorded rolls become manual scores in the file because the receipt belongs to the original seat. Share the file privately.
 

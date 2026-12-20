@@ -66,6 +66,7 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
         ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
         ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
         ...(choices.multiclassSkillId ? { multiclassSkillId: choices.multiclassSkillId } : {}),
+        ...(choices.fightingStyle ? { fightingStyle: choices.fightingStyle } : {}),
         ...(choices.multiclassToolId ? { multiclassToolId: choices.multiclassToolId } : {}),
         ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
         ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),

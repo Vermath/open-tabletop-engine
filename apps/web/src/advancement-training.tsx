@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+import type { dnd5eFightingStyleChoices } from "@open-tabletop/api-contracts/dnd-gear";
 import type { AdvancementTraining, AdvancementTrainingSelection } from "@open-tabletop/api-contracts/character-progression";
 import { titleCaseLabel } from "./sheet-format.js";
 
@@ -41,4 +43,31 @@ export function MulticlassTraining(props: {
       </select>
     </label>}
   </fieldset>;
+}
+
+export function FightingStyleChoice(props: {
+  className: string;
+  styles: NonNullable<ReturnType<typeof dnd5eFightingStyleChoices>>;
+  value?: string;
+  planned?: boolean;
+  invalid?: boolean;
+  selectRef?: Ref<HTMLSelectElement>;
+  disabled?: boolean;
+  onChange(id?: string): void;
+}) {
+  const style = props.styles.find(({ id }) => id === props.value);
+  const alternate = props.className === "Paladin" ? "Blessed Warrior" : props.className === "Ranger" ? "Druidic Warrior" : undefined;
+  return <label>
+    <span>Fighting Style</span>
+    <select ref={props.selectRef} aria-invalid={props.invalid} aria-describedby={props.invalid ? "advancement-error" : undefined}
+      aria-label={props.planned ? "Planned Fighting Style" : "Advancement Fighting Style"}
+      value={props.value ?? ""} disabled={props.disabled} onChange={(event) => props.onChange(event.target.value || undefined)}>
+      <option value="">Review with GM</option>
+      {props.value && !style && <option disabled value={props.value}>Unavailable style</option>}
+      {props.styles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+    </select>
+    <small>{style?.summary ?? (alternate
+      ? `Choose a style to apply its benefits automatically, or handle ${alternate} cantrips with your GM.`
+      : "Choose a style to apply its benefits automatically, or review it with your GM.")}</small>
+  </label>;
 }

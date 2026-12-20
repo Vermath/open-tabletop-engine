@@ -69,6 +69,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each(["account", "abort", "current"])("only lets a confirmed plan close its own editor after a refresh · %s", async (change) => {
+  const t = table();
+  t.deviceSeat.role = "player";
+  t.deviceSeat.permissions = ["campaign.read", "actor.read", "actor.updateOwned"];
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  await t.render().openCharacterCreator(true);
+  renderToStaticMarkup(t.render().renderCharacterDialogs());
+  expect(creator.planning?.gm).toBe(false);
+  t.post.mockResolvedValueOnce({ updated: true });
+  t.refresh.mockImplementationOnce(async () => {
+    if (change === "account") {
+      t.seat.userId = "other";
+      return createBlankCanvasDemoSnapshot();
+    }
+    if (change === "abort") t.abort();
+    throw new Error("Offline");
+  });
+  const pending = creator.planning!.update({ action: "withdraw", id: "sent", expectedUpdatedAt: "earlier" });
+  if (change === "current") {
+    await expect(pending).resolves.toBeUndefined();
+    expect(t.setStatus).toHaveBeenCalledWith("Character plan withdrawn. Reload for the latest plans.");
+  } else {
+    await expect(pending).rejects.toThrow("Reopen character plans");
+    expect(t.setStatus).not.toHaveBeenCalled();
+  }
+  expect(t.post).toHaveBeenCalledTimes(1);
+  expect(t.refresh).toHaveBeenCalledTimes(1);
+});
+
 it("only posts a requested roll and reuses a private, seat-bound request until that attempt succeeds", async () => {
   const { deviceSeat, post, create, render, seat } = table();
   const { campaignId, userId, id, role, createdAt } = deviceSeat;

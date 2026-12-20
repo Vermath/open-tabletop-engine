@@ -90,6 +90,7 @@ describe("advancement ability allocation", () => {
   });
 
   it("maps server blocker paths to the exact choice field and deduplicates invalidations", () => {
+    expect(advancementChoiceFieldForPath("/fightingStyle")).toBe("fightingStyle");
     expect(advancementChoiceFieldForPath("/weaponMasteryChoices/1")).toBe("weaponMastery");
     expect(advancementChoiceFieldForPath("/abilityChoices/strength")).toBe("abilityChoices");
     expect(advancementChoiceFieldForPath("/classPreparedSpellChoices/1")).toBe("preparedSpells");
@@ -118,6 +119,22 @@ describe("advancement ability allocation", () => {
     expect(html).toContain('aria-label="Advancement load failed"');
     expect(html).toContain("Network unavailable");
     expect(html).toContain("Retry advancement load");
+  });
+
+  it("offers only unlearned styles at Champion 7 and explains manual options at Paladin 2", () => {
+    const advance = (className: string, nextClassLevel: number) => renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, data: { ...actor.data, class: className, subclasses: { Fighter: "champion" }, features: ["Defense"] } },
+      advancementOptions: [{ id: "level-up", systemId: "dnd-5e-srd", name: "Level Up", summary: "Gain a level", nextValue: nextClassLevel }],
+      advancementClassName: className, nextClassLevel, advancementGrantsFeat: false, advancementFeats: [],
+      multiclassOptions: [], subclassOptions: [], onAdvanceActor: () => undefined, canAdvanceActor: true,
+    }));
+    const champion = advance("Fighter", 7);
+    expect(champion).toContain('aria-label="Advancement Fighting Style"');
+    expect(champion).toContain('value="archery"');
+    expect(champion).not.toContain('value="defense"');
+    expect(advance("Fighter", 8)).not.toContain('aria-label="Advancement Fighting Style"');
+    expect(advance("Paladin", 2)).toContain("Blessed Warrior");
+    expect(advance("Ranger", 2)).toContain("Druidic Warrior");
   });
 
   it("renders the active class spell profile inside the complete advancement flow", () => {

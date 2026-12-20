@@ -1,4 +1,7 @@
 import { weaponStrikeReceipt } from "./weapon-strike.js";
+import { StrikeDefenseCard } from "./strike-defense.js";
+import { defenseForSeat } from "./strike-defense-access.js";
+import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
@@ -18,12 +21,12 @@ import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-car
 import type { EndConcentration } from "./concentration-review.js";
 
 
-export function CombatPanel(props: RewardControls & { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction: SpendLegendary; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
+export function CombatPanel(props: RewardControls & { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onDefendAction(combat: Combat, action: CombatAction, input: StrikeDefenseInput): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction: SpendLegendary; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
   const [expandedCombatantId, setExpandedCombatantId] = useState("");
   const [endConfirmationId, setEndConfirmationId] = useState("");
   const [pendingControls, setPendingControls] = useState<Set<string>>(() => new Set());
   const pendingControlsRef = useRef<Set<string>>(new Set());
-  const action = useRetryableAction(`${props.campaignId}:${props.combat?.id ?? "none"}`);
+  const action = useRetryableAction(JSON.stringify([props.campaignId, props.combat?.id, props.currentUserId, props.dndSeat?.id, props.dndSeat?.updatedAt]));
   const combatants = props.combat?.combatants ?? [];
   const activeCombatant = combatTurnCombatant(props.combat, "current");
   const readyCount = combatants.filter((combatant) => combatant.readiness === "ready").length;
@@ -97,6 +100,11 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);
+                const defense = defenseForSeat(action, props.actors, props.currentUserId, props.canManage);
+                const waitingForDefense = Boolean(defense && !defense.choice);
+                const staleDefense = Boolean(defense && action.expectedCombatUpdatedAt !== props.combat?.updatedAt);
+                const decideForPlayer = Boolean(defense && props.canManage &&
+                  actorById.get(defense.actorId)?.ownerUserId !== props.currentUserId);
                 return (
                   <article className="operator-item admin-item" key={action.id}>
                     <div className="combatant-header">
@@ -104,26 +112,35 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <span>{action.actorName}</span>
                         <strong>{action.actionLabel}</strong>
                       </div>
-                      <span className="status-pill">pending</span>
+                      <span className="status-pill">{staleDefense ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
                     </div>
                     {strike ? <>
                       <p>{[strike.target, strike.outcome, strike.amount, strike.hp].filter(Boolean).join(" · ")}</p>
                       {strike.concentration && <p>{strike.concentration}</p>}
                       {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
-                    </> : <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
-                    <div className="admin-meta">
-                      <span>{action.targetActorIds.length} target{action.targetActorIds.length === 1 ? "" : "s"}</span>
-                      <span>{action.consumeResources ? "resources spent on confirm" : "no resource spend"}</span>
-                      <span>{action.applyEffect ? "effect previewed" : "roll only"}</span>
-                    </div>
-                    <div className="admin-actions">
-                      <button className="ghost-button" onClick={() => runPendingControl(`action:${action.id}`, `Reject ${action.actionLabel}`, () => props.onRejectAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
-                        <X size={14} /> Reject
-                      </button>
-                      <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
-                        <Check size={14} /> Confirm
-                      </button>
-                    </div>
+                    </> : (action.resultSummary || !defense?.summary) && <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
+                    {defense && props.combat && <StrikeDefenseCard
+                      key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}
+                      defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleDefense}
+                      reply={answer => runPendingControl(`action:${action.id}`, "Send defense", () =>
+                        props.onDefendAction(props.combat!, action, {
+                          ...answer, expectedUpdatedAt: props.combat!.updatedAt, expectedUserId: props.currentUserId,
+                        }))} />}
+                    {(!defense || props.canManage) && <>
+                      <div className="admin-meta">
+                        <span>{action.targetActorIds.length} target{action.targetActorIds.length === 1 ? "" : "s"}</span>
+                        <span>{action.consumeResources ? "resources spent on confirm" : "no resource spend"}</span>
+                        <span>{action.applyEffect ? "effect previewed" : "roll only"}</span>
+                      </div>
+                      <div className="admin-actions">
+                        <button className="ghost-button" onClick={() => runPendingControl(`action:${action.id}`, `Reject ${action.actionLabel}`, () => props.onRejectAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
+                          <X size={14} /> Reject
+                        </button>
+                        <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleDefense}>
+                          <Check size={14} /> Confirm
+                        </button>
+                      </div>
+                    </>}
                   </article>
                 );
               })}

@@ -46,7 +46,8 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain('aria-label="Continue to final review"');
     // One-step use is opt-in per click, and only skips the dialog for a result the server resolved completely.
     expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");
-    expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);");
+    expect(actorActionsSource).toContain("const quickUse = !options.consumable || checkPreparedConsumable(prepared, options.consumable);");
+    expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && quickUse && preparedActionIsRoutine(prepared, review);");
     expect(actorActionsSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");
     // The modal announces its uncommitted state. A separate toast can obscure both choices on a phone.
     expect(actorActionsSource).not.toContain("final exact-action review open");

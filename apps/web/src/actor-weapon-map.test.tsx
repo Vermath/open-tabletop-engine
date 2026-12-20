@@ -56,6 +56,23 @@ describe("opt-in map attack controls", () => {
     expect(createActionPreviewFingerprint({ ...base, ...next.input })).not.toBe(fingerprint);
   });
 
+  it("uses the selected monster attack's own reach or range without requiring inventory", () => {
+    const { input } = duel();
+    const quickRoll = { id: "monster-quills-attack", label: "Quills Attack", formula: "1d20+6",
+      metadata: { attackType: "monster", range: "reach 10 ft. or range 60 ft." } };
+    const attack = { ...input, rollId: quickRoll.id, quickRoll, items: [] };
+    const options = weaponPathOptions(attack)!;
+    const active = weaponPath(options, { ...options.initial, mode: "ranged" }, vi.fn());
+    const html = renderToStaticMarkup(<>{active.control}</>);
+    expect(html).toContain("Ranged");
+    expect(html).not.toContain("Thrown");
+    expect(html).toContain("10 ft · Range 60 ft · no cover");
+    expect(active.input.weaponTargeting?.mode).toBe("ranged");
+    expect(weaponPathOptions({ ...attack, rollId: "monster-quills-damage" })).toBeUndefined();
+    quickRoll.metadata.range = "reach 5 ft.; animal form only";
+    expect(weaponPathOptions(attack)).toBeUndefined();
+  });
+
   it("requires exact piece selection on repeated actors and never silently rebinds a missing target", () => {
     const { input, source, other } = duel();
     const twin = { ...other, id: "other", x: 250 };

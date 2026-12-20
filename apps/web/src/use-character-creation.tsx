@@ -58,9 +58,11 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const planLauncher = planKey && (!gm || plans.length)
     ? { gm, open: () => void openCharacterCreator(true) } : undefined;
   const waiting = plans.filter((row) => row.status === "sent").length;
-  const planLabel = gm ? "Review character plans" : "Plan a character";
+  const planLabel = gm ? "Review character plans" : !plans.length ? "Plan a character"
+    : waiting ? "Plan sent · Open your character plan" : "Feedback · Open your character plan";
   const planButton = planLauncher && <button className="ghost-button small" type="button"
-    aria-label={planLabel} title={planLabel} onClick={planLauncher.open}>
+    aria-label={planLabel} aria-description={gm ? `${waiting} awaiting review` : undefined}
+    title={planLabel} onClick={planLauncher.open}>
     <ClipboardList size={14} aria-hidden="true" />
     {gm ? (waiting ? `Plans · ${waiting}` : "Plans") : plans.length ? (waiting ? "Plan sent" : "Feedback") : "Plan"}
   </button>;
@@ -132,15 +134,16 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal });
       if (!reply?.updated || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
       completeAppendMutation(scope, attempt);
-      const message = command.action === "send" ? "Character plan sent to the GM" :
+      let message = command.action === "send" ? "Character plan sent to the GM" :
         command.action === "return" ? "Feedback sent to the player" : "Character plan withdrawn";
       try {
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       } catch {
-        if (workspaceBoundRequestIsCurrent(request)) setStatus(message + ". Reload for the latest plans.");
-        return;
+        message += ". Reload for the latest plans.";
       }
-      if (workspaceBoundRequestIsCurrent(request)) setStatus(message);
+      // A resolved update lets the editor clear its local draft and close.
+      if (!workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
+      setStatus(message);
     } finally {
       finishWorkspaceBoundRequest(request);
     }

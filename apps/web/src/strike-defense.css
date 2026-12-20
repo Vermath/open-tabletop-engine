@@ -1,0 +1,49 @@
+.strike-defense,
+.strike-defense-options {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.strike-defense {
+  padding: var(--space-2);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+
+.strike-defense summary {
+  color: var(--paper);
+  min-height: 44px;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+.strike-defense-options label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--paper);
+}
+.strike-defense-options input[type="radio"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+}
+.strike-defense-options small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.strike-defense-slot {
+  flex-wrap: wrap;
+}
+.strike-defense-slot select,
+.strike-defense-options button {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+}

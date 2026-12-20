@@ -1,4 +1,4 @@
-import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
+import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, Item, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet-format.js";
@@ -15,23 +15,29 @@ export function turnAllowance(input: unknown) {
   const maximum = ledger.actionSurgeGrants === 1 ? 2 : 1;
   const actions = Math.max(0, maximum - numericValue(ledger.actionsUsed, 0));
   let attacks = 0;
+  let remaining = 0;
   for (const use of uses) {
+    const routine = recordValue(recordValue(use).multiattack);
+    const left = numericValue(routine.remaining, 0);
+    if (Array.isArray(routine.next) && routine.next.length > 0 && Number.isInteger(left) && left > 0 && left <= 5) remaining += left;
     const attack = recordValue(recordValue(use).attack);
     const limit = numericValue(attack.limit, 0);
     const used = numericValue(attack.used, -1);
     if (limit >= 1 && limit <= 4 && used >= 0 && used <= limit) attacks += limit - used;
   }
+  const multiattackLabel = remaining === 1 ? "1 Multiattack choice left" : "Up to " + remaining + " Multiattack choices left";
   const attackLabel = attacks === 1 ? "1 attack left" : `${attacks} attacks left`;
   return {
-    actions, maximum, attacks, attackLabel,
+    actions, maximum, attacks, attackLabel, multiattackLabel,
     magicLimited: ledger.magicActionUsed === true && actions > 0,
     slotSpent: ledger.spellSlotCast === true,
-    after: `${actions} Action${actions === 1 ? "" : "s"} left${attacks ? " · " + attackLabel : ""}`
+    after: `${actions} Action${actions === 1 ? "" : "s"} left${attacks ? " · " + attackLabel : ""}${remaining ? " · " + multiattackLabel : ""}`
   };
 }
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
+  rollId?: string;
   action?: {
     label: string;
     kind: "action" | "bonusAction" | "reaction" | "free";
@@ -39,14 +45,15 @@ export interface ActorActionResolutionPreview {
     ledger?: {
       actionsUsed: number;
       actionSurgeGrants: number;
-      uses?: Array<{ rollId: string; attack?: { limit: number; used: number } }>;
+      uses?: Array<{ rollId: string; attack?: { limit: number; used: number }; multiattack?: { remaining: number; next: string[] } }>;
       spellSlotCast?: boolean;
       magicActionUsed?: boolean;
     };
   };
   blocked?: { reason: string; code: string; supportStatus?: "automated" | "manual" | "unsupported" };
   rolls?: Array<{ rollId: string; label: string; formula: string; d20Mode?: string; targetActorId?: string; advantageSources?: string[]; disadvantageSources?: string[] }>;
-  resourceConsumption?: Array<{ label: string; amount: number; remaining: number }>;
+  resourceConsumption?: Array<{ type?: string; key?: string; label: string; amount: number; remaining: number }>;
+  itemUpdates?: Item[];
   effects?: Array<{ type: "damage" | "healing" | "condition" | "utility"; targetActorId: string; targetActorName?: string; pool?: string; amount?: number; before?: number | string[]; after?: number | string[]; max?: number; damageType?: string; damageTypes?: string[]; effectChoice?: string; duration?: string; conditionId?: string; conditionName?: string }>;
   actorUpdates?: Array<{ actorId: string; reason: string }>;
   conditions?: Array<{ actorId: string; operation: string; conditionName?: string; reason: string }>;
@@ -180,6 +187,11 @@ export function committedActionStatus(actorName: string, used: CommittedActorAct
   if (strike) return actorName + " · " + strike.summary;
   const deathSave = used.resolution?.deathSave;
   if (deathSave) return `${actorName} Death Saving Throw: ${describeDeathSave(deathSave)}`;
+  const dose = used.resolution?.resourceConsumption?.find(row => row.type === "itemQuantity");
+  const healing = used.resolution?.effects?.find(row => row.type === "healing" && row.pool === "hp");
+  if (dose && typeof healing?.before === "number" && typeof healing.after === "number") {
+    return `${healing.targetActorName ?? actorName} · HP ${healing.before} → ${healing.after} · ${dose.label} · ${dose.remaining} left`;
+  }
   const spent = used.usage?.consumed?.map((item) => `${item.label} ${item.remaining}`).join(", ");
   const applied = used.effect ? `; ${used.effect.type} applied` : "";
   return spent ? `${actorName} used action: ${spent}${applied}` : `${actorName} action posted${applied}`;
@@ -264,6 +276,11 @@ export function actorActionConsequenceReview(
   const targetSummary = targetIds.length === 1 && targetIds[0]
     ? options.actorNames?.get(targetIds[0]) ?? "1 target"
     : targetIds.length ? formatNumber(targetIds.length) + " targets" : "";
+  // Only the server can provide readable HP. Never infer the result from a roll.
+  const hp = !strike && targetIds.length === 1 && resolution.effects?.length === 1
+    ? resolution.effects[0] : undefined;
+  const hpSummary = hp?.pool === "hp" && typeof hp.before === "number" && typeof hp.after === "number"
+    ? `HP ${formatNumber(hp.before)} → ${formatNumber(hp.after)}` : "";
   const effectItems = (resolution.effects ?? []).map((effect) => ({
     label: `${effect.type} - ${actorNameFor(effect.targetActorId)}`,
     value: effect.amount !== undefined ? `${formatNumber(effect.amount)}${effect.damageType ? ` ${effect.damageType}` : ""}` : effect.conditionName ?? effect.effectChoice ?? "Structured effect",
@@ -293,7 +310,12 @@ export function actorActionConsequenceReview(
     ...(resolution.attunement && resolution.attunement.overLimitBy > 0 ? [{ label: "Attunement", value: `${formatNumber(resolution.attunement.overLimitBy)} over the limit` }] : [])
   ];
   const stateItems: ConsequenceReviewItem[] = [
-    ...(resolution.actorUpdates ?? []).map((update) => ({ label: actorNameFor(update.actorId), value: update.reason })),
+    ...(resolution.actorUpdates ?? []).map((update) => ({
+      label: actorNameFor(update.actorId),
+      value: update.reason === "action-resolution" ? "Update this character’s sheet"
+        : update.reason === "target-effect" ? "Apply the target effect"
+        : update.reason === "concentration-damage" ? "Check concentration after damage" : update.reason
+    })),
     ...(resolution.deathSave ? [{ label: "Death save", value: `${resolution.deathSave.outcome}; ${resolution.deathSave.successes} successes, ${resolution.deathSave.failures} failures${resolution.deathSave.result ? `; ${resolution.deathSave.result}` : ""}` }] : [])
   ];
   const sections = [
@@ -320,8 +342,10 @@ export function actorActionConsequenceReview(
     summary: [
       resolution.action?.label ?? resolution.rolls?.[0]?.label ?? "Prepared action",
       targetSummary,
+      hpSummary,
       strike?.summary,
-      ...(resolution.resourceConsumption ?? []).map((resource) => resource.label + " × " + formatNumber(resource.amount))
+      ...(resolution.resourceConsumption ?? []).map((resource) =>
+        `${resource.label} · Spend ${formatNumber(resource.amount)} (${formatNumber(resource.remaining)} left)`)
     ].filter(Boolean).join(" · "),
     source: actionRuleSource,
     sections,

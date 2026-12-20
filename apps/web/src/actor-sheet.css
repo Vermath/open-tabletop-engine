@@ -5,6 +5,21 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .actor-sheet-content { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.actor-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: linear-gradient(115deg, var(--accent-soft), var(--surface-1));
+  overflow-wrap: anywhere;
+}
+.actor-entry h3 { margin: 0; font: 700 var(--type-title) var(--font-display); }
+.actor-entry p { margin: 0; color: var(--muted); line-height: 1.5; }
+.actor-entry :is(button, select) { min-height: 44px; min-width: 0; white-space: normal; }
+.actor-entry button { line-height: 1.25; padding-block: 7px; overflow-wrap: anywhere; }
+.actor-entry svg { flex: none; }
 .actor-sidebar-summary > .operator-section:not(.placement-tray),
 .actor-sheet-content > .operator-section {
   padding: 0;

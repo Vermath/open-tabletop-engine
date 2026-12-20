@@ -4,6 +4,7 @@ import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } fr
 import { useRef, useState, type RefObject } from "react";
 import { apiPost } from "./api.js";
 import { mergeActorChanges } from "./realtime-snapshot-delta.js";
+import { checkPreparedConsumable } from "./consumable-review.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { systemRollId } from "./system-actions.js";
 import type { TypedDamageApplyResult } from "./typed-damage-card.js";
@@ -20,6 +21,7 @@ import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 interface ActorActionOptions extends SnapshotUpdates {
+  canManageCombat: boolean;
   campaignId: string;
   currentUserId: string;
   selectedActor?: Actor;
@@ -50,7 +52,19 @@ export function useActorActions(options: ActorActionOptions) {
   const consequenceReview = useConsequenceReview(JSON.stringify([campaignId, currentUserId, realtimeSelectionRef.current.sceneId]));
   const endingConcentration = useRef(false);
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
-  const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
+  const [lastMutation, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
+  const lastDndRulesUndo = availableUndo(lastMutation);
+
+  function availableUndo(undo?: DndRulesMutationUndoDescriptor) {
+    // Reverting a combat root requires combat.manage even on one's own turn.
+    return undo?.expectedCombatUpdatedAt && !options.canManageCombat ? undefined : undo;
+  }
+
+  function announceChange(message: string, descriptor?: DndRulesMutationUndoDescriptor) {
+    const undo = availableUndo(descriptor);
+    setQuietStatus(message);
+    pushToast(message, "info", 12000, undo ? { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) } : undefined);
+  }
 
   async function rollSystemCheck() {
     if (!selectedActor) return;
@@ -110,7 +124,8 @@ export function useActorActions(options: ActorActionOptions) {
             actorNames: new Map(snapshotRef.current.actors.map((candidate) => [candidate.id, options.reviewActorNames?.[candidate.id] ?? candidate.name])),
             applyEffect: Boolean(options.applyEffect || options.strike || options.weaponMastery?.use)
           });
-          committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
+          const quickUse = !options.consumable || checkPreparedConsumable(prepared, options.consumable);
+          committedWithoutReview = Boolean(options.oneStep) && quickUse && preparedActionIsRoutine(prepared, review);
           if (!committedWithoutReview) {
             if (!await consequenceReview.review(review)) return { cancelled: true };
           }
@@ -140,16 +155,15 @@ export function useActorActions(options: ActorActionOptions) {
             return;
           }
           const updatedActors = used.updatedActors && used.updatedActors.length > 0 ? used.updatedActors : used.actor ? [used.actor] : [];
-          if (updatedActors.length > 0) {
-            setSnapshot((current) => mergeActorChanges(current, { actors: updatedActors }));
+          const updatedItems = used.resolution?.itemUpdates;
+          if (updatedActors.length > 0 || updatedItems?.length) {
+            setSnapshot((current) => mergeActorChanges(current, { actors: updatedActors, items: updatedItems }));
           }
           const undo = used.undo;
           if (undo) setLastDndRulesUndo(undo);
           const committedStatus = committedActionStatus(actor.name, used, deathSaveStatusText);
-          if (committedWithoutReview && undo) {
-            setQuietStatus(committedStatus);
-            pushToast(committedStatus, "info", 12000, { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) });
-          } else setStatus(committedStatus);
+          if (committedWithoutReview && undo) announceChange(committedStatus, undo);
+          else setStatus(committedStatus);
         }
       );
     } catch (error) {
@@ -206,11 +220,8 @@ export function useActorActions(options: ActorActionOptions) {
         if (!result) return;
         for (const updated of result.updatedActors ?? [result.actor]) applyActorToSnapshot(updated);
         for (const combat of result.updatedCombats ?? []) applyCombatToSnapshot(combat);
-        const undo = result.undo;
-        const message = actor.name + " ended concentration";
-        setLastDndRulesUndo(undo);
-        setQuietStatus(message);
-        pushToast(message, "info", 12000, undo ? { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) } : undefined);
+        setLastDndRulesUndo(result.undo);
+        announceChange(actor.name + " ended concentration", result.undo);
         applied = true;
       });
     } catch (error) {
@@ -229,9 +240,7 @@ export function useActorActions(options: ActorActionOptions) {
     if (announce) {
       const message = result.actors.length === 1 ? "Damage applied to " + result.actor.name
         : "Damage applied to " + formatNumber(result.actors.length) + " characters";
-      setQuietStatus(message);
-      const undo = result.undo;
-      pushToast(message, "info", 12000, { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) });
+      announceChange(message, result.undo);
     }
   }
 
