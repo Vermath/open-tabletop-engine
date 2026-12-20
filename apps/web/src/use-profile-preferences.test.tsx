@@ -74,6 +74,16 @@ describe("profile form and shortcuts", () => {
     expect(setStatus).toHaveBeenCalledWith("Preferences updated in this tab");
   });
 
+  it("returns one confirmation to the profile form and only announces shortcut saves on the rail", async () => {
+    const { controls, input, pending, setStatus } = fixture();
+    await expect(controls.saveProfilePreferences({ ...input, sync: true })).resolves.toBe("Profile preferences synced");
+    expect(setStatus).not.toHaveBeenCalled();
+    controls.toggleTheme();
+    await Promise.all(pending);
+    expect(setStatus).toHaveBeenCalledTimes(1);
+    expect(setStatus).toHaveBeenCalledWith("Profile preferences synced");
+  });
+
   it("keeps play settings local by default without changing the server revision", async () => {
     const { data, controls, input, pending, save, rendered } = fixture();
     const status = await controls.saveProfilePreferences({ ...input, displayName: input.user.displayName });

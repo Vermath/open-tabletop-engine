@@ -89,7 +89,6 @@ export function useProfilePreferences({
     const status = localDemo ? "Preferences updated in this tab"
       : sync ? stored ? "Profile preferences synced" : "Profile preferences synced. Enable sync again next visit."
       : stored ? "Preferences saved on this device" : "Preferences applied in this tab. Browser storage is unavailable.";
-    setStatus(status);
     return status;
   }
 
@@ -120,7 +119,11 @@ export function useProfilePreferences({
       }
       try {
         const status = await savePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: attemptKey });
-        if (status) save?.onSaved();
+        // The account form announces its own result. Only shortcuts use the rail.
+        if (status) {
+          setStatus(status);
+          save?.onSaved();
+        }
       } catch (failure) {
         if (!save && realtimeSelectionRef.current.userId === id) applyPreferenceRuntime({ ...user, preferences: previous });
         throw failure;

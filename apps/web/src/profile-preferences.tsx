@@ -71,7 +71,8 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
     setDisplayName(props.user.displayName);
     setPreferences(resolvedUserPreferences(props.user));
     setError("");
-    setSuccess("");
+    // The server revision can arrive after the save resolves. Keep its
+    // confirmation until the next edit or the form changes accounts.
     attemptRef.current = undefined;
   }, [props.user.id, props.user.updatedAt, props.sync]);
 
@@ -95,7 +96,8 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
   }
 
   return (
-    <form className="account-box profile-preferences" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className="account-box profile-preferences" onChange={() => setSuccess("")}
+      onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="operator-heading">
         <div><div className="section-title">Profile &amp; preferences</div><h2>Personal play setup</h2></div>
         <UserCog size={17} aria-hidden="true" />
