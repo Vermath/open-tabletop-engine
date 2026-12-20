@@ -1,7 +1,7 @@
 import type { AudioTrack, Scene } from "@open-tabletop/core";
 import { tableSoundFromUrl, type AudioCueCommand } from "@open-tabletop/api-contracts/audio-cue";
 import { AudioLines, ChevronDown, Grip, Hand, Music, Pause, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
-import { lazy, useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
 import { createAudioPlayer, linkedSite } from "./audio-player.js";
 import { loadSound } from "./audio-source.js";
@@ -177,6 +177,22 @@ export function AudioSoundboard(props: Panel) {
   const action = useRetryableAction(props.keyScope);
   const busy = action.operation?.kind === "pending";
   const panel = useMovablePanel(initialSoundboardPanelPosition, initialSoundboardPanelSize, { minWidth: 320, minHeight: 330 });
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    // This panel loads on demand. Leave focus alone if the user moved on.
+    const active = document.activeElement;
+    if (props.closing || active === closeButton.current) return;
+    launcher.current = active instanceof HTMLButtonElement && active.matches(".rail-utility") &&
+      active.getAttribute("aria-label") === title ? active : null;
+    if (launcher.current) closeButton.current?.focus({ preventScroll: true });
+  }, [props.closing, title]);
+
+  function close() {
+    launcher.current?.focus({ preventScroll: true });
+    props.onClose();
+  }
 
   function play(command: AudioCueCommand, after?: () => void) {
     if (!props.canManage || busy) return;
@@ -191,7 +207,7 @@ export function AudioSoundboard(props: Panel) {
       <header className="audio-soundboard-header floating-panel-header" title="Drag panel" {...panel.dragHandleProps}>
         <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
         <div className="section-title"><Music size={16} /> {title}</div>
-        <button className="icon-button" type="button" aria-label={"Close " + title.toLowerCase()} title="Close" onClick={props.onClose}><X size={16} /></button>
+        <button ref={closeButton} className="icon-button" type="button" aria-label={"Close " + title.toLowerCase()} title="Close" onClick={close}><X size={16} /></button>
       </header>
       <div className="audio-desk-body">
         <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
