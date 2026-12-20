@@ -17,7 +17,7 @@
     "sample:check": "pnpm sample:build && playwright test -c playwright.sample.config.ts",
     "lint": "turbo run lint",
     "test": "pnpm test:e2e-support && turbo run test",
-    "test:e2e-support": "node --import tsx --test --test-isolation=none \"tests/e2e/*.test.ts\"",
+    "test:e2e-support": "node --import tsx --test --experimental-test-isolation=none \"tests/e2e/*.test.ts\"",
     "e2e": "playwright test && playwright test -c playwright.bootstrap.config.ts && playwright test -c playwright.demo.config.ts && pnpm e2e:web-build && pnpm e2e:calls",
     "e2e:reverse": "node scripts/reverse-e2e.mjs",
     "e2e:desktop": "pnpm --filter @open-tabletop/desktop... build && playwright test -c playwright.desktop.config.ts",
