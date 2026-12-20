@@ -16,6 +16,11 @@ export function developmentServer(webPort: number, apiBaseUrl: string, options: 
     url: waitForClient ? origin + "/@otte/ready" : origin,
     timeout: options.timeout,
     reuseExistingServer: options.reuseExistingServer ?? false,
-    env: { ...process.env, VITE_API_URL: apiBaseUrl, OTTE_BUNDLED_DEV: bundled },
+    env: {
+      ...process.env,
+      VITE_API_URL: apiBaseUrl,
+      OTTE_BUNDLED_DEV: bundled,
+      OTTE_E2E_STATIC_DEV: String(waitForClient),
+    },
   };
 }

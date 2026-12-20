@@ -398,6 +398,9 @@ export default defineConfig(({ command }) => {
       }
     },
     server: {
+      // A pnpm install in another checkout can update a linked file's metadata.
+      // Keep that event from reloading every seat when the next test tab opens.
+      ...(bundledDev && process.env.OTTE_E2E_STATIC_DEV === "true" ? { watch: null } : {}),
       allowedHosts,
       port: 5173,
       proxy: {
