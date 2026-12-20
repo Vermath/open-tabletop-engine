@@ -357,10 +357,10 @@ describe("deployment smoke", () => {
       "OTTE_ASSET_CDN_BASE_URL: ${OTTE_ASSET_CDN_BASE_URL:-}",
     );
     expect(compose).toContain(
-      "curl -fsS http://127.0.0.1:9000/minio/health/live",
+      "curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:9000/minio/health/live",
     );
-    expect(compose).toContain("wget -qO- http://127.0.0.1:4000/api/v1/health");
-    expect(compose).toContain("wget -qO- http://127.0.0.1/api/v1/health");
+    expect(compose).toContain("wget -Y off -qO- http://127.0.0.1:4000/api/v1/health");
+    expect(compose).toContain("wget -Y off -qO- http://127.0.0.1/api/v1/health");
     expect(compose).toContain("condition: service_healthy");
     expect(compose).toContain('OTTE_WORKER_LEASE_POLL: "true"');
     expect(compose).toContain(
