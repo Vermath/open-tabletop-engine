@@ -1,7 +1,7 @@
 import { usePaletteTarget } from "./palette-launch.js";
 import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
 import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
 import { actorActionTargets } from "./action-preview-state.js";
 import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
@@ -94,7 +94,8 @@ export function PersonalHotbar(props: Props) {
     window.addEventListener(hotbarChange, reloadLocal);
     return () => { window.removeEventListener("storage", reload); window.removeEventListener(hotbarChange, reloadLocal); };
   }, [prefix]);
-  useEffect(() => {
+  // Number keys must work in the same commit that re-enables the slots.
+  useLayoutEffect(() => {
     if (editIndex !== undefined || busy || itemRequest || targetRequest) return;
     function activateKey(event: KeyboardEvent) {
       const shortcut = hotbarShortcut(event);
