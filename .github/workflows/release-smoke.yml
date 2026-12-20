@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Supersede an older run for the same pull request. Keep every main build.
+concurrency:
+  group: release-smoke-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   stages:
     name: ${{ matrix.name }}
@@ -70,7 +75,7 @@ jobs:
           name: failed-browser-traces
           path: test-results/**/trace.zip
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
       - name: Run runtime and recovery checks
         if: matrix.stage == 'runtime'
@@ -88,6 +93,7 @@ jobs:
           name: open-tabletop-release-gate-evidence
           path: artifacts/release-evidence/*.json
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
 
       - name: Upload API service SBOM
         if: steps.packages.outcome == 'success'
@@ -99,6 +105,7 @@ jobs:
             .codex-artifacts/sbom/open-tabletop-api-image.cdx.json
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
 
       - name: Start and probe production images
         if: matrix.stage == 'packages'

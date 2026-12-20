@@ -42,6 +42,13 @@ describe("deployment smoke", () => {
       name.endsWith(".yml"),
     )) {
       const workflow = readWorkspaceFile(`.github/workflows/${file}`);
+      if (/^  pull_request:/m.test(workflow)) {
+        const runners = [...workflow.matchAll(/^    runs-on: (.*)$/gm)];
+        expect(runners.length, file).toBeGreaterThan(0);
+        for (const [, runner] of runners) {
+          expect(runner, file).toBe("ubuntu-latest");
+        }
+      }
       const nodeSetups = workflow.split("uses: actions/setup-node@").slice(1);
       for (const setup of nodeSetups) {
         const step = setup.split(/\n\s*- /, 1)[0];
@@ -143,6 +150,17 @@ describe("deployment smoke", () => {
     }
 
     const workflow = readWorkspaceFile(".github/workflows/release-smoke.yml");
+    expect(workflow).toContain(
+      "group: release-smoke-${{ github.event.pull_request.number || github.run_id }}",
+    );
+    expect(workflow).toContain(
+      "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    );
+    expect(workflow).toContain(
+      "retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}",
+    );
+    const shortRetention = "retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}";
+    expect(workflow.split("\n").filter((line) => line.trim() === shortRetention)).toHaveLength(2);
     expect(workflow).toContain("contents: read");
     expect(workflow).toContain("issues: read");
     expect(workflow).toContain("pnpm release:smoke:offline");
