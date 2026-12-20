@@ -187,17 +187,24 @@ describe("multi-seat development server", () => {
   it("compiles dynamic modules before opening more tabs without changing normal builds", async () => {
     try {
       vi.stubEnv("OTTE_BUNDLED_DEV", "true");
+      vi.stubEnv("OTTE_E2E_STATIC_DEV", "false");
       const server = await browserConfig({ command: "serve", mode: "development" });
       expect(server.experimental?.bundledDev).toBe(true);
+      expect(server.server?.watch).toBeUndefined();
       expect(server.build?.rollupOptions?.experimental?.devMode).toEqual({ lazy: false });
+      vi.stubEnv("OTTE_E2E_STATIC_DEV", "true");
+      const testServer = await browserConfig({ command: "serve", mode: "development" });
+      expect(testServer.server?.watch).toBeNull();
       for (const mode of ["production", "table-local", "table-sample"]) {
         const build = await browserConfig({ command: "build", mode });
         expect(build.experimental?.bundledDev).toBe(false);
+        expect(build.server?.watch).toBeUndefined();
         expect(build.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
       }
       vi.stubEnv("OTTE_BUNDLED_DEV", "false");
       const ordinary = await browserConfig({ command: "serve", mode: "development" });
       expect(ordinary.experimental?.bundledDev).toBe(false);
+      expect(ordinary.server?.watch).toBeUndefined();
       expect(ordinary.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
