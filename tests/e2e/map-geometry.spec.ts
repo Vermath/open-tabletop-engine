@@ -146,6 +146,7 @@ test("wall and light edits survive a reload privately, require fresh review and 
     await button("Prep").click();
     await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
     if (await button("Show scene").isVisible()) await button("Show scene").click();
+    await expect(page.getByRole("group", { name: scene.name + " interactive battle map", exact: true })).toBeVisible();
     await button("Walls & lights").click();
     await expect(surface).toBeVisible({ timeout: 20_000 });
   }
