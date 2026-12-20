@@ -170,7 +170,8 @@ export function validArchivedTableRules(value: unknown): boolean {
   } catch { return false; }
 }
 
-export function remapRuleReferences(row: StoredTableRules, ids: ReadonlyMap<string, string>): StoredTableRules["rules"] {
+export function remapRuleReferences(row: StoredTableRules, ids: ReadonlyMap<string, string>,
+  linkedItem: (trigger: GameRuleTrigger) => string | undefined): StoredTableRules["rules"] {
   const remap = (id: string) => ids.get(id) ?? id;
   return row.rules.map(({ id, ...fields }) => {
     const draft = definition(fields);
@@ -178,6 +179,8 @@ export function remapRuleReferences(row: StoredTableRules, ids: ReadonlyMap<stri
     if ("sceneId" in trigger) trigger.sceneId = remap(trigger.sceneId);
     if (trigger.kind === "clock") trigger.clockId = remap(trigger.clockId);
     if (trigger.kind === "game") {
+      const itemId = trigger.rollId && linkedItem(trigger);
+      if (itemId && trigger.rollId) trigger.rollId = trigger.rollId.replace("-" + itemId + "-", () => "-" + remap(itemId) + "-");
       if (trigger.actorId) trigger.actorId = remap(trigger.actorId);
       if (trigger.itemId) trigger.itemId = remap(trigger.itemId);
     }

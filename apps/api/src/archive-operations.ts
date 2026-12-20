@@ -5,6 +5,7 @@ import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { audioAssetId } from "./audio-cue-plan.js";
 import { sceneMixTrackIds } from "./scene-mix.js";
 import { restoreCardDeck } from "./card-deck.js";
+import { linkedRuleItem, linkedRuleRecords, scopedRuleActors } from "./table-rule-archive.js";
 import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
@@ -265,11 +266,8 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     pluginStorage: "pluginStorage"
   };
 
-  const rules = data.tableRules.flatMap((board) => board.rules);
-  if (rules.length) {
-    const clocks = new Set(rules.flatMap(({ trigger, effects }) => [trigger.kind === "clock" ? trigger.clockId : undefined, effects.clockId]));
-    if (add("tableClocks", source.tableClocks.filter((clock) => clocks.has(clock.id)).map((clock) => clock.id))) addedCollections.add("tableClocks");
-  }
+  const linked = linkedRuleRecords(source, data.tableRules);
+  for (const collection of ["actors", "items", "tableClocks", "scenes"] as const) add(collection, linked[collection]);
   let changed = true;
   while (changed) {
     changed = false;
@@ -295,10 +293,6 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("worldRelations", relatedRelationIds) || changed;
 
     const sceneIds = [
-      ...rules.flatMap(({ trigger, effects }) => [
-        "sceneId" in trigger ? trigger.sceneId : undefined,
-        ...(effects.game?.predicates.flatMap((test) => test.kind === "area" ? [test.sceneId] : []) ?? []),
-      ]),
       ...data.scenes.flatMap((scene) => scene.levels?.links.map((link) => link.destinationSceneId) ?? []),
       ...data.tokens.map((record) => record.sceneId),
       ...data.chat.map((record) => record.sceneId),
@@ -321,7 +315,6 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     }
 
     const actorIds = [
-      ...rules.flatMap(({ trigger, effects }) => [trigger.kind === "game" ? trigger.actorId : undefined, effects.game?.actorId]),
       ...data.calculationOverrides.map((record) => record.actorId),
       ...data.tokens.map((record) => record.actorId),
       ...data.items.map((record) => record.actorId),
@@ -338,11 +331,6 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("calculationOverrides", calculationOverrideIds) || changed;
 
     const itemIds = data.combats.flatMap((record) => record.actions?.flatMap((action) => action.itemUpdates?.map((update) => update.itemId) ?? []) ?? []);
-    for (const { trigger } of rules) if (trigger.kind === "game" && trigger.actorId) {
-      if (trigger.itemId) itemIds.push(trigger.itemId);
-      const { actorId, rollId } = trigger;
-      if (rollId) itemIds.push(...source.items.filter((item) => item.actorId === actorId && rollId.includes("-" + item.id + "-")).map((item) => item.id));
-    }
     changed = add("items", itemIds) || changed;
 
     const pinTargets = data.scenes.flatMap((scene) => scene.mapPins ?? []);
@@ -414,6 +402,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
   }
   // Selecting a map includes its audio files without starting the source table's mix on import.
   data.audioTracks = data.audioTracks.map((track) => explicitTracks.has(track.id) ? track : quietTrack(track));
+  data.actors = scopedRuleActors(data);
   data.rollableTables = scopedRollableTables(data);
   return addedCollections;
 }
@@ -1213,6 +1202,7 @@ export function normalizeArchiveImportCollections(scope: "all" | "assets_only" |
 export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "selected_collections", collections: OperatorSelectableArchiveCollection[], archive: CampaignArchive): string[] {
   if (scope !== "selected_collections") return [];
   const selected = new Set<OperatorSelectableArchiveCollection>(collections);
+  const linked = linkedRuleRecords(archive.data, archive.data.tableRules);
   const dependencies: Partial<Record<OperatorSelectableArchiveCollection, OperatorSelectableArchiveCollection[]>> = {
     worlds: ["worldRecords", "scenes", "actors", "items", "journals", "handouts", "encounters"],
     worldRecords: ["worlds", "worldRelations"],
@@ -1228,11 +1218,7 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
       ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
-    tableRules: ["scenes", "tableClocks",
-      ...(archive.data.tableRules.some((board) => board.rules.some(({ trigger, effects }) =>
-        (trigger.kind === "game" && trigger.actorId) || effects.game?.actorId)) ? ["actors" as const] : []),
-      ...(archive.data.tableRules.some((board) => board.rules.some(({ trigger }) =>
-        trigger.kind === "game" && (trigger.itemId || trigger.rollId))) ? ["items" as const] : [])],
+    tableRules: (["scenes", "tableClocks", "actors", "items"] as const).filter((collection) => linked[collection].size > 0),
     combats: ["actors", "tokens", "scenes"],
     contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
@@ -1253,6 +1239,7 @@ export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "
   const includeAssetFiles = collections.includes("assets");
   if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
   if (collections.includes("actors")) data.characterHistories = archive.data.characterHistories;
+  data.actors = scopedRuleActors(data);
   data.rollableTables = scopedRollableTables(data);
   return {
     ...archive,
@@ -1414,8 +1401,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
       if (message.tableDraws) copy.tableDraws = message.tableDraws.map((draw) => ({ ...draw, tableId: copiedTableId(draw.tableId) }));
     }
   }
+  remappedData.actors = scopedRuleActors(remappedData, { ids: idMap, source: data });
   for (const [index, board] of data.tableRules.entries()) {
-    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
+    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap,
+      (trigger) => linkedRuleItem(data, board.campaignId, trigger)?.id);
   }
   for (const [index, clock] of data.tableClocks.entries()) {
     Object.assign(remappedData.tableClocks[index]!, { label: clock.label, color: clock.color });

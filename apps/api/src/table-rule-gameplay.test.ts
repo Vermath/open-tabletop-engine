@@ -7,7 +7,7 @@ import {
 import { dnd5eSrdAbilityCheck, dnd5eSrdSpeed } from "@open-tabletop/system-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { archiveWithRegeneratedIds } from "./archive-operations.js";
+import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
 
 vi.mock("./fair-dice.js", async (load) => {
@@ -245,6 +245,45 @@ describe("gameplay rules on the real mutation path", () => {
       expect(actor("wolf").data.conditions).toEqual([]);
       await advance(1, 2);
       expect(actor("wolf").data.rulesEngine).not.toHaveProperty("reactions.fight");
+    } finally { await app.close(); }
+  });
+
+  it("keeps linked sheets and the same expiration in copies without making modifiers permanent on selected exports", async () => {
+    const { app, store, arm, prepareAttack, actor } = await table();
+    try {
+      await arm(definition({ ...frost, target: "actor", actorId: "wolf" }, {
+        trigger: { kind: "game", event: "weaponHit", actorId: "hero", rollId: "item-blade-attack" },
+      }));
+      const commit = await prepareAttack();
+      expect((await commit()).statusCode).toBe(200);
+      expect(dnd5eSrdSpeed(actor("wolf")).value).toBe(20);
+      const archive = makeArchive(store.state, campaignId);
+      const select = archiveForExportScope(archive, {
+        scope: "selected_collections", collections: ["tableRules"], version: "0.2.0", redaction: "portable",
+      });
+      if (!select.ok) throw new Error(select.error);
+      expect(select.archive.data.actors.map((actor) => actor.id).sort()).toEqual(["hero", "wolf"]);
+      expect(select.archive.data.items.map((item) => item.id)).toEqual(["blade"]);
+      expect(dnd5eSrdSpeed(select.archive.data.actors.find((row) => row.id === "wolf")!).value).toBe(30);
+      expect(dnd5eSrdSpeed(actor("wolf")).value).toBe(20);
+      const copy = archiveWithRegeneratedIds(archive, { userId: gm, organizationId: "org_demo" });
+      const blade = copy.data.items.find((row) => row.name === "Winter blade")!;
+      expect(copy.data.tableRules[0]!.rules[0]?.trigger).toMatchObject({ rollId: "item-" + blade.id + "-attack" });
+      const wolf = copy.data.actors.find((row) => row.name === "The wolf")!;
+      const fight = copy.data.combats.find((row) => row.active)!;
+      expect(dnd5eSrdSpeed(wolf).value).toBe(20);
+      expect(wolf.data.rulesEngine).toMatchObject({ activeEffects: [{ ruleExpiry: { combatId: fight.id } }] });
+      const copyStore = new MemoryStateStore(copy.data);
+      const { expireRuleModifiers } = await import("./table-rule-modifiers.js");
+      const end = (index: number, round: number, previous: number) => {
+        const before = { round: fight.round, actorId: fight.combatants[previous]!.actorId };
+        Object.assign(fight, { turnIndex: index, round });
+        expireRuleModifiers({ store: copyStore, broadcast: () => {} }, fight, before);
+      };
+      end(1, 1, 0);
+      expect(dnd5eSrdSpeed(wolf).value).toBe(20);
+      end(0, 2, 1);
+      expect(dnd5eSrdSpeed(wolf).value).toBe(30);
     } finally { await app.close(); }
   });
 
