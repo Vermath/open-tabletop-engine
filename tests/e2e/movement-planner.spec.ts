@@ -61,7 +61,13 @@ test("a player plans a detour, pays for mud and undoes every waypoint in one ste
   await panel.getByRole("button", { name: "Dash" }).click();
   await expect(panel).toContainText("22.68 / 24 ft");
   await place(325, 325);
+  const undoStop = panel.getByRole("button", { name: "Remove last waypoint" });
+  await expect(undoStop).toBeDisabled();
+  const beforeStop = await panel.boundingBox();
   await panel.getByRole("button", { name: "Add waypoint" }).click();
+  await expect(undoStop).toBeEnabled();
+  // If the controls grow when undo appears, the map shrinks under the next click.
+  expect(await panel.boundingBox()).toEqual(beforeStop);
   await place(425, 275);
   await expect(panel).toContainText("3.54 ft difficult terrain");
   await expect(confirm).toBeEnabled();

@@ -62,7 +62,7 @@
 }
 .map-play-surface:has(> .movement-plan) > .scene-viewport { grid-area: 1 / 1; }
 .map-play-surface:has(> .movement-plan) > :is(.scene-canvas-tools, .personal-hotbar, .initiative-strip, .foreground-messages),
-.table-area:has(.movement-plan) > :is(.toolbar, .map-layer-dock[data-collapsed="true"]) { visibility: hidden; }
+.table-area:has(.movement-plan) > :is(.toolbar, .claim-at-table, .map-layer-dock[data-collapsed="true"]) { visibility: hidden; }
 .movement-plan,
 .movement-receipt {
   position: relative;
@@ -82,6 +82,7 @@
 }
 .movement-plan {
   grid-area: 2 / 1;
+  width: min(100%, 40rem);
   justify-self: center;
   display: grid;
   gap: var(--space-2);
@@ -130,6 +131,10 @@
   background: var(--paper);
 }
 .movement-actions { flex-wrap: wrap; }
+/* Keep the board still when the first waypoint enables Undo and the
+   destination hint replaces the smaller distance readout. */
+.movement-summary { min-block-size: 2lh; }
+.movement-actions button { font-variant-numeric: tabular-nums; }
 .movement-plan input[type="number"] {
   width: 5.25rem;
   min-width: 0;

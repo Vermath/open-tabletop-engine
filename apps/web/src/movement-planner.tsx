@@ -224,19 +224,19 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
         disabled={busy} onClick={() => { setDash(!dash); setError(""); }}><Zap size={14} /> Dash</button>
       <button type="button" className="ghost-button small" aria-label="Add waypoint" title="Add waypoint (Space or Shift-click)"
         disabled={busy || !active || via.length >= MAX_MOVEMENT_STOPS} onClick={() => selected && choose(selected, true)}>
-        <MapPinPlus size={15} /> Waypoint{via.length ? " · " + via.length : ""}
+        <MapPinPlus size={15} /> Waypoint {via.length}/{MAX_MOVEMENT_STOPS}
       </button>
-      {via.length > 0 && <button className="icon-button small" aria-label="Remove last waypoint" title="Remove last waypoint" type="button" disabled={busy}
+      <button className="icon-button small" aria-label="Remove last waypoint" title="Remove last waypoint" type="button" disabled={busy || !via.length}
         onClick={() => { setVia(via.slice(0, -1)); setSelected(undefined); setError(""); setReviewed(""); }}>
         <Undo2 size={15} />
-      </button>}
+      </button>
       {changed ? <button type="button" className="primary-button small" disabled={busy} onClick={reset}>Start again</button> :
         <button type="button" className="primary-button small" disabled={!canMove} onClick={() => void commit()}>
           {busy ? "Moving…" : "Confirm move"} <ArrowRight size={16} />
         </button>}
     </div>
-    {error || warning ? <p role="alert">{error || warning}</p> :
-      <p>{active ? active.distance + " " + unit + " travel" + (active.difficultDistance ? " + " + active.difficultDistance + " " + unit + " difficult terrain" : "") :
+    {error || warning ? <p className="movement-summary" role="alert">{error || warning}</p> :
+      <p className="movement-summary">{active ? active.distance + " " + unit + " travel" + (active.difficultDistance ? " + " + active.difficultDistance + " " + unit + " difficult terrain" : "") :
         "Pick a destination or use arrows. Shift-click adds a waypoint."}
         {dash && " Dash doubles range. Spend the action at the table."}</p>}
     {opponents.length > 0 && <label className="movement-reactions">
