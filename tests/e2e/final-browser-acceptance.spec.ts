@@ -292,11 +292,28 @@ test.describe("final strict browser acceptance", () => {
 
     const plusTwo = await creator.getByRole("combobox", { name: "Plus two ability" }).inputValue();
     const plusOne = await creator.getByRole("combobox", { name: "Plus one ability" }).inputValue();
-    const previewRequest = page.waitForRequest((request) => request.method() === "POST"
-      && request.url().endsWith("/systems/dnd-5e-srd/characters/preview"));
+    // A player can already aim at Create while the rules server is working.
+    const previewInputs: unknown[] = [];
+    let releasePreview!: () => void;
+    const holdPreview = new Promise<void>((resolve) => { releasePreview = resolve; });
+    await page.route("**/systems/dnd-5e-srd/characters/preview", async (route, request) => {
+      if (request.method() !== "POST") return route.continue();
+      previewInputs.push(request.postDataJSON());
+      await holdPreview;
+      await route.continue();
+    });
     await creator.getByRole("button", { name: /Next/ }).click();
-    await creator.getByRole("textbox", { name: "Character name" }).fill(characterName);
-    const previewInput = (await previewRequest).postDataJSON();
+    const name = creator.getByRole("textbox", { name: "Character name" });
+    await name.fill(characterName + " draft");
+    await expect.poll(() => previewInputs.length).toBe(1);
+    await name.fill(characterName);
+    const create = creator.getByRole("button", { name: "Create character" });
+    await expect(creator.getByRole("status").filter({ hasText: "Calculating" })).toBeVisible();
+    await expect(create).toBeEnabled();
+    const buttonWhileLoading = await create.boundingBox();
+    releasePreview();
+    expect(buttonWhileLoading).not.toBeNull();
+    const [previewInput] = previewInputs;
     expect(previewInput).toMatchObject({ templateId: "fighter", speciesId: "orc", standardArrayAssignment: finalAssignment });
     expect(previewInput).not.toHaveProperty("name");
     expect(previewInput).not.toHaveProperty("ownerUserId");
@@ -315,6 +332,7 @@ test.describe("final strict browser acceptance", () => {
     await expect(authoritativePreview).toContainText("Armor Class");
     await expect(authoritativePreview).toContainText("Hit Points");
     await expect(authoritativePreview).toContainText("Speed");
+    expect(await create.boundingBox(), "The preview must not move the Create button").toEqual(buttonWhileLoading);
 
     // The host commits the character and starter gear, but the creator never
     // receives the response. Reloading must not start another creation.
@@ -331,9 +349,10 @@ test.describe("final strict browser acceptance", () => {
       original = await response.json();
       return route.abort("connectionfailed");
     });
-    await creator.getByRole("button", { name: "Create character" }).click();
+    await create.click();
     const check = page.getByRole("dialog", { name: "Check character creation" });
     await expect(check).toContainText(characterName);
+    expect(previewInputs, "Editing the name must not start another rules request").toHaveLength(1);
     expect(original?.items.length).toBeGreaterThan(0);
     await page.reload();
     await expectEmberTable(page);

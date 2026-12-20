@@ -739,6 +739,44 @@ function CharacterDraftClosePrompt(props: {
   );
 }
 
+function CharacterSheetPreview({ load }: { load(): Promise<CharacterCreatorRulesPreview> }) {
+  const [result, setResult] = useState<CharacterCreatorRulesPreview["derived"] | "error">();
+  // The parent keys this component by the rules. A new callback for the
+  // same choices (including a name edit) must not restart a pending request.
+  const calculate = useEffectEvent(load);
+  useEffect(() => {
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void calculate().then((preview) => {
+        if (current) setResult(preview.ok && preview.derived ? preview.derived : "error");
+      }).catch(() => {
+        if (current) setResult("error");
+      });
+    }, 180);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Reserve the same grid during calculation so the centered dialog doesn't
+  // move Create out from under a pointer when the response arrives.
+  const sheet = result === "error" ? undefined : result;
+  return (
+    <section className="creator-note standard-array-preview authoritative-character-preview" aria-label={sheet ? "Authoritative character sheet preview" : undefined}>
+      {sheet ? <strong>Authoritative derived sheet</strong>
+        : result === "error" ? <strong className="creator-error" role="alert">Sheet preview unavailable</strong>
+        : <strong role="status">Calculating sheet…</strong>}
+      <dl aria-hidden={!sheet}>
+        <div><dt>Armor Class</dt><dd>{sheet?.armorClass ?? "—"}</dd></div>
+        <div><dt>Hit Points</dt><dd>{sheet ? `${sheet.hitPoints.current}/${sheet.hitPoints.max}` : "—"}</dd></div>
+        <div><dt>Speed</dt><dd>{sheet ? `${sheet.speed} ft.` : "—"}</dd></div>
+        <div><dt>Proficiency</dt><dd>{sheet ? `+${sheet.proficiencyBonus}` : "—"}</dd></div>
+      </dl>
+    </section>
+  );
+}
+
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   store: CharacterDraftStore;
   initialDraft?: StoredCharacterCreatorDraft;
@@ -807,8 +845,6 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [creating, setCreating] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(storedDraft?.pending ? storedDraft : undefined);
   const [error, setError] = useState("");
-  const [rulesPreview, setRulesPreview] = useState<CharacterCreatorRulesPreview | undefined>(undefined);
-  const [rulesPreviewState, setRulesPreviewState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const originLanguageHelpId = useId();
   const classLanguageHelpId = useId();
   const draconicAncestryHelpId = useId();
@@ -1032,44 +1068,14 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   };
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
   const draftFingerprint = JSON.stringify(draftSnapshot);
-  const previewInput = characterPreviewInput(template, draftSnapshot.input);
-  const rulesPreviewFingerprint = JSON.stringify(previewInput);
-  const previewEnabled = !!props.onPreview;
-  // A live event may replace the parent callback while the rules stay the same.
-  const previewRules = useEffectEvent((choice: CharacterTemplateInfo, rules: CharacterPreviewInput) =>
-    props.onPreview?.(choice, rules));
+  const { onPreview } = props;
+  const previewInput = stepName === "Finish" && validationIssues.length === 0
+    ? characterPreviewInput(template, draftSnapshot.input) : undefined;
 
   useEffect(() => {
     if (!draftTouched || unconfirmed) return;
     setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
   }, [draftFingerprint, store, draftTouched, unconfirmed]);
-
-  useEffect(() => {
-    if (unconfirmed || !previewEnabled || !template || !previewInput || stepName !== "Finish" || validationIssues.length > 0) {
-      setRulesPreview(undefined);
-      setRulesPreviewState("idle");
-      return;
-    }
-    let current = true;
-    setRulesPreviewState("loading");
-    const timer = window.setTimeout(() => {
-      void previewRules(template, previewInput)
-        ?.then((preview) => {
-          if (!current) return;
-          setRulesPreview(preview);
-          setRulesPreviewState(preview.ok ? "ready" : "error");
-        })
-        .catch(() => {
-          if (!current) return;
-          setRulesPreview(undefined);
-          setRulesPreviewState("error");
-        });
-    }, 180);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [previewEnabled, rulesPreviewFingerprint, stepName, template?.id, validationIssues.length, unconfirmed]);
 
   function discardDraft(): void {
     const result = store.change();
@@ -1631,18 +1637,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   </dl>
                 </section>
               )}
-              {props.onPreview && rulesPreviewState === "loading" && <p className="creator-note" role="status">Calculating the authoritative character sheet…</p>}
-              {props.onPreview && rulesPreviewState === "error" && <p className="creator-error" role="alert">The authoritative sheet preview is unavailable. Review the choices or try again.</p>}
-              {rulesPreviewState === "ready" && rulesPreview?.derived && (
-                <section className="creator-note standard-array-preview authoritative-character-preview" aria-label="Authoritative character sheet preview">
-                  <strong>Authoritative derived sheet</strong>
-                  <dl>
-                    <div><dt>Armor Class</dt><dd>{rulesPreview.derived.armorClass}</dd></div>
-                    <div><dt>Hit Points</dt><dd>{rulesPreview.derived.hitPoints.current}/{rulesPreview.derived.hitPoints.max}</dd></div>
-                    <div><dt>Speed</dt><dd>{rulesPreview.derived.speed} ft.</dd></div>
-                    <div><dt>Proficiency</dt><dd>+{rulesPreview.derived.proficiencyBonus}</dd></div>
-                  </dl>
-                </section>
+              {onPreview && template && previewInput && (
+                <CharacterSheetPreview key={JSON.stringify([template.id, previewInput])} load={() => onPreview(template, previewInput)} />
               )}
               {origins && background && (classChoiceSummary.length > 0 || spellChoiceSummary.length > 0 || (speciesId === "human" && originFeat)) && (
                 <div className="creator-note">
