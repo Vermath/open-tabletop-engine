@@ -233,6 +233,11 @@ export interface World extends Timestamps {
   description: string;
 }
 
+/** Older hosts may return the world without the new campaign revision. */
+export interface WorldCreationReceipt extends World {
+  campaignUpdatedAt?: string;
+}
+
 export type WorldRecordKind = "npc" | "location" | "quest" | "faction";
 export type WorldRecordLifecycle = "draft" | "active" | "inactive" | "resolved" | "archived";
 

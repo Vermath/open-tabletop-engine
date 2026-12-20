@@ -30,6 +30,7 @@ export type {
   CampaignMemberScimSource,
   CampaignInvite,
   World,
+  WorldCreationReceipt,
   WorldRecordKind,
   WorldRecordLifecycle,
   WorldRecord,
