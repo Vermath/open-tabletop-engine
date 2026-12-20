@@ -1909,7 +1909,8 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     expect(shared.request().postDataJSON().expectedUpdatedAt).toBe(campaignUpdatedAt);
     await expectJsonResponse(shared);
     resume();
-    await page.unroute(snapshots);
+    // Finish the held responses before removing the route.
+    await page.unrouteAll({ behavior: "wait" });
     await expect(statusMessage(page, `${handoutTitle} shared`)).toBeVisible();
     const handoutRow = handoutLibrary.getByRole("listitem").filter({ hasText: handoutTitle });
     await expect(handoutRow).toContainText("Everyone");
