@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Response } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
@@ -98,21 +98,38 @@ test("a player's numbered slots use sheet and chat rolls and expire when actor c
   await page.keyboard.press("2");
   expect((await skill).ok()).toBe(true);
 
-  const formulas: string[] = [];
-  page.on("request", (r) => { if (r.url().endsWith("/dice/roll") && r.method() === "POST") formulas.push(r.postDataJSON().formula); });
+  const rolls: Response[] = [];
+  page.on("response", (r) => { if (r.url().endsWith("/dice/roll") && r.request().method() === "POST") rolls.push(r); });
   await selectInspectorPanel(page, "Chat");
   const chat = page.getByRole("textbox", { name: "Chat message" });
   await chat.focus();
   await page.keyboard.type("333");
   await expect(chat).toHaveValue("333");
   const custom = bar.getByRole("button", { name: "Slot 3: 2d4+7" });
-  for (const use of [() => custom.click(), () => page.keyboard.press("3"), () => page.keyboard.press("4")]) {
+  // Press 3 as soon as the slot re-enables, before a later paint can hide a missed key.
+  await expect(custom).toBeEnabled();
+  await custom.focus();
+  await custom.evaluate((button) => {
+    const observer = new MutationObserver(() => {
+      if (button.matches(":disabled")) return;
+      observer.disconnect();
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", {
+        key: "3", code: "Digit3", bubbles: true, cancelable: true
+      }));
+    });
+    observer.observe(button, { attributeFilter: ["disabled"] });
+  });
+  await custom.click();
+  await expect.poll(() => rolls.length).toBe(2);
+  for (const key of ["3", "4"]) {
     await expect(custom).toBeEnabled();
-    const rolled = page.waitForResponse((r) => r.url().endsWith("/dice/roll") && r.request().method() === "POST");
-    await use();
-    expect((await rolled).ok()).toBe(true);
+    const count = rolls.length;
+    await page.keyboard.press(key);
+    await expect.poll(() => rolls.length).toBe(count + 1);
   }
-  expect(formulas).toEqual(["2d4+7", "2d4+7", "1d20+5"]);
+  for (const roll of rolls) expect(roll.ok(), await roll.text()).toBe(true);
+  expect(rolls.map((r) => r.request().postDataJSON().formula)).toEqual(["2d4+7", "2d4+7", "2d4+7", "1d20+5"]);
+  await expect(chat).toHaveValue("333");
   await signOut(page);
   await signIn(page, "gm");
   await expect(bar.getByRole("button", { name: /Slot [1-6]: Assign/ })).toHaveCount(6);
