@@ -13,7 +13,9 @@ export function SpellOutcome({ result, review, applied, name }: {
   const { impacts, attempts, countered } = result;
   const spared = review.targets.filter(target => !impacts.some(hit => hit.actorId === target.actorId));
   return <section className="spell-outcome" aria-label={applied ? "Applied spell" : "Spell preview"}>
-    <h3>{countered ? "Spell interrupted" : result.damage + " " + review.damageType + " · " + impacts.length + " affected"}</h3>
+    <h3>{countered ? "Spell interrupted" : result.strikes
+      ? impacts.reduce((sum, hit) => sum + hit.damage, 0) + " " + review.damageType + " damage · " + new Set(impacts.map(row => row.actorId)).size + " affected"
+      : result.damage + " " + review.damageType + " · " + impacts.length + " affected"}</h3>
     <p>{applied ? "Resolved." : "Preview only. Apply to commit."}{" "}
       {"casterId" in review && <>
         <bdi>{name(review.casterId)}</bdi> · {review.inCombat ? "Action" : "Outside initiative"} ·{" "}
@@ -25,9 +27,18 @@ export function SpellOutcome({ result, review, applied, name }: {
       <span>{slotLabel(attempt.slot)}{"inCombat" in review && review.inCombat ? " + Reaction" : ""}</span>
       <span>Caster CON save · {describeCheck(attempt.save)}</span>
     </div>)}
-    {impacts.map(hit => <article key={hit.actorId}>
+    {result.shields?.map(choice => <div className="spell-report" key={"shield-" + choice.actorId}>
+      <strong>Shield · <bdi>{name(choice.actorId)}</bdi></strong>
+      <span>{slotLabel(choice.slot)}{"inCombat" in review && review.inCombat ? " + Reaction · +5 AC until next turn" : ""}</span>
+    </div>)}
+    {result.strikes?.map(row => <div className="spell-report" key={row.actorId + ":" + row.index}>
+      <strong><bdi>{name(row.actorId)}</bdi> · {row.count > 1 ? row.count + " darts" : "#" + row.index} · {row.outcome}</strong>
+      {row.total !== undefined && <span>{row.formula ?? "Table die"} · natural {row.natural} · {row.total} vs AC {row.ac}</span>}
+      {row.damageFormula && <span>{row.damageFormula} {review.damageType}</span>}
+    </div>)}
+    {impacts.map(hit => <article key={hit.actorId + ":" + hit.strikeIndex}>
       <strong><bdi>{name(hit.actorId)}</bdi> · {hit.hpBefore} → {hit.hpAfter} HP</strong>
-      <span>{coverLabel[hit.cover]} · {describeCheck(hit.save)}</span>
+      <span>{coverLabel[hit.cover]}{hit.save && " · " + describeCheck(hit.save)}{hit.strikeIndex && " · #" + hit.strikeIndex}</span>
       <span>{hit.incoming} incoming{hit.defense !== "normal" && " · " + hit.defense} · {hit.damage} damage
         {hit.absorbed > 0 && " · " + hit.absorbed + " absorbed by temporary HP"}</span>
       {hit.hpAfter === 0 && <strong>{hit.lifeState ?? "Down"}
@@ -36,6 +47,6 @@ export function SpellOutcome({ result, review, applied, name }: {
       {hit.concentration && <span>Concentration {hit.concentration.passed ? "held" : "broken"} · {describeCheck(hit.concentration)}</span>}
       {hit.linkedActorIds?.length && <span>Linked effects removed · {hit.linkedActorIds.map(name).join(", ")}</span>}
     </article>)}
-    {!countered && spared.length > 0 && <small>Spared or fully covered · {spared.map(row => name(row.actorId)).join(", ")}</small>}
+    {!countered && !result.strikes && spared.length > 0 && <small>Spared or fully covered · {spared.map(row => name(row.actorId)).join(", ")}</small>}
   </section>;
 }

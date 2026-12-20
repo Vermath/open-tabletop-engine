@@ -10,16 +10,19 @@ interface ReviewProps {
 
 function Offer({ offer, name, entry, busy, send }: SpellActions & ReviewProps & { offer: AreaSpellOffer }) {
   const [slot, setSlot] = useState<AreaSpellSlot>(offer.slots[0]!);
+  const shield = offer.reaction === "shield";
   const reply = (choice: AreaSpellSlot | "pass") => send({
-    action: "react", id: entry.id, expectedUpdatedAt: offer.invitedAt!, actorId: offer.actorId, choice,
+    action: "react", id: entry.id, expectedUpdatedAt: offer.invitedAt!, actorId: offer.actorId, choice, reaction: offer.reaction,
   });
   return <section className="spell-report">
-    <h3><bdi>{name(offer.actorId)}</bdi> · Counterspell</h3>
+    <h3><bdi>{name(offer.actorId)}</bdi> · {shield ? "Shield" : "Counterspell"}</h3>
     {offer.choice !== undefined
       ? <p role="status">{offer.choice === "pass" ? "Passed" : "Offered " + slotLabel(offer.choice)} · Waiting for the GM.</p>
       : <>
-        <p>A creature in sight is casting a spell. The caster must make a DC {offer.dc} Constitution save.
-          If the GM resolves this reaction you spend the slot even on a successful save, plus your Reaction in combat.</p>
+        {shield ? <p>A spell would hit you or send darts your way. Shield gives +5 AC from that attack
+          until your next turn and stops Magic Missile. If the GM resolves it, you spend this slot and your Reaction in combat.
+          Outside initiative, this review covers just this cast.</p> : <p>A creature in sight is casting a spell. The caster must make a DC {offer.dc} Constitution save.
+          If the GM resolves this reaction you spend the slot even on a successful save, plus your Reaction in combat.</p>}
         <label>Use
           <select disabled={busy} value={slot} onChange={e => setSlot(offer.slots.find(level => String(level) === e.target.value)!)}>
             {offer.slots.map(level => <option key={level} value={level}>{slotLabel(level)}</option>)}
@@ -27,7 +30,7 @@ function Offer({ offer, name, entry, busy, send }: SpellActions & ReviewProps & 
         </label>
         <div className="spell-buttons">
           <button type="button" className="ghost-button" disabled={busy} onClick={() => reply("pass")}>Pass</button>
-          <button type="button" className="primary-button" disabled={busy} onClick={() => reply(slot)}>Use Counterspell</button>
+          <button type="button" className="primary-button" disabled={busy} onClick={() => reply(slot)}>Use {shield ? "Shield" : "Counterspell"}</button>
         </div>
       </>}
   </section>;
@@ -42,7 +45,7 @@ export function SpellInvitations(props: ReviewProps & SpellActions) {
       id: entry.id, expectedUpdatedAt: entry.updatedAt, action: "cancel",
     })}>Withdraw spell</button>
   </section>}
-  {entry.offers?.map(offer => <Offer key={offer.actorId} {...props} offer={offer} />)}</>;
+  {entry.offers?.map(offer => <Offer key={offer.actorId + offer.reaction} {...props} offer={offer} />)}</>;
 }
 
 interface CounterProps extends ReviewProps {
@@ -97,5 +100,53 @@ export function Counters({ review, entry, name, choices, change, invite }: Count
         change(next);
       }}>Earlier</button>}
     </li>)}</ol>}
+  </section>;
+}
+
+type ShieldOffer = NonNullable<AreaSpellReview["directed"]>["shields"][number];
+
+function ShieldChoice({ offer, entry, name, busy, send }: ReviewProps & SpellActions & { offer: ShieldOffer }) {
+  const { actorId, player, choice, invited, slots } = offer;
+  const spent = entry.review!.result?.shields ?? [];
+  const included = spent.find(row => row.actorId === actorId);
+  const [slot, setSlot] = useState<AreaSpellSlot>(included?.slot ?? slots[0]!);
+  const use = player ? choice : slot;
+  function toggle() {
+    if (use === undefined || use === "pass") return;
+    const shields = included ? spent.filter(row => row.actorId !== actorId) : [...spent, { actorId, slot: use }];
+    send({ id: entry.id, expectedUpdatedAt: entry.updatedAt, action: "roll", rulings: { ...entry.review?.rulings, shields }, applyNow: false });
+  }
+  return <div>
+    <span><bdi>{name(actorId)}</bdi> · {player
+      ? choice === "pass" ? "Passed" : choice !== undefined ? "Offered " + slotLabel(choice) : invited ? "Waiting" : "Eligible player"
+      : "GM choice"}</span>
+    {!player && !included && <select disabled={busy} aria-label={"Shield slot for " + name(actorId)} value={slot}
+      onChange={e => setSlot(slots.find(value => String(value) === e.target.value)!)}>
+      {slots.map(level => <option key={level} value={level}>{slotLabel(level)}</option>)}
+    </select>}
+    {use !== undefined && use !== "pass" &&
+      <button type="button" className="ghost-button" disabled={busy} onClick={toggle}>
+        {included ? "Remove Shield" : "Preview Shield"} · <bdi>{name(actorId)}</bdi>
+      </button>}
+  </div>;
+}
+
+export function eligibleShields(review: AreaSpellReview) {
+  return review.directed?.shields.filter(row => review.result?.shieldTargets?.includes(row.actorId)) ?? [];
+}
+
+export function Shields(props: ReviewProps & SpellActions & { review: AreaSpellReview }) {
+  const { review, entry, send, busy } = props;
+  const offers = eligibleShields(review);
+  if (!offers.length) return null;
+  const players = offers.filter(row => row.player && !row.invited).map(row => row.actorId);
+  return <section className="spell-report">
+    <strong>Shield · Reaction</strong>
+    <small>Preview with the original rolls. Shield adds 5 AC starting with the hit or blocks all Magic Missile darts.</small>
+    {offers.map(offer => <ShieldChoice key={offer.actorId} offer={offer} {...props} />)}
+    {!!players.length && <button className="ghost-button" type="button" disabled={busy}
+      onClick={() => send({ id: entry.id, action: "invite", reaction: "shield", expectedUpdatedAt: entry.updatedAt, actorIds: players })}>
+      Ask players about Shield · {players.length}
+    </button>}
   </section>;
 }

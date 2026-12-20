@@ -3,8 +3,9 @@ import type {
 } from "@open-tabletop/api-contracts";
 import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredAreaSpell } from "@open-tabletop/core";
 import { dnd5eSrdCoverBonus, type SystemActionConsumption } from "@open-tabletop/system-sdk";
-import { AreaSpellError, spellSave, validateSpellSheet } from "./area-spell-actions.js";
+import { AreaSpellError, spellImpact, spellSave, validateSpellSheet } from "./area-spell-actions.js";
 import { changedSpell, type AreaSpellContext } from "./area-spell-context.js";
+import { resolveSpellStrikes, validateStrikeRulings } from "./area-spell-strikes.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 import { hashStableJson } from "./stable-json.js";
@@ -24,7 +25,7 @@ export interface AreaResolution {
 export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, userId: string, applyingReview: boolean, refreshChanged = false) {
   const dice = [...entry.dice];
   const used: DiceRoll[] = [];
-  function roll(key: string, actor: Actor | undefined, formula: string, label: string) {
+  function recordRoll(key: string, actor: Actor | undefined, formula: string, label: string) {
     let record = dice.find(row => row.key === key);
     if (record && record.roll.formula !== formula) {
       if (applyingReview || !refreshChanged) throw changedSpell();
@@ -43,9 +44,10 @@ export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, us
       dice.push(record);
     }
     used.push(record.roll);
-    return record.roll.total;
+    return record.roll;
   }
-  return { dice, used, roll };
+  const roll = (...args: Parameters<typeof recordRoll>) => recordRoll(...args).total;
+  return { dice, used, roll, recordRoll };
 }
 
 function check(dc: number, manual: AreaSpellSave | "sculpt" | undefined, automaticFailure: boolean, roll: () => number): AreaSpellCheck {
@@ -62,6 +64,7 @@ export function validateRulings(review: DamageReview & Partial<AreaSpellReview>,
   const counters = rulings.counters ?? [];
   const offers = review.counters ?? [];
   if (!review.aim && (counters.length || rulings.allowPosition)) throw new AreaSpellError("Only saves and damage can change on a triggered area.");
+  validateStrikeRulings(review.directed, review.result, rulings, review.targets);
   if (review.manualReason) throw new AreaSpellError(review.manualReason);
   if ((review.blocked || (review.distance ?? 0) > (review.range ?? 0) + 1e-7) && !rulings.allowPosition) {
     throw new AreaSpellError("The chosen point is blocked or out of range. Move it or record a GM ruling.");
@@ -86,14 +89,14 @@ export function validateRulings(review: DamageReview & Partial<AreaSpellReview>,
   for (const row of targets) {
     const target = review.targets.find(target => target.actorId === row.actorId)!;
     if ((row.exclude || (row.cover ?? target.cover) === "total") &&
-        (row.damage !== undefined || row.concentration || row.save)) {
+        (row.damage !== undefined || row.concentration || row.save || row.strikes?.length)) {
       throw new AreaSpellError("Clear saves and damage for spared or fully covered targets.");
     }
   }
   const skipped = offers.some(row => row.player && row.choice !== "pass" &&
     !counters.some(selected => selected.actorId === row.actorId));
   const override = rulings.allowPosition || rulings.damage !== undefined || counters.some(row => row.save) ||
-    targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration);
+    targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration || row.strikes?.length);
   if (!rulings.note?.trim() && (override || skipped)) {
     throw new AreaSpellError(skipped
       ? "Invite eligible players, wait for their replies, or record why you are skipping reactions."
@@ -115,7 +118,8 @@ export function resolveAreaSpell(
 ): AreaResolution {
   validateRulings(entry.review, rulings);
   const { caster, inventory, reactors, review } = context;
-  const { roll, used, dice } = castDice(entry, userId, applyingReview);
+  const rolls = castDice(entry, userId, applyingReview);
+  const { roll, used, dice } = rolls;
   const result: AreaSpellResult = { countered: false, attempts: [], impacts: [] };
   const changed = new Map<string, Actor>();
   const costs: AreaResolution["costs"] = [];
@@ -137,7 +141,9 @@ export function resolveAreaSpell(
 
   spend(caster.id, result.countered ? context.action.use(review.aim.slot, now, false) : context.use);
   let tracker: Combat | undefined;
-  if (!result.countered) {
+  if (!result.countered && review.directed) {
+    tracker = resolveSpellStrikes({ store, entry, context, rulings, now, rolls, changed, costs, result });
+  } else if (!result.countered) {
     const outcome = resolveAreaDamage(store, entry, context, rulings, changed, roll, now, context.profile.half || context.potent);
     result.damage = outcome.damage;
     result.impacts = outcome.impacts;
@@ -167,8 +173,10 @@ export function resolveAreaDamage(
     if (ruling?.exclude || cover === "total") continue;
     validateSpellSheet(actor, inventory.get(actorId) ?? []);
     const bonus = review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
+    const formula = target.saveFormula;
+    if (!formula) throw changedSpell();
     const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>
-      roll("save:" + actorId, actor, target.saveFormula, entry.spellName + " · " + actor.name + " save") + bonus);
+      roll("save:" + actorId, actor, formula, entry.spellName + " · " + actor.name + " save") + bonus);
     const incoming = ruling?.damage ?? (ruling?.save === "sculpt" ? 0 : afterSave(half, target, damage, save.passed));
     checks.set(actorId, { save, cover, incoming });
     hits.push({ actorId, components: [{ damageType: review.damageType, amount: incoming }], concentration: ruling?.concentration });
@@ -179,12 +187,6 @@ export function resolveAreaDamage(
     rollSave: (actor, save) => roll("focus:" + actor.id, actor, save.formula, entry.spellName + " · " + actor.name + " concentration"),
   });
   for (const actor of batch.actors) changed.set(actor.id, actor);
-  const impacts = batch.outcomes.map(hit => ({
-    actorId: hit.actorId, ...checks.get(hit.actorId)!, damage: hit.totalDamage, defense: hit.components[0]!.defense,
-    hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
-    ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
-    ...(hit.concentration && { concentration: hit.concentration }),
-    ...(hit.linkedActorIds && { linkedActorIds: hit.linkedActorIds }),
-  }));
+  const impacts = batch.outcomes.map(hit => spellImpact(hit, checks.get(hit.actorId)!));
   return { damage, impacts, combat: batch.combat };
 }

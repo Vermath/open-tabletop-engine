@@ -1,12 +1,13 @@
 import type { AreaSpell, AreaSpellOffer, AreaSpellReview, AreaSpellTarget } from "@open-tabletop/api-contracts";
-import { seedState, type Item } from "@open-tabletop/core";
+import { areaSpellProfile, directedSpellCount, seedState, tokenCenter, type Item } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { dnd5eSrdCompendiumEntry } from "../../../../packages/system-sdk/src/index.js";
+import { aimToken, allocate, allocationTargets } from "./allocation.js";
 import { chosenCounters, isAutomation, replaceTarget, reviewProblem, spellCosts } from "./choices.js";
 import { AreaSpellLauncher, PendingAreaSpells, SpellTable } from "./launcher.js";
 import { SpellOutcome } from "./outcome.js";
-import { SpellInvitations } from "./reactions.js";
+import { eligibleShields, SpellInvitations } from "./reactions.js";
 
 const state = seedState();
 const caster = { ...state.actors[0]!, data: {
@@ -114,5 +115,59 @@ describe("tabletop area spells", () => {
       }] }} />);
     for (const label of ["Preview only", "7 → 0 HP", "1 absorbed", "resistance", "failed death saves 1/3",
       "Concentration broken", "Linked effects removed · Sentry", "13 vs DC 15"]) expect(markup).toContain(label);
+  });
+});
+
+describe("directed spell controls", () => {
+  it("uses calibrated token footprints, avoids double spending on duplicate tokens and invalidates moved targets", () => {
+    const a = { ...state.tokens[0]!, actorId: "a" };
+    const copy = { ...a, id: "a2", x: a.x + 500 };
+    const b = { ...a, actorId: "b", id: "b", x: a.x + 200 };
+    expect(aimToken([a, b], tokenCenter(b))).toBe(b);
+    expect(aimToken([a, b], tokenCenter(copy))).toBeUndefined();
+    const targets = allocate(allocate([], a, 2, 3), b, 1, 3);
+    expect(allocate(targets, b, 1, 3)).toBe(targets);
+    expect(allocate(targets, copy, 1, 4)).toBe(targets);
+    expect(allocate(targets, b, -1, 3)).toEqual([{ token: a, count: 2 }]);
+    expect(allocate(targets, copy, 1, 1)).toEqual([{ token: copy, count: 1 }]);
+    const assignments = targets.map(({ token, count }) => ({ tokenId: token.id, expectedUpdatedAt: token.updatedAt, count }));
+    expect(allocationTargets([b, a], assignments)).toEqual(targets);
+    expect(allocationTargets([{ ...a, updatedAt: "changed" }], assignments)).toEqual([]);
+  });
+
+  it("scales darts and rays by the slot, beams by total level and regular attacks by damage only", () => {
+    const count = (id: string, slot: number, level: number) => directedSpellCount(areaSpellProfile(learn(id))!, slot, level);
+    expect(count("magic-missile", 3, 6)).toBe(5);
+    expect(count("scorching-ray", 5, 11)).toBe(6);
+    expect([4, 5, 10, 11, 16, 17].map(level => count("eldritch-blast", 0, level))).toEqual([1, 2, 2, 3, 3, 4]);
+    expect(count("fire-bolt", 0, 18)).toBe(1);
+    expect(spellCosts(caster, learn("scorching-ray"), { itemId: "scorching-ray" })).toContainEqual(
+      expect.objectContaining({ slot: 4, empty: false }));
+  });
+
+  it("requires complete manual d20s, respects cover exclusion and keeps automatic damage possible", () => {
+    const attack = { ...target, strike: { count: 2, distance: 40, ac: 15, formula: "1d20+9" } };
+    const cast: AreaSpellReview = { ...review, targets: [attack], directed: { unit: "ray", shields: [] } };
+    const partial = replaceTarget({}, attack, { strikes: [{ index: 1, natural: 1 }] });
+    expect(reviewProblem(cast, partial, "review")).toMatch(/natural d20/);
+    expect(reviewProblem(cast, {}, "manual")).toMatch(/each attack/);
+    const filled = replaceTarget({}, attack, { strikes: [{ index: 1, natural: 1, total: 10 }, { index: 2, natural: 20, total: 29 }] });
+    expect(reviewProblem(cast, filled, "manual")).toContain("GM note");
+    expect(reviewProblem(cast, { ...filled, note: "Printed card" }, "manual")).toBeUndefined();
+    expect(replaceTarget(filled, attack, { cover: "total" }).targets).toEqual([{ actorId: "ward", cover: "total" }]);
+  });
+
+  it("shows Shield on a rolled hit only, without leaking the map or the original action to its owner", () => {
+    const shield = { actorId: "ward", slots: [2], invited: true, reaction: "shield" as const, player: true };
+    const cast: AreaSpellReview = { ...review, directed: { unit: "dart", shields: [shield] } };
+    expect(eligibleShields(cast)).toEqual([]);
+    const result = { countered: false, attempts: [], impacts: [], shieldTargets: ["ward"] };
+    expect(eligibleShields({ ...cast, result })).toEqual([shield]);
+    const invitation: AreaSpell = {
+      id: "shot", campaignId: "room", createdAt: revision, updatedAt: revision, stage: "rolled", offers: [shield],
+    };
+    const html = renderToStaticMarkup(<SpellInvitations entry={invitation} name={() => "Defender"} send={vi.fn()} busy={false} />);
+    expect(html).toContain("Use Shield");
+    expect(html).not.toMatch(/Fireball|Counterspell|9d6/);
   });
 });

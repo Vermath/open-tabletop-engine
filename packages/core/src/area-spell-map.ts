@@ -1,4 +1,4 @@
-import type { AreaSpellCover } from "@open-tabletop/api-contracts";
+import type { AreaSpellCover, AreaSpellUnit } from "@open-tabletop/api-contracts";
 import { templateTargets } from "./annotation-geometry.js";
 import { checkFire } from "./firing-lines.js";
 import { isProjectedGrid, sceneGridSize } from "./scene-grid.js";
@@ -8,7 +8,10 @@ import { tokenCenter } from "./vision.js";
 
 export interface AreaSpellProfile {
   id: string;
-  shape: "circle" | "cone" | "line";
+  shape: "circle" | "cone" | "line" | "targets";
+  unit?: AreaSpellUnit;
+  melee?: boolean;
+  reminder?: string;
   length: number;
   range: number;
   level: number;
@@ -27,16 +30,49 @@ export const moonbeamProfile: AreaSpellProfile = {
 
 const supported = ["moonbeam", "acid-splash", "burning-hands", "shatter", "fireball", "lightning-bolt", "cone-of-cold"];
 
-/** Restrict this workflow to supported, single-type SRD areas. Use the
- * sheet's actual area, range and save. Other spells retain their usual actions. */
+const attacks = new Set(["fire-bolt", "chill-touch", "starry-wisp", "eldritch-blast", "poison-spray", "ray-of-sickness",
+  "scorching-ray", "guiding-bolt"]);
+const reminders = new Map([
+  ["chill-touch", "Track the healing restriction on a hit until the end of your next turn."],
+  ["starry-wisp", "On a hit, mark dim light and remove the benefit of invisibility until the end of your next turn."],
+  ["ray-of-sickness", "On a hit, mark Poisoned until the end of your next turn."],
+  ["guiding-bolt", "Give the next attack against a hit target Advantage before the end of your next turn."],
+]);
+
+/** Use total character level for cantrips and the slot actually spent for leveled spells. */
+export function directedSpellCount(profile: AreaSpellProfile, slotLevel: number, characterLevel: number) {
+  switch (profile.unit) {
+    case "dart": return slotLevel + 2;
+    case "ray": return slotLevel + 1;
+    case "beam": return characterLevel >= 17 ? 4 : characterLevel >= 11 ? 3 : characterLevel >= 5 ? 2 : 1;
+    default: return 1;
+  }
+}
+
+/** Use the actual item's action, range, area and save. Other spells retain their usual actions. */
 export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">): AreaSpellProfile | undefined {
   const data = item.data;
   const id = data.compendiumId ?? data.compendiumEntryId;
-  if (item.systemId !== "dnd-5e-srd" || item.type !== "spell" || typeof id !== "string" || !supported.includes(id)
+  if (item.systemId !== "dnd-5e-srd" || item.type !== "spell" || typeof id !== "string"
       || data.action !== "action" || data.atWill || data.noSpellSlotRequired
       || typeof data.level !== "number" || !Number.isInteger(data.level) || data.level < 0 || data.level > 9
       || typeof data.damageFormula !== "string" || typeof data.damageType !== "string"
       || typeof data.range !== "string") return;
+  const darts = id === "magic-missile";
+  if (darts || attacks.has(id)) {
+    const melee = data.range === "touch";
+    const range = melee ? 5 : Number(/^(\d{1,3}) ft$/.exec(data.range)?.[1]);
+    if (!range || data.concentration || (darts ? data.automaticHit !== true : data.spellAttack !== true)) return;
+    if (darts && (data.level !== 1 || data.dartCount !== 3 || data.damageFormula !== "3d4+3" || data.damageType !== "force")) return;
+    if (id === "scorching-ray" && (data.level !== 2 || data.rayCount !== 3 || data.damageFormula !== "2d6")) return;
+    if (id === "eldritch-blast" && (data.level !== 0 || data.damageFormula !== "1d10")) return;
+    return {
+      id, shape: "targets", unit: darts ? "dart" : id === "scorching-ray" ? "ray" : id === "eldritch-blast" ? "beam" : "attack",
+      melee, length: 0, range, level: data.level, evocation: data.school === "evocation", half: false,
+      damageType: data.damageType, ability: darts ? "automatic" : "attack", reminder: reminders.get(id),
+    };
+  }
+  if (!supported.includes(id)) return;
   const save = data.save as { ability?: unknown; success?: unknown } | undefined;
   if (save?.ability !== "dexterity" && save?.ability !== "constitution") return;
   if (id === "moonbeam") {
@@ -65,7 +101,7 @@ export function estimateSpellCover(clear: number): AreaSpellCover {
 
 export function spellMapProblem(scene: Pick<Scene, "gridType">, profile: AreaSpellProfile) {
   if (scene.gridType === "gridless") return "Use a calibrated grid to measure spells in feet, or resolve this spell manually.";
-  if (isProjectedGrid(scene.gridType) && profile.shape !== "circle") return "Use a manual template for a line or cone on this grid.";
+  if (isProjectedGrid(scene.gridType) && profile.shape !== "circle" && profile.shape !== "targets") return "Use a manual template for a line or cone on this grid.";
 }
 
 /** Pass only the tokens and barriers visible to this seat. The server repeats
@@ -73,7 +109,7 @@ export function spellMapProblem(scene: Pick<Scene, "gridType">, profile: AreaSpe
  * A self cone or line travels horizontally at the caster's elevation. */
 export function areaSpellMap(scene: Pick<Scene, "id" | "gridSize" | "gridType" | "gridOrigin" | "walls">,
   caster: Token, profile: AreaSpellProfile, point: VisionPoint, tokens: readonly Token[]) {
-  if (spellMapProblem(scene, profile)) return;
+  if (profile.shape === "targets" || spellMapProblem(scene, profile)) return;
   const source = tokenCenter(caster);
   const pixels = sceneGridSize(scene) / FEET_PER_CELL;
   const radius = profile.length * pixels;

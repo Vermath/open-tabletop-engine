@@ -19,12 +19,24 @@ Use **Resolution on this device** to choose the level of assistance.
 | Choice | When the game changes |
 | --- | --- |
 | Roll, then review | Check the results, optionally **Adjust rulings**, then **Apply results**. Revisions reuse dice already rolled for each check. |
-| Roll and apply together | **Roll and apply now** settles the cast in one confirmation. |
+| Roll and apply together | **Roll and apply now** settles the cast in one confirmation unless a target can use Shield. |
 | Use table dice | Supply shared damage and save outcomes, review, then apply. Concentration checks can still roll automatically. |
 
 Record a **GM note** for manual changes, including accepting a blocked or distant point, skipping eligible player reactions, sparing a target or replacing a save. A target's damage override replaces the amount **after the save and before typed defenses**. Cover comes from five sample lines to the token. Total cover spares that creature. Half and three-quarters cover add 2 and 5 respectively on Dexterity saves. Check cover yourself for furniture, unusual terrain and partial walls.
 
 Review temporary HP, resistance, immunity, vulnerability, the resulting HP and any effects on concentration, linked sheets and death saves. Controlled creatures tied to a broken concentration may require ending that link in **Controlled creatures** first. Cancel and aim again after changes to the map, combat, ownership or affected sheets. **Undo** uses the normal D&D rules history for the cast's sheet and combat changes. The chat and audit records remain. Separately triggered [table rules](table-rules.md) have their own effects.
+
+## Split a spell across targets
+
+Choose **Cast on map** in Actions or the spellbook. Tap a visible token once per shot, use **Assign target**, or move the map cursor with the arrows and press Enter. Choose **Add remaining** to put every unassigned shot on one creature. Choose a single token per character. Changing the slot changes the required count. Check the displayed distance and cover for each creature.
+
+- **Magic Missile** has three darts at level 1 and one more per higher slot. The caster must see each target. The default groups simultaneous darts for one damage and concentration check per creature. Choose **Separate hits per dart** before rolling to check each separately. A properly worn and attuned Brooch of Shielding stops Magic Missile.
+- **Scorching Ray** starts with three rays at level 2, adding one per higher slot. **Eldritch Blast** fires one beam at level 1, two at 5, three at 11 and four at 17. Each ray or beam gets a separate attack, critical check, damage and concentration save as needed.
+- **Fire Bolt**, **Poison Spray**, **Chill Touch**, **Starry Wisp**, **Guiding Bolt** and **Ray of Sickness** target one creature. Resolve the additional effects described on the spell card at the table, including conditions, light and bonuses to later attacks.
+
+The GM checks AC and any nearby enemies. Use **Cover and damage** for a manual natural d20, attack total and damage before defenses. Record any critical dice in the manual damage total. **Apply results** charges a single cast across all the targets.
+
+If a hit or dart allocation allows **Shield**, the GM can **Ask players about Shield** after rolling. A player opens **React** and chooses **Use Shield** or **Pass**. Review a player's offered slot or choose an NPC's slot with **Preview Shield**. The original rolls stay fixed. Shield blocks Magic Missile and adds 5 AC starting with the triggering hit. A natural 20 can still hit. In initiative the slot and Reaction are spent on confirmation and the bonus lasts until the defender's next turn. Outside initiative the confirmation covers this cast only.
 
 ## Moonbeam and watched areas
 
@@ -42,8 +54,8 @@ Watches, shared beam positions and saved reviews remain on the original server a
 
 ## Scope and records
 
-- Supported instant spells are Acid Splash, Burning Hands, Shatter, Fireball, Lightning Bolt and Cone of Cold. Spheres center at ground level. Cones and lines follow the direction from the caster at its elevation. On projected grids use spheres. Use [manual templates](../dogfood/area-templates.md) for other geometry and manual adjudication.
-- One sheet takes one hit even if multiple linked tokens overlap. Plain art has no HP. More than 48 affected sheets or 16 eligible reactors requires manual resolution.
+- Supported instant save areas include Acid Splash, Burning Hands, Shatter, Fireball, Lightning Bolt and Cone of Cold. Spheres center at ground level. Cones and lines follow the direction from the caster at its elevation. On projected grids use spheres. Use [manual templates](../dogfood/area-templates.md) for other geometry and manual adjudication.
+- A save area affects a sheet once even if multiple linked tokens overlap. Plain art has no HP. More than 48 affected sheets or 16 eligible reactors requires manual resolution.
 - A player may propose a cast for their own character. Only a GM or owner with map, private sheet, combat and chat permissions can resolve it. Only the GM review includes hidden targets, saves and rulings. Private receipts report the caster's costs and visible hits, or the reactor's own costs and outcome.
 - A submitted request persists on the game server for up to 30 minutes, including a rolled review and reaction choices. The campaign accepts up to 24 requests. Pending requests do not travel in campaign archives. The browser stores the resolution preference and recovers an unfinished GM note for the same seat and request. Unsubmitted placement and unsent ruling controls are temporary.
 
@@ -54,11 +66,13 @@ Send `POST /api/v1/campaigns/{campaignId}/area-spells` with an `Idempotency-Key`
 | Action | Inputs |
 | --- | --- |
 | `aim` | `aim` contains scene, token and spell item IDs, a map pixel point, a slot (0 for cantrip, 1–9 or `"pact"`) and current scene, token, sheet and item revisions. |
-| `invite` | The GM supplies eligible player `actorIds`. |
-| `react` | Send the invited `actorId`, the chosen slot or `"pass"`, and the offer's `invitedAt` as `expectedUpdatedAt` so independent replies can cross. |
+| `invite` | The GM supplies eligible player `actorIds`. For Shield after a hit, also set `reaction` to `"shield"`. |
+| `react` | Send the invited `actorId`, the offer’s optional `reaction`, the chosen slot or `"pass"`, and the offer's `invitedAt` as `expectedUpdatedAt` so independent replies can cross. |
 | `roll` | Supply `rulings` and `applyNow`. With `false`, read the saved result from the GM review before applying. |
 | `apply` | Commit the reviewed result against its verified inputs. |
 | `cancel` | The original caster's seat or a GM can withdraw the pending cast. |
+
+For directed spells, include `aim.assignments` with each visible `tokenId`, its `expectedUpdatedAt` and its `count`. Use the first token's center for `aim.point`. A rolled `result.shieldTargets` lists eligible characters. Supply approved `rulings.shields` in a new `roll` using the same review. Even with `applyNow`, check for a `rolled` receipt and confirm eligible defenses before `apply`.
 
 All commands after `aim` include the request's `id` and `expectedUpdatedAt` from the latest snapshot, except for the invitation revision described above. See [command and receipt types](../../packages/api-contracts/src/area-spells.ts) and the [two-seat walkthrough](../../tests/e2e/area-spells.spec.ts).
 

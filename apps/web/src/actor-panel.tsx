@@ -1094,8 +1094,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </label>}
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
-      {props.canUseAction && previewAction && <AreaSpellLauncher
-        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + "-damage")}
+      {props.canUseAction && previewAction && !availableActionContinuations.length && <AreaSpellLauncher
+        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + (item.data.spellAttack ? "-attack" : "-damage"))}
         slot={resourcePlan.control?.kind === "cast" ? resourcePlan.control.selected.value : undefined}
         quickRoll={selectedQuickRoll} />}
     </div>

@@ -35,17 +35,24 @@ function messages(
     campaignId, userId, type: "whisper" as const, visibility: "whisper" as const, recipientUserIds: [recipient],
     body: body.slice(0, apiContractPolicy.chat.messageBodyMaxLength),
   });
-  const text = short(spellName) + " · " + (result.countered ? "interrupted" : result.damage + " " + review.damageType) +
-    " · " + slot(actor.id) + (review.inCombat ? " · Action spent" : " · outside initiative");
   const owner = actor.ownerUserId && areaSpellSeat(store, campaignId, actor.ownerUserId);
   const casterToken = pieces.get(review.aim.casterTokenId)!;
   const player = owner && owner.role === "player" && canReadSceneRecord(store, owner.userId, scene) &&
     visible(store, owner.userId, campaignId, casterToken) ? owner.userId : undefined;
   const names: string[] = [];
-  if (player) for (const hit of result.impacts) {
-    const token = pieces.get(review.targets.find(row => row.actorId === hit.actorId)!.tokenId);
-    if (token && visible(store, player, campaignId, token)) names.push(short(token.name));
+  const targets = new Set<string>();
+  for (const target of review.targets) {
+    const token = pieces.get(target.tokenId);
+    if (!token || (player && !visible(store, player, campaignId, token))) continue;
+    targets.add(target.actorId);
+    if (player && result.impacts.some(row => row.actorId === target.actorId)) names.push(short(token.name));
   }
+  const hits = result.strikes?.filter(row => targets.has(row.actorId) && (row.outcome === "hit" || row.outcome === "critical-hit"))
+    .reduce((sum, row) => sum + row.count, 0) ?? 0;
+  const text = short(spellName) + " · " + (result.countered ? "interrupted" : result.strikes
+    ? hits + (hits === 1 ? " hit" : " hits") + (player ? " in view" : "")
+    : result.damage + " " + review.damageType) +
+    " · " + slot(actor.id) + (review.inCombat ? " · Action spent" : " · outside initiative");
   const entries = [whisper(player ?? userId, text + (names.length ? " · In view — " + names.join(", ") : ""))];
   for (const attempt of result.attempts) {
     const seat = context.reactors.get(attempt.actorId)?.participant;
@@ -53,6 +60,11 @@ function messages(
     const outcome = attempt.save.passed ? "the caster saved" : "spell interrupted";
     entries.push(whisper(seat.userId, "Counterspell · " + outcome + " · " + slot(attempt.actorId) +
       (review.inCombat ? " · Reaction spent" : " · outside initiative")));
+  }
+  for (const { actorId } of result.shields ?? []) {
+    const seat = context.defenders.get(actorId)?.participant;
+    if (seat) entries.push(whisper(seat.userId, "Shield · " + slot(actorId) +
+      (review.inCombat ? " · Reaction spent · +5 AC until your next turn" : " · for this spell outside initiative")));
   }
   return entries;
 }
@@ -80,7 +92,7 @@ export function commitAreaSpell(
   });
   for (const note of notes) broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: note.id, payload: note }));
   if (!result.countered) dispatchAreaImpact(runtime, {
-    campaignId, sourceActorId: context.caster.id, impacts: result.impacts, cast: true,
+    campaignId, sourceActorId: context.caster.id, impacts: result.impacts, strikes: entry.review.directed?.unit === "dart" ? undefined : result.strikes, cast: true,
     rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId: mutation?.id ?? id,
   });
   return { id, status: result.countered ? "countered" : "applied", result, ...(mutation && { undo: dndRulesMutationUndoDescriptor(mutation) }) };

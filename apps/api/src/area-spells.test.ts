@@ -69,7 +69,7 @@ describe("area spell adjudication", () => {
     expect(t.state.rolls).toHaveLength(0);
     await t.success(gm, roll(initial, { targets: [{ actorId: "guard", cover: "half" }], note: "Behind a low parapet" }));
     const revised = await t.pending();
-    expect(revised.review?.result?.impacts.find(row => row.actorId === "guard")?.save.total).toBe(first.save.total! + 2);
+    expect(revised.review?.result?.impacts.find(row => row.actorId === "guard")?.save?.total).toBe(first.save!.total! + 2);
     expect(t.state.areaSpells[0]!.dice).toEqual(raw);
     expect((await t.post(gm, apply(initial))).statusCode).toBe(409);
     t.guard.actor.updatedAt = "2099-02-01T00:00:00.000Z";

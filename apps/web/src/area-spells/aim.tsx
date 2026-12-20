@@ -1,8 +1,10 @@
 import {
-  areaSpellMap, areaSpellProfile, spellMapProblem, tokenCenter, type Actor, type AreaSpellProfile, type Item, type Scene, type Token,
+  areaSpellMap, areaSpellProfile, directedSpellCount, spellMapProblem, tokenCenter, type Actor, type AreaSpellProfile, type Item, type Scene, type Token,
   type VisionPoint,
 } from "@open-tabletop/core";
 import { useMemo, useState } from "react";
+import { dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "../dnd-class-levels.js";
+import { aimToken, allocate, allocationTargets, AllocationOverlay, AssignTargets, type Assignments } from "./allocation.js";
 import { coverLabel, spellCosts } from "./choices.js";
 import type { SpellLaunch } from "./launcher.js";
 import { SpellMap } from "./map.js";
@@ -20,7 +22,7 @@ export function SpellAim(props: AimProps) {
   const profile = spell && areaSpellProfile(spell);
   if (!profile || !spell || !actor || spell.data.prepared === false ||
       (seat.role === "player" && actor.ownerUserId !== seat.userId)) {
-    return <p role="alert">Choose a prepared area spell from a character you control.</p>;
+    return <p role="alert">Choose a prepared map spell from a character you control.</p>;
   }
   if (!scene) return <p role="status">Open a live map with the caster in view.</p>;
   if (profile.id === "moonbeam" && !snapshot.combats.some(row => row.active && row.campaignId === seat.campaignId)) {
@@ -45,13 +47,32 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
   const [point, setPoint] = useState<VisionPoint>();
   const estimate = useMemo(() => caster && point && areaSpellMap(scene, caster, profile, point, tokens),
     [scene, caster, profile, point, tokens]);
-  const self = profile.shape !== "circle";
+  const [assignments, setAssignments] = useState<Assignments>([]);
+  const targets = allocationTargets(tokens, assignments);
+  const { unit } = profile;
+  const slotLevel = cost?.slot === "pact" ? Math.min(5, Math.ceil(dnd5eSrdClassLevel(actor, "Warlock") / 2)) : cost?.slot;
+  const limit = directedSpellCount(profile, slotLevel ?? profile.level, dnd5eSrdCharacterLevel(actor));
+  const stale = assignments.length !== targets.length;
+  const ready = unit ? !stale && targets.reduce((sum, row) => sum + row.count, 0) === limit : !!estimate;
+  const change = (token: Token, delta: number) => {
+    const next = allocate(targets, token, delta, limit);
+    setAssignments(next.map(row => ({ tokenId: row.token.id, expectedUpdatedAt: row.token.updatedAt, count: row.count })));
+    setPoint(tokenCenter(token));
+  };
+  const assign = (point: VisionPoint) => {
+    const token = aimToken(tokens, point);
+    if (token) change(token, 1);
+    else setPoint(point);
+  };
+  const self = !unit && profile.shape !== "circle";
   const player = table.seat.role === "player";
   const blocked = estimate?.blocked || estimate?.outOfRange;
   const submit = () => {
-    if (!caster || !point || !estimate || !cost || cost.empty) return;
+    const aim = unit && targets[0] ? tokenCenter(targets[0].token) : point;
+    if (!caster || !aim || !ready || !cost || cost.empty) return;
     send({ action: "aim", aim: {
-      sceneId: scene.id, casterTokenId: caster.id, spellItemId: spell.id, point, slot: cost.slot,
+      sceneId: scene.id, casterTokenId: caster.id, spellItemId: spell.id, point: aim, slot: cost.slot,
+      ...(unit && { assignments }),
       expectedSceneUpdatedAt: scene.updatedAt, expectedTokenUpdatedAt: caster.updatedAt,
       expectedActorUpdatedAt: actor.updatedAt, expectedItemUpdatedAt: spell.updatedAt,
     } });
@@ -59,12 +80,15 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
 
   return <div className="spell-layout">
     {caster ? <SpellMap scene={scene} snapshot={table.snapshot} visionStore={table.visionStore} userId={table.seat.userId}
-      caster={caster} point={point} choose={busy ? undefined : setPoint} estimate={estimate} />
+      caster={caster} point={point} choose={busy ? undefined : setPoint} estimate={estimate}
+      assign={!busy && unit ? assign : undefined} overlay={unit && <AllocationOverlay caster={caster} targets={targets} cursor={point} />} />
       : <p role="alert">Choose a current token for this character.</p>}
     <div className="spell-sidebar">
       <header>
-        <strong><bdi>{spell.name}</bdi> · {profile.length} ft {self ? profile.shape : "radius"}</strong>
-        <span><bdi>{actor.name}</bdi> · {profile.damageType} · {profile.ability} save{profile.half && " for half"}</span>
+        <strong><bdi>{spell.name}</bdi> · {unit ? profile.range + " ft range" : profile.length + " ft " + (self ? profile.shape : "radius")}</strong>
+        <span><bdi>{actor.name}</bdi> · {profile.damageType} · {unit
+          ? unit === "dart" ? "Automatic hits" : profile.melee ? "Melee spell attack" : "Ranged spell attack"
+          : profile.ability + " save" + (profile.half ? " for half" : "")}</span>
       </header>
       {profile.id === "moonbeam" && <small>Concentration · 40 ft high. The GM watches for entry and turn ends, and can move the beam on your later turns.</small>}
       <fieldset className="spell-inputs" disabled={busy}>
@@ -81,18 +105,21 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
           </select>
         </label>}
         {cost?.empty && <p role="alert">No slots left at this level.</p>}
-        <label>{self ? "Aim towards" : "Center on"}
+        <label>{unit ? "Assign target" : self ? "Aim towards" : "Center on"}
           <select value="" onChange={e => {
             const token = tokens.find(row => row.id === e.target.value);
-            if (token) setPoint(tokenCenter(token));
+            if (token && unit) change(token, 1);
+            else if (token) setPoint(tokenCenter(token));
           }}>
             <option value="">Choose a token or tap the map</option>
             {tokens.filter(row => !self || row.id !== source).map(row =>
               <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
+        {unit && caster && <AssignTargets scene={scene} source={caster} targets={targets} limit={limit} unit={unit} range={profile.range}
+          change={change} stale={stale} reset={() => { setAssignments([]); setPoint(undefined); }} />}
       </fieldset>
-      <div className="spell-report" aria-live="polite">
+      {!unit && <div className="spell-report" aria-live="polite">
         {estimate && point ? <>
           <strong>{self ? "From caster" : +estimate.distance.toFixed(1) + " / " + profile.range + " ft"}
             {" · "}{estimate.targets.length} in view inside area</strong>
@@ -103,11 +130,12 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
           {estimate.blocked && <span>Blocked path · GM ruling needed</span>}
           {estimate.obscured && <span>Obscured sight to the center</span>}
         </> : <strong>{self ? "Choose a direction away from the caster." : "Place the center within " + profile.range + " ft."}</strong>}
-      </div>
+      </div>}
+      {profile.reminder && <small>{profile.reminder}</small>}
       <small>Projected from visible pieces and barriers. The GM checks cover and reactions before resolving.
         A completed cast uses {profile.level ? "the selected slot and " : ""}an Action in combat.</small>
       <button type="button" className={blocked ? "ghost-button" : "primary-button"} onClick={submit}
-        disabled={busy || !estimate || !cost || cost.empty}>{player ? "Ask GM to resolve" : "Review cast"}</button>
+        disabled={busy || !caster || !ready || !cost || cost.empty}>{player ? "Ask GM to resolve" : "Review cast"}</button>
       <small>No roll or resource spent yet.</small>
     </div>
   </div>;
