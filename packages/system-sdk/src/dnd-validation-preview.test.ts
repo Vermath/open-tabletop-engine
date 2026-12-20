@@ -12,6 +12,8 @@ import {
   parseDnd5eSrdActorManagedData,
   parseDnd5eSrdItemManagedData,
   previewDnd5eSrdRules,
+  assessDnd5eSrdActorRepairs,
+  assessDnd5eSrdItemRepairs,
   previewDnd5eSrdActorRepairs,
   previewDnd5eSrdItemRepairs,
   validateDnd5eSrdActor,
@@ -171,6 +173,13 @@ describe("reversible D&D repair previews", () => {
     const before = JSON.stringify(invalid);
     const first = previewDnd5eSrdActorRepairs(invalid);
     const second = previewDnd5eSrdActorRepairs(invalid);
+    const assessment = assessDnd5eSrdActorRepairs(invalid);
+    expect(assessment.validation).toEqual(validateDnd5eSrdActor(invalid));
+    expect(assessment.validation.valid).toBe(false);
+    expect(assessment.repairPreview).toEqual(first);
+    expect(assessment.repairPreview.manualIssues).toEqual([]);
+    assessment.repairPreview.candidates[0]!.issue.message = "Edited in the preview";
+    expect(assessment.validation).toEqual(validateDnd5eSrdActor(invalid));
 
     expect(first).toEqual(second);
     expect(first).toEqual(expect.objectContaining({
@@ -221,6 +230,9 @@ describe("reversible D&D repair previews", () => {
       updatedAt: actor.updatedAt
     } satisfies Item);
     const preview = previewDnd5eSrdItemRepairs(item);
+    const assessment = assessDnd5eSrdItemRepairs(item);
+    expect(assessment).toEqual({ validation: validateDnd5eSrdItem(item), repairPreview: preview });
+    expect(assessment.validation.issues).toContainEqual(expect.objectContaining({ code: "rules.always_prepared" }));
     expect(preview.candidates).toEqual([
       expect.objectContaining({ path: "/data/prepared", before: false, after: true })
     ]);
@@ -232,6 +244,10 @@ describe("reversible D&D repair previews", () => {
       data: { ...actor.data, ruleset: "Homebrew 1", attributes: { ...actor.data.attributes as Record<string, unknown>, strength: 31 } }
     });
     const ambiguousPreview = previewDnd5eSrdActorRepairs(ambiguous);
+    const unchanged = assessDnd5eSrdActorRepairs(ambiguous);
+    expect(unchanged.repairPreview).toEqual(ambiguousPreview);
+    unchanged.validation.issues[0]!.message = "Changed outside the SDK";
+    expect(unchanged.repairPreview.manualIssues).toEqual(ambiguousPreview.manualIssues);
     expect(ambiguousPreview.status).toBe("no_changes");
     expect(ambiguousPreview.candidates).toEqual([]);
     expect(ambiguousPreview.manualIssues).toEqual(expect.arrayContaining([

@@ -1,4 +1,5 @@
 import type { ChatMessage, DiceRoll, Visibility } from "@open-tabletop/core";
+import { parseFormula } from "@open-tabletop/dice-engine";
 import type { SessionRecapSnapshot } from "./session-recap.js";
 import { formatNumber } from "./sheet-format.js";
 
@@ -38,13 +39,18 @@ export function recapRolls(snapshot: RecapSources, visibility: Visibility): Dice
 }
 
 export function keptD20s(roll: DiceRoll): number[] {
-  return roll.terms.flatMap((term) => term.sides === 20 ? term.kept ?? term.results ?? [] : []);
+  return roll.terms.flatMap((term) => term.sides === 20 && !term.success && !term.fate ? term.kept ?? term.results ?? [] : []);
+}
+
+function numericFormula(expression: string) {
+  if (!/^[\d%dfkhlr!>=<≥≤+ -]+$/i.test(expression)) return false;
+  try { return parseFormula(expression).every((term) => term.type !== "binding"); } catch { return false; }
 }
 
 /** The public copy omits labels, actor names, binding paths and fairness metadata. */
 export function recapRollText(roll: DiceRoll, visibility: Visibility): string {
   const expression = roll.formula.replace(/^\/(?:roll|r|gmroll)\s+/i, "").replace(/\s+/g, " ").trim();
-  const numericDice = /^[\d%dkhlr!+ -]+$/i.test(expression) && !roll.terms.some((term) => term.type === "binding");
+  const numericDice = numericFormula(expression) && !roll.terms.some((term) => term.type === "binding");
   const formula = visibility === "gm_only" ? roll.formula : numericDice ? expression : "Roll";
   const label = visibility === "gm_only" && roll.label ? roll.label + " " : "";
   return label + formula + " = " + formatNumber(roll.total);

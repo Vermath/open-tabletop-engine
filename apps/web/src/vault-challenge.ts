@@ -44,7 +44,8 @@ export function vaultProgress(rolls: readonly TrialRoll[]) {
 export function vaultCrossing(count: number, token?: Pick<Token, "y">) {
   if (!token) return;
   if (count === 1 && token.y >= 1450) return { x: 1450, y: 1250 };
-  if (count === 2 && token.y >= 472) return { x: 2250, y: 250 };
+  // Leave room for the key marker even on a landscape phone at overview zoom.
+  if (count === 2 && token.y >= 472) return { x: 1850, y: 250 };
 }
 
 type Point = { x: number; y: number };
@@ -61,4 +62,15 @@ export function vaultObjective(step: number, sealed: boolean, from?: Point, to?:
   if (step === 0) return { icon: "gate", at: { x: 1445, y: 1450 } } as const;
   if (step === 1) return { icon: "sentry", at: { x: 1350, y: 826 } } as const;
   return { icon: step === 2 ? "key" : "recovered", at: ward } as const;
+}
+
+/** Fit the full corridor in portrait, including the whole route on both
+ * crossings. A wide viewport already has room for the complete floor. */
+export function vaultFrame(goal: ReturnType<typeof vaultObjective>, sceneWidth: number) {
+  const xs = (goal.route ?? [goal.at]).map(point => point.x);
+  const first = Math.min(...xs);
+  const last = Math.max(...xs);
+  const width = Math.min(sceneWidth, Math.max(1260, last - first + 480));
+  const left = Math.max(0, Math.min((first + last - width) / 2, sceneWidth - width));
+  return { key: goal.icon, left: left / sceneWidth, top: 0, width: width / sceneWidth, height: 1 };
 }

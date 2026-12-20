@@ -1,24 +1,26 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { useState } from "react";
-import { apiChatExport, apiDelete, apiPatch, type Snapshot } from "./api.js";
-import { blankCanvasChatMessage, blankCanvasTableRoll } from "./blank-canvas-demo.js";
+import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
 import { parseChatCommand } from "./chat-command.js";
+import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
-import { resolveChatRecipientId } from "./chat-recipient.js";
+import { chatAudience } from "./chat-recipient.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
-import { initialSavedDiceFormulas } from "./startup-state.js";
+import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
 
 interface TableChatOptions extends SnapshotUpdates {
   campaignId: string;
   currentUserId: string;
+  deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
   diceFormula: string;
   diceVisibility: DiceRoll["visibility"];
@@ -39,15 +41,35 @@ export function useTableChat(options: TableChatOptions) {
   const { campaignId, currentUserId, messages, snapshotRef, setSnapshot, demo, diceFormula, diceVisibility,
     macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
   const { workspaceRequestIsCurrent, runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = options.requests;
-  const [savedDiceFormulas, setSavedDiceFormulas] = useState(initialSavedDiceFormulas);
-  const empty = { campaignId, currentUserId, command: "", replyId: "" };
-  const [draft, setDraft] = useState(empty);
+  const empty: ChatDraft = { campaignId, currentUserId, command: "", replyId: "" };
+  const seat = !demo && options.deviceSeat?.campaignId === campaignId && options.deviceSeat.userId === currentUserId
+    ? options.deviceSeat : undefined;
+  const { savedDiceFormulas, recentDiceCount, rememberFormula } = useDiceFormulas(seat, Boolean(demo));
+  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
+    (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId } = sameSeat(draft) ? draft : empty;
-  const replyTarget = messages.find((message) => message.id === replyId && message.campaignId === campaignId);
+  const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
+  const hasInline = command.includes("[[") && command.includes("]]");
+  const draftCommand = hasInline || command.trimStart().startsWith("/") || (replyId && replyTarget?.visibility !== "public")
+    ? parseChatCommand(command) : undefined;
+  const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
+    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
+    : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
+  const inlinePreview = hasInline && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
+    ? inlineRollPreview(draftCommand.body, replyAudience ?? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId))
+    : undefined;
+  const commandAudience = draftCommand?.kind === "chat" && draftCommand.visibility !== "public" && !replyAudience
+    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId) : undefined;
 
   function updateComposer(patch: { command?: string; replyId?: string }) {
-    setDraft((value) => ({ ...(sameSeat(value) ? value : empty), ...patch }));
+    setDraft((value) => {
+      const current = sameSeat(value) ? value : empty;
+      const next = { ...current, ...patch };
+      // Keep a private draft in memory even during deletion of its command prefix.
+      const memoryOnly = Boolean(next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
+      return { ...next, memoryOnly };
+    });
   }
 
   function assertCurrent() {
@@ -59,12 +81,11 @@ export function useTableChat(options: TableChatOptions) {
     if (demo) throw new Error("Open a campaign to use this tool.");
   }
 
-  // A delayed send or macro review must not erase the next draft or reply.
+  // Treat the text and reply as a unit. A delayed send must never strip
+  // the private audience from text typed while it was in flight.
   function clearSubmitted() {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    setDraft((value) => !sameSeat(value) ? value : {
-      ...value, command: value.command === command ? "" : value.command, replyId: value.replyId === replyId ? "" : value.replyId
-    });
+    setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value);
   }
 
   function macros() {
@@ -77,7 +98,7 @@ export function useTableChat(options: TableChatOptions) {
     const formula = diceFormula.trim();
     if (!formula) return;
     if (!demo) return macros().create();
-    setSavedDiceFormulas((items) => [formula, ...items.filter((item) => item !== formula)].slice(0, 12));
+    if (!rememberFormula(formula)) return setStatus("Use a numeric dice formula up to 512 characters.");
     setStatus(`Saved ${formula} for this demo tab`);
   }
 
@@ -85,15 +106,7 @@ export function useTableChat(options: TableChatOptions) {
     assertCurrent();
     const fromChat = origin === "chat-command";
     if (demo) {
-      const author = { campaignId, userId: currentUserId };
-      const roll = action.kind === "roll"
-        ? blankCanvasTableRoll({ ...author, id: demo.nextId("roll_demo") }, action.data.formula, action.data.visibility, demoLabel)
-        : undefined;
-      const message = blankCanvasChatMessage({ ...author, id: demo.nextId("chat_demo"), sceneId: demo.sceneId },
-        action.kind === "chat" ? action.data : {
-          body: action.data.formula, type: "roll", visibility: action.data.visibility, recipientUserIds: [],
-          rollId: roll?.id, replyToMessageId: fromChat ? replyTarget?.id : undefined
-        });
+      const { message, roll } = blankCanvasPost(demo, currentUserId, action, demoLabel, fromChat ? replyTarget?.id : undefined);
       setSnapshot((current) => ({ ...current, chat: [...current.chat, message], rolls: roll ? [...current.rolls, roll] : current.rolls }));
       if (fromChat) clearSubmitted();
       if (roll) setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
@@ -116,7 +129,13 @@ export function useTableChat(options: TableChatOptions) {
     }, async (result) => {
       if (fromChat) clearSubmitted();
       if (!result) return setStatus(action.kind === "chat" ? "Message queued for reconnection" : "Roll queued for reconnection");
-      if ("total" in result) setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      if ("total" in result) {
+        if (action.kind === "roll" && !action.data.macro && action.data.visibility === "public" && result.visibility === "public"
+          && result.campaignId === campaignId && result.userId === currentUserId && result.formula === action.data.formula) {
+          rememberFormula(result.formula);
+        }
+        setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      }
       await refreshTable(action.kind === "chat");
     });
   }
@@ -126,9 +145,13 @@ export function useTableChat(options: TableChatOptions) {
     return send("table", { kind: "roll", data: { campaignId, formula, visibility: diceVisibility, label: "Table roll" } }, demoLabel);
   }
 
-  async function submitChatCommand() {
+  async function submitChatCommand(mode?: "inline") {
     assertCurrent();
-    const parsed = parseChatCommand(command);
+    if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
+    const inline = mode === "inline" ? inlinePreview : undefined;
+    if (mode === "inline" && !inline) return setStatus("Add one inline roll to a chat message.");
+    if (inline && "error" in inline) return setStatus(inline.error);
+    const parsed = draftCommand ?? parseChatCommand(command);
     if (!parsed) return;
     if (parsed.kind === "error") return setStatus(parsed.message);
     if (parsed.kind === "macro") {
@@ -139,15 +162,11 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const recipientUserIds: string[] = [];
-    if (parsed.visibility === "whisper") {
-      const others = snapshotRef.current.members.filter((member) => member.campaignId === campaignId && member.user.id !== currentUserId);
-      const recipient = resolveChatRecipientId(others, parsed.recipientQuery);
-      if (!recipient) return setStatus(parsed.recipientQuery ? `No whisper recipient matched "${parsed.recipientQuery}"` : "Use /w name message to whisper");
-      recipientUserIds.push(recipient);
-    }
+    const audience = inline?.audience ?? replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    if ("error" in audience) return setStatus(audience.error);
+    const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
-      campaignId, body: parsed.body, type: parsed.messageType, visibility: parsed.visibility, recipientUserIds, replyToMessageId: replyTarget?.id
+      campaignId, body: parsed.body, type, ...audience, ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
     } });
   }
 
@@ -155,6 +174,8 @@ export function useTableChat(options: TableChatOptions) {
     assertCurrent();
     if (message.campaignId !== campaignId) throw new Error("This message belongs to another campaign.");
     if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
+    if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
+    if (change.kind === "edit" && message.macroInvite) throw new Error("Macro invitations cannot be edited.");
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();
@@ -211,9 +232,14 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, savedDiceFormulas,
+    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
+    chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
+    deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
-    onReplyToMessage: (message) => updateComposer({ replyId: message.id }),
+    onReplyToMessage: (message) => {
+      if (command.trim() && replyAudience && message.id !== replyId) return setStatus("Finish or clear your private reply first.");
+      updateComposer({ replyId: message.id });
+    },
     onClearReply: () => updateComposer({ replyId: "" }),
     onRollDice: rollDice, onSaveDiceFormula: saveCurrentDiceFormula, onSubmitCommand: submitChatCommand,
     onEditMessage: (message, body) => changeMessage(message, { kind: "edit", body }),
@@ -226,13 +252,31 @@ export function useTableChat(options: TableChatOptions) {
         ({ update, deckId }) => { apply(update); onApplied?.(deckId); }
       );
     },
-    async onTableMutation(mutation) {
+    async onTableMutation(mutation, onApplied?: () => void) {
       requireCampaign();
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation), apply
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
+        (update) => { apply(update); onApplied?.(); }
       );
     }
   } satisfies Partial<ChatRailProps>;
 
-  return { rail, rollDice, exportChatHistory, resetComposer: () => setDraft(empty) };
+  function beginChatDraft(mode: "gm" | "emote") {
+    requireCampaign();
+    if (command || replyId) {
+      setStatus("Finish your current message or reply before starting a new draft.");
+      return;
+    }
+    const prefix = mode === "gm" ? "/gm " : "/me ";
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix, memoryOnly: true });
+    window.requestAnimationFrame(() => {
+      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");
+      if (box?.value !== prefix) return;
+      box.focus();
+      box.setSelectionRange(prefix.length, prefix.length);
+    });
+  }
+
+  return { rail, rollDice, exportChatHistory, beginChatDraft, resetComposer: () => setDraft(empty) };
 }

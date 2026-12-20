@@ -1,0 +1,111 @@
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LocalAssetStorage } from "./asset-storage.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { createPairedBackup } from "./storage-backup.js";
+import { restorePairedBackup } from "./storage-restore.js";
+
+describe("standalone SQLite recovery points", () => {
+  let directory: string;
+  let store: SqliteStateStore;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "otte-sqlite-snapshot-"));
+    store = new SqliteStateStore(join(directory, "live.sqlite"), { seedDemo: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  function backedUpCampaignName(fileName: string) {
+    // Copy only the managed backup file. Uncheckpointed sidecars and the live
+    // connection must never be needed to read a recovery point.
+    const path = join(directory, fileName);
+    copyFileSync(join(directory, "backups", fileName), path);
+    const copy = new SqliteStateStore(path, { seedDemo: false });
+    try {
+      return copy.state.campaigns.find((campaign) => campaign.id === "camp_demo")?.name;
+    } finally {
+      copy.close();
+    }
+  }
+
+  it("includes committed changes that are still in the write-ahead log", () => {
+    store.db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+    store.state.campaigns[0]!.name = "Renamed at the table";
+    store.save();
+    store.flush();
+    expect(existsSync(join(directory, "live.sqlite-wal"))).toBe(true);
+    const backup = store.createBackup();
+
+    expect(store.runRestoreDrill({ backupFileName: backup.fileName }).status).toBe("passed");
+    expect(backedUpCampaignName(backup.fileName)).toBe("Renamed at the table");
+    if (process.platform !== "win32") {
+      for (const name of [backup.fileName, backup.recoveryPoint.manifestFileName]) {
+        expect(statSync(join(directory, "backups", name)).mode & 0o077).toBe(0);
+      }
+    }
+  });
+
+  it("does not publish incomplete recovery pairs on capture failure", () => {
+    const directory = store.backupArtifactDirectory();
+    const first = store.createBackup();
+    const files = readdirSync(directory).sort();
+    store.db.exec("BEGIN");
+    try {
+      expect(() => store.createBackup()).toThrow(/transaction/i);
+    } finally {
+      store.db.exec("ROLLBACK");
+    }
+    expect(readdirSync(directory).sort()).toEqual(files);
+    expect(store.runRestoreDrill({ backupFileName: first.fileName }).status).toBe("passed");
+  });
+
+  it("preserves both recovery points when backups start in the same millisecond", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T10:00:00.000Z"));
+    const initial = store.state.campaigns[0]!.name;
+    const first = store.createBackup();
+    store.state.campaigns[0]!.name = "After the encounter";
+    store.save();
+    const second = store.createBackup();
+
+    expect(second.fileName).not.toBe(first.fileName);
+    expect(backedUpCampaignName(first.fileName)).toBe(initial);
+    expect(backedUpCampaignName(second.fileName)).toBe("After the encounter");
+    expect(store.runRestoreDrill({ backupFileName: first.fileName }).status).toBe("passed");
+    expect(store.runRestoreDrill({ backupFileName: second.fileName }).status).toBe("passed");
+  });
+
+  it("keeps a selected restore point while capturing the rollback pair at retention one", async () => {
+    store.close();
+    store = new SqliteStateStore(join(directory, "live.sqlite"), { backupRetentionCount: 1 });
+    const uploadDir = join(directory, "maps");
+    const assetStorage = new LocalAssetStorage(uploadDir);
+    const coordinator = { async runExclusive<T>(operation: () => T | Promise<T>) { return operation(); } };
+    const original = store.state.campaigns[0]!;
+    const initial = original.name;
+    const { backup, snapshot } = await createPairedBackup({ store, assetStorage, coordinator }, () => {});
+    original.name = "Before restoring";
+    store.save();
+    const restored = await restorePairedBackup(store, assetStorage, {
+      uploadDir, adminUserId: original.ownerUserId, backupFileName: backup.fileName,
+      target: snapshot, expectedStateRevision: store.storageOperations().restoreStateRevision
+    });
+
+    expect(restored).toMatchObject({ status: "passed" });
+    if (restored.status !== "passed") throw new Error(restored.error);
+    const rollbackName = restored.rollbackRecoveryPoint.backupFileName;
+    expect(store.state.campaigns[0]!.name).toBe(initial);
+    expect(backedUpCampaignName(backup.fileName)).toBe(initial);
+    expect(backedUpCampaignName(rollbackName)).toBe("Before restoring");
+    const next = store.createBackup();
+    expect(next.prunedFileNames?.sort()).toEqual([backup.fileName, rollbackName].sort());
+    expect(store.storageOperations().backups.count).toBe(1);
+  });
+});

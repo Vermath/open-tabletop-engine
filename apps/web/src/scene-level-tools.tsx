@@ -1,8 +1,9 @@
 import type { Actor, MapAsset, Scene, SceneLevelLink, SceneLevelOffer, Token } from "@open-tabletop/core";
 import { Layers, Orbit } from "lucide-react";
 import { lazy, useState } from "react";
-import type { Snapshot } from "./api.js";
+import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
 import type { SceneLevelProps } from "./scene-level-client.js";
 import { foregroundPosition } from "./scene-foreground-layer.js";
 import { errorMessage } from "./sheet-format.js";
@@ -12,6 +13,7 @@ const SceneLevelEditor = lazy(deferredPanelImporters.levels);
 type LevelCommand = NonNullable<SceneLevelProps["onLevelCommand"]>;
 export interface LevelToolsProps extends SceneLevelProps {
   scene: Scene;
+  deviceSeat?: CampaignMemberInfo;
   tokens: Token[];
   actors: Actor[];
   assets: MapAsset[];
@@ -72,12 +74,13 @@ function TravelOffers({ scene, offers, tokens, onLevelCommand }: LevelToolsProps
 export function SceneLevelTools(props: LevelToolsProps) {
   const [open, setOpen] = useState(false);
   if (!props.levelScenes || !props.onSelectLevel) return <TravelOffers {...props} />;
+  const draftKey = open ? privateMapDraftKey("passage", props.scene, props.deviceSeat) : undefined;
   return <>
     <button className="ghost-button" type="button" aria-label="Levels" aria-haspopup="dialog" title="Levels" onClick={() => setOpen(true)}>
       <Layers size={16} aria-hidden="true" /><span>Levels</span>
     </button>
     {open && <DeferredPanel label="levels editor">
-      <SceneLevelEditor {...props} levelScenes={props.levelScenes} onClose={() => setOpen(false)} />
+      <SceneLevelEditor key={draftKey} {...props} draftKey={draftKey} levelScenes={props.levelScenes} onClose={() => setOpen(false)} />
     </DeferredPanel>}
   </>;
 }

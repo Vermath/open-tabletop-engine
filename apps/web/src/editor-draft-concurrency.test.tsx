@@ -1,4 +1,4 @@
-import type { Scene } from "@open-tabletop/core";
+import type { Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,7 @@ vi.mock("react", async () => {
       return hooks.values[index];
     },
     useMemo: <T,>(factory: () => T) => factory(),
+    useSyncExternalStore: <T,>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     useEffect: (effect: () => void, deps?: unknown[]) => {
       const index = hooks.cursor++;
       const previous = hooks.values[index] as unknown[] | undefined;
@@ -53,12 +54,16 @@ vi.mock("./api.js", async () => ({
   apiGet: hooks.apiGet
 }));
 
-import { ApiError, type CampaignSessionInfo } from "./api.js";
+import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 import { HandoutEditor, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { WorldAtlasPanel, type WorldAtlasWorld } from "./world-atlas-panel.js";
+import { WorldGraphPanel } from "./world-graph-panel.js";
+import { RecordInputs, RelationInputs } from "./world-graph-fields.js";
 
 interface ElementNode {
   type?: unknown;
@@ -104,6 +109,11 @@ function render(renderEditor: () => ReactNode): ReactNode {
 
 const oldRevision = "2026-09-05T12:00:00.000Z";
 const newRevision = "2026-09-05T12:01:00.000Z";
+const member: CampaignMemberInfo = {
+  id: "seat", userId: "gm-1", user: { id: "gm-1", displayName: "GM" }, campaignId: "campaign-1", role: "gm", active: true,
+  permissions: ["campaign.read", "handout.update", "handout.create", "handout.readSecret", "journal.update", "journal.readSecret"],
+  createdAt: oldRevision, updatedAt: oldRevision,
+};
 const noop = () => undefined;
 const asyncNoop = async () => undefined;
 
@@ -134,7 +144,7 @@ function handout(): HandoutLibraryItem {
 
 function handoutProps(): ComponentProps<typeof HandoutEditor> {
   return {
-    campaignId: "campaign-1", currentUserId: "gm-1", item: handout(), worlds: [], members: [], actors: [], assets: [],
+    campaignId: "campaign-1", currentUserId: "gm-1", item: handout(), worlds: [], members: [member], actors: [], assets: [],
     canManage: true, busy: false, onSave: vi.fn(async () => false), onCancel: noop
   };
 }
@@ -170,6 +180,54 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("session editor revision and activation safety", () => {
+  it("restores only the current plan and carries its retry key across reloads until explicit save", async () => {
+    const props = sessionProps();
+    props.draftKey = localDraftKey("session-plan", "campaign-1", "gm-1", "seat", "gm", oldRevision, "session-1");
+    change(render(() => SessionEditor(props)), "Session notes", "A device-only idea");
+    const saved = readLocalDraft<{ draft: { notes: string }; requestKey: string }>(props.draftKey)!;
+    expect(saved.draft.notes).toBe("A device-only idea");
+    expect(props.onSave).not.toHaveBeenCalled();
+    hooks.values = [];
+    const recovered = render(() => SessionEditor(props));
+    expect(field(recovered, "Session notes").props.value).toBe("A device-only idea");
+    expect(button(recovered, "Start session").props.disabled).toBe(true);
+    submit(recovered);
+    await Promise.resolve();
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: "A device-only idea" }),
+      expect.objectContaining({ key: "session-plan:" + saved.requestKey }));
+    expect(readLocalDraft(props.draftKey)).toEqual(saved);
+
+    props.canManage = false;
+    expect(field(render(() => SessionEditor(props)), "Session notes").props.value).toBe("Bring rope");
+    props.canManage = true;
+    props.session = { ...props.session!, notes: "Different saved notes", updatedAt: newRevision };
+    hooks.values = [];
+    const stale = render(() => SessionEditor(props));
+    expect(field(stale, "Session notes").props.value).toBe("A device-only idea");
+    expect(button(stale, "Save").props.disabled).toBe(true);
+    call(button(stale, "Discard draft and load latest"), "onClick");
+    expect(readLocalDraft(props.draftKey)).toBeUndefined();
+    expect(field(render(() => SessionEditor(props)), "Session notes").props.value).toBe("Different saved notes");
+  });
+
+  it("blocks a device time zone change and rejects a draft targeting another session", () => {
+    const props = sessionProps();
+    props.draftKey = "session-editor-key";
+    const plan = { draft: { ...sessionDraftFromSession(props.session), title: "Out of town", scheduledFor: "2030-07-14T09:00" },
+      timeZone: "Other/Place", requestKey: "a".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const view = render(() => SessionEditor(props));
+    expect(button(view, "Save").props.disabled).toBe(true);
+    expect(text(view)).toContain("Other/Place");
+    submit(view);
+    expect(props.onSave).not.toHaveBeenCalled();
+    change(view, "Session scheduled time", "2030-07-14T12:00");
+    expect(button(render(() => SessionEditor(props)), "Save").props.disabled).toBe(false);
+    hooks.values = [];
+    writeLocalDraft(props.draftKey, { ...plan, draft: { ...plan.draft, id: "different" } });
+    expect(field(render(() => SessionEditor(props)), "Session title").props.value).toBe("Bridge session");
+  });
+
   it("hydrates untouched fields when a newer session arrives", () => {
     const props = sessionProps();
     render(() => SessionEditor(props));
@@ -236,6 +294,91 @@ describe("session editor revision and activation safety", () => {
   });
 });
 
+describe("legacy device drafts", () => {
+  it("requires a deliberate handout recovery and starts it with a private audience", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const target = localDraftKeyForSeat("handout", member, "handout-1")!;
+    const value: HandoutDraft = {
+      id: "handout-1", expectedUpdatedAt: oldRevision, title: "Unsent", body: "Review me", worldId: "", visibility: "specific_players",
+      visibleToUserIds: ["other"], visibleToActorIds: [], assetIds: [], tags: "clue",
+    };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    const original = render(() => HandoutEditor(props));
+    expect(field(original, "Handout title").props.value).toBe("Bridge clue");
+    expect(readLocalDraft(target)).toBeUndefined();
+    call(button(original, "Recover for review"), "onClick");
+    const recovered = render(() => HandoutEditor(props));
+    expect(field(recovered, "Handout title").props.value).toBe("Unsent");
+    expect(readLocalDraft(target)).toEqual({ ...value, visibility: "gm_only", visibleToUserIds: [] });
+    expect(readLocalDraft(key)).toBeUndefined();
+    expect(props.onSave).not.toHaveBeenCalled();
+    for (const revised of [{ ...member, id: "new-seat" }, { ...member, permissions: member.permissions.filter((right) => right !== "handout.readSecret") }]) {
+      props.members = [revised];
+      expect(field(render(() => HandoutEditor(props)), "Handout title").props.value).toBe("Bridge clue");
+    }
+  });
+
+  it("does not disclose a legacy copy to a newer seat or an account lacking private read permission", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const value = { id: "handout-1", expectedUpdatedAt: oldRevision, title: "Sensitive", body: "GM only", visibility: "gm_only",
+      worldId: "", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "" };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: oldRevision, value }));
+    for (const revised of [{ ...member, createdAt: newRevision }, { ...member, updatedAt: newRevision },
+      { ...member, permissions: member.permissions.filter((right) => right !== "handout.readSecret") }, { ...member, active: false }]) {
+      props.members = [revised];
+      const view = render(() => HandoutEditor(props));
+      expect(text(view)).not.toContain("Recover for review");
+      expect(field(view, "Handout title").props.value).toBe("Bridge clue");
+    }
+    expect(readLocalDraft(key)).toEqual(value);
+  });
+
+  it("keeps the old copy if the browser cannot store the migration", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const value = { id: "handout-1", expectedUpdatedAt: oldRevision, title: "Keep this", body: "Draft", visibility: "public",
+      worldId: "", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "" };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    window.localStorage.setItem = () => { throw new Error("Storage full"); };
+    call(button(render(() => HandoutEditor(props)), "Recover for review"), "onClick");
+    expect(field(render(() => HandoutEditor(props)), "Handout title").props.value).toBe("Keep this");
+    expect(readLocalDraft(key)).toEqual(value);
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it("preserves a journal edit's source revision and never silently rebases after a reload", () => {
+    const props: ComponentProps<typeof JournalEntryEditor> = {
+      campaignId: member.campaignId, currentUserId: member.userId, folders: [], members: [member], actors: [], linkTargets: [], busy: false,
+      onCancel: noop, onSaved: noop, onSave: vi.fn(async () => true),
+      journal: { id: "entry", campaignId: member.campaignId, kind: "entry", title: "Original", body: "Current entry",
+        visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [], tags: [], revision: 2, canonStatus: "draft",
+        createdBy: member.userId, updatedBy: member.userId, createdAt: oldRevision, updatedAt: newRevision },
+    };
+    const key = localDraftKey("journal-edit", member.campaignId, member.userId, props.journal.id);
+    const target = localDraftKeyForSeat("journal-edit", member, props.journal.id)!;
+    const value: JournalDraft = { expectedUpdatedAt: oldRevision, kind: "entry", title: "Unsent", body: "An older edit",
+      visibility: "public", visibleToUserIds: [], visibleToActorIds: [], tags: "clue", links: [] };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    const first = render(() => JournalEntryEditor(props));
+    expect(field(first, "Edit journal body").props.value).toBe("Current entry");
+    call(button(first, "Recover for review"), "onClick");
+    expect(readLocalDraft(target)).toEqual({ ...value, visibility: "gm_only" });
+    hooks.values = [];
+    const stale = render(() => JournalEntryEditor(props));
+    expect(field(stale, "Edit journal body").props.value).toBe("An older edit");
+    expect(button(stale, "Save changes").props.disabled).toBe(true);
+    submit(stale);
+    expect(props.onSave).not.toHaveBeenCalled();
+    call(button(stale, "Discard draft and load latest"), "onClick");
+    const current = render(() => JournalEntryEditor(props));
+    expect(field(current, "Edit journal body").props.value).toBe("Current entry");
+    submit(current);
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ expectedUpdatedAt: newRevision }));
+  });
+});
+
 describe("handout editor revision safety", () => {
   it("refreshes a clean editor with authoritative fields and their matching revision", async () => {
     const props = handoutProps();
@@ -255,7 +398,7 @@ describe("handout editor revision safety", () => {
     props.item = { ...props.item!, body: "Another GM's clue", updatedAt: newRevision };
     const view = render(() => HandoutEditor(props));
     expect(field(view, "Handout body").props.value).toBe("My local clue");
-    const stored = readLocalDraft<HandoutDraft>(localDraftKey("handout", "campaign-1", "gm-1", "handout-1"));
+    const stored = readLocalDraft<HandoutDraft>(localDraftKeyForSeat("handout", member, "handout-1")!);
     expect(stored).toMatchObject({ body: "My local clue", expectedUpdatedAt: oldRevision });
     expect(button(view, "Save handout").props.disabled).toBe(true);
     submit(view);
@@ -264,7 +407,7 @@ describe("handout editor revision safety", () => {
 
   it("recovers the original baseline and requires review before replacing an older browser draft", () => {
     const props = handoutProps();
-    const draftKey = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const draftKey = localDraftKeyForSeat("handout", member, "handout-1")!;
     writeLocalDraft<HandoutDraft>(draftKey, {
       id: "handout-1", expectedUpdatedAt: oldRevision, worldId: "", title: "Recovered title", body: "Recovered unsaved body",
       visibility: "public", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "clue"
@@ -289,11 +432,13 @@ describe("handout editor revision safety", () => {
 });
 
 describe("world editor revision safety", () => {
+  const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] };
+
   it.each([false, true])("hands off the campaign revision unless a newer snapshot arrived first (%s)", async (newerSnapshot) => {
     const onCampaignRevision = vi.fn();
     const onSelectWorld = vi.fn();
     const onRefreshSharedState = vi.fn(asyncNoop);
-    let props = { ...worldProps(), selectedWorldId: "all", onCampaignRevision, onSelectWorld, onRefreshSharedState };
+    let props = { ...worldProps(), seat, selectedWorldId: "all", onCampaignRevision, onSelectWorld, onRefreshSharedState };
     const atlas = () => render(() => WorldAtlasPanel(props));
     const created = { ...world(), id: "world-2", name: "Gull Rock" };
     hooks.apiPost.mockResolvedValue({ ...created, campaignUpdatedAt: newRevision });
@@ -316,22 +461,44 @@ describe("world editor revision safety", () => {
   });
 
   it("does not show a late atlas refresh failure to the next seat", async () => {
-    let current = true;
     let rejectRefresh!: (error: Error) => void;
     const pending = new Promise<void>((_, reject) => { rejectRefresh = reject; });
     const onRefreshSharedState = vi.fn(() => pending);
     const onStatus = vi.fn();
-    const props = { ...worldProps(), selectedWorldId: "all", isCurrent: () => current, onRefreshSharedState, onStatus };
+    let props = { ...worldProps(), selectedWorldId: "all", seat, onRefreshSharedState, onStatus };
     const atlas = () => render(() => WorldAtlasPanel(props));
     hooks.apiPost.mockResolvedValue({ ...world(), id: "world-2", name: "Gull Rock", campaignUpdatedAt: newRevision });
     change(atlas(), "New world name", "Gull Rock");
     submit(atlas());
     await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
     expect(onStatus).toHaveBeenCalledWith("Gull Rock added to the atlas");
-    current = false;
+    props = { ...props, seat: { ...seat, id: "reassigned" } };
+    atlas();
     rejectRefresh(new Error("Disconnected"));
     await expect(pending).rejects.toThrow("Disconnected");
     expect(onStatus).toHaveBeenCalledOnce();
+  });
+
+  it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {
+    const props = worldProps();
+    props.seat = seat;
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    change(atlas(), "New world name", "Unsent world");
+    change(atlas(), "World description", "Old seat's notes");
+    hooks.values = [];
+    props.worlds = [{ ...world(), description: "Latest notes", updatedAt: newRevision }];
+    const recovered = atlas();
+    expect(field(recovered, "New world name").props.value).toBe("Unsent world");
+    expect(field(recovered, "World description").props.value).toBe("Old seat's notes");
+    expect(button(recovered, "Save world").props.disabled).toBe(true);
+    call(button(recovered, "Discard draft and load latest"), "onClick");
+    expect(field(atlas(), "World description").props.value).toBe("Latest notes");
+    expect(field(atlas(), "New world name").props.value).toBe("Unsent world");
+    props.seat = { ...seat, id: "reassigned" };
+    expect(field(atlas(), "New world name").props.value).toBe("");
+    props.seat = { ...seat, permissions: ["campaign.read", "world.read"] };
+    expect(field(atlas(), "New world name").props.value).toBe("");
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
   });
 
   it("hydrates untouched world fields when an updated record arrives", () => {
@@ -362,6 +529,86 @@ describe("world editor revision safety", () => {
     expect(hooks.apiPatch).toHaveBeenCalledWith("/api/v1/worlds/world-1", {
       name: "Silver coast", description: "Other GM atlas note", expectedUpdatedAt: newRevision
     }, expect.any(Object));
+  });
+});
+
+describe("world graph drafts and revision safety", () => {
+  const base = {
+    campaignId: "campaign-1", createdAt: oldRevision, updatedAt: oldRevision, createdByUserId: member.userId, updatedByUserId: member.userId,
+  };
+  const npc: WorldRecord = { ...base, id: "npc", kind: "npc", name: "Secret agent", summary: "A double agent", description: "Recorded",
+    tags: [], metadata: {}, visibility: "gm_only", lifecycle: "active" };
+  const inn: WorldRecord = { ...npc, id: "inn", name: "The old inn", kind: "location", summary: "", visibility: "public" };
+  const tie: WorldRelation = { ...base, id: "link", sourceRecordId: npc.id, targetRecordId: inn.id, type: "located_in",
+    label: "Spies on", notes: "Only at night", visibility: "gm_only" };
+  function graphProps(): ComponentProps<typeof WorldGraphPanel> {
+    return { campaignId: base.campaignId, campaignUpdatedAt: oldRevision, selectedWorldId: "all",
+      seat: { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] },
+      canCreate: true, canUpdate: true, canDelete: true, records: [npc, inn], relations: [tie],
+      onRecordsChange: vi.fn(), onRelationsChange: vi.fn(), onStatus: noop, onRefreshSharedState: asyncNoop };
+  }
+  const openSecret = (view: ReactNode) => call(find(view, (row) => row.props.className === "world-record-card"), "onClick");
+  const openTie = (view: ReactNode) => call(find(view, (row) => row.type === "button" && text(row as ReactNode).includes("Spies on")), "onClick");
+  const inputs = (view: ReactNode, form: string, component: unknown) =>
+    find(field(view, form) as ReactNode, (node) => node.type === component);
+
+  it("keeps old record drafts tied to the version they started on and hides their contents on loss of access", () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    openSecret(graph());
+    const editor = () => inputs(graph(), "Edit world record Secret agent", RecordInputs);
+    call(editor(), "update", { description: "New secret" });
+    expect(find(graph(), (node) => node.type === "select" && node.props.value === "active").props.disabled).toBe(true);
+    hooks.values = [];
+    props.records = [{ ...npc, description: "Updated elsewhere", updatedAt: newRevision }, inn];
+    openSecret(graph());
+    expect(editor().props.fields).toMatchObject({ description: "New secret" });
+    expect(button(graph(), "Save record").props.disabled).toBe(true);
+    expect(text(graph())).toContain("Updated elsewhere");
+    submit(graph());
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
+    props.canUpdate = props.canCreate = false;
+    props.seat = { ...member, role: "player", permissions: ["campaign.read", "world.read"] };
+    expect(text(graph())).not.toContain("Secret agent");
+    expect(nodes(graph()).some((node) => node.type === RecordInputs)).toBe(false);
+  });
+
+  it("keeps new records in their destination and never reassigns saved notes to a replacement endpoint", () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    const record = () => inputs(graph(), "New world record", RecordInputs);
+    const relation = () => inputs(graph(), "New world relation", RelationInputs);
+    call(record(), "update", { name: "Private draft" });
+    call(relation(), "update", { notes: "Do not post this to a different record" });
+    props.selectedWorldId = "other";
+    expect(record().props.fields).toMatchObject({ name: "" });
+    props.selectedWorldId = "all";
+    props.records = [npc, { ...inn, id: "replacement" }];
+    expect(record().props.fields).toMatchObject({ name: "Private draft" });
+    expect(relation().props.fields).toMatchObject({ sourceId: npc.id, targetId: inn.id, notes: "Do not post this to a different record" });
+    expect(button(graph(), "Create relation").props.disabled).toBe(true);
+  });
+
+  it("blocks stale connection writes and explicitly clears removed labels and notes after reloading", async () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    const form = "Edit selected world relation";
+    const changeConnection = (patch: object) => call(inputs(graph(), form, RelationInputs), "update", patch);
+    const save = () => call(field(graph(), form), "onSubmit", { preventDefault() {} });
+    openTie(graph());
+    changeConnection({ notes: "New notes" });
+    props.relations = [{ ...tie, notes: "Updated elsewhere", updatedAt: newRevision }];
+    expect(text(graph())).toContain("Updated elsewhere");
+    save();
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
+    call(button(graph(), "Discard draft and load latest"), "onClick");
+    changeConnection({ label: "", notes: "" });
+    hooks.apiPatch.mockResolvedValue({ ...tie, updatedAt: newRevision, label: undefined, notes: undefined });
+    save();
+    await vi.waitFor(() => expect(props.onRelationsChange).toHaveBeenCalledTimes(1));
+    expect(hooks.apiPatch).toHaveBeenCalledWith("/api/v1/world-relations/link",
+      expect.objectContaining({ label: "", notes: "", expectedUpdatedAt: newRevision }), expect.anything());
+    expect(readLocalDraft(localDraftKeyForSeat("world-relation", props.seat, "edit", tie.id)!)).toBeUndefined();
   });
 });
 

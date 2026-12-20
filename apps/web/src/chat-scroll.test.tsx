@@ -8,6 +8,8 @@ const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, changed: f
 // effects after attaching the stream ref, without introducing a DOM dependency.
 vi.mock("react", async () => ({
   ...await vi.importActual<typeof import("react")>("react"),
+  useId: () => "composer",
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useState: <T,>(initial: T | (() => T)) => {
     const index = hooks.cursor++;
     if (!(index in hooks.values)) hooks.values[index] = typeof initial === "function" ? (initial as () => T)() : initial;
@@ -32,6 +34,12 @@ vi.mock("react", async () => ({
 }));
 
 import { ChatRail, type ChatRailProps } from "./chat-rail.js";
+import { interfaceMotionReduced } from "./interface-presence.js";
+
+vi.mock("./interface-presence.js", async () => ({
+  ...await vi.importActual<typeof import("./interface-presence.js")>("./interface-presence.js"),
+  interfaceMotionReduced: vi.fn()
+}));
 
 interface ElementNode { type?: unknown; props: Record<string, unknown> & { children?: ReactNode } }
 function nodes(node: ReactNode): ElementNode[] {
@@ -157,13 +165,14 @@ describe("chat scrolling across message window updates", () => {
     expect(chat.unread()).toBe("1 new message - jump to latest");
   });
 
-  it("clears unread and resumes following only when the reader jumps to latest", () => {
+  it.each([true, false])("clears unread and resumes following on jump, reduced motion %s", (reduced) => {
+    vi.mocked(interfaceMotionReduced).mockReturnValueOnce(reduced);
     const chat = harness();
     chat.readOlder();
     chat.render(messages(1));
     chat.jumpToLatest();
     expect(chat.unread()).toBe("");
-    expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000, behavior: "smooth" });
+    expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000, behavior: reduced ? "instant" : "smooth" });
     chat.stream.scrollTo.mockClear();
     chat.render(messages(2));
     expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 });

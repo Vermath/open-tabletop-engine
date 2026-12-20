@@ -1,4 +1,5 @@
 import { tableStorageKey } from "./table-path.js";
+import { meetsDiceTarget } from "@open-tabletop/dice-engine";
 import { rollHighlight, type RollHighlight, type RollTermLike } from "./dice-insights.js";
 
 export interface DiceCastRollLike {
@@ -15,6 +16,8 @@ export interface DiceCastDiePlan {
   sides: number;
   value: number;
   kept: boolean;
+  fate?: true;
+  success?: boolean;
   delayMs: number;
   spinXTurns: number;
   spinYTurns: number;
@@ -106,6 +109,8 @@ export function diceCastPlan(roll: DiceCastRollLike, random: () => number = Math
         sides: term.sides,
         value,
         kept,
+        ...(term.fate && { fate: term.fate }),
+        ...(term.success && { success: kept && meetsDiceTarget(value, term.success) }),
         delayMs: index * dieDelayStepMs,
         spinXTurns: 1 + Math.round(random()),
         spinYTurns: 1 + Math.round(random()),
@@ -144,7 +149,7 @@ export const diceBoxSupportedSides: ReadonlySet<number> = new Set([4, 6, 8, 10, 
 export function diceBoxNotation(plan: Pick<DiceCastPlan, "dice">, maxDice = physicsDiceMaxDice): string | null {
   if (plan.dice.length === 0) return null;
   if (plan.dice.length > maxDice) return null;
-  if (!plan.dice.every((die) => diceBoxSupportedSides.has(die.sides))) return null;
+  if (!plan.dice.every((die) => !die.fate && diceBoxSupportedSides.has(die.sides))) return null;
   const groups = new Map<number, number[]>();
   for (const die of plan.dice) {
     const values = groups.get(die.sides) ?? [];

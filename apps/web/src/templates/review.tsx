@@ -2,6 +2,7 @@ import { templateTargets, type Scene, type SceneAnnotation, type Token } from "@
 import { useState } from "react";
 import { formatNumber, titleCaseLabel } from "../sheet-format.js";
 import { hasUnmodeledMixedDamageType } from "./aim.js";
+import { FireControl, type Reviewer } from "../line-of-fire/control.js";
 
 export interface TemplateActions {
   setTokenTargets(tokenIds: string[], targeted: boolean): void;
@@ -18,8 +19,9 @@ export function currentTargets(scene: Scene, area: SceneAnnotation, tokens: Toke
 
 /** Review a placement before acting. Exclusions stay local to this revision,
  * and never edit the area or change another GM's list. */
-export function TemplateReview({ scene, area, tokens, actions, local, canApply, canRoll, refresh, reuse, report }: {
+export function TemplateReview({ scene, area, tokens, reviewer, actions, local, canApply, canRoll, refresh, reuse, report }: {
   scene: Scene;
+  reviewer?: Reviewer;
   area: SceneAnnotation;
   tokens: Token[];
   actions: TemplateActions;
@@ -50,6 +52,8 @@ export function TemplateReview({ scene, area, tokens, actions, local, canApply, 
     </div>
     <strong>{formatNumber(area.affectedTokenIds?.length ?? 0)} affected - {area.rulesSystemId ?? "generic"}</strong>
     {area.effectHint && <p>{area.effectHint}</p>}
+    {reviewer && current.length > 0 && !stale && <FireControl key={reviewer.userId} reviewer={reviewer} scene={scene}
+      tokens={current} disabled={busy} request={{ kind: "template", area, omitted: omit, spare: (ids) => setOmit([...omit, ...ids]) }} />}
     {stale && <div role="alert" className="template-stale">
       <p>Figures moved or visibility changed. Refresh this template to use the current list.</p>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => void run(refresh)}>Refresh targets</button>

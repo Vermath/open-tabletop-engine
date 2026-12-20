@@ -160,6 +160,45 @@ describe("map discovery at the live table", () => {
     expect(store.state.sceneMemories).toEqual([]);
   });
 
+  it("gates daylight by live seat sight, keeps previews read-only and retains just discovered terrain at night", async () => {
+    scene().visibilityMode = "dynamic";
+    piece().senses = [];
+    await change({ mode: "individual" });
+    const light = (daylight: unknown, expectedUpdatedAt = scene().updatedAt, user = gm) =>
+      command("PATCH", map, { daylight, expectedUpdatedAt }, user);
+    const guard = async (seat = player) => (await view(seat)).visibleTokens?.some(({ id }) => id === "gatekeeper");
+    const revision = scene().updatedAt;
+    expect(await guard()).toBe(false);
+    expect((await light("day", revision, player)).statusCode).toBe(403);
+    scene().permissions = { [player]: ["scene.read", "scene.update"] };
+    expect((await light("day", revision, player)).statusCode).toBe(403);
+    expect((await command("PATCH", map, { daylight: "day" })).statusCode).toBe(400);
+    for (const invalid of [true, 1, "sun", ["day"], { radius: 30 }]) {
+      expect((await light(invalid)).statusCode).toBe(400);
+    }
+    expect((await light("day", revision)).statusCode).toBe(200);
+    expect((await light("night", revision)).statusCode).toBe(409);
+    expect((await command("POST", map + "/undo", { expectedUpdatedAt: scene().updatedAt }, player)).statusCode).toBe(403);
+    expect(await guard()).toBe(true);
+    expect(await guard(scout)).toBe(false);
+    const preview = await get(map + "/player-preview?userId=" + player + "&projection=activation", gm);
+    expect(preview.json().snapshot.tokens).toContainEqual(expect.objectContaining({ id: "gatekeeper" }));
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+    expect((await light("dusk")).statusCode).toBe(200);
+    expect(await guard()).toBe(true);
+    await move(125);
+    expect((await light("night")).statusCode).toBe(200);
+    expect(await guard()).toBe(false);
+    expect(discovered((await view()).mapMemory, 135)).toBe(true);
+    expect((await view(scout)).mapMemory?.mask).toBeUndefined();
+    const undo = await command("POST", map + "/undo", { expectedUpdatedAt: scene().updatedAt });
+    expect(undo.json().daylight).toBe("dusk");
+    expect(await guard()).toBe(true);
+    expect((await light(null)).json()).not.toHaveProperty("daylight");
+    expect(await guard()).toBe(false);
+    expect(scene().lights).toEqual([]);
+  });
+
   it("respects typed darkvision, magical darkness and closed doors both with and without authored fog", async () => {
     scene().lights = [{ id: "night", x: 100, y: 100, kind: "darkness", radius: 70, color: "#101514" }];
     piece().senses = [{ type: "darkvision", range: 90 }];

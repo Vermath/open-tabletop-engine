@@ -1,6 +1,8 @@
 import type { CalculationFieldExplanation, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ReactNode } from "react";
 
+export const actionRuleSource = "D&D 5e SRD server resolver";
+
 interface ActionBoundaryInput {
   blocked?: { code: string; reason: string; supportStatus?: "automated" | "manual" | "unsupported" };
   pendingChoice?: { reason: string };
@@ -25,12 +27,12 @@ export function rulesBoundaryFromCalculation(field: CalculationFieldExplanation)
 
 export function rulesBoundaryFromAction(input: ActionBoundaryInput | undefined, supportsEffect: boolean, applyEffect: boolean): RulesSupportBoundary {
   const sources = unique([
-    "D&D 5e SRD resolver",
+    actionRuleSource,
     ...(input?.rolls ?? []).flatMap((roll) => [...(roll.advantageSources ?? []), ...(roll.disadvantageSources ?? [])]),
     ...(input?.weaponMastery?.source ? [input.weaponMastery.source] : []),
   ]);
-  if (applyEffect && !supportsEffect) return boundary("unsupported", "This action can be rolled, but its effect is outside the typed consequence model.", sources);
-  const manualReason = input?.manualResolutionRequired?.reason;
+  const manualReason = input?.manualResolutionRequired?.reason ? "Manual resolution required: " + input.manualResolutionRequired.reason : "";
+  if (applyEffect && !supportsEffect) return boundary("unsupported", manualReason || "Roll the action and resolve its effect at the table.", sources);
   if (manualReason && input?.manualResolutionRequired?.supportStatus === "unsupported") return boundary("unsupported", manualReason, sources);
   if (input?.blocked?.supportStatus === "unsupported") return boundary("unsupported", input.blocked.reason, sources);
   if (manualReason) return boundary("manual", manualReason, sources);
@@ -41,7 +43,7 @@ export function rulesBoundaryFromAction(input: ActionBoundaryInput | undefined, 
   const pendingReason = input?.pendingChoice?.reason ?? requiredSave ?? input?.pendingReactions?.[0]?.reason;
   if (pendingReason) return boundary("manual", pendingReason, sources);
   if (input?.blocked) return boundary("automated", `The supported rules resolver blocked this action: ${input.blocked.reason}`, sources);
-  return boundary("automated", applyEffect ? "The server will apply the reviewed typed consequences." : "The server will produce and record the reviewed roll.", sources);
+  return boundary("automated", applyEffect ? "The server applies the reviewed effects on use." : "The server records the roll on use.", sources);
 }
 
 export function rulesBoundaryFromSpell(input: { supported: boolean; automation: "preview_only" | "schedule_template" | "manual"; manualSteps: string[]; warnings: string[]; source: string }): RulesSupportBoundary {
@@ -57,18 +59,17 @@ export function RulesSupportBoundaryNotice(props: { boundary: RulesSupportBounda
     <div className={`rules-support-boundary rules-support-${props.boundary.status}`} role="note" aria-label={`Rules support: ${props.boundary.label}`}>
       <div className="combatant-header">
         <strong>{props.boundary.label}</strong>
-        <span className="status-pill">{props.boundary.status}</span>
       </div>
       <p>{props.boundary.explanation}</p>
       {props.boundary.sources.length > 0 && <small>Source{props.boundary.sources.length === 1 ? "" : "s"}: {props.boundary.sources.join(", ")}</small>}
-      {props.boundary.nextAction && <p><strong>Next:</strong> {props.boundary.nextAction}</p>}
+      {props.boundary.nextAction && <p>{props.boundary.nextAction}</p>}
       {props.children}
     </div>
   );
 }
 
 function boundary(status: RulesSupportBoundary["status"], explanation: string, sources: string[]): RulesSupportBoundary {
-  if (status === "manual") return { status, label: "DM decision", explanation, nextAction: "Review and record the DM ruling; any required choices remain blocked until supplied.", sources };
+  if (status === "manual") return { status, label: "DM decision", explanation, nextAction: "Record the DM’s ruling and complete any required choices.", sources };
   if (status === "unsupported") return { status, label: "Unsupported", explanation, nextAction: "No automatic mutation will be made. Resolve it with a documented manual ruling or supported homebrew override.", sources };
   return { status, label: "Automated", explanation, sources };
 }

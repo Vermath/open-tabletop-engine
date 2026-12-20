@@ -367,6 +367,28 @@ describe("D&D custom content builder API", () => {
       expect(deleted.statusCode, deleted.body).toBe(200);
       expect(deleted.json()).toMatchObject({ deleted: true, templateId: disposableTemplate.id });
       expect(store.state.items.some((item) => item.id === disposableTemplate.id)).toBe(false);
+
+      const deletedTemplatePreview = await app.inject({
+        method: "POST", url: `${variantRoute}/preview`, headers: gmHeaders,
+        payload: { ...variantDraft, template: { id: disposableTemplate.id, version: disposableTemplate.version } }
+      });
+      expect(deletedTemplatePreview.statusCode, deletedTemplatePreview.body).toBe(404);
+      const localVariantDraft = {
+        ...variantDraft, name: "Captain of the Guard",
+        base: { kind: "campaign", id: variantItemId, version: variantBeforeEditAttempt.updatedAt }
+      };
+      const previewCopy = () => app.inject({ method: "POST", url: `${variantRoute}/preview`, headers: gmHeaders, payload: localVariantDraft });
+      const localVariant = await previewCopy();
+      expect(localVariant.statusCode, localVariant.body).toBe(200);
+      expect(localVariant.json().variant.base).toMatchObject(localVariantDraft.base);
+      const removeBase = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/campaigns/camp_demo/dnd/custom-content/${variantItemId}?expectedUpdatedAt=${encodeURIComponent(variantBeforeEditAttempt.updatedAt)}`,
+        headers: { ...gmHeaders, "idempotency-key": "delete-variant-base" }
+      });
+      expect(removeBase.statusCode, removeBase.body).toBe(200);
+      const removed = await previewCopy();
+      expect(removed.statusCode, removed.body).toBe(404);
     } finally {
       await app.close();
     }

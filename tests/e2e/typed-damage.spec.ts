@@ -232,6 +232,7 @@ test("a template keeps one save for a shared sheet, records concentration and ca
     const areaTool = page.getByRole("button", { name: "Area template", exact: true });
     await areaTool.click();
     await button(tools, "Burst").click();
+    await tools.getByLabel("Template save ability").selectOption("intelligence");
     await tools.getByLabel("Template damage formula").fill("2");
     await button(tools, "Close annotation settings").click();
     await map.press("Enter");
@@ -242,35 +243,59 @@ test("a template keeps one save for a shared sheet, records concentration and ca
     const review = tools.getByRole("region", { name: "Area template automation" });
     await expect(review).toContainText("2 of 2 selected");
     const rolls: Array<{ visibility: string; label: string }> = [];
+    const saves: Array<{ visibility: string; rollId: string; expectedUpdatedAt: string }> = [];
+    const actorRoll = "/actors/" + wizard.id + "/roll";
     const previews: Array<{ amount: number; targetDamages: Array<{ actorId: string; amount: number }> }> = [];
     const commits: string[] = [];
     page.on("request", (r) => {
       if (r.method() !== "POST") return;
       if (r.url().endsWith("/dice/roll")) rolls.push(r.postDataJSON());
+      if (r.url().endsWith(actorRoll)) saves.push(r.postDataJSON());
       if (r.url().endsWith("/rules-preview")) previews.push(r.postDataJSON());
       if (r.url().endsWith("/typed-damage/apply")) commits.push(r.url());
     });
+    const revision = (await read(wizard)).updatedAt;
+    const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(actorRoll));
     await button(review, "Resolve saves").click();
+    const receipt = await (await response).json();
+    expect(receipt.roll).toMatchObject({ actorId: wizard.id, visibility: "gm_only", formula: "1d20+5" });
+    expect(receipt.chat).toMatchObject({ rollId: receipt.roll.id, visibility: "gm_only" });
+    expect(receipt.rulesMutationId).toBeUndefined();
+    const outcome = (receipt.roll.total >= 14 ? "Saved " : "Failed ") + "Intelligence " + receipt.roll.total + " vs DC 14 · 1d20+5";
     const check = page.getByRole("dialog", { name: "Concentration for Luna" });
     await expect(check).toContainText("DC 10 Constitution save");
-    await expect(check).toContainText(/(Saved|Failed) Dexterity \d+ vs DC 14/);
-    expect(rolls).toHaveLength(2);
-    expect(rolls.filter((roll) => roll.label.endsWith(" save"))).toMatchObject([{ visibility: "gm_only" }]);
+    await expect(check).toContainText(outcome);
+    expect(rolls).toMatchObject([{ label: "Circle template save damage" }]);
+    expect(saves).toMatchObject([{ rollId: "save-intelligence", visibility: "gm_only", expectedUpdatedAt: revision }]);
     await capture(page, info, "template-concentration");
     await button(check, "Record success").click();
-    const final = page.getByRole("dialog", { name: "Dexterity save damage" });
+    const final = page.getByRole("dialog", { name: "Intelligence save damage" });
     await expect(final).toContainText("Concentration kept");
-    await expect(final).toContainText(/(Saved|Failed) Dexterity \d+ vs DC 14/);
+    await expect(final).toContainText(outcome);
     expect(previews).toHaveLength(2);
     expect(previews[1]?.targetDamages).toEqual(previews[0]?.targetDamages);
     expect(previews[1]?.targetDamages).toHaveLength(1);
     const damage = previews[1]!.targetDamages[0]!.amount;
-    expect([1, 2]).toContain(damage);
+    expect(damage).toBe(receipt.roll.total >= 14 ? 1 : 2);
+    await expect(final).toContainText("HP " + hp(wizard) + " → " + (hp(wizard) - damage));
+    const exact = final.getByText("Luna /hp/current", { exact: true });
+    await expect(exact).toBeHidden();
+    await final.getByText(/Exact changes ·/).click();
+    await expect(exact).toBeVisible();
+    await final.getByText(/Exact changes ·/).click();
     expect(hp(await read(wizard))).toBe(hp(wizard));
     await capture(page, info, "template-receipt");
-    await button(final, "Apply every target atomically").click();
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 660 });
+    await final.getByText(outcome, { exact: false }).scrollIntoViewIfNeeded();
+    await expect(final.getByText(outcome, { exact: false })).toBeInViewport();
+    expect(await final.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await capture(page, info, "template-receipt-phone");
+    await button(final, "Apply damage to 1 character").click();
+    if (desktop) await page.setViewportSize(desktop);
     await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - damage);
-    expect(rolls).toHaveLength(2);
+    expect(rolls).toHaveLength(1);
+    expect(saves).toHaveLength(1);
     expect(commits).toHaveLength(1);
 
     await button(review, "Resolve saves").click();
@@ -336,4 +361,135 @@ test("a player rules half and skipped amounts, rechecks changed marks, and canno
   } finally {
     await context.close();
   }
+});
+
+test("lowering target HP keeps the difference for review and entering nothing leaves HP alone", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await roster(request, activeTestScene.id, async ({ create, place, read }) => {
+    const actor = await create("Finch");
+    const token = await place(350, actor.name, actor);
+    const board = await openTable(page, activeTestScene.name);
+    await selectInspectorPanel(page, "Actors");
+    await board.locator('[data-token-id="' + token.id + '"]').click();
+    const panel = inspector(page);
+    await panel.getByRole("tab", { name: "Stats" }).click();
+    const target = panel.getByLabel("Actor sheet target HP", { exact: true });
+    const card = panel.getByRole("region", { name: "Reviewed typed damage" });
+    const before = hp(actor);
+    const intended = before - 7;
+    const changes: string[] = [];
+    page.on("request", (entry) => {
+      if (entry.method() === "POST" && entry.url().endsWith("/roll") && entry.postDataJSON()?.commit === false) return;
+      if (entry.method() !== "GET" && (entry.url().includes("/actors/" + actor.id) || entry.url().endsWith("/dice/roll"))) {
+        changes.push(entry.url().split("/").at(-1)!);
+      }
+    });
+    await expect(target).toHaveValue(String(before));
+    await target.clear();
+    await target.press("Enter");
+    await expect(target).toHaveValue(String(before));
+    await expect(card).toBeHidden();
+    await target.fill(String(intended));
+    await target.press("Enter");
+    await expect(card).toBeFocused();
+    await expect(target).toHaveValue(String(before));
+    await expect(card.getByRole("note", { name: "Requested HP change" })).toContainText("HP " + before + " → " + intended);
+    await expect(card.getByLabel("Typed damage amount")).toHaveValue("7");
+    await expect(card.getByLabel("Typed damage type")).toHaveValue("");
+    await expect(button(card, "Review typed damage")).toBeDisabled();
+    await button(card, "Discard HP edit").click();
+    await expect(card.getByRole("note")).toHaveCount(0);
+    await target.fill(String(intended));
+    await target.press("Enter");
+    await expect(card.getByLabel("Typed damage amount")).toHaveValue("7");
+    expect(changes).toEqual([]);
+    await card.getByLabel("Typed damage type").selectOption("cold");
+    await capture(page, info, "hp-difference");
+    const preview = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/rules-preview"));
+    await button(card, "Review typed damage").click();
+    expect((await preview).request().postDataJSON()).toEqual({
+      amount: 7, damageType: "cold", operation: "typed-damage", prepare: true, targetActorIds: []
+    });
+    await expect(card.getByRole("article")).toContainText("HP " + before + " → " + intended);
+    expect(hp(await read(actor))).toBe(before);
+    await expect(button(card, "Apply typed damage")).toBeDisabled();
+    await card.getByLabel("Confirm exact typed damage review").check();
+    await button(card, "Apply typed damage").click();
+    await expect(target).toHaveValue(String(intended));
+    expect(hp(await read(actor))).toBe(intended);
+    expect(changes).toEqual(["rules-preview", "apply"]);
+    await expect(card.getByRole("note")).toHaveCount(0);
+  });
+});
+
+test("a public roll can become reviewed damage after replay verification, without rolling again or revealing private sheets", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await roster(request, activeTestScene.id, async ({ create, read }) => {
+    const actor = await create("Amber", player);
+    const other = await create("Hidden rival");
+    const label = "Falling stone " + randomUUID().slice(0, 8);
+    const response = await request.post(tableApi + "/dice/roll", {
+      headers: auth(), data: { campaignId: "camp_demo", formula: "1d4+4", visibility: "public", label }
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    const result = await response.json();
+    await openTable(page, activeTestScene.name, true);
+    await selectInspectorPanel(page, "Chat");
+    const summary = page.locator(".chat-roll-summary").filter({ hasText: label });
+    await expect(summary).toBeEnabled();
+    const posts: string[] = [];
+    page.on("request", (entry) => {
+      if (entry.method() === "POST" && /\/(dice\/roll|rules-preview|typed-damage\/apply)$/.test(entry.url())) {
+        posts.push(entry.url().split("/").at(-1)!);
+      }
+    });
+    await summary.click();
+    const launch = page.getByRole("button", { name: "Use total as damage", exact: true });
+    const verifyPath = "/rolls/" + result.id + "/verify";
+    await page.route("**" + verifyPath, (route) => route.fulfill({
+      json: { verified: true, rollId: result.id, formula: result.formula, expected: { total: result.total }, recomputed: { total: 99 } }
+    }), { times: 1 });
+    await launch.click();
+    const dialog = page.getByRole("dialog", { name: "Damage from chat" });
+    await expect(dialog.getByRole("alert")).toContainText("could not verify");
+    await expect(dialog.getByLabel("Typed damage amount")).toHaveCount(0);
+    const replay = page.waitForResponse((r) => r.url().endsWith(verifyPath));
+    await button(dialog, "Check again").click();
+    expect((await (await replay).json()).verified).toBe(true);
+    await expect(dialog.getByLabel("Typed damage amount")).toHaveValue(String(result.total));
+    await expect(dialog.getByLabel("Typed damage amount")).not.toBeEditable();
+    await expect(dialog).toContainText("Recipients · 0");
+    await expect(dialog.getByLabel("Typed damage type")).toHaveValue("");
+    await expect(dialog).not.toContainText(other.name);
+    await expect(button(dialog, "Review typed damage")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(launch).toBeFocused();
+    expect(posts).toEqual([]);
+    await launch.click();
+    await dialog.getByRole("checkbox", { name: actor.name, exact: true }).check();
+    await dialog.getByLabel("Typed damage type").selectOption("bludgeoning");
+    await dialog.getByLabel("Damage for Amber").selectOption("half");
+    expect(posts).toEqual([]);
+    await capture(page, info, "roll-damage-source");
+    await page.setViewportSize({ width: 390, height: 750 });
+    await expect(dialog).toBeVisible();
+    expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const amount = Math.floor(result.total / 2);
+    const preview = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/rules-preview"));
+    await button(dialog, "Review typed damage").click();
+    expect((await preview).request().postDataJSON()).toEqual({
+      operation: "typed-damage", prepare: true, amount: result.total, damageType: "bludgeoning",
+      targetActorIds: [], targetDamages: [{ actorId: actor.id, amount }]
+    });
+    await expect(dialog).toContainText("HP " + hp(actor) + " → " + (hp(actor) - amount));
+    await expect(button(dialog, "Apply typed damage")).toBeDisabled();
+    expect(hp(await read(actor))).toBe(hp(actor));
+    await capture(page, info, "roll-damage-phone");
+    await dialog.getByLabel("Confirm exact typed damage review").check();
+    await button(dialog, "Apply typed damage").click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(async () => hp(await read(actor))).toBe(hp(actor) - amount);
+    expect(hp(await read(other))).toBe(hp(other));
+    expect(posts).toEqual(["rules-preview", "apply"]);
+  });
 });

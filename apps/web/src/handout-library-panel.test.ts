@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { clearHandoutDraftAfterConfirmedSave, HandoutEditor, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { isPresentation, presentationSeatAccess, PresentToPlayers } from "./presentation.js";
 import type { CampaignMemberInfo } from "./api.js";
-import { localDraftKey, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 
 const panelSource = readFileSync(resolve(__dirname, "handout-library-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 
@@ -189,7 +190,11 @@ describe("handout collection updates", () => {
     const priorWindow = globalThis.window;
     Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
     try {
-      const key = localDraftKey("handout", "campaign-1", "user-1", "new");
+      const member: CampaignMemberInfo = {
+        id: "seat", campaignId: "campaign-1", userId: "user-1", role: "gm", active: true, permissions: ["campaign.read", "handout.readSecret", "handout.create"],
+        user: { id: "user-1", displayName: "GM" }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+      };
+      const key = localDraftKeyForSeat("handout", member, "new")!;
       const draft: HandoutDraft = {
         worldId: "",
         title: "Recovered lighthouse clue",
@@ -206,7 +211,7 @@ describe("handout collection updates", () => {
         campaignId: "campaign-1",
         currentUserId: "user-1",
         worlds: [],
-        members: [],
+        members: [member],
         actors: [],
         assets: [],
         canManage: true,
@@ -240,7 +245,7 @@ describe("handout collection updates", () => {
 
   it("unmounts both existing and new editors on close or discard without conflating close with recovery deletion", () => {
     expect(panelSource).toContain('onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}');
-    expect(panelSource).toContain("removeLocalDraft(draftStorageKey);\n    setDraftPersistence(\"idle\");\n    props.onCancel();");
+    expect(panelSource).toContain("editor.reset();\n    props.onCancel();");
     expect(panelSource).toContain('onClick={props.onCancel}><Check size={14} /> Close and keep draft');
   });
 

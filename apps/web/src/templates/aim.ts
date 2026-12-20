@@ -18,6 +18,8 @@ export const blankTemplate: TemplateBrush = {
   shape: "circle", color: "#f97316", snap: true, distance: "", ability: "dexterity", dc: "", formula: "", damage: "",
 };
 
+export const templateSaveAbilities: readonly string[] = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+
 export const examples = {
   Burst: { ...blankTemplate, distance: "15", dc: "14", formula: "3d6", damage: "fire" },
   Frost: { ...blankTemplate, shape: "cone", distance: "15", color: "#78cbfa", dc: "13", ability: "constitution", formula: "2d6", damage: "cold" },

@@ -74,12 +74,14 @@ describe("first-session onboarding", () => {
   });
 
   it("makes map upload a recoverable background-to-calibration workflow", () => {
-    expect(appSource).toContain('throw new Error("Select a scene before uploading a map.")');
-    expect(appSource).toContain("uploadPreparedSceneMap({ scene: latestScene");
+    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    expect(assets).toContain('throw new Error("Select a scene before uploading a map.")');
+    expect(assets).toContain("await uploadAssetToLibrary(file, true");
+    expect(assets).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
     expect(appSource).toContain("selected: options.selected ?? realtimeSelectionRef.current.sceneId === scene.id");
     expect(appSource).toContain("setGridCalibrationOpen(plan.calibrationOpen)");
     expect(backgroundCalibrationSource).toContain('if (scene.gridType === "gridless")');
-    expect(appSource).toContain("finishSceneBackgroundChange(result.scene");
+    expect(assets).toContain("finishSceneBackgroundChange(result.scene");
     expect(backgroundCalibrationSource).toContain('mapCalibrationComplete: scene.gridType === "gridless" && Boolean(scene.backgroundAssetId)');
     expect(appSource).toContain('mapCalibrationComplete: Boolean(targetScene.backgroundAssetId)');
     expect(sceneFieldsSource).toContain('Map upload failed: ${errorMessage(error)}');

@@ -34,6 +34,12 @@ describe("Heroic Inspiration selected-die rerolls", () => {
   });
 
   it("rejects ambiguous or unsupported selections", () => {
+    const pool = roll([{ type: "die", count: 1, sides: 20, results: [20], kept: [20], success: { comparison: "atLeast", target: 15 } }], 1);
+    expect(heroicInspirationDieChoices(pool)).toEqual([]);
+    expect(() => applyHeroicInspirationReroll(pool, { termIndex: 0, resultIndex: 0 }, 3)).toThrow("eligible d20");
+    const tied = roll([{ type: "die", count: 2, sides: 20, results: [7, 7], kept: [7], keep: "highest", keepCount: 1 }], 7);
+    expect(heroicInspirationDieChoices(tied).map((choice) => choice.kept)).toEqual([true, false]);
+    expect(applyHeroicInspirationReroll(tied, { termIndex: 0, resultIndex: 1 }, 12).total).toBe(12);
     expect(heroicInspirationDieChoices(roll([{ type: "die", count: 3, sides: 20, results: [1, 2, 3], kept: [3] }], 3))).toEqual([]);
     expect(() => applyHeroicInspirationReroll(roll([{ type: "die", count: 1, sides: 6, results: [4], kept: [4] }], 4), { termIndex: 0, resultIndex: 0 }, 10)).toThrow("eligible d20");
   });

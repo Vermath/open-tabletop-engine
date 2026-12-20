@@ -1,0 +1,261 @@
+import type { Actor, JournalEntry } from "@open-tabletop/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CampaignMemberInfo } from "./api.js";
+import { JournalPanel } from "./journal-panel.js";
+import { clearSession } from "./api.js";
+import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
+import PersonalNotebook from "./personal-notebook-panel.js";
+import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
+import {
+  decodeNotes, encodeNotes, matchingNotes, notebookKey, notebookLimits, notebookTargets, notesAsText, reviewNotebook,
+  type NotebookContext, type PersonalNote,
+} from "./personal-notebook.js";
+
+const campaignId = "camp";
+const userId = "player";
+const createdAt = "2026-10-22T01:00:00.000Z";
+const seat: CampaignMemberInfo = {
+  id: "seat", userId, campaignId, active: true, role: "player", createdAt, updatedAt: createdAt,
+  user: { id: userId, displayName: "Player", email: "unused" }, permissions: ["campaign.read", "journal.read", "actor.read", "scene.read"],
+};
+const key = notebookKey(seat);
+const at = Date.parse(createdAt);
+const entry: PersonalNote = {
+  id: "note-1", text: "Speak with the ferryman.", task: true, done: false, pinned: true,
+  createdAt: at, updatedAt: at, link: { kind: "journal", id: "folio-1" },
+};
+const memo: PersonalNote = {
+  id: "note-2", text: "Find the lost shrine", task: false, done: false, pinned: false, createdAt: at, updatedAt: at,
+};
+const journal = { campaignId, id: "folio-1", title: "Lake crossing", body: "Other text", visibility: "public", visibleToUserIds: [], visibleToActorIds: [] } as unknown as JournalEntry;
+const actors = [{ campaignId, id: "friend", name: "Elio", ownerUserId: userId }] as Actor[];
+
+function storageFixture() {
+  const memory = new Map<string, string>();
+  const saved = new Map<string, string>();
+  const storage = {
+    getItem: (name: string) => saved.get(name) ?? null,
+    setItem: vi.fn((name: string, value: string) => saved.set(name, value)),
+    removeItem: vi.fn((name: string) => saved.delete(name)),
+  };
+  vi.stubGlobal("localStorage", storage);
+  return { memory, saved, storage };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("personal notes stay with the signed-in seat", () => {
+  it("links just one existing notebook offline by consent, without copying personal content", () => {
+    const { saved, memory } = storageFixture();
+    saveNotebook(memory, loadNotebook(key, memory), [entry], true, { text: "Private thread", link: "", task: false });
+    expect(allowOfflineNotebook(seat)).toBe(false);
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    expect(readOfflineNotebook()).toEqual(key);
+    expect(saved.get(offlineNotebookPointer)).toEqual(key);
+    expect(Array.from(saved.values()).filter(raw => raw.includes("Private thread"))).toHaveLength(1);
+    const other = { ...seat, campaignId: "different" };
+    expect(allowOfflineNotebook(other)).toBe(true);
+    expect(forgetOfflineNotebook(key)).toBe(true);
+    expect(readOfflineNotebook()).toBe(notebookKey(other));
+    clearSession();
+    expect(saved.get(offlineNotebookPointer)).toBeUndefined();
+    expect(saved.get(key)).toContain(entry.text);
+  });
+
+  it("fails closed for session-only, stale or unrecognized offline references", () => {
+    const { saved, memory } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    for (const name of ["otte:userId", key + " ", "otte:personal-notes:1:{}", notebookKey({ ...seat, userId: "different" })]) {
+      saved.set(offlineNotebookPointer, name);
+      expect(readOfflineNotebook()).toBeUndefined();
+    }
+    expect(allowOfflineNotebook({ ...seat, permissions: ["campaign.read"] })).toBe(false);
+    expect(allowOfflineNotebook({ ...seat, active: false })).toBe(false);
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const campaigns = [{ id: campaignId }];
+    reconcileOfflineNotebook(userId, campaigns, campaignId, [seat]);
+    expect(readOfflineNotebook()).toBe(key);
+    reconcileOfflineNotebook(userId, campaigns, campaignId, [{ ...seat, id: "replacement" }]);
+    expect(readOfflineNotebook()).toBeUndefined();
+    allowOfflineNotebook(seat);
+    reconcileOfflineNotebook(userId, []);
+    expect(readOfflineNotebook()).toBeUndefined();
+    allowOfflineNotebook(seat);
+    saveNotebook(memory, loadNotebook(key, memory), [entry], false);
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(allowOfflineNotebook(seat)).toBe(false);
+    expect(saved.get(offlineNotebookPointer)).toBeUndefined();
+  });
+
+  it("does not mark an ignored browser write as saved", () => {
+    const { memory, storage } = storageFixture();
+    storage.setItem.mockImplementationOnce(() => new Map());
+    expect(() => saveNotebook(memory, loadNotebook(key, memory), [entry])).toThrow("couldn’t update");
+  });
+
+  it("allows readers to take notes without giving them shared journal controls", () => {
+    const context = { session: new Map(), scenes: [], openActor: vi.fn(), openScene: vi.fn() };
+    const render = (member: CampaignMemberInfo) => renderToStaticMarkup(<JournalPanel campaignId={campaignId} currentUserId={userId}
+      journals={[]} members={[member]} actors={[]} linkTargets={[]} notebook={context} onOpenJournal={vi.fn()}
+      canCreate={false} canUpdate={false} canDelete={false} canReadHistory={false} canCanonReview={false}
+      onCreate={vi.fn()} onUpdate={vi.fn()} onDelete={vi.fn()} onGenerateRecap={vi.fn()} onCanonReview={vi.fn()} />);
+    expect(render(seat)).toContain("My notes");
+    expect(render(seat)).not.toContain("New journal record");
+    for (const invalid of [{ active: false }, { userId: "someone-else" }, { campaignId: "other" }, { permissions: [] }]) {
+      expect(render({ ...seat, ...invalid })).not.toContain("My notes");
+    }
+  });
+
+  it("keeps temporary changes in memory and moves rather than duplicates a device copy", () => {
+    const { memory, saved, storage } = storageFixture();
+    const firstVisit = loadNotebook(key, memory);
+    expect(firstVisit.device).toBe(true);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const temporary = saveNotebook(memory, firstVisit, [entry], false);
+    expect(loadNotebook(key, new Map()).device).toBe(false);
+    expect(saved.get(key)).not.toContain(entry.text);
+    expect(loadNotebook(key, memory).notes).toEqual([entry]);
+    expect(loadNotebook(key, new Map()).notes).toEqual([]);
+    const persisted = saveNotebook(memory, temporary, [entry], true);
+    expect(memory.size).toBe(0);
+    expect(loadNotebook(key, new Map())).toEqual(persisted);
+    expect(saved.get(key)).not.toMatch(/Player|Lake crossing|Other text/);
+    for (const other of [{ campaignId: "other" }, { userId: "other" }, { id: "joined-again" }, { role: "gm" as const }]) {
+      expect(loadNotebook(notebookKey({ ...seat, ...other }), memory).notes).toEqual([]);
+    }
+    saved.set("unrelated", "keep");
+    const restored = saveNotebook(memory, persisted, [entry], false);
+    expect(saved).toEqual(new Map([["unrelated", "keep"], [key, "session-only"]]));
+    expect(loadNotebook(key, memory).notes).toEqual([entry]);
+    saveNotebook(memory, restored, []);
+    expect(memory.size).toBe(0);
+  });
+
+  it("restores unfinished edits without duplicating entries, leaking drafts into backups or losing old versions", () => {
+    const { memory, saved } = storageFixture();
+    saved.set(key, encodeNotes([entry]));
+    const legacy = loadNotebook(key, memory);
+    const draft = { text: "New clue", task: true, edit: entry.id, link: "journal:folio-1" };
+    const editing = saveNotebook(memory, legacy, legacy.notes, true, draft);
+    expect(loadNotebook(key, new Map())).toEqual(editing);
+    expect(encodeNotes(editing.notes, true)).not.toContain(draft.text);
+    expect(() => decodeNotes(editing.raw!, true)).toThrow();
+    expect(() => saveNotebook(memory, legacy, legacy.notes, true, draft)).toThrow("another tab");
+    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(4001) }, { task: 1 }]) {
+      const raw = JSON.stringify({ ...JSON.parse(editing.raw!), draft: { ...draft, ...invalid } });
+      saved.set(key, raw);
+      expect(loadNotebook(key, new Map()).problem).toBe("damaged");
+      expect(saved.get(key)).toEqual(raw);
+    }
+    saved.set(key, editing.raw!);
+    const finished = saveNotebook(memory, editing, [{ ...entry, text: draft.text }]);
+    expect(loadNotebook(key, new Map())).toEqual(finished);
+    expect(finished.draft).toBeUndefined();
+    expect(finished.raw?.match(/New clue/g)).toHaveLength(1);
+  });
+
+  it("keeps drafts usable when storage is unavailable and never silently persists them later", () => {
+    const { memory, storage } = storageFixture();
+    const draft = { text: "Only here", task: false, link: "" };
+    vi.spyOn(storage, "getItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    const book = loadNotebook(key, memory);
+    expect(book.problem).toBe("unavailable");
+    const next = saveNotebook(memory, book, [], book.device, draft);
+    expect(next.draft).toEqual(draft);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory)).toMatchObject({ device: false, draft });
+    expect(loadNotebook(key, new Map()).draft).toBeUndefined();
+    const optedOut = saveNotebook(memory, loadNotebook(key, new Map()), [], false, draft);
+    const onboard = saveNotebook(memory, optedOut, [], true, draft);
+    expect(loadNotebook(key, new Map())).toEqual(onboard);
+    expect(memory.size).toBe(0);
+  });
+
+  it("never overwrites a damaged or stale browser copy, and preserves notes on quota errors", () => {
+    const { memory, saved, storage } = storageFixture();
+    saved.set(key, "broken");
+    const damaged = loadNotebook(key, memory);
+    expect(damaged.problem).toBe("damaged");
+    expect(() => saveNotebook(memory, damaged, [entry], true)).toThrow("storage");
+    expect(saved.get(key)).toBe("broken");
+    const temporary = saveNotebook(memory, damaged, [entry]);
+    saved.set(key, "changed");
+    expect(() => discardDamagedCopy(temporary)).toThrow("another tab");
+    saved.set(key, "broken");
+    const repaired = discardDamagedCopy(temporary);
+    expect(repaired.notes).toEqual([entry]);
+    storage.setItem.mockImplementationOnce(() => { throw new Error("quota"); });
+    expect(() => saveNotebook(memory, repaired, [memo], true)).toThrow("unchanged");
+    expect(loadNotebook(key, memory).notes).toEqual([entry]);
+    const original = saveNotebook(memory, repaired, [entry], true);
+    const newer = saveNotebook(memory, original, [memo]);
+    expect(() => saveNotebook(memory, original, [])).toThrow("another tab");
+    expect(() => saveNotebook(memory, original, [], false)).toThrow("another tab");
+    expect(loadNotebook(key, memory)).toEqual(newer);
+  });
+
+  it("resolves links, labels and search anew after a visibility or ownership change", () => {
+    const targets = notebookTargets(seat, [
+      journal,
+      { ...journal, id: "other", campaignId: "other" },
+      { ...journal, id: "gm", visibility: "gm_only" },
+      { ...journal, id: "my", visibility: "specific_characters", visibleToActorIds: ["friend"] },
+      { ...journal, id: "their", visibility: "specific_players", visibleToUserIds: ["other"] },
+    ], actors, [{ id: "scene", campaignId, name: "The marsh" }]);
+    expect([...targets.keys()]).toEqual(["journal:folio-1", "journal:my", "actor:friend", "scene:scene"]);
+    expect(matchingNotes([memo, entry], "all", "lake", targets)).toEqual([entry]);
+    expect(matchingNotes([memo, entry], "tasks", "", targets)).toEqual([entry]);
+    expect(matchingNotes([memo, { ...entry, done: true }], "done", "", targets)).toHaveLength(1);
+    const inaccessible = notebookTargets(seat, [{ ...journal, visibility: "specific_characters", visibleToActorIds: ["friend"] }], [], []);
+    expect(matchingNotes([entry], "all", "lake", inaccessible)).toEqual([]);
+    const { memory } = storageFixture();
+    saveNotebook(memory, loadNotebook(key, memory), [entry]);
+    const context: NotebookContext = { session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
+    const render = (journals: JournalEntry[]) => renderToStaticMarkup(<PersonalNotebook seat={seat} context={context}
+      journals={journals} actors={[]} close={vi.fn()} onJournal={vi.fn()} />);
+    expect(render([journal])).toContain("Lake crossing");
+    expect(render([])).toContain("Reference unavailable");
+    expect(render([])).not.toMatch(/Lake crossing|folio-1|Other text/);
+  });
+});
+
+describe("portable notebook review", () => {
+  it("exports only the writer's content and keeps existing task state when merging duplicates", async () => {
+    const portable = encodeNotes([entry, memo, { ...memo, id: "repeat" }], true);
+    expect(portable).not.toMatch(/note-1|folio-1|campaignId|link|userId/);
+    const backup = new File([portable], "private.json");
+    const current = [{ ...entry, done: true }];
+    const review = await reviewNotebook(backup, current);
+    expect(review.skipped).toBe(2);
+    expect(review.additions).toMatchObject([{ text: memo.text, task: false }]);
+    expect(review.additions[0]!.id).not.toBe(memo.id);
+    expect(current[0]!.done).toBe(true);
+    expect((await reviewNotebook(backup, [...current, ...review.additions])).additions).toEqual([]);
+    expect(notesAsText(current)).toContain("[x] Speak with the ferryman.");
+    expect(notesAsText(current)).not.toContain("folio-1");
+  });
+
+  it("rejects oversized, malformed, cross-format and linked records before adding anything", async () => {
+    const read = vi.fn();
+    await expect(reviewNotebook({ size: notebookLimits.bytes + 1, arrayBuffer: read }, [])).rejects.toThrow("512 KiB");
+    expect(read).not.toHaveBeenCalled();
+    expect(() => decodeNotes(encodeNotes([entry]), true)).toThrow("fields");
+    const valid = JSON.parse(encodeNotes([entry], true));
+    for (const raw of ["{}", "not json", JSON.stringify({ ...valid, version: 2 }), JSON.stringify({ ...valid, external: "https://invalid" })]) {
+      expect(() => decodeNotes(raw, true)).toThrow();
+    }
+    for (const bad of [{ done: 1 }, { createdAt: -20 }, { text: " " }, { text: "a".repeat(4001) },
+      { link: { kind: "journal", id: "injected" } }, { task: false, done: true }]) {
+      const raw = JSON.stringify({ ...valid, notes: [{ ...valid.notes[0], ...bad }] });
+      expect(() => decodeNotes(raw, true)).toThrow();
+    }
+    const existing = Array.from({ length: notebookLimits.count }, (_, i) => ({ ...memo, id: String(i), text: String(i) }));
+    await expect(reviewNotebook(new File([encodeNotes([entry], true)], "one.json"), existing)).rejects.toThrow("200 entries");
+    expect(() => encodeNotes(existing.map((row) => ({ ...row, text: "藤".repeat(1000) })))).toThrow("512 KiB");
+  });
+});

@@ -126,6 +126,7 @@ describe("table display", () => {
     background.video = { width: 256, height: 144, durationMs: 2000 };
     state.assets.push({ ...state.assets.find((asset) => asset.id === "mini")!, id: "tower" });
     scene.weather = { kind: "rain", intensity: 37 };
+    scene.daylight = "dusk";
     const roof = {
       id: "roof", kind: "image" as const, audience: "players" as const, x: 430, y: 225, width: 160, height: 135,
       imageAssetId: "tower", label: "DISPLAY_PRIVATE_ROOF", entryText: "DISPLAY_PRIVATE_TRIGGER",
@@ -139,6 +140,7 @@ describe("table display", () => {
     expect(board!.scene.foregroundTiles).toEqual((await player()).scenes[0]!.foregroundTiles);
     expect(board!.scene.foregroundTiles).toMatchObject([{ id: "roof", label: "Roof" }]);
     expect(board!.scene.weather).toEqual(scene.weather);
+    expect(board!.scene.daylight).toBe("dusk");
     expect(board!.tokens).toEqual([]);
     expect(board!.turn).toBeUndefined();
     expect(board!.assets.map(({ id }) => id)).toEqual(["background", "tower"]);

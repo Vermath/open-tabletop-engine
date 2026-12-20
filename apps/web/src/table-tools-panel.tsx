@@ -1,8 +1,12 @@
 import type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-import { CalendarDays, ChartPie, CircleCheck, Hand, Pause, Timer, UsersRound, Vote, Workflow, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChartPie, CircleCheck, Hand, History, Pause, Timer, UsersRound, Vote, Workflow, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
+import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { TableCatchUpPanel } from "./table-catch-up-panel.js";
+import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";
+import { useTableCatchUp } from "./use-table-catch-up.js";
 import { useTableAction } from "./table-tools-action.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
@@ -17,6 +21,7 @@ interface TableToolsPanelProps {
   currentUserId: string;
   members: CampaignMemberInfo[];
   canManage: boolean;
+  catchUp?: CatchUpContext;
   ruleContext?: TableRuleContext;
   onUpdate(update: TableToolsUpdate): void;
 }
@@ -61,10 +66,15 @@ function useCountdown(tools: ReceivedTableTools) {
   return Math.ceil(countdownMs(tools) / 1000);
 }
 
-export function TableToolsPanel({ tools, currentUserId, members, canManage, ruleContext, onUpdate }: TableToolsPanelProps) {
+export function TableToolsPanel({ tools, currentUserId, members, canManage, ruleContext, catchUp, onUpdate }: TableToolsPanelProps) {
   const launcher = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+  const dateSelection = useState("");
+  const review = useTableCatchUp(catchUp, tools.serverNow);
+  const reviewing = showReview && !!review;
+  const hasUpdates = review?.context.connected && (review.pending || review.bookmarked);
   const [selectedTab, setTab] = useState<TableToolsTab>("ready");
   const rules = canManage && ruleContext?.board.campaignId === tools.campaignId ? ruleContext : undefined;
   const tabIds = allTabs.filter((item) => item !== "rules" || !!rules);
@@ -80,8 +90,9 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const now = serverTime(tools);
   const paused = tools.pauseRequestedAt;
   const [reviewRequest, requestReview] = useReducer((count) => count + 1, 0);
-  const ruleAlert = useRuleAlert(rules?.board, !!paused || (open && tab === "rules"), () => {
+  const ruleAlert = useRuleAlert(rules?.board, !!paused || (open && !reviewing && tab === "rules"), () => {
     requestReview();
+    setShowReview(false);
     setTab("rules");
     setOpen(true);
   });
@@ -89,11 +100,15 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const status: TableToolsStatus = !paused && waiting
     ? { tab: "rules", tone: "prompt", text: "Review " + waiting, description: "Table rules awaiting GM review · " + waiting }
     : tableToolsStatus(tools, playerId, players.length, seconds, now);
-  const StatusIcon = paused ? Hand : !status.text ? UsersRound
+  const suggestReview = !!hasUpdates && !status.text;
+  const description = status.description + (hasUpdates ? " · Catch up available" : "");
+  const StatusIcon = paused ? Hand : suggestReview ? History : !status.text ? UsersRound
     : status.tab === "timer" && tools.timer?.remainingMs ? Pause : tabs[status.tab].Icon;
   const active = { ready: !!tools.readyCheck && !tools.readyCheck.closedAt, poll: !!tools.poll,
     timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length, rules: !!waiting };
-  const controls = { tools, canManage, busy: operation.busy, send: operation.send };
+  const seat = members.find((member) => member.campaignId === tools.campaignId && member.userId === currentUserId
+    && member.active && member.permissions.includes("campaign.read"));
+  const controls = { tools, seat, canManage, busy: operation.busy, send: operation.send };
   const questions = { ...controls, playerId, players };
 
   useLayoutEffect(() => {
@@ -119,39 +134,62 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     document.getElementById(id + "-tab-" + selected)?.focus();
   }
 
+  function jumpToItem(item: CatchUpItem) {
+    if (!review) return;
+    setOpen(false);
+    if (item.kind === "journal") {
+      review.context.selectJournal(item.id);
+      review.context.selectInspectorTab("journal");
+      return;
+    }
+    review.context.selectInspectorTab("chat");
+    const anchor = campaignSearchAnchorId(item.kind, item.id);
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      if (!launcher.current?.isConnected) return;
+      const target = document.getElementById(anchor);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
+    }));
+  }
+
   const contents = {
     ready: <ReadyCheckPanel {...questions} />,
     poll: <PollPanel {...questions} />,
     timer: <TableTimerPanel {...controls} seconds={seconds} />,
     clocks: <TableClocksPanel {...controls} />,
-    dates: <TableDatesPanel {...controls} now={now} />,
+    dates: <TableDatesPanel {...controls} now={now} selection={dateSelection} />,
     rules: rules && <Suspense fallback={<p role="status">Loading rules…</p>}>
-      <LazyTableRulesPanel {...rules} userId={currentUserId} active={tab === "rules"} safetyPause={!!paused}
+      <LazyTableRulesPanel {...rules} userId={currentUserId} seat={seat} active={tab === "rules"} safetyPause={!!paused}
         clocks={tools.clocks} reviewRequest={reviewRequest} />
     </Suspense>,
   };
 
   return <div className="table-tools-control">
     <button type="button" className="ghost-button table-tools-launcher" ref={launcher} aria-label="Table tools" aria-haspopup="dialog"
-      aria-describedby={id + "-status"} title={"Table tools · " + status.description} data-tone={status.tone}
+      aria-describedby={id + "-status"} title={"Table tools · " + description} data-tone={status.tone}
       data-timer={status.tab === "timer" && seconds > 0 || undefined}
-      onClick={() => { if (status.text) setTab(status.tab); setOpen(true); }}>
+      onClick={() => { if (status.text) setTab(status.tab); setShowReview(suggestReview); setOpen(true); }}>
       <StatusIcon size={17} aria-hidden="true" />
-      {status.text && <span>{status.text}</span>}
+      {suggestReview ? <span>Catch up</span> : status.text && <span>{status.text}</span>}
     </button>
-    <span className="sr-only" id={id + "-status"} role={paused ? "alert" : "status"}>{status.description}</span>
+    <span className="sr-only" id={id + "-status"} role={paused ? "alert" : "status"}>{description}</span>
     {!open && ruleAlert && createPortal(ruleAlert, document.body)}
     {open && createPortal(<dialog className="table-tools-dialog" aria-label="Table tools" aria-modal="true" ref={dialog}
-      data-rules={tab === "rules" || undefined}
+      data-rules={!reviewing && tab === "rules" || undefined}
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
       <header>
         <UsersRound aria-hidden="true" size={21} />
-        <h2>Table tools</h2>
+        <h2>{reviewing ? "Catch up" : "Table tools"}</h2>
+        {review && <button type="button" className="ghost-button table-catch-up-toggle" data-new={hasUpdates && !reviewing || undefined}
+          onClick={() => setShowReview(!reviewing)}>
+          {reviewing ? <ArrowLeft size={15} aria-hidden="true" /> : <History size={15} aria-hidden="true" />}
+          {reviewing ? "Back to tools" : "Catch up"}
+        </button>}
         <button type="button" className="icon-button" aria-label="Close table tools" onClick={() => setOpen(false)}>
           <X size={19} aria-hidden="true" />
         </button>
       </header>
-      <div className="table-tools-tabs" role="tablist" aria-label="Table activities" onKeyDown={navigate}>
+      <div className="table-tools-tabs" role="tablist" hidden={reviewing} aria-label="Table activities" onKeyDown={navigate}>
         {tabIds.map((key) => {
           const { Icon, label } = tabs[key];
           return <button type="button" key={key} role="tab" aria-selected={key === tab} id={id + "-tab-" + key}
@@ -168,7 +206,16 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
           <X size={16} aria-hidden="true" />
         </button>
       </div>}
-      {tabIds.map((key) => <section className="table-tools-content" key={key} role="tabpanel" hidden={key !== tab}
+      {reviewing && <section className="table-tools-content" aria-label="Catch up" tabIndex={0}>
+        <TableCatchUpPanel review={review} tools={tools} playerId={playerId} now={now}
+          close={() => setOpen(false)} onItem={jumpToItem} onTool={(next, scheduleId) => {
+            if (scheduleId) dateSelection[1](scheduleId);
+            setTab(next);
+            setShowReview(false);
+            window.requestAnimationFrame(() => document.getElementById(id + "-tab-" + next)?.focus());
+          }} />
+      </section>}
+      {tabIds.map((key) => <section className="table-tools-content" key={key} role="tabpanel" hidden={reviewing || key !== tab}
         id={id + "-panel-" + key} aria-labelledby={id + "-tab-" + key} tabIndex={0}>
         {contents[key]}
       </section>)}

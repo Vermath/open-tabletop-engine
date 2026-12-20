@@ -190,6 +190,12 @@ export interface Dnd5eSrdRepairPreview<T extends Actor | Item> {
   proposedEntity?: T;
 }
 
+/** Validation describes the original entity. Manual issues describe the proposed result. */
+export interface Dnd5eSrdRepairAssessment<T extends Actor | Item> {
+  validation: Dnd5eSrdValidationReport;
+  repairPreview: Dnd5eSrdRepairPreview<T>;
+}
+
 export interface Dnd5eSrdPreviewChange {
   /** RFC 6901 JSON Pointer into the actor data object. */
   path: string;
@@ -797,11 +803,8 @@ function finalizeRepairPreview<T extends Actor | Item>(
   };
 }
 
-/**
- * Builds a lossless, read-only repair proposal. Only mechanically reversible
- * invariants are candidates; intent-sensitive D&D choices remain manual.
- */
-export function previewDnd5eSrdActorRepairs(actor: Actor): Dnd5eSrdRepairPreview<Actor> {
+/** Validate once, then check the proposed result if any reversible changes are available. */
+export function assessDnd5eSrdActorRepairs(actor: Actor): Dnd5eSrdRepairAssessment<Actor> {
   const report = validateDnd5eSrdActor(actor);
   const candidates: Dnd5eSrdRepairCandidate[] = [];
   if (isRecord(actor.data)) {
@@ -824,17 +827,30 @@ export function previewDnd5eSrdActorRepairs(actor: Actor): Dnd5eSrdRepairPreview
       });
     }
   }
-  return finalizeRepairPreview(actor, report, candidates, validateDnd5eSrdActor);
+  return { validation: report, repairPreview: finalizeRepairPreview(actor, report, candidates, validateDnd5eSrdActor) };
 }
 
-/** Read-only item counterpart to previewDnd5eSrdActorRepairs. */
-export function previewDnd5eSrdItemRepairs(item: Item): Dnd5eSrdRepairPreview<Item> {
+/** Read-only item counterpart to assessDnd5eSrdActorRepairs. */
+export function assessDnd5eSrdItemRepairs(item: Item): Dnd5eSrdRepairAssessment<Item> {
   const report = validateDnd5eSrdItem(item);
   const candidates: Dnd5eSrdRepairCandidate[] = [];
   if (isRecord(item.data) && item.data.alwaysPrepared === true && item.data.prepared === false) {
     candidates.push(repairCandidate(report, "/data/prepared", "rules.always_prepared", false, true, "Restore the prepared flag required by this always-prepared spell."));
   }
-  return finalizeRepairPreview(item, report, candidates, validateDnd5eSrdItem);
+  return { validation: report, repairPreview: finalizeRepairPreview(item, report, candidates, validateDnd5eSrdItem) };
+}
+
+/**
+ * Builds a lossless, read-only repair proposal. Only mechanically reversible
+ * invariants are candidates. Intent-sensitive D&D choices remain manual.
+ */
+export function previewDnd5eSrdActorRepairs(actor: Actor): Dnd5eSrdRepairPreview<Actor> {
+  return assessDnd5eSrdActorRepairs(actor).repairPreview;
+}
+
+/** Read-only item counterpart to previewDnd5eSrdActorRepairs. */
+export function previewDnd5eSrdItemRepairs(item: Item): Dnd5eSrdRepairPreview<Item> {
+  return assessDnd5eSrdItemRepairs(item).repairPreview;
 }
 
 function changeSource(rule: Dnd5eSrdPreviewChange["source"]["rule"]): Dnd5eSrdPreviewChange["source"] {

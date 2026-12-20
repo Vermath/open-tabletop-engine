@@ -4,10 +4,11 @@ import { badRequest, forbidden, notFound } from "./route-errors.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { createEvent, createTimestamped, type ChatMessage, type DiceMacro } from "@open-tabletop/core";
+import { createTimestamped, type ChatMessage, type DiceMacro, type DiceRoll } from "@open-tabletop/core";
 import { prepareTableDiceRoll, validateMacroTemplate, type TableDiceRoll } from "./dice-macro-roll.js";
 import type { FastifyInstance } from "fastify";
-import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
+import { verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
+import { makeTableRoll, saveTableMessage } from "./table-roll.js";
 import type { CampaignRouteDependencies, CurrentUserId, RequireUser } from "./campaign-route-types.js";
 
 interface DiceRoutes extends CampaignRouteDependencies {
@@ -16,7 +17,7 @@ interface DiceRoutes extends CampaignRouteDependencies {
 }
 
 export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoutes) {
-  const { store, broadcast, requireCampaignPermission, requireUser, currentUserId } = dependencies;
+  const { store, requireCampaignPermission, requireUser, currentUserId } = dependencies;
 
   app.post<{ Body: TableDiceRoll }>("/api/v1/dice/roll", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.body.campaignId, "dice.roll");
@@ -26,20 +27,20 @@ export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoute
     if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to roll.");
     const reviewed = prepareTableDiceRoll(store, reply, userId, request.body);
     if (!reviewed.ok) return reviewed.reply;
-    let fairRoll: ReturnType<typeof rollFormulaWithFairness>;
+    let roll: DiceRoll;
     try {
-      fairRoll = rollFormulaWithFairness(request.body.formula, { clientSeed: request.body.clientSeed });
+      roll = makeTableRoll({
+        campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility,
+      }, request.body.clientSeed);
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
     }
-    const { rolled, fairness } = fairRoll;
-    const roll = createTimestamped("roll", { campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility, terms: rolled.terms, total: rolled.total, fairness });
-    store.state.rolls.push(roll);
-    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
+    const message = createTimestamped("msg", {
+      campaignId: request.body.campaignId, userId, type: "roll" as const,
+      body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`,
+      visibility: roll.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: request.body.macro?.inviteMessageId,
+    });
+    saveTableMessage(dependencies, message, roll);
     return roll;
   });
 

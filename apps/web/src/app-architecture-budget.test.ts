@@ -36,7 +36,11 @@ const workspaceModules = [
   ["use-board-history.ts", "useBoardHistory"],
   ["use-board-sync.ts", "useBoardSync"],
   ["use-actor-actions.ts", "useActorActions"],
+  ["templates/actions.ts", "templateActions"],
+  ["use-roll-damage.tsx", "useRollDamage"],
   ["campaign-plugin-actions.ts", "campaignPluginActions"],
+  ["canvas-asset-dock.tsx", "useAssetPicker"],
+  ["use-table-assets.ts", "useTableAssets"],
   ["use-board-selection.ts", "useBoardSelection"],
   ["use-live-connection.ts", "useLiveConnection"],
   ["use-profile-preferences.ts", "useProfilePreferences"]
@@ -44,7 +48,7 @@ const workspaceModules = [
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_080);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(4_560);
   });
 
   it("runs every workspace hook before returning the loading or login screens", () => {

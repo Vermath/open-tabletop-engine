@@ -1,3 +1,6 @@
+import { usePaletteTarget } from "./palette-launch.js";
+import type { JournalLinkTargetOption, JournalDraft, JournalCreateOptions } from "./journal-commands.js";
+export { journalDraftPayload, journalUpdateIdempotencyKey, updateJournalEntry, deleteJournalEntry, type JournalLinkTargetOption, type JournalDraft, type JournalCreateOptions } from "./journal-commands.js";
 import { EmptyState } from "./workspace-states.js";
 import type {
   Actor,
@@ -10,51 +13,24 @@ import type {
   Visibility,
 } from "@open-tabletop/core";
 import { writePinDrag } from "./scene-pin-drag.js";
-import { BookOpenCheck, Film, Folder, History, Link2, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiGet, apiPatch, type CampaignSessionInfo, type Snapshot } from "./api.js";
+import { Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
+import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { workspaceSharePath } from "./workspace-route.js";
-import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
-import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { localDraftKey } from "./local-draft-storage.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { JournalCanonReview } from "./journal-canon-review.js";
+import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
 import { DeferredPanel, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
+import type { NotebookContext } from "./personal-notebook.js";
 
-export interface JournalLinkTargetOption {
-  type: JournalEntityType;
-  id: string;
-  label: string;
-}
+const PersonalNotebook = lazy(() => import("./personal-notebook-panel.js"));
 
-export interface JournalDraft {
-  expectedUpdatedAt?: string;
-  kind: "folder" | "entry";
-  parentId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  tags: string;
-  links: JournalEntityLink[];
-}
-
-export interface JournalCreateOptions {
-  kind: "folder" | "entry";
-  parentId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  tags: string;
-  links: JournalEntityLink[];
-  idempotencyKey: string;
-}
-
-interface JournalCreateDraft extends Omit<JournalDraft, "expectedUpdatedAt"> {}
+type JournalCreateDraft = Omit<JournalDraft, "expectedUpdatedAt"> & { pendingKey?: string };
 
 interface JournalBacklinksResponse {
   entryId: string;
@@ -73,48 +49,18 @@ export function journalVisibilityHasTargets(visibility: Visibility, visibleToUse
   return true;
 }
 
-export function journalDraftPayload(input: JournalDraft) {
-  return {
-    ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
-    kind: input.kind,
-    parentId: input.parentId ?? null,
-    title: input.title.trim(),
-    body: input.body.trim(),
-    visibility: input.visibility,
-    visibleToUserIds: input.visibility === "specific_players" ? [...new Set(input.visibleToUserIds)] : [],
-    visibleToActorIds: input.visibility === "specific_characters" ? [...new Set(input.visibleToActorIds)] : [],
-    tags: [...new Set(input.tags.split(",").map((tag) => tag.trim()).filter(Boolean))],
-    links: input.links.map((link) => ({ ...link })),
-  };
-}
-
 export function storedJournalDraft(value: unknown): JournalDraft | undefined {
   if (!value || typeof value !== "object") return undefined;
   const draft = value as Partial<JournalDraft>;
   if ((draft.kind !== "entry" && draft.kind !== "folder") || typeof draft.title !== "string" || typeof draft.body !== "string" || typeof draft.tags !== "string") return undefined;
-  if (!["public", "gm_only", "specific_players", "specific_characters"].includes(String(draft.visibility))) return undefined;
+  if (typeof draft.visibility !== "string" || !["public", "gm_only", "specific_players", "specific_characters"].includes(draft.visibility)) return undefined;
+  if (draft.expectedUpdatedAt !== undefined && typeof draft.expectedUpdatedAt !== "string") return undefined;
+  if (draft.parentId !== undefined && typeof draft.parentId !== "string") return undefined;
   if (!Array.isArray(draft.visibleToUserIds) || !draft.visibleToUserIds.every((id) => typeof id === "string")) return undefined;
   if (!Array.isArray(draft.visibleToActorIds) || !draft.visibleToActorIds.every((id) => typeof id === "string")) return undefined;
-  if (!Array.isArray(draft.links) || !draft.links.every((link) => link && typeof link === "object" && typeof (link as JournalEntityLink).id === "string" && typeof (link as JournalEntityLink).targetId === "string" && typeof (link as JournalEntityLink).targetType === "string")) return undefined;
+  if (!Array.isArray(draft.links) || !draft.links.every((link) => link && typeof link === "object" && typeof (link as JournalEntityLink).id === "string" && typeof (link as JournalEntityLink).targetId === "string" && typeof (link as JournalEntityLink).targetType === "string"
+    && (link.label === undefined || typeof link.label === "string"))) return undefined;
   return draft as JournalDraft;
-}
-
-function opaqueJournalPayloadFingerprint(value: unknown): string {
-  const text = JSON.stringify(value);
-  let first = 0x811c9dc5;
-  let second = 0x9e3779b9;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193) >>> 0;
-    second = Math.imul(second ^ (code + index), 0x85ebca6b) >>> 0;
-  }
-  return `${first.toString(16).padStart(8, "0")}${second.toString(16).padStart(8, "0")}`;
-}
-
-export function journalUpdateIdempotencyKey(entryId: string, input: JournalDraft): string {
-  const expectedUpdatedAt = input.expectedUpdatedAt;
-  if (!expectedUpdatedAt) throw new Error("Reload the journal entry before saving changes.");
-  return `journal-update:${entryId}:${expectedUpdatedAt}:${opaqueJournalPayloadFingerprint(journalDraftPayload(input))}`;
 }
 
 export function journalRevisionStateKey(journal: Pick<JournalEntry, "canonStatus" | "updatedAt">): string {
@@ -124,18 +70,6 @@ export function journalRevisionStateKey(journal: Pick<JournalEntry, "canonStatus
 export function journalLinkDisplay(link: JournalEntityLink, targets: readonly JournalLinkTargetOption[]): { type: JournalEntityType; target: string; relationship?: string } {
   const target = targets.find((candidate) => candidate.type === link.targetType && candidate.id === link.targetId);
   return { type: link.targetType, target: target?.label ?? link.targetId, ...(link.label ? { relationship: link.label } : {}) };
-}
-
-export function updateJournalEntry(entryId: string, input: JournalDraft): Promise<JournalEntry> {
-  const expectedUpdatedAt = input.expectedUpdatedAt;
-  if (!expectedUpdatedAt) return Promise.reject(new Error("Reload the journal entry before saving changes."));
-  return apiPatch<JournalEntry>(`/api/v1/journal/${entryId}`, journalDraftPayload(input), {
-    idempotencyKey: journalUpdateIdempotencyKey(entryId, input),
-  });
-}
-
-export function deleteJournalEntry(entryId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<JournalEntry> {
-  return apiDelete<JournalEntry>(`/api/v1/journal/${entryId}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { idempotencyKey });
 }
 
 export function journalHierarchyRows(journals: readonly JournalEntry[]): Array<{ journal: JournalEntry; depth: number }> {
@@ -177,6 +111,7 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 
 interface JournalPanelProps {
   campaignId: string;
+  notebook?: NotebookContext;
   activeJournalId?: string;
   onOpenJournal?(id: string): void;
   currentUserId: string;
@@ -199,6 +134,14 @@ interface JournalPanelProps {
 }
 
 export function JournalPanel(props: JournalPanelProps) {
+  const [openSession, setOpenSession] = useState<Map<string, string>>();
+  const seat = props.notebook && props.members.find((row) => row.active && row.campaignId === props.campaignId
+    && row.userId === props.currentUserId && row.user.id === props.currentUserId
+    && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
+  usePaletteTarget("my-notes", Boolean(seat && props.notebook && props.onOpenJournal), () => setOpenSession(props.notebook?.session));
+  const viewer = props.canCanonReview ? loreSeat(props.members, props.campaignId, props.currentUserId, "campaign.update") : undefined;
+  const reviewer = viewer?.permissions.includes("journal.read") ? viewer : undefined;
+  const byId = useMemo(() => new Map(props.journals.map((journal) => [journal.id, journal])), [props.journals]);
   const publicCount = props.journals.filter((journal) => journal.visibility === "public").length;
   const gmOnlyCount = props.journals.filter((journal) => journal.visibility === "gm_only").length;
   const folderCount = props.journals.filter((journal) => (journal.kind ?? "entry") === "folder").length;
@@ -206,21 +149,24 @@ export function JournalPanel(props: JournalPanelProps) {
   const recapSessions = useMemo(() => [...(props.sessions ?? [])]
     .filter((session) => session.status !== "planned" && Boolean(session.startedAt))
     .sort((left, right) => (right.endedAt ?? right.startedAt ?? right.createdAt).localeCompare(left.endedAt ?? left.startedAt ?? left.createdAt)), [props.sessions]);
-  const createDraftKey = localDraftKey("journal-create", props.campaignId, props.currentUserId);
-  const [recoveredCreateDraft] = useState(() => storedJournalDraft(readLocalDraft<unknown>(createDraftKey)) as JournalCreateDraft | undefined);
-  const [title, setTitle] = useState(recoveredCreateDraft?.title ?? "");
-  const [body, setBody] = useState(recoveredCreateDraft?.body ?? "");
-  const [visibility, setVisibility] = useState<Visibility>(recoveredCreateDraft?.visibility ?? "gm_only");
-  const [tags, setTags] = useState(recoveredCreateDraft?.tags ?? "prep");
-  const [visibleToUserIds, setVisibleToUserIds] = useState<string[]>(recoveredCreateDraft?.visibleToUserIds ?? []);
-  const [visibleToActorIds, setVisibleToActorIds] = useState<string[]>(recoveredCreateDraft?.visibleToActorIds ?? []);
-  const [kind, setKind] = useState<"folder" | "entry">(recoveredCreateDraft?.kind ?? "entry");
-  const [parentId, setParentId] = useState(recoveredCreateDraft?.parentId ?? "");
-  const [links, setLinks] = useState<JournalEntityLink[]>(recoveredCreateDraft?.links ?? []);
-  const [draftTouched, setDraftTouched] = useState(Boolean(recoveredCreateDraft));
-  const [createDrawerOpen, setCreateDrawerOpen] = useState(Boolean(recoveredCreateDraft));
-  const [draftPersistence, setDraftPersistence] = useState<DraftPersistenceStatus>(recoveredCreateDraft ? "saved" : "idle");
   const [creating, setCreating] = useState(false);
+  const creator = props.canCreate ? loreSeat(props.members, props.campaignId, props.currentUserId, "journal.create") : undefined;
+  const creation = useLoreDraft<JournalCreateDraft>({
+    subject: "Journal", member: creator, busy: creating,
+    legacyKey: localDraftKey("journal-create", props.campaignId, props.currentUserId),
+    migrate: (draft) => ({ ...draft, pendingKey: requestKey("journal-create") }),
+    initial: { kind: "entry", title: "", body: "", visibility: "gm_only", tags: "prep", visibleToUserIds: [], visibleToActorIds: [], links: [] },
+    read(value) {
+      const draft = storedJournalDraft(value);
+      return draft?.expectedUpdatedAt === undefined ? draft : undefined;
+    },
+  });
+  const { title, body, visibility, tags, visibleToUserIds, visibleToActorIds, kind, parentId = "", links } = creation.draft;
+  const editCreation = (patch: Partial<JournalCreateDraft>) => {
+    creation.update((current) => ({ ...current, ...patch, pendingKey: requestKey("journal-create") }));
+    setCreateStatus("");
+  };
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(creation.showEditor);
   const [createError, setCreateError] = useState("");
   const [createStatus, setCreateStatus] = useState("");
   const [recapBusy, setRecapBusy] = useState(false);
@@ -240,26 +186,13 @@ export function JournalPanel(props: JournalPanelProps) {
     recapAttemptRef.current = null;
   }, [recapSessionId]);
 
-  useEffect(() => {
-    if (!draftTouched) return;
-    setDraftPersistence(draftPersistenceStatus(writeLocalDraft(createDraftKey, {
-      kind,
-      parentId: parentId || undefined,
-      title,
-      body,
-      visibility,
-      visibleToUserIds,
-      visibleToActorIds,
-      tags,
-      links
-    } satisfies JournalCreateDraft)));
-  }, [body, createDraftKey, draftTouched, kind, links, parentId, tags, title, visibility, visibleToActorIds, visibleToUserIds]);
-
   async function createEntry() {
-    if (creating || !targetsValid) return;
+    if (creating || !props.canCreate || !title.trim() || !targetsValid) return;
     const fingerprint = JSON.stringify({ kind, parentId, title: title.trim(), body: body.trim(), visibility, visibleToUserIds, visibleToActorIds, tags, links });
     if (createAttemptRef.current?.fingerprint !== fingerprint) {
-      createAttemptRef.current = { fingerprint, key: requestKey("journal-create") };
+      const pending = creation.draft.pendingKey;
+      const key = typeof pending === "string" && /^journal-create:[a-z0-9-]{1,80}$/.test(pending) ? pending : requestKey("journal-create");
+      createAttemptRef.current = { fingerprint, key };
     }
     setCreating(true);
     setCreateError("");
@@ -277,17 +210,8 @@ export function JournalPanel(props: JournalPanelProps) {
         links,
         idempotencyKey: createAttemptRef.current.key,
       });
-      removeLocalDraft(createDraftKey);
-      setDraftTouched(false);
-      setDraftPersistence("idle");
+      creation.reset();
       createAttemptRef.current = null;
-      setTitle("");
-      setBody("");
-      setVisibility("gm_only");
-      setTags("prep");
-      setVisibleToUserIds([]);
-      setVisibleToActorIds([]);
-      setLinks([]);
       setCreateStatus(kind === "folder" ? "Folder created." : "Entry created and queued for canon review.");
     } catch (createFailure) {
       setCreateError(errorMessage(createFailure));
@@ -297,18 +221,9 @@ export function JournalPanel(props: JournalPanelProps) {
   }
 
   function discardCreateDraft() {
-    removeLocalDraft(createDraftKey);
-    setVisibleToUserIds([]);
-    setVisibleToActorIds([]);
-    setKind("entry");
-    setParentId("");
-    setLinks([]);
-    setTitle("");
-    setBody("");
-    setVisibility("gm_only");
-    setTags("prep");
-    setDraftTouched(false);
-    setDraftPersistence("idle");
+    creation.reset();
+    createAttemptRef.current = null;
+    setCreateError("");
     setCreateStatus("Draft discarded.");
   }
 
@@ -332,7 +247,14 @@ export function JournalPanel(props: JournalPanelProps) {
     <div className="panel-stack">
       <header className="panel-hero">
         <div><div className="section-title">Journal</div><h2>Campaign Knowledge</h2></div>
+        {seat && props.notebook && props.onOpenJournal && <button type="button" className="ghost-button" aria-haspopup="dialog"
+          onClick={() => setOpenSession(props.notebook?.session)}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
       </header>
+      {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
+        <DeferredPanel label="personal notebook">
+          <PersonalNotebook key={JSON.stringify([seat.id, seat.role, seat.createdAt])} seat={seat} context={props.notebook}
+            actors={props.actors} journals={props.journals} onJournal={props.onOpenJournal} close={() => setOpenSession(undefined)} />
+        </DeferredPanel>}
       {props.canCreate && (
         <div className="button-row wrap">
           <label><span>Recap scope</span><select aria-label="Recap scope" value={recapSessionId} disabled={recapBusy} onChange={(event) => setRecapSessionId(event.target.value)}><option value="">Campaign activity</option>{recapSessions.map((session) => <option key={session.id} value={session.id}>Session {session.number}: {session.title}</option>)}</select></label>
@@ -344,7 +266,7 @@ export function JournalPanel(props: JournalPanelProps) {
       {recapError && <p className="creator-error" role="alert">Recap failed: {recapError}</p>}
       {props.canCreate && props.recapSource && reviewingRecap !== undefined && (!reviewingRecap || recapSessions.some((item) => item.id === reviewingRecap)) &&
         <DeferredPanel label="session highlights">
-          <LazySessionReplayEditor campaignId={props.campaignId} sessionId={reviewingRecap || undefined} source={props.recapSource}
+          <LazySessionReplayEditor campaignId={props.campaignId} seat={seat} sessionId={reviewingRecap || undefined} source={props.recapSource}
             canReadPrivate={props.canReadHistory} onCreate={props.onCreate} onClose={() => setReviewingRecap(undefined)} />
         </DeferredPanel>}
       <p className="panel-status-line" aria-label="Journal summary">
@@ -361,19 +283,19 @@ export function JournalPanel(props: JournalPanelProps) {
         >
           <summary><Plus size={15} /> New journal record</summary>
           <form className="operator-section content-import-form create-drawer-form" onSubmit={(event) => { event.preventDefault(); void createEntry(); }}>
-            <DraftPersistenceNotice subject="Journal" status={draftPersistence} />
-            <label><span>Type</span><select aria-label="Journal record type" value={kind} disabled={creating} onChange={(event) => { setDraftTouched(true); setKind(event.target.value as "folder" | "entry"); }}><option value="entry">Entry</option><option value="folder">Folder</option></select></label>
-            <label><span>Parent folder</span><select aria-label="Journal parent folder" value={parentId} disabled={creating} onChange={(event) => { setDraftTouched(true); setParentId(event.target.value); }}><option value="">Top level</option>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>
-            <label><span>Title</span><input aria-label="Journal title" value={title} disabled={creating} placeholder={kind === "folder" ? "Lore" : "Session note"} onChange={(event) => { setDraftTouched(true); setTitle(event.target.value); }} /></label>
-            <label><span>Visibility</span><select aria-label="Journal visibility" value={visibility} disabled={creating} onChange={(event) => { setDraftTouched(true); setVisibility(event.target.value as Visibility); }}><option value="gm_only">GM only</option><option value="public">Public</option><option value="specific_players">Specific players</option><option value="specific_characters">Specific characters</option></select></label>
-            <JournalAudienceFields visibility={visibility} members={props.members} actors={props.actors} visibleToUserIds={visibleToUserIds} visibleToActorIds={visibleToActorIds} setVisibleToUserIds={(value) => { setDraftTouched(true); setVisibleToUserIds(value); }} setVisibleToActorIds={(value) => { setDraftTouched(true); setVisibleToActorIds(value); }} disabled={creating} />
-            <label><span>Tags</span><input aria-label="Journal tags" value={tags} disabled={creating} placeholder="prep, clue" onChange={(event) => { setDraftTouched(true); setTags(event.target.value); }} /></label>
-            <label><span>Body</span><textarea aria-label="Journal body" value={body} disabled={creating} onChange={(event) => { setDraftTouched(true); setBody(event.target.value); }} /></label>
-            <JournalLinksEditor links={links} setLinks={(value) => { setDraftTouched(true); setLinks(value); }} targets={props.linkTargets} disabled={creating} />
+            {creation.notice}
+            <label><span>Type</span><select aria-label="Journal record type" value={kind} disabled={creating} onChange={(event) => editCreation({ kind: event.target.value as "folder" | "entry" })}><option value="entry">Entry</option><option value="folder">Folder</option></select></label>
+            <label><span>Parent folder</span><select aria-label="Journal parent folder" value={parentId} disabled={creating} onChange={(event) => editCreation({ parentId: event.target.value })}><option value="">Top level</option>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>
+            <label><span>Title</span><input aria-label="Journal title" value={title} disabled={creating} placeholder={kind === "folder" ? "Lore" : "Session note"} onChange={(event) => editCreation({ title: event.target.value })} /></label>
+            <label><span>Visibility</span><select aria-label="Journal visibility" value={visibility} disabled={creating} onChange={(event) => editCreation({ visibility: event.target.value as Visibility })}><option value="gm_only">GM only</option><option value="public">Public</option><option value="specific_players">Specific players</option><option value="specific_characters">Specific characters</option></select></label>
+            <JournalAudienceFields visibility={visibility} members={props.members} actors={props.actors} visibleToUserIds={visibleToUserIds} visibleToActorIds={visibleToActorIds} setVisibleToUserIds={(value) => editCreation({ visibleToUserIds: value })} setVisibleToActorIds={(value) => editCreation({ visibleToActorIds: value })} disabled={creating} />
+            <label><span>Tags</span><input aria-label="Journal tags" value={tags} disabled={creating} placeholder="prep, clue" onChange={(event) => editCreation({ tags: event.target.value })} /></label>
+            <label><span>Body</span><textarea aria-label="Journal body" value={body} disabled={creating} onChange={(event) => editCreation({ body: event.target.value })} /></label>
+            <JournalLinksEditor links={links} setLinks={(value) => editCreation({ links: value })} targets={props.linkTargets} disabled={creating} />
             {createError && <p className="creator-error" role="alert">Journal creation failed: {createError}</p>}
             {createStatus && <p className="panel-success" role="status">{createStatus}</p>}
             <button className="primary-button wide" type="submit" disabled={!title.trim() || !targetsValid || creating}><Plus size={16} /> {creating ? "Creating..." : `Create ${kind}`}</button>
-            {draftTouched && <button className="ghost-button wide" type="button" disabled={creating} onClick={discardCreateDraft}><Trash2 size={14} /> Discard journal draft</button>}
+            {creation.touched && <button className="ghost-button wide" type="button" disabled={creating} onClick={discardCreateDraft}><Trash2 size={14} /> Discard journal draft</button>}
           </form>
         </details>
       )}
@@ -395,6 +317,8 @@ export function JournalPanel(props: JournalPanelProps) {
             canDelete={props.canDelete}
             canReadHistory={props.canReadHistory}
             canCanonReview={props.canCanonReview}
+            readableEntries={byId}
+            reviewKey={journal.campaignId === props.campaignId ? localDraftKeyForSeat("journal-review", reviewer, journal.id) : undefined}
             onUpdate={(input) => props.onUpdate(journal, input)}
             onDelete={(key) => props.onDelete(journal, key)}
             onCanonReview={(status, note, key) => props.onCanonReview(journal, status, note, key)}
@@ -451,7 +375,19 @@ function JournalLinksEditor({ links, setLinks, targets, disabled = false }: Jour
   );
 }
 
+/** A loaded backlink loses its label and title as soon as the source is no longer shared. */
+export function currentJournalBacklinks(entries: ReadonlyMap<string, JournalEntry>, target: JournalEntry, fetched: JournalBacklink[]) {
+  return fetched.flatMap((backlink) => {
+    const source = entries.get(backlink.sourceEntryId);
+    if (!source || source.campaignId !== target.campaignId) return [];
+    const link = source.links?.find((item) => item.id === backlink.link.id && item.targetType === "journal" && item.targetId === target.id);
+    return link ? [{ sourceEntryId: source.id, sourceTitle: source.title, link }] : [];
+  });
+}
+
 interface JournalEntryCardProps {
+  readableEntries: ReadonlyMap<string, JournalEntry>;
+  reviewKey?: string;
   campaignId: string;
   current: boolean;
   onOpenJournal?(id: string): void;
@@ -486,10 +422,9 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [backlinks, setBacklinks] = useState<JournalBacklink[] | null>(null);
+  const [fetched, setBacklinks] = useState<JournalBacklink[] | null>(null);
+  const backlinks = fetched && currentJournalBacklinks(props.readableEntries, props.journal, fetched);
   const [history, setHistory] = useState<JournalEntryRevision[] | null>(null);
-  const [reviewStatus, setReviewStatus] = useState<JournalCanonStatus>(props.journal.canonStatus ?? "draft");
-  const [reviewNote, setReviewNote] = useState("");
   const deleteKeyRef = useRef<string | null>(null);
   const reviewAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const kind = props.journal.kind ?? "entry";
@@ -498,8 +433,6 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   const outgoingLinks = (props.journal.links ?? []).map((link) => ({ link, display: journalLinkDisplay(link, props.linkTargets) }));
 
   useEffect(() => {
-    setReviewStatus(props.journal.canonStatus ?? "draft");
-    setReviewNote("");
     setBacklinks(null);
     setHistory(null);
     setError("");
@@ -547,10 +480,10 @@ function JournalEntryCard(props: JournalEntryCardProps) {
     }, "Revision history loaded.");
   }
 
-  async function reviewCanon() {
+  async function reviewCanon(reviewStatus: JournalCanonStatus, reviewNote: string) {
     const fingerprint = JSON.stringify({ updatedAt: props.journal.updatedAt, status: reviewStatus, note: reviewNote.trim() });
     if (reviewAttemptRef.current?.fingerprint !== fingerprint) reviewAttemptRef.current = { fingerprint, key: requestKey("journal-canon-review") };
-    await run(async () => {
+    return run(async () => {
       await props.onCanonReview(reviewStatus, reviewNote, reviewAttemptRef.current!.key);
       reviewAttemptRef.current = null;
     }, `Canon review set to ${reviewStatus.replace("_", " ")}.`);
@@ -592,11 +525,12 @@ function JournalEntryCard(props: JournalEntryCardProps) {
         {props.canDelete && (deleteArmed ? <button className="danger-button" type="button" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /> Confirm delete</button> : <button className="ghost-button" type="button" disabled={busy} onClick={() => { setDeleteArmed(true); setEditing(false); }}><Trash2 size={14} /> Delete</button>)}
       </div>
       {backlinks !== null && <section className="operator-section journal-knowledge-graph" aria-label={`Backlinks for ${props.journal.title}`}><h4>Incoming graph links</h4>{backlinks.length === 0 ? <p>No visible journal entries link here.</p> : <ul className="plain-list">{backlinks.map((backlink) => <li key={`${backlink.sourceEntryId}:${backlink.link.id}`}><Link2 size={13} /><span className="journal-entity-type">journal</span><strong>{backlink.sourceTitle}</strong></li>)}</ul>}</section>}
-      {history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
-      {props.canCanonReview && kind === "entry" && <fieldset className="operator-section"><legend><BookOpenCheck size={14} /> Campaign canon review</legend><label><span>Review state</span><select aria-label={`Canon status for ${props.journal.title}`} value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value as JournalCanonStatus)}><option value="draft">Draft</option><option value="in_review">In review</option><option value="canonical">Canonical</option><option value="rejected">Rejected</option></select></label><label><span>Review note</span><input aria-label={`Canon review note for ${props.journal.title}`} value={reviewNote} maxLength={500} onChange={(event) => setReviewNote(event.target.value)} /></label><button className="primary-button" type="button" disabled={busy} onClick={() => void reviewCanon()}><BookOpenCheck size={14} /> Apply review</button></fieldset>}
+      {props.canReadHistory && history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
+      {props.canCanonReview && kind === "entry" && <JournalCanonReview key={props.reviewKey} storageKey={props.reviewKey}
+        revision={revisionStateKey} journal={props.journal} busy={busy} onApply={reviewCanon} />}
       {error && <p className="creator-error" role="alert">{error}</p>}
       {success && <p className="panel-success" role="status">{success}</p>}
-      {editing && <JournalEntryEditor key={revisionStateKey} campaignId={props.campaignId} currentUserId={props.currentUserId} journal={props.journal} folders={props.folders} members={props.members} actors={props.actors} linkTargets={availableLinkTargets} busy={busy} onSave={save} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />}
+      {editing && props.canUpdate && <JournalEntryEditor key={props.journal.id} campaignId={props.campaignId} currentUserId={props.currentUserId} journal={props.journal} folders={props.folders} members={props.members} actors={props.actors} linkTargets={availableLinkTargets} busy={busy} onSave={save} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />}
     </article>
   );
 }
@@ -627,7 +561,6 @@ export async function clearJournalDraftAfterConfirmedSave<T>(
 }
 
 export function JournalEntryEditor({ campaignId, currentUserId, journal, folders, members, actors, linkTargets, busy, onSave, onSaved, onCancel }: JournalEntryEditorProps) {
-  const draftStorageKey = localDraftKey("journal-edit", campaignId, currentUserId, journal.id);
   const initialDraft: JournalDraft = {
     expectedUpdatedAt: journal.updatedAt,
     kind: journal.kind ?? "entry",
@@ -640,35 +573,36 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
     tags: journal.tags.join(", "),
     links: (journal.links ?? []).map((link) => ({ ...link })),
   };
-  const recoveredDraft = storedJournalDraft(readLocalDraft<unknown>(draftStorageKey));
-  const [draft, setDraft] = useState<JournalDraft>(() => recoveredDraft ? { ...recoveredDraft, expectedUpdatedAt: journal.updatedAt } : initialDraft);
-  const [draftTouched, setDraftTouched] = useState(Boolean(recoveredDraft));
-  const [draftPersistence, setDraftPersistence] = useState<DraftPersistenceStatus>(recoveredDraft ? "saved" : "idle");
-  useEffect(() => {
-    if (draftTouched) setDraftPersistence(draftPersistenceStatus(writeLocalDraft(draftStorageKey, draft)));
-  }, [draft, draftStorageKey, draftTouched]);
+  const editor = useLoreDraft({
+    member: journal.campaignId === campaignId ? loreSeat(members, campaignId, currentUserId, "journal.update") : undefined,
+    subject: "Journal edit", recordId: journal.id, initial: initialDraft, busy, read: storedJournalDraft,
+    legacyKey: localDraftKey("journal-edit", campaignId, currentUserId, journal.id),
+  });
+  const { draft, update: updateDraft } = editor;
   const targetsValid = journalVisibilityHasTargets(draft.visibility, draft.visibleToUserIds, draft.visibleToActorIds);
-  const updateDraft = (update: (current: JournalDraft) => JournalDraft) => {
-    if (busy) return;
-    setDraftTouched(true);
-    setDraft(update);
-  };
+  const stale = draft.expectedUpdatedAt !== journal.updatedAt;
   const saveDraft = async () => {
-    if (busy) return;
-    const saved = await clearJournalDraftAfterConfirmedSave(draft, onSave, () => removeLocalDraft(draftStorageKey));
-    if (!saved) return;
-    setDraftTouched(false);
-    setDraftPersistence("idle");
-    onSaved();
+    if (busy || stale || !targetsValid || !draft.title.trim()) return;
+    const saved = await clearJournalDraftAfterConfirmedSave(draft, onSave, editor.reset);
+    if (saved) onSaved();
   };
   const discardDraft = () => {
-    removeLocalDraft(draftStorageKey);
-    setDraftPersistence("idle");
+    editor.reset();
     onCancel();
   };
   return (
     <form className="operator-section content-import-form journal-edit-form" aria-label={`Edit journal ${journal.title}`} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
-      <DraftPersistenceNotice subject="Journal edit" status={draftPersistence} />
+      {editor.notice}
+      {stale && <div className="lore-load-state error editor-conflict" role="alert">
+        <p>This journal changed elsewhere. Review the latest version before discarding your edits.</p>
+        <details>
+          <summary>Review latest saved journal</summary>
+          <strong>{journal.title}</strong>
+          <p>{journal.body}</p>
+          <p>Tags · {journal.tags.join(", ") || "None"}</p>
+        </details>
+        <button className="ghost-button small" type="button" disabled={busy} onClick={editor.reset}>Discard draft and load latest</button>
+      </div>}
       <label><span>Type</span><select aria-label="Edit journal record type" value={draft.kind} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, kind: event.target.value as "folder" | "entry" }))}><option value="entry">Entry</option><option value="folder">Folder</option></select></label>
       <label><span>Parent folder</span><select aria-label="Edit journal parent folder" value={draft.parentId ?? ""} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, parentId: event.target.value || undefined }))}><option value="">Top level</option>{folders.filter((folder) => folder.id !== journal.id).map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>
       <label><span>Title</span><input aria-label="Edit journal title" value={draft.title} required disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} /></label>
@@ -679,7 +613,7 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
       <label><span>Tags</span><input aria-label="Edit journal tags" value={draft.tags} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} /></label>
       <label><span>Body</span><textarea aria-label="Edit journal body" value={draft.body} rows={5} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} /></label>
       <JournalLinksEditor links={draft.links} setLinks={(links) => updateDraft((current) => ({ ...current, links }))} targets={linkTargets} disabled={busy} />
-      <div className="button-row wrap"><button className="primary-button" type="submit" disabled={busy || !draft.title.trim() || !targetsValid}><Save size={14} /> Save changes</button><button className="ghost-button" type="button" disabled={busy} onClick={onCancel}><X size={14} /> Close and keep draft</button>{draftTouched && <button className="ghost-button" type="button" disabled={busy} onClick={discardDraft}><Trash2 size={14} /> Discard draft</button>}</div>
+      <div className="button-row wrap"><button className="primary-button" type="submit" disabled={busy || stale || !draft.title.trim() || !targetsValid}><Save size={14} /> Save changes</button><button className="ghost-button" type="button" disabled={busy} onClick={onCancel}><X size={14} /> Close and keep draft</button>{editor.touched && <button className="ghost-button" type="button" disabled={busy} onClick={discardDraft}><Trash2 size={14} /> Discard draft</button>}</div>
     </form>
   );
 }

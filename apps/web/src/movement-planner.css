@@ -83,6 +83,7 @@
 .movement-plan {
   grid-area: 2 / 1;
   width: min(100%, 40rem);
+  container: movement-plan / inline-size;
   justify-self: center;
   display: grid;
   gap: var(--space-2);
@@ -149,6 +150,26 @@
   border-color: var(--brass);
 }
 .movement-plan .primary-button { margin-left: auto; }
+.movement-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--muted);
+}
+.movement-plan .movement-steps .icon-button {
+  width: 44px;
+  min-width: 36px;
+  min-height: 44px;
+  flex-shrink: 1;
+  touch-action: manipulation;
+}
+@container movement-plan (width < 22rem) {
+  .movement-steps > span { display: none; }
+}
+@container movement-plan (width < 15rem) {
+  .movement-steps { flex-wrap: wrap; }
+}
 .movement-plan p { margin: 0; color: var(--muted); line-height: 1.35; }
 .movement-plan p[role="alert"],
 .movement-receipt span[role="alert"] { color: var(--red); }
@@ -166,5 +187,14 @@
   .movement-plan { padding: var(--space-2); gap: var(--space-1); }
   .movement-plan button { min-height: 38px; }
   .movement-actions { gap: var(--space-1); }
-  .movement-receipt { bottom: 130px; }
+  /* Keep clear of Board on full maps, or fit above the single tools row in split view. */
+  .movement-receipt { bottom: clamp(62px, 100% - 120px, 130px); max-height: calc(100% - 62px); overflow-y: auto; }
+}
+@media (any-pointer: coarse) {
+  .movement-plan button, .movement-plan input[type="number"], .movement-receipt button {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .movement-plan button.icon-button, .movement-receipt button.icon-button { min-width: 44px; }
+  .movement-plan .movement-reactions { min-height: 44px; }
 }

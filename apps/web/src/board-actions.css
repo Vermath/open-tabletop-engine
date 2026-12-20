@@ -2,7 +2,7 @@
 
 /* Fold longer rows in narrow views. Keep requests and nearby entrances live
    beside the button. Don't cover the board with the empty grid slots. */
-@media (max-width: 640px) and (max-height: 680px) {
+@media (max-width: 1250px) {
   .map-play-surface > .scene-canvas-tools[data-board-actions="closed"]:not(:has(> .foreground-placement-bar)) {
     display: flex;
     flex-wrap: wrap;
@@ -63,4 +63,16 @@
   }
   .scene-canvas-tools[data-board-actions="open"] > .ghost-button > span { display: inline; }
   .scene-canvas-tools[data-board-actions="open"] > .ghost-button > svg { flex-shrink: 0; color: var(--accent-strong); }
+}
+
+/* The tablet toolbar can run from the header all the way to the hotbar.
+   Park the compact button beside it, clear of the lower-right zoom dock. */
+@media (min-width: 901px) and (max-width: 1250px) {
+  .map-play-surface > .scene-canvas-tools[data-board-actions="closed"]:not(:has(> .foreground-placement-bar)) {
+    left: 118px;
+    top: 2px;
+    bottom: auto;
+    max-width: calc(100% - 126px);
+  }
+  .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools[data-board-actions="closed"] { top: 72px; }
 }

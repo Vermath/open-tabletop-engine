@@ -1,5 +1,6 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import { Check, CircleDashed, Crosshair, Eraser, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Token, TokenAura } from "@open-tabletop/core";
 import { auraOccupants, auraShape, auraStyle, auraStyles, auraUnit, canShowAura, maxAuras, type AuraMap } from "./token-auras.js";
 import { marker, replaceAura } from "./token-markers.js";
@@ -141,8 +142,14 @@ export function TokenAuraEditor(tools: Props) {
   const { scene, token, canEdit, busy } = tools;
   const [draft, setDraft] = useState<{ original?: TokenAura }>();
   const auras = token.auras ?? [];
+  const section = useRef<HTMLElement>(null);
+  usePaletteTarget("auras", canEdit || auras.length > 0, () => {
+    const panel = section.current?.closest("details");
+    if (panel) panel.open = true;
+    section.current?.focus();
+  });
   if (!canEdit && !auras.length) return null;
-  return <section aria-label="Auras" className="token-aura-editor">
+  return <section aria-label="Auras" className="token-aura-editor" ref={section} tabIndex={-1}>
     <div className="marker-line">
       <CircleDashed size={16} /><strong>Auras</strong>
       {canEdit && !draft && <button type="button" className="ghost-button small" disabled={busy || auras.length >= maxAuras}

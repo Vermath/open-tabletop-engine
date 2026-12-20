@@ -19,6 +19,7 @@ const settings = {
 };
 const contents = { $ref: "#/components/schemas/CardDeckContents" };
 const face = { $ref: "#/components/schemas/CardFace" };
+const prompt = { type: "string", minLength: 1, maxLength: 180, pattern: "\\S" };
 
 function object<T extends Record<string, unknown>>(properties: T, required = Object.keys(properties)) {
   return { type: "object", additionalProperties: false, properties, required };
@@ -40,6 +41,17 @@ const actionFields = {
   revealAll: {},
   take: { cardId: id },
   discard: { cardId: id, from: { type: "string", enum: ["hand", "table"] } },
+  "round.start": { prompt },
+  "round.choose": { cardId: id },
+  "round.withdraw": {},
+  "round.reveal": {},
+  "round.award": { answerId: id },
+  "round.close": {},
+  "round.resetScores": {},
+  "trade.offer": { cardId: id, userId: id },
+  "trade.counter": { tradeId: id, cardId: id },
+  "trade.accept": { tradeId: id },
+  "trade.cancel": { tradeId: id },
 } satisfies Record<CardDeckAction["type"], Record<string, unknown>>;
 
 export const cardDeckSchemas = {
@@ -78,12 +90,25 @@ export const cardDeckSchemas = {
       hand: list(object({ id, face })),
       table: list(object({ id, userId: id, face }, ["id", "userId"])),
       discard: list(object({ id, face }, ["id"])),
+      round: { oneOf: [
+        object({ phase: { type: "string", enum: ["choosing"] }, prompt, answerCount: { ...size, minimum: 0 },
+          choiceUpdatedAt: timestamp, selectedCardId: id }, ["phase", "prompt", "answerCount"]),
+        object({ phase: { type: "string", enum: ["revealed"] }, prompt, answers: { ...list(object({ id, face })), minItems: 1 },
+          winner: object({ answerId: id, userId: id }) }, ["phase", "prompt", "answers"]),
+      ] },
+      trades: list({ oneOf: [
+        object({ id, role: { type: "string", enum: ["sender"] }, partnerUserId: id, yourCardId: id, theirFace: face },
+          ["id", "role", "partnerUserId", "yourCardId"]),
+        object({ id, role: { type: "string", enum: ["recipient"] }, partnerUserId: id, yourCardId: id, theirFace: face },
+          ["id", "role", "partnerUserId", "theirFace"]),
+      ] }),
+      scores: list(object({ userId: id, points: { type: "integer", minimum: 1 } })),
       contents,
     }, [...Object.keys(settings), "id", "campaignId", "viewerUserId", "createdAt", "updatedAt", "kind", "size", "drawCount", "handCounts", "hand", "table", "discard"]),
-    description: "Only your hand has faces. Other hands are counts. Face-down table cards and private discards omit their face. Only campaign managers receive contents.",
+    description: "Other hands are counts. A trade shows each participant only the face their partner offered. Face-down table cards and private discards omit their face. Only campaign managers receive contents.",
   },
   CardDeckActionRequest: object({
-    expectedUpdatedAt: timestamp,
+    expectedUpdatedAt: { ...timestamp, description: "Use the deck revision. For round.choose and round.withdraw use your own round.choiceUpdatedAt so other seats can answer concurrently." },
     action: { oneOf: Object.entries(actionFields).map(([type, fields]) => object({ type: { type: "string", enum: [type] }, ...fields })) },
   }),
 };

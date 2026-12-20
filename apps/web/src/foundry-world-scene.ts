@@ -25,8 +25,8 @@ function gridSettings(record: Fields, notes: ReviewNotes) {
 function wallProperties(wall: Fields, notes: ReviewNotes) {
   const door = number(wall.door);
   if (door === 2) {
-    notes.warn("Secret doors become solid walls. Restore a passage manually when it is discovered.");
-    return { kind: "wall" as const, blocksMovement: true, blocksVision: true };
+    notes.warn("Secret doors arrive closed and concealed. Reveal them in Walls & lights when discovered.");
+    return { kind: "door" as const, concealed: true, locked: wall.ds === 2, open: false, blocksMovement: true, blocksVision: true };
   }
   if (door === 1) {
     const open = wall.ds === 1;
@@ -91,7 +91,8 @@ export function convertFoundryScene(
     const a = mapPoint(c[0], c[1]), b = mapPoint(c[2], c[3]);
     const clipped = clipMapSegment(a, b, width, height);
     const properties = wallProperties(wall, notes);
-    if (!clipped || !properties || (a.x === b.x && a.y === b.y)) {
+    if (!clipped || !properties || (a.x === b.x && a.y === b.y) ||
+        (properties.concealed && Math.hypot(clipped.b.x - clipped.a.x, clipped.b.y - clipped.a.y) <= .5)) {
       notes.warn("Skipped an off-map, empty or nonblocking wall.");
       continue;
     }

@@ -19,6 +19,8 @@ export function tokenRestorePayload(token: Token): Partial<Token> {
     brightVisionRadius: token.brightVisionRadius,
     dimVisionRadius: token.dimVisionRadius,
     senses: token.senses,
+    ...(token.visionCone ? { visionCone: token.visionCone } : {}),
+    ...(token.lamp ? { lamp: token.lamp } : {}),
     disposition: token.disposition,
     imageAssetId: token.imageAssetId,
     ownerUserIds: token.ownerUserIds,

@@ -275,7 +275,8 @@ test("competitive player preview matches a separate authenticated player's table
 
     await selectInspectorPanel(playerPage, "Handouts");
     const library = playerPage.getByRole("region", { name: "Handout Library" });
-    await expect(library).toBeVisible();
+    // The first visit loads the handout editor separately from the main table.
+    await expect(library).toBeVisible({ timeout: 20_000 });
     await library.getByRole("button").filter({ hasText: "Browser public clue" }).click();
     await expect(library).toContainText("The silver door opens at dawn.");
     await expect(library).not.toContainText("BROWSER_PRIVATE_HANDOUT");

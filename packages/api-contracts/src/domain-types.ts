@@ -1,5 +1,6 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
+import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
@@ -281,6 +282,10 @@ export interface SceneMapPin extends VisionPoint {
   audience: "gm" | "readers";
 }
 
+/** Day and dusk provide ambient illumination on dynamic scenes. Night and
+ * an omitted setting require individual lights or a suitable sense. */
+export type SceneDaylight = "day" | "dusk" | "night";
+
 /** Ambient map effect. Omit for clear conditions. Motion preferences belong to each viewer. */
 export interface SceneWeather {
   kind: "rain" | "snow" | "mist" | "embers" | "storm";
@@ -395,6 +400,11 @@ export interface Scene extends Timestamps {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  daylight?: SceneDaylight;
+  /** Private placement. A listening player receives only audible layers in the seat's vision. */
+  soundZones?: SceneSoundZone[];
+  /** Private GM prep. A scene change never starts audio by itself. */
+  sceneMix?: SceneMixLayer[];
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -505,6 +515,9 @@ export interface SceneEditableState {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  daylight?: SceneDaylight;
+  soundZones?: SceneSoundZone[];
+  sceneMix?: SceneMixLayer[];
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];
@@ -631,12 +644,17 @@ export interface Wall {
   x2: number;
   y2: number;
   blocksVision: boolean;
+  /** Block sources on this side looking from start to end. Defaults to both.
+   * Applies to sight and shadow-casting light. Movement stays bidirectional. */
+  blocksVisionFrom?: "both" | "left" | "right";
   blocksMovement?: boolean;
   kind?: WallKind;
   /** Open doors and windows do not block vision or movement. */
   open?: boolean;
   /** A locked door stays closed until a scene editor unlocks it. */
   locked?: boolean;
+  /** A GM-only closed door presented as a solid wall until deliberately revealed. */
+  concealed?: boolean;
   playerAccess?: DoorAccess;
 }
 
@@ -825,6 +843,7 @@ export interface VisionSnapshot {
   levelOffers?: SceneLevelOffer[];
   doorOffers?: DoorOffer[];
   doorPrompts?: DoorPrompt[];
+  mapAmbience?: MapAmbience;
   mapMemory?: SceneMemoryView;
   /** Render authored fog and magical darkness with an opaque live-sight mask. */
   strictVisibility?: boolean;
@@ -991,6 +1010,24 @@ export interface TokenLamp {
 /** Only the switch and the aim can be delegated to a token owner. */
 export type TokenLampControl = { lit: boolean; facing?: number } | { facing: number; lit?: boolean };
 
+export interface TokenFace {
+  imageAssetId: ID;
+  label: string;
+}
+
+/** Private GM choices. The current picture is always the token's imageAssetId. */
+export interface TokenFaceSet extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  tokenId: ID;
+  faces: TokenFace[];
+}
+
+export type TokenFaceCommand =
+  | { action: "set"; faces: TokenFace[] | null; imageAssetId?: ID | null }
+  | { action: "show"; imageAssetId: ID }
+  | { action: "next" | "roll" };
+
 export interface Token extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -1024,6 +1061,22 @@ export interface Token extends Timestamps {
   metadata: Record<string, unknown>;
 }
 
+/** One image, placed in a single operation with no actor, sight or lighting. */
+export interface BoardArtInput {
+  expectedUpdatedAt: string;
+  imageAssetId: ID;
+  layer: "map" | "player";
+  width: number;
+  height: number;
+  /** Up to six top-left coordinates in scene pixels. */
+  positions: VisionPoint[];
+}
+
+export interface BoardArtResult {
+  tokens: Token[];
+  sceneUpdatedAt: string;
+}
+
 /** One revision-guarded position update in an atomic scene token move. */
 export interface TokenMoveBatchEntry {
   tokenId: ID;
@@ -1037,10 +1090,19 @@ export interface TokenMoveBatchEntry {
 export interface TokenMovementPlan {
   budget: number;
   dash: boolean;
+  /** In combat, reject steps leaving a visible opponent's reach for every mover. */
+  avoidReactions?: boolean;
   via: VisionPoint[];
   route: VisionPoint[];
   cost: number;
   reviewedReactions?: ID[];
+  /** A group uses one allowance per piece. The outer route belongs to the
+   * leader. Followers are ordered independently of the batch destinations. */
+  group?: {
+    mode: "formation" | "single-file";
+    leaderTokenId: ID;
+    followers: Array<{ tokenId: ID; route: VisionPoint[]; cost: number; reviewedReactions?: ID[] }>;
+  };
 }
 
 /** All entries are validated before any token is moved. */
@@ -2027,6 +2089,10 @@ export interface ChatMessage extends Timestamps {
   visibility: "public" | "gm_only" | "whisper";
   recipientUserIds: ID[];
   rollId?: ID;
+  /** UTF-16 offset of the server-rendered total in body for an inline roll. */
+  inlineRollAt?: number;
+  /** Immutable reference only. Access to the named public revision is checked for each roller. */
+  macroInvite?: { macroId: ID; expectedMacroUpdatedAt: string };
   rollableTableId?: ID;
   cardDeckId?: ID;
   replyToMessageId?: ID;
@@ -2045,22 +2111,50 @@ export interface PartyRollRecipient {
   result?: Pick<DiceRoll, "id" | "formula" | "total">;
 }
 
+export interface PartyRollChallenge {
+  dc: number;
+  rule: "any" | "half" | "all";
+  audience: "gm_only" | "recipients";
+}
+
+export interface PartyRollCreate {
+  rollId: string;
+  actorIds: ID[];
+  instruction?: string;
+  challenge?: PartyRollChallenge;
+  /** Guard the intended audience against character transfers while composing. */
+  expectedRecipients?: Array<{ actorId: ID; recipientVersion: string }>;
+}
+
+export interface PartyRollClose {
+  action: "close";
+  requestId: ID;
+  expectedUpdatedAt: string;
+}
+
 export interface PartyRollRequest extends Timestamps {
   id: ID;
   campaignId: ID;
   rollId: string;
   label: string;
+  instruction?: string;
+  challenge?: PartyRollChallenge;
+  closedAt?: string;
   recipients: PartyRollRecipient[];
 }
 
-/** Installation-local retry identity. Never included in player or GM responses. */
+/** Installation-local retry and seat identity. Never included in player or GM responses. */
 export interface StoredPartyRollRequest extends PartyRollRequest {
   creation?: { scopedKeyHash: string; inputHash: string };
+  closure?: { scopedKeyHash: string; inputHash: string };
+  recipients: Array<PartyRollRecipient & { memberId?: ID }>;
 }
 
 export interface PartyRollChoice {
   actorId: ID;
   actorName: string;
+  playerName: string;
+  recipientVersion: string;
   rolls: Array<{ id: string; label: string }>;
 }
 
@@ -2156,6 +2250,15 @@ export type CardFace =
   | { name: string; suit: "clubs" | "diamonds" | "hearts" | "spades"; rank: "A" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" }
   | { name: string; suit: "joker"; rank: "Red" | "Black" };
 
+export type CardDeckRound =
+  | { phase: "choosing"; prompt: string; answerCount: number; choiceUpdatedAt?: string; selectedCardId?: ID }
+  | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; face: CardFace }>; winner?: { answerId: ID; userId: ID } };
+
+/** Only a participant can see the offered face. A partner's hand IDs stay private. */
+export type CardDeckTrade =
+  | { id: ID; role: "sender"; partnerUserId: ID; yourCardId: ID; theirFace?: CardFace }
+  | { id: ID; role: "recipient"; partnerUserId: ID; yourCardId?: ID; theirFace: CardFace };
+
 /** Seat-specific view. A hidden card has no face or link to its position in the definition. */
 export interface CardDeck extends CardDeckSettings, Timestamps {
   id: ID;
@@ -2170,9 +2273,29 @@ export interface CardDeck extends CardDeckSettings, Timestamps {
   hand: Array<{ id: ID; face: CardFace }>;
   table: Array<{ id: ID; userId: ID; face?: CardFace }>;
   discard: Array<{ id: ID; face?: CardFace }>;
+  round?: CardDeckRound;
+  trades?: CardDeckTrade[];
+  scores?: Array<{ userId: ID; points: number }>;
 }
 
+export type CardDeckRoundAction =
+  | { type: "round.start"; prompt: string }
+  | { type: "round.choose"; cardId: ID }
+  | { type: "round.withdraw" }
+  | { type: "round.reveal" }
+  | { type: "round.award"; answerId: ID }
+  | { type: "round.close" }
+  | { type: "round.resetScores" };
+
+export type CardDeckTradeAction =
+  | { type: "trade.offer"; cardId: ID; userId: ID }
+  | { type: "trade.counter"; tradeId: ID; cardId: ID }
+  | { type: "trade.accept"; tradeId: ID }
+  | { type: "trade.cancel"; tradeId: ID };
+
 export type CardDeckAction =
+  | CardDeckRoundAction
+  | CardDeckTradeAction
   | { type: "edit"; input: CardDeckInput }
   | { type: "shuffle" }
   | { type: "recall"; from: "all" | "table" | "discard" | "hands" }
@@ -2196,6 +2319,15 @@ export interface StoredCardGame {
   hands: Array<{ userId: ID; cards: Array<{ id: ID; position: number }> }>;
   table: Array<{ id: ID; userId: ID; position: number; faceDown: boolean }>;
   discard: Array<{ id: ID; position: number; faceDown: boolean }>;
+  trades?: Array<{
+    id: ID;
+    sender: { userId: ID; seat: string; cardId: ID };
+    recipient: { userId: ID; seat: string; cardId?: ID };
+  }>;
+  round?:
+    | { phase: "choosing"; prompt: string; startedAt: string; choices: Array<{ userId: ID; updatedAt: string; cardId?: ID }> }
+    | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; position: number; userId: ID }>; winnerId?: ID };
+  scores?: Array<{ userId: ID; points: number }>;
 }
 
 export interface StoredCardDeck extends Timestamps {
@@ -2219,8 +2351,8 @@ export interface DiceMacro extends Timestamps {
 /** The enclosing roll formula is the reviewed, fully resolved dice expression.
  * The server checks it against a campaign macro revision or a personal template. */
 export type DiceMacroReview = (
-  | { macroId: ID; expectedMacroUpdatedAt: string; template?: never }
-  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never }
+  | { macroId: ID; expectedMacroUpdatedAt: string; inviteMessageId?: ID; template?: never }
+  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never; inviteMessageId?: never }
 ) & {
   actorId?: ID;
   expectedActorUpdatedAt?: string;
@@ -2253,6 +2385,10 @@ export interface DiceRollTerm {
   sign?: -1;
   sides?: number;
   count?: number;
+  /** dF has three equally likely outcomes, stored directly as -1, 0 and 1. */
+  fate?: true;
+  /** Count matching kept faces instead of adding their values. */
+  success?: { comparison: "atLeast" | "atMost"; target: number };
   results?: number[];
   kept?: number[];
   exploded?: number[];
@@ -2323,6 +2459,8 @@ export interface EncounterMonsterPlacementBatchInput {
   encounterId: ID;
   systemId: ID;
   expectedUpdatedAt: string;
+  /** For a reviewed formation, guard the saved roster and only stage its missing threats. */
+  expectedEncounterUpdatedAt?: string;
   placements: EncounterMonsterPlacementDraft[];
 }
 
@@ -3394,6 +3532,19 @@ export interface PluginStorageEntry extends Timestamps {
   updatedById: ID;
 }
 
+/** Server-local, campaign-scoped undo data. Excluded from campaign archives and snapshots. */
+export interface StoredPluginRecovery extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  organizationId?: ID;
+  campaignCreatedAt: string;
+  pluginId: ID;
+  expiresAt: string;
+  grant: PermissionGrant;
+  storage: PluginStorageEntry[];
+  closedProposals: number;
+}
+
 export type PluginReviewStatus = "pending" | "approved" | "rejected";
 
 export interface PluginReview extends Timestamps {
@@ -3473,6 +3624,23 @@ export interface ContentImportBatch extends Timestamps {
 }
 
 export type CampaignArchiveVersion = "0.1.0" | "0.2.0";
+
+export type CampaignArchiveApplyMode = "upsert" | "reject_conflicts" | "skip_conflicts";
+
+export interface CampaignArchiveReviewOptions {
+  /** Rename a single complete campaign while regenerating IDs. */
+  copyName?: string;
+  /** Request an action-specific fingerprint with a dry run. */
+  reviewFor?: CampaignArchiveApplyMode;
+  /** Check the reviewed file, scope, caller and destination records before applying. */
+  expectedReviewFingerprint?: string;
+}
+
+export interface CampaignArchiveReview {
+  fingerprint: string;
+  mode: CampaignArchiveApplyMode;
+  targets: Array<Pick<Campaign, "id" | "name" | "updatedAt">>;
+}
 
 export interface CampaignArchive {
   format: "ottx";
@@ -3687,6 +3855,7 @@ export interface EngineState {
   scenes: Scene[];
   assets: MapAsset[];
   tokens: Token[];
+  tokenFaceSets: TokenFaceSet[];
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
   characterTransfers: CharacterTransfer[];
@@ -3720,6 +3889,7 @@ export interface EngineState {
   permissionGrants: PermissionGrant[];
   systemInstallations: SystemInstallation[];
   pluginStorage: PluginStorageEntry[];
+  pluginRecoveries: StoredPluginRecovery[];
   pluginReviews: PluginReview[];
   contentImports: ContentImportBatch[];
   /** Installation-local recovery data; never included in OTTX archives. */
@@ -3738,6 +3908,8 @@ export interface IdempotencyRecord extends Timestamps {
   userId?: ID;
   requestHash: string;
   authorizationHash: string;
+  /** A command or storage receipt is only valid for its original campaign grant. */
+  pluginInstallationRevision?: string;
   statusCode: number;
   contentType?: string;
   responseBody: string;

@@ -8,9 +8,11 @@ import {
   type TokenGridScene, type TokenMovePersistenceChange, type TokenResizeHandle,
 } from "./board-token-geometry.js";
 import { errorMessage } from "./sheet-format.js";
+import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 
 type TokenPointer = ReturnType<typeof createTokenPointer>;
 type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation" | "preventDefault"> & {
+  pointerType?: string;
   currentTarget: Pick<Element, "setPointerCapture">;
 };
 
@@ -138,6 +140,7 @@ export function tokenInteractions(input: TokenInput) {
     tokenPointer.start(props.scene, {
       tokenId: token.id,
       pointerId: event.pointerId,
+      touchStart: event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : undefined,
       offsetX: point.x - start.x,
       offsetY: point.y - start.y,
       startX: start.x,
@@ -153,6 +156,10 @@ export function tokenInteractions(input: TokenInput) {
   function moveTokenDrag(clientX: number, clientY: number, pointerId: number) {
     const current = tokenPointer.drag;
     if (!current || current.pointerId !== pointerId) return;
+    // A tap can drift by several CSS pixels. At overview scale that can span
+    // a whole cell. Once a drag starts, keep tracking even back at the origin.
+    const tap = current.touchStart;
+    if (tap && Math.hypot(clientX - tap.x, clientY - tap.y) <= touchTapTolerancePx) return;
     const point = boardPoint(clientX, clientY);
     if (!point) return;
     const delta = boundedDelta(current.limits ?? movementLimits(props.scene, Object.values(current.origins)), {
@@ -160,7 +167,7 @@ export function tokenInteractions(input: TokenInput) {
       y: point.y - current.offsetY - current.startY,
     });
     const x = current.startX + delta.x, y = current.startY + delta.y;
-    if (current.x !== x || current.y !== y) tokenPointer.move({ ...current, x, y });
+    if (current.x !== x || current.y !== y) tokenPointer.move({ ...current, touchStart: undefined, x, y });
   }
 
   function cancelTokenDrag(pointerId: number) {

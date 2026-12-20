@@ -26,6 +26,26 @@ function snapshot(cards: CardDeck[] = []): Snapshot {
 const event = (payload: CardDeck) => ({ type: "cardDeck.updated", campaignId, targetId: payload.id, payload: { ...payload } });
 
 describe("private card updates", () => {
+  it("accepts a response for this hand after other seats answered, and rejects it after a later choice or lost rights", async () => {
+    const choosing = (revision: number, choiceUpdatedAt: string): CardDeck => ({
+      ...deck(revision), round: { phase: "choosing", prompt: "Whose map?", answerCount: 1, choiceUpdatedAt },
+    });
+    const request = { campaignId, userId, campaignUpdatedAt: "0", controller: new AbortController() };
+    const saved = choosing(4, "4");
+    api.apiPost.mockResolvedValueOnce(saved);
+    const result = await submitCardDeckMutation(request, {
+      kind: "action", deckId: "deck/a", action: { type: "round.choose", cardId: "card" }, expectedUpdatedAt: "1",
+    }, vi.fn(() => ({ fingerprint: "intent", idempotencyKey: "key" })), vi.fn());
+    const others = snapshot([choosing(3, "1")]);
+    expect(result.update(others).cardDecks).toEqual([saved]);
+    const later = snapshot([choosing(6, "6")]);
+    expect(result.update(later)).toBe(later);
+    const denied = snapshot([choosing(3, "1")]);
+    denied.members[0]!.permissions = ["campaign.read", "chat.read"];
+    expect(result.update(denied)).toBe(denied);
+    expect(cardDeckEventUpdate(event(saved), userId)!(denied)).toBe(denied);
+  });
+
   it("rejects malformed events, cross-account, missing seat and no-longer-authorized views", () => {
     const first = event(deck(1));
     expect(cardDeckEventUpdate(first, "another")).toBeUndefined();

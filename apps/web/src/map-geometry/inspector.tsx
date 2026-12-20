@@ -1,9 +1,10 @@
-import type { LightSource, Scene, Wall, WallKind } from "@open-tabletop/core";
+import { setDoorConcealed, wallBlocksMovement, type LightSource, type Scene, type Wall, type WallKind } from "@open-tabletop/core";
 import { ChevronLeft, ChevronRight, DoorOpen, Scissors, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { titleCaseWallKind } from "../board-layers.js";
 import { fitPortal, identify, remove, setBarrierKind, splitBarrier, update, type Change, type Feature, type Geometry, type Selection } from "./edit.js";
 import { midpoint } from "./placement.js";
+import { WallSightSettings, type SightProbe } from "./wall-sight.js";
 
 interface Props {
   scene: Scene;
@@ -12,6 +13,8 @@ interface Props {
   join: boolean;
   canManageDoors?: boolean;
   width: number;
+  probe?: SightProbe;
+  onProbe(probe?: SightProbe): void;
   onSelect(selection?: Selection): void;
   onChange(change: Change): void;
 }
@@ -39,7 +42,7 @@ function Check({ label, checked, onCheck, disabled }: { label: string; checked: 
     onChange={(event) => onCheck(event.target.checked)} />{label}</label>;
 }
 
-function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join, canManageDoors }: Props & { feature: Wall }) {
+function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join, canManageDoors, probe, onProbe }: Props & { feature: Wall }) {
   const kind = wall.kind ?? "wall";
   const patch = (changes: Partial<Wall>) => onChange(update(geometry, { ...wall, ...changes }, join));
   const door = kind === "door";
@@ -55,16 +58,20 @@ function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join
         max={axis[0] === "x" ? scene.width : scene.height} value={wall[axis]} onValue={(value) => patch({ [axis]: value })} />)}
     </div>
     {door || kind === "window" ? <div>
-      <Check label={door ? "Open door" : "Open window"} checked={!!wall.open} disabled={wall.locked} onCheck={(open) => patch({ open })} />
+      {door && canManageDoors && <Check label="Secret door" checked={!!wall.concealed}
+        onCheck={(concealed) => onChange(update(geometry, setDoorConcealed(wall, concealed), false))} />}
+      {wall.concealed ? <p>Players see a solid wall. Check it with Sight. On the board, select the crossed eye to reveal the door.</p> :
+        <Check label={door ? "Open door" : "Open window"} checked={!!wall.open} disabled={wall.locked} onCheck={(open) => patch({ open })} />}
       {door && <Check label="Lock door" checked={!!wall.locked} onCheck={(locked) => patch({ locked, open: locked ? false : !!wall.open })} />}
-      {canManageDoors && <label className="trace-detail">Player access
+      {canManageDoors && <label className="trace-detail">{wall.concealed ? "Once revealed" : "Player access"}
         <select value={wall.playerAccess ?? "gm"} onChange={(event) => patch({ playerAccess: event.target.value as Wall["playerAccess"] })}>
           <option value="gm">GM only</option>
           <option value="ask">Ask GM</option>
           <option value="operate">Nearby players</option>
         </select>
       </label>}
-      {wall.playerAccess === "ask" ? <p>Players in reach can ask you privately. {wall.locked && "Approval unlocks and opens this door."}</p> :
+      {wall.concealed ? <p>Revealing keeps the door closed{wall.locked ? " and locked" : ""}.</p> :
+        wall.playerAccess === "ask" ? <p>Players in reach can ask you privately. {wall.locked && "Approval unlocks and opens this door."}</p> :
         wall.playerAccess === "operate" && <p>{wall.locked ? "Players see a lock. Only a GM can unlock it." :
           "A player can open or close it with a nearby token in clear sight."}</p>}
     </div> : <div className="trace-actions">
@@ -75,11 +82,12 @@ function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join
         <Scissors size={15} /> Split wall
       </button>
     </div>}
-    <div>
+    {!wall.concealed && <div>
       {(door || kind === "window") && <p>When closed</p>}
-      <Check label="Blocks movement" checked={wall.blocksMovement !== false} onCheck={(blocksMovement) => patch({ blocksMovement })} />
-      <Check label="Blocks sight" checked={wall.blocksVision} onCheck={(blocksVision) => patch({ blocksVision })} />
-    </div>
+      <Check label="Blocks movement" checked={wallBlocksMovement({ ...wall, open: false })} onCheck={(blocksMovement) => patch({ blocksMovement })} />
+      <WallSightSettings scene={scene} wall={wall} probe={probe} onProbe={onProbe}
+        onChange={(next) => onChange(update(geometry, next, false))} />
+    </div>}
   </>;
 }
 
@@ -120,7 +128,7 @@ export function GeometryInspector(props: Props) {
       <select aria-label="Selected feature" value={index} onChange={(event) => step(Number(event.target.value))}>
         <option value="-1" disabled>Select a feature</option>
         {features.map((item, i) => <option value={i} key={i}>
-          {"x1" in item ? titleCaseWallKind(item.kind) + " " + (i + 1)
+          {"x1" in item ? (item.concealed ? "Secret door" : titleCaseWallKind(item.kind)) + " " + (i + 1)
             : (item.kind === "darkness" ? "Darkness " : "Light ") + (i + 1 - geometry.walls.length)}
         </option>)}
       </select>

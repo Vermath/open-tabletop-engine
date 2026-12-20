@@ -18,6 +18,11 @@ export const DND_5E_SRD_COMPENDIUM_PROVENANCE: CompendiumProvenance = {
   }
 };
 
+/** Attach the official attribution to a single variant without materializing the catalog. */
+export function dnd5eSrdCompendiumProvenance(): CompendiumProvenance {
+  return structuredClone(DND_5E_SRD_COMPENDIUM_PROVENANCE);
+}
+
 /** Compact source entries for the standalone compendium; actors are instantiated on placement. */
 export function monsterCatalogEntries(threats: readonly EncounterThreat[]) {
   return threats.map((threat) => ({
@@ -26,7 +31,7 @@ export function monsterCatalogEntries(threats: readonly EncounterThreat[]) {
     name: threat.name,
     summary: threat.summary,
     data: { challengeRating: threat.challengeRating },
-    provenance: structuredClone(DND_5E_SRD_COMPENDIUM_PROVENANCE),
+    provenance: dnd5eSrdCompendiumProvenance(),
   }));
 }
 

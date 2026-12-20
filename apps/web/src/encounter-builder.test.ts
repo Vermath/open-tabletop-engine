@@ -4,7 +4,8 @@ import type { Actor, Scene, Token } from "@open-tabletop/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ENCOUNTER_CATALOG_WINDOW_SIZE, ThreatStepper, encounterCatalogWindow, encounterMonsterPlacementDrafts, encounterPartyEligibility, encounterSearchAnchorId, prepareEncounterCombatants } from "./encounter-builder.js";
+import { ENCOUNTER_CATALOG_WINDOW_SIZE, ThreatStepper, encounterCatalogWindow, encounterPartyEligibility, encounterSearchAnchorId } from "./encounter-builder.js";
+import { defaultFormation, planEncounterStaging, prepareEncounterCombatants } from "./encounter-staging.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
@@ -77,13 +78,14 @@ describe("encounter builder", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
 
-    expect(encounterMonsterPlacementDrafts([
-      { id: "goblin", name: "Goblin", count: 2 },
-      { id: "ogre", name: "Ogre", count: 1 },
-    ], scene)).toEqual([
-      { threatId: "goblin", name: "Goblin 1", x: 450, y: 375, width: 50, height: 50, layer: "player", disposition: "hostile" },
-      { threatId: "goblin", name: "Goblin 2", x: 500, y: 425, width: 50, height: 50, layer: "player", disposition: "hostile" },
-      { threatId: "ogre", name: "Ogre", x: 550, y: 375, width: 50, height: 50, layer: "player", disposition: "hostile" },
+    const plan = planEncounterStaging(scene, {
+      id: "enc", name: "Watch", campaignId: scene.campaignId, systemId: "dnd-5e-srd", summary: "", tokenIds: [],
+      updatedAt: scene.updatedAt, createdAt: scene.createdAt, threats: [{ id: "goblin", count: 2 }, { id: "ogre", count: 1 }],
+    }, [], [], new Map([["goblin", "Goblin"], ["ogre", "Ogre"]]), defaultFormation);
+    expect(plan.input.placements).toEqual([
+      { threatId: "goblin", name: "Goblin 1", x: 450, y: 350, width: 50, height: 50, layer: "player", disposition: "hostile" },
+      { threatId: "goblin", name: "Goblin 2", x: 500, y: 350, width: 50, height: 50, layer: "player", disposition: "hostile" },
+      { threatId: "ogre", name: "Ogre", x: 450, y: 400, width: 50, height: 50, layer: "player", disposition: "hostile" },
     ]);
   });
 
@@ -140,16 +142,20 @@ describe("encounter builder", () => {
 
 
 describe("launching an encounter with previously placed monsters", () => {
-  const threats = [{ id: "animated-armor", name: "Sentry", count: 2 }];
-  const existing = { id: "token-one", actorId: "actor-one", layer: "player", disposition: "hostile" } as Token;
-  const actors = [actor({ id: "actor-one", name: "Sentry", data: { monster: { threatId: "animated-armor" } } })];
+  const threats = [{ id: "animated-armor", count: 2 }];
+  const existing = { id: "token-one", actorId: "actor-one", sceneId: "vault", x: 0, y: 0, width: 50, height: 50, layer: "player", disposition: "hostile" } as Token;
+  const actors = [actor({ id: "actor-one", name: "Sentry", type: "monster", data: { monster: { threatId: "animated-armor" } } })];
+  const plan = planEncounterStaging({ id: "vault", campaignId: "camp_demo", width: 600, height: 500, gridSize: 50, walls: [] } as unknown as Scene, {
+    id: "enc", name: "Watch", campaignId: "camp_demo", systemId: "dnd-5e-srd", summary: "", tokenIds: [existing.id],
+    updatedAt: "2026-01-01", createdAt: "2026-01-01", threats,
+  }, [existing], actors, new Map([["animated-armor", "Sentry"]]), defaultFormation);
 
   it("discards the roster when the scene changes while the remaining monster is being placed", async () => {
     let scene = "vault";
     let finish!: (tokens: Token[]) => void;
-    const result = prepareEncounterCombatants([existing.id], [existing], actors, threats,
-      (missing) => {
-        expect(missing).toMatchObject([{ id: "animated-armor", count: 1 }]);
+    const result = prepareEncounterCombatants(plan,
+      () => {
+        expect(plan.input.placements).toMatchObject([{ threatId: "animated-armor" }]);
         return new Promise((resolve) => { finish = resolve; });
       }, () => scene === "vault");
     scene = "another-scene";
@@ -158,6 +164,6 @@ describe("launching an encounter with previously placed monsters", () => {
   });
 
   it("requires the full roster when placement returns no new monsters", async () => {
-    await expect(prepareEncounterCombatants([existing.id], [existing], actors, threats, async () => [], () => true)).rejects.toThrow("placement was incomplete");
+    await expect(prepareEncounterCombatants(plan, async () => [], () => true)).rejects.toThrow("placement was incomplete");
   });
 });

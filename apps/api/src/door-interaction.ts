@@ -48,6 +48,7 @@ function operate(context: Context, open: boolean, unlock = false): Outcome {
  * ordinary wall patch to the existing history, budget, audit and trigger path. */
 export function interactWithDoor(context: Context): Outcome {
   const { store, userId, scene, wall, command, offers } = context;
+  if (wall.concealed) return unavailable;
   const { state } = store;
   if ("requestId" in command) {
     const request = state.doorRequests.find((item) => item.id === command.requestId && item.sceneId === scene.id &&

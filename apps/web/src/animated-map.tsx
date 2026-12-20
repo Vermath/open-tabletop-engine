@@ -5,10 +5,10 @@ import { apiMapVideoBlob, assetThumbnailUrl } from "./api.js";
 import { isTableDisplayVideo, isVideoMap } from "./map-media.js";
 
 /** Tabs and the asset library never fetch dozens of video tracks just to render thumbnails. */
-export function MapThumbnail({ asset }: { asset: MapAsset }) {
+export function MapThumbnail({ asset, lazy }: { asset: MapAsset; lazy?: boolean }) {
   return isVideoMap(asset)
     ? <Clapperboard size={18} aria-label="Video map" />
-    : <img src={assetThumbnailUrl(asset)} alt="" />;
+    : <img src={assetThumbnailUrl(asset)} loading={lazy ? "lazy" : undefined} alt="" />;
 }
 
 export function AnimatedMap({ asset, paused, preview = false }: { asset: MapAsset; paused: boolean; preview?: boolean }) {

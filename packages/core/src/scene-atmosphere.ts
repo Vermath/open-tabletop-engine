@@ -1,4 +1,8 @@
-import type { AssetVideoMetadata, SceneWeather } from "./types.js";
+import type { AssetVideoMetadata, SceneDaylight, SceneWeather } from "./types.js";
+
+export function isSceneDaylight(value: unknown): value is SceneDaylight {
+  return value === "day" || value === "dusk" || value === "night";
+}
 
 export const sceneWeatherKinds = ["rain", "snow", "mist", "embers", "storm"] as const satisfies readonly SceneWeather["kind"][];
 

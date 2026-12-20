@@ -1,5 +1,5 @@
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer, type TableSound } from "@open-tabletop/api-contracts/audio-cue";
-import { isSceneWeather, type AudioTrack, type AudioTrackKind, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { isSceneWeather, mixMapAmbience, type AudioTrack, type AudioTrackKind, type Scene, type SceneWeather } from "@open-tabletop/core";
 import { tableStorageKey } from "./table-path.js";
 
 export const audioKinds = ["music", "ambient", "sfx"] as const;
@@ -36,6 +36,7 @@ export interface ListeningPreferences {
   muted: boolean;
   linked: boolean;
   files: boolean;
+  mapSounds?: boolean;
 }
 
 function localSound(sound: TableSound, volume: number): Source {
@@ -106,15 +107,23 @@ export function readAudioDesk(key: string): AudioDesk {
   };
 }
 
-export function readListeningPreferences(key: string, saveData: boolean): ListeningPreferences {
+export function readListeningPreferences(key: string, saveData: boolean, previous?: ListeningPreferences): ListeningPreferences {
   const stored = load(key);
   const settings = record(stored) ? stored : {};
-  return {
+  const prefs: ListeningPreferences = {
     masterVolume: volume(settings.masterVolume) ? settings.masterVolume : 0.8,
     muted: settings.muted === true,
     linked: settings.linked === true,
     files: typeof settings.files === "boolean" ? settings.files : !saveData,
+    ...(settings.mapSounds === false && { mapSounds: false }),
   };
+  // Clearing storage must never make an already open table louder or start
+  // fetching files. Stay silent until the listener opts back in.
+  if (!record(stored) && previous) {
+    prefs.muted = previous.muted || previous.masterVolume < prefs.masterVolume ||
+      (!previous.files && prefs.files) || previous.mapSounds === false;
+  }
+  return prefs;
 }
 
 export function cueFromPlayback(tracks: readonly AudioTrack[]): TableCue {
@@ -149,10 +158,12 @@ export function cueDetails(cue: TableCue, tracks: readonly AudioTrack[], scenes:
   const destination = scenes.find((scene) => scene.id === cue.destinationId);
   const active = scenes.find((scene) => scene.active);
   const target = destination ?? active;
+  const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
+  if (map && !target?.soundZones?.some((zone) => zone.volume)) issue = "Place a sound in Map before using map ambience.";
   if (cue.destinationId && !destination) issue = "The destination is unavailable. Edit this cue to choose a scene.";
   if (cue.weather !== undefined && !target) issue = "Choose a scene to change the weather.";
   if (!layers.length && !issue && !destination && cue.weather === undefined) issue = "Choose a sound, a destination or weather.";
-  const scene = (destination || cue.weather !== undefined) && target ? {
+  const scene = (map || destination || cue.weather !== undefined) && target ? {
     sceneId: target.id, expectedUpdatedAt: target.updatedAt, expectedActiveSceneId: active?.id ?? null,
     activate: Boolean(destination), ...(cue.weather === undefined ? {} : { weather: cue.weather })
   } : undefined;
@@ -168,6 +179,18 @@ export function audioCommand(tracks: readonly AudioTrack[], change: Omit<AudioCu
 
 export function playTrackCommand(tracks: readonly AudioTrack[], track: AudioTrack) {
   return audioCommand(tracks, { mode: "play", layers: [{ trackId: track.id, expectedUpdatedAt: track.updatedAt, volume: track.volume }] });
+}
+
+/** Private auditions use the first audible source on the reviewed map.
+ * The table still receives its own per-seat server mix on explicit play. */
+export function previewCue(
+  preview: (label: string, layers: AudioCueLayer[]) => void, name: string, layers: AudioCueLayer[], target?: Scene,
+) {
+  if (!layers.some((layer) => "sound" in layer && layer.sound === "map")) return preview(name, layers);
+  const first = target?.soundZones?.find((zone) => zone.volume > 0);
+  if (target && first) preview(name + " · at first sound", layers.flatMap<AudioCueLayer>((layer) =>
+    "sound" in layer && layer.sound === "map" ? mixMapAmbience(target, [first]).map((item) =>
+      ({ sound: item.sound, volume: item.volume * layer.volume })) : [layer]));
 }
 
 export function previewTracks(layers: AudioCueLayer[], tracks: readonly AudioTrack[], at: string): AudioTrack[] {

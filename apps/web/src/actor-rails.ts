@@ -1,4 +1,10 @@
-import type { Actor, MapAsset, Token } from "@open-tabletop/core";
+import type { Actor, MapAsset, PermissionName, Token } from "@open-tabletop/core";
+
+export function canExportCharacter(actor: Actor, userId: string, permissions?: readonly PermissionName[]) {
+  return actor.type === "character" && Boolean(permissions?.includes("actor.read") && (
+    permissions.includes("actor.readPrivate") || actor.ownerUserId === userId || actor.permissions[userId]?.includes("actor.readPrivate")
+  ));
+}
 
 export function actorForSelection(actors: Actor[], selectedActorId: string, selectedToken: Pick<Token, "actorId"> | undefined, activeSystemId: string | undefined): Actor | undefined {
   if (selectedToken) return selectedToken.actorId ? actors.find((actor) => actor.id === selectedToken.actorId) : undefined;
@@ -38,7 +44,16 @@ export function actorRoster(actors: Actor[], tokens: Token[], sceneId: string | 
 }
 
 export function rosterVitals(actor: Actor, token: Token | undefined, viewerId: string, manageCombat: boolean) {
-  if (!manageCombat && (!viewerId || (actor.ownerUserId !== viewerId && !token?.ownerUserIds?.includes(viewerId)))) return;
+  if (canShowVitals(actor, token, viewerId, manageCombat)) return actorHealth(actor);
+}
+
+export function canShowVitals(actor: Actor | undefined, token: Token | undefined, viewerId: string, manageCombat: boolean) {
+  return manageCombat || Boolean(viewerId && (actor?.ownerUserId === viewerId || token?.ownerUserIds?.includes(viewerId)));
+}
+
+/** Only use the viewer's projected sheet. A missing maximum cannot imply full health. */
+export function actorHealth(actor?: Actor) {
+  if (!actor) return;
   const { current, max } = recordValue(actor.data.hp);
   if (typeof current !== "number" || typeof max !== "number" || !Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return;
   return { current, max, ratio: Math.max(0, Math.min(1, current / max)) };

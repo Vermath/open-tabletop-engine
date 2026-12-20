@@ -38,8 +38,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("clearAdminState();");
     expect(workspaceAdminSource).toContain('setAdminStatus("Admin idle");');
     expect(workspaceAdminSource).toContain("setAdminSnapshot(undefined);");
-    expect(appSource).toContain("setFailedAssetUpload(undefined);");
-    expect(appSource).toContain('setAssetStatus("No asset action this session");');
+    expect(appSource).toContain("tableAssets.reset();");
+    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const reset = assets.slice(assets.indexOf("function reset()"), assets.indexOf("async function uploadMap"));
+    expect(reset).toContain("setFailedAssetUpload(undefined);");
+    expect(reset).toContain('setAssetStatus("No asset action this session");');
     const clearTransientState = vi.fn();
     const closeAudioSoundboard = vi.fn();
     closeWorkspaceDialogState(clearTransientState, closeAudioSoundboard);
@@ -57,7 +60,7 @@ describe("workspace-bound async operations", () => {
     expect(audioBody).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(audioBody).toContain("signal: request.controller.signal");
     expect(audioBody).toContain("idempotencyKey:");
-    expect(pluginSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
+    expect(pluginSource).toContain("return append(request, scope,");
     expect(pluginSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
     expect(pluginSource).toContain("idempotencyKey: attempt.idempotencyKey");
     expect(pluginSource).toContain("signal: request.controller.signal");
@@ -174,8 +177,8 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("if (!login || !requestIsCurrent()) return;");
     const switchBody = appSource.slice(appSource.indexOf("async function switchSession"), appSource.indexOf("function nextBlankCanvasDemoId"));
     expect(switchBody).toContain("commitDeferredCredential(login, credentialTicket, requestIsCurrent");
-    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoGmSession"), sessionEntrySource.indexOf("function startLocalDemo"));
-    expect(demoBody).toContain('loginSession("usr_demo_gm", { persist: false })');
+    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoSession"), sessionEntrySource.indexOf("function startLocalDemo"));
+    expect(demoBody).toContain('loginSession(seat === "gm" ? "usr_demo_gm" : "usr_demo_player", { persist: false })');
     expect(demoBody.indexOf("commitDeferredCredential(login")).toBeGreaterThan(0);
     expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf('setLaunch({ kind: "demo"'));
     expect(appSource).toContain('if (launch.kind === "demo")');

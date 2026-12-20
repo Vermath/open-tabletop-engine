@@ -8,7 +8,7 @@ export type ParsedChatCommand =
 
 type DiceVisibility = "public" | "gm_only" | "whisper";
 
-const diceExpressionPattern = /^(?:\d*)d\d+/i;
+const diceExpressionPattern = /^\d*d(?:\d+|%|f(?=$|[+\s-]|[kd][hl]))/i;
 
 export function parseChatCommand(input: string): ParsedChatCommand | undefined {
   const text = input.trim();

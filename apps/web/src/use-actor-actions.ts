@@ -2,12 +2,13 @@ import type { Actor, DiceRoll, DndControlledCreatureActionHandoff, DndRulesMutat
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import { useRef, useState, type RefObject } from "react";
 import { apiPost } from "./api.js";
+import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { systemRollId } from "./system-actions.js";
 import type { TypedDamageApplyResult } from "./typed-damage-card.js";
 import { deathSaveStatusText } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
-import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
+import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, unspentRollRequiresPreparation, type ActorActionResolutionPreview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { useConsequenceReview } from "./consequence-review.js";
 import { concentrationEndReview, type EndConcentration } from "./concentration-review.js";
 import { assertTemplateCurrent, reviewTemplateConcentration, templateHitCurrent, type TemplateHit } from "./templates/damage.js";
@@ -76,7 +77,7 @@ export function useActorActions(options: ActorActionOptions) {
   async function commitActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
     if (!actor) return;
     const consumeResources = options.consumeResources ?? true;
-    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use);
+    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use || options.continuationId);
     const actionRequest = actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility);
     let committedWithoutReview = false;
     try {
@@ -85,8 +86,9 @@ export function useActorActions(options: ActorActionOptions) {
           const path = `/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
           let consequentialDndAction = initiallyConsequentialDndAction;
           if (actor.systemId === "dnd-5e-srd" && !consequentialDndAction) {
-            const preview = await apiPost<{ resolution?: { action?: { kind?: "action" | "bonusAction" | "reaction" | "free" } } }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
-            consequentialDndAction = preview.resolution?.action?.kind !== "free";
+            const preview = await apiPost<{ resolution?: ActorActionResolutionPreview; controlledCreatureHandoff?: unknown }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
+            const activeCombat = snapshotRef.current.combats.some((combat) => combat.campaignId === request.campaignId && combat.active);
+            consequentialDndAction = unspentRollRequiresPreparation(preview, activeCombat);
           }
           if (!consequentialDndAction) {
             return apiPost<CommittedActorActionResponse>(path, actionRequest, { signal: request.controller.signal });
@@ -106,7 +108,6 @@ export function useActorActions(options: ActorActionOptions) {
           });
           committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
           if (!committedWithoutReview) {
-            setStatus(`${actor.name}: final exact-action review open; nothing committed yet`);
             if (!await consequenceReview.review(review)) return { cancelled: true };
           }
           return apiPost<CommittedActorActionResponse>(path, {
@@ -136,8 +137,7 @@ export function useActorActions(options: ActorActionOptions) {
           }
           const updatedActors = used.updatedActors && used.updatedActors.length > 0 ? used.updatedActors : used.actor ? [used.actor] : [];
           if (updatedActors.length > 0) {
-            const updates = new Map(updatedActors.map((updatedActor) => [updatedActor.id, updatedActor]));
-            setSnapshot((current) => ({ ...current, actors: current.actors.map((currentActor) => updates.get(currentActor.id) ?? currentActor) }));
+            setSnapshot((current) => mergeActorChanges(current, { actors: updatedActors }));
           }
           const undo = used.undo;
           if (undo) setLastDndRulesUndo(undo);
@@ -163,14 +163,7 @@ export function useActorActions(options: ActorActionOptions) {
       }, { idempotencyKey: `dnd-rules-undo:${undo.mutationId}` });
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       dismissToastAction(undo.mutationId);
-      const actors = new Map(result.actors.map((actor) => [actor.id, actor]));
-      const items = new Map(result.items.map((item) => [item.id, item]));
-      setSnapshot((current) => ({
-        ...current,
-        actors: current.actors.map((actor) => actors.get(actor.id) ?? actor),
-        items: current.items.map((item) => items.get(item.id) ?? item),
-        combats: result.combat ? current.combats.map((combat) => combat.id === result.combat!.id ? result.combat! : combat) : current.combats
-      }));
+      setSnapshot((current) => mergeActorChanges(current, result));
       setLastDndRulesUndo((current) => current?.mutationId === undo.mutationId ? undefined : current);
       setStatus("Last D&D rules change undone");
     } catch (error) {
@@ -261,7 +254,7 @@ export function useActorActions(options: ActorActionOptions) {
       })
     });
     const review = typedDamageConsequenceReview({
-      label: hit.label, amount, damageType, prepared, roll: hit.roll, saves: hit.saves, ended: plan.ended
+      label: hit.label, amount, damageType, prepared, roll: hit.roll, saves: hit.saves, separate: hit.separate, ended: plan.ended
     });
     const approved = await consequenceReview.review({ ...review, isCurrent });
     assertTemplateCurrent(isCurrent);

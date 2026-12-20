@@ -34,6 +34,21 @@ export async function palette(page: Page, name = "Drawing") {
   return panel;
 }
 
+export async function spread(page: Page, x: number, y: number) {
+  const session = await page.context().newCDPSession(page);
+  const pair = (delta: number) => [{ id: 1, x: x - delta, y }, { id: 2, x: x + 60 + delta, y }];
+  try {
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0).slice(0, 1) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0) });
+    for (const delta of [10, 25, 45, 60]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(delta) });
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await session.detach();
+  }
+}
+
 export async function draw(page: Page, start: [number, number], end: [number, number], preview?: () => Promise<void>) {
   const box = (await board(page).boundingBox())!;
   const move = ([x, y]: [number, number], steps = 1) =>

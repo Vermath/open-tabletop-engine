@@ -19,6 +19,7 @@ interface ToolContext {
   dungeon?: () => void;
   geometry?: () => void;
   mapMemory?: () => void;
+  fogPresets?: () => void;
   focus?: () => void;
   focused: boolean;
 }
@@ -26,7 +27,7 @@ interface ToolContext {
 const panels = [
   ["actors", "Character sheet", "actors character party token stats inventory attacks health player"],
   ["combat", "Combat tracker", "initiative turn order rounds effects conditions rewards loot"],
-  ["chat", "Chat and dice", "rolls whisper history cards card decks tables dice odds"],
+  ["chat", "Chat and dice", "rolls whisper messages chat history"],
   ["compendium", "Compendium", "srd rules items spells classes monsters bestiary"],
   ["handouts", "Handout library", "handouts player documents pictures share"],
   ["journal", "Journal", "notes logs campaign entry lore"],
@@ -47,6 +48,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
   add("dungeon", "Build dungeon", "generate map connected rooms seed private key", context.dungeon);
   add("geometry", "Walls and lights", "dynamic lighting darkness doors windows line of sight draw edit", context.geometry);
   add("map-memory", "Map memory", "fog vision exploration explored party paths", context.mapMemory);
+  if (!local && can("token.reveal")) add("fog-presets", "Fog presets", "save apply replace hide reveal vision layout", context.fogPresets);
   for (const [tab, label, keywords] of panels) {
     const workspace = context.mode === "prep" && context.prep && isInspectorTabAllowed("prep", tab) ? "prep"
       : isInspectorTabAllowed("live", tab) ? "live" : "prep";
@@ -70,6 +72,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
 }
 
 interface WorkspaceTools extends ToolContext {
+  destinations?: PaletteCommand[];
   snapshot: Pick<Snapshot, "actors" | "journals" | "campaigns">;
   scenes: ReadonlyArray<{ id: string; name: string; folder?: string }>;
   workspaces: ReadonlyArray<{ id: WorkspaceMode; label: string }>;
@@ -93,7 +96,7 @@ interface WorkspaceTools extends ToolContext {
 /** Bind a command to the exact accessible record that supplied its label. */
 export function workspaceCommands(options: WorkspaceTools): PaletteCommand[] {
   const { snapshot, hasPermission, mode, rollAudience } = options;
-  const commands = toolCommands(options);
+  const commands = [...toolCommands(options), ...(options.destinations ?? [])];
   for (const workspace of options.workspaces) commands.push({
     id: "workspace:" + workspace.id, label: "Go to " + workspace.label, section: "Workspace",
     keywords: "workspace mode switch view", open: () => options.switchMode(workspace.id),

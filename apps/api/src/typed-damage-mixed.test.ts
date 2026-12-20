@@ -1,4 +1,4 @@
-import type { Actor } from "@open-tabletop/core";
+import { createTimestamped, type Actor } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 
 import { buildApp } from "./app.js";
@@ -32,6 +32,56 @@ function applyRequest(primary: Actor, preview: {
 }
 
 describe("prepared mixed damage", () => {
+  it("keeps area saves private and uses the current sheet without spending a turn, changing HP or using resources", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const created = await app.inject({
+        method: "POST", url: system + "/characters", headers: headers("area-mage"),
+        payload: { templateId: "wizard", name: "Luna", ownerUserId: "usr_demo_gm" }
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const actor = store.state.actors.find((item) => item.id === created.json().actor.id)!;
+      store.state.combats = [createTimestamped("cmb", {
+        campaignId: actor.campaignId, active: true, round: 2, turnIndex: 0,
+        combatants: [{ id: "caster", actorId: actor.id, name: actor.name, tokenId: "luna", initiative: 15, defeated: false, conditions: [] }]
+      })];
+      const before = structuredClone({ actor, combats: store.state.combats, items: store.state.items });
+      const save = (key: string, rollId = "save-intelligence", userId?: string, expectedUpdatedAt = actor.updatedAt) => app.inject({
+        method: "POST", url: system + "/actors/" + actor.id + "/roll", headers: headers(key, userId),
+        payload: { rollId, expectedUpdatedAt, visibility: "gm_only", consumeResources: false, applyEffect: false }
+      });
+      expect((await save("no-access", "save-intelligence", "usr_demo_player")).statusCode).toBe(403);
+      expect((await save("old", "save-intelligence", undefined, "2000-01-01T00:00:00.000Z")).statusCode).toBe(409);
+      const first = await save("area-int");
+      expect(first.statusCode, first.body).toBe(200);
+      const result = first.json();
+      expect(result.roll).toMatchObject({ actorId: actor.id, formula: "1d20+5", label: "Intelligence Save", visibility: "gm_only" });
+      expect(result.chat).toMatchObject({ visibility: "gm_only", rollId: result.roll.id });
+      expect(result.updatedActors).toEqual([]);
+      expect(result.rulesMutationId).toBeUndefined();
+      expect((await save("area-int")).json().roll).toEqual(result.roll);
+      expect({ actor, combats: store.state.combats, items: store.state.items }).toEqual(before);
+      expect(store.state.rolls.filter((roll) => roll.actorId === actor.id)).toHaveLength(1);
+
+      actor.data.conditions = [{ id: "paralyzed" }];
+      actor.updatedAt = new Date(Date.parse(actor.updatedAt) + 1).toISOString();
+      const failed = await save("area-dex", "save-dexterity");
+      expect(failed.statusCode, failed.body).toBe(200);
+      expect(failed.json().quickRoll.metadata).toMatchObject({ automaticFailure: true });
+      expect(failed.json().roll).toMatchObject({ actorId: actor.id, visibility: "gm_only", total: 0, formula: "0" });
+      expect(failed.json().rulesMutationId).toBeUndefined();
+      for (const url of ["/api/v1/campaigns/camp_demo/rolls", "/api/v1/chat/messages?campaignId=camp_demo"]) {
+        const publicFeed = await app.inject({ method: "GET", url, headers: { "x-user-id": "usr_demo_player" } });
+        expect(publicFeed.statusCode, publicFeed.body).toBe(200);
+        expect(publicFeed.body).not.toContain(result.roll.id);
+        expect(publicFeed.body).not.toContain(failed.json().roll.id);
+      }
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
   it("reviews an active spell, then reapplies the original roll as a total after a separately confirmed failed save", async () => {
     const app = await buildApp({ store: new MemoryStateStore() });
     try {
@@ -79,6 +129,40 @@ describe("prepared mixed damage", () => {
       await app.close();
     }
   }, 30_000);
+
+  it("checks every recipient's current sheet access before replaying damage previews and commits", async () => {
+    const store = new MemoryStateStore();
+    const player = "usr_demo_player";
+    const app = await buildApp({ store });
+    try {
+      const first = await createFighter(store, app, player, "First");
+      const second = await createFighter(store, app, player, "Private second defender");
+      const preview = () => app.inject({
+        method: "POST", url: system + "/actors/" + first.id + "/rules-preview", headers: headers("two-actors", player),
+        payload: { operation: "typed-damage", prepare: true, components, targetActorIds: [second.id] }
+      });
+      const plan = await preview();
+      expect(plan.statusCode, plan.body).toBe(200);
+      expect(plan.json().batch.targets).toHaveLength(2);
+      const apply = { ...applyRequest(first, plan.json(), "two-actor-hit"), headers: headers("two-actor-hit", player) };
+      const hit = await app.inject(apply);
+      expect(hit.statusCode, hit.body).toBe(200);
+      expect((await app.inject(apply)).headers["idempotency-replayed"]).toBe("true");
+      const activeDefender = () => store.state.actors.find((actor) => actor.id === second.id)!;
+      const revision = activeDefender().updatedAt;
+      activeDefender().ownerUserId = "usr_demo_gm";
+      for (const result of [await preview(), await app.inject(apply)]) {
+        expect(result.headers["idempotency-replayed"]).toBeUndefined();
+        expect(result.statusCode).toBe(403);
+        expect(result.body).toContain("actor.readPrivate");
+        expect(result.body).not.toContain(second.name);
+        expect(result.body).not.toContain("proposedData");
+      }
+      expect(activeDefender().updatedAt).toBe(revision);
+    } finally {
+      await app.close();
+    }
+  });
 
   it("checks all recipients, previews each defense, applies once to unique actors and undoes the batch", async () => {
     const store = new MemoryStateStore();

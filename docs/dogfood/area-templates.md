@@ -15,14 +15,23 @@ Use **Area template** to mark a circle, cone or line and check who would be affe
 
 Each seat receives only the target names and counts it is allowed to know. A GM’s list may include hidden figures. When figures move into or out of an area, **Refresh targets** updates the stored list. Review the new list before resolving. Untick anyone spared. Those exclusions apply to the current review.
 
+- [**Check cover**](line-of-fire.md#check-a-burst-cone-or-line) lets a GM inspect paths from the origin and optionally uncheck figures behind movement barriers.
 - **Target affected** marks the checked figures.
 - **Roll damage** rolls without changing hit points.
 - **Apply damage** makes its own damage roll for the checked figures.
-- **Resolve saves** rolls damage once, rolls a save per checked figure and halves damage on success. Multiple figures linked to one D&D character share one save and one hit. Named saves stay GM-only. Damage rolls for private templates also stay GM-only. Shared templates use the current dice audience for damage.
+- **Resolve saves** rolls damage once, rolls a save per checked figure and halves damage on success, rounding down. Multiple figures linked to one D&D character share one save and one hit.
+
+D&D saves use the current sheet, including proficiency, monster bonuses, equipment and conditions. For example, a wizard with Intelligence 16 and a +2 proficiency bonus rolls **1d20+5** on an Intelligence save. Check the formula or automatic failure beside each outcome before applying damage. A sheet you cannot read requires a GM to resolve the hit. Figures without a D&D sheet use a d20 plus the available ability modifier.
+
+Named save rolls in chat and roll history stay GM-only. Figures without hit points can still show the outcome in a condition on their token. Damage rolls for private templates stay GM-only. Shared templates use the current dice audience for damage.
 
 If a D&D character needs a [concentration check](review-damage.md#resolve-concentration), roll the displayed Constitution save at the table. Choose **Record success** or **Review failed save**. Both paths keep the original damage roll and template saves. Ending a spell applies immediately after its own confirmation. Check the receipts in the final damage review before applying the hit.
 
+The final review shows the base damage, then the HP change, save and defenses for each character. Expand **Exact changes** to inspect individual fields. For example, a successful save for half turns 21 fire damage into 10. Fire resistance lowers that to 5, and 3 temporary HP absorb all but 2.
+
 If the template changes, a selected figure moves, or you switch scenes, the open review closes. Check the affected figures before trying again. Starting a new action rolls fresh dice.
+
+When a template includes both D&D characters and other figures, review the two groups separately. D&D sheets update together first. The other figures update individually afterward. If a later figure changes during resolution, check which updates already landed before trying again.
 
 Use one damage type for automatic resolution. For mixed damage such as “fire / cold”, resolve the components separately. **Try Blank Canvas** lets you practise aiming and targeting locally. Applying damage requires a connected campaign and suitable permissions.
 

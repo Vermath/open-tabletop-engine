@@ -1,5 +1,6 @@
 import { tokenRestorePayload } from "./token-restore.js";
-import type { Scene, Token, TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
+import type { Scene, Token, TokenFaceCommand, TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
+import { replaceTokenFaces, sameTokenFaces, tokenFaceState, type PrivateTokenFaces, type TokenFaceState } from "./token-face-state.js";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import type { BoardHistoryAction, BoardHistoryDirection, ReviewedMove, UndoBoardMove } from "./board-history.js";
@@ -36,6 +37,8 @@ export function useBoardSync(options: BoardSyncOptions) {
     workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
   } = requests;
   const boardSyncQueueRef = useRef(Promise.resolve());
+  const moving = useRef(new Map<string, Promise<unknown>>());
+  const changingFace = useRef(new Map<string, Promise<unknown>>());
 
   async function move(changes: TokenMovePersistenceChange[], recordTokenMoveAction: (changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) => UndoBoardMove | undefined) {
     if (changes.length === 0) return;
@@ -52,6 +55,10 @@ export function useBoardSync(options: BoardSyncOptions) {
       return recordTokenMoveAction(changes);
     }
     if (changes.some(({ token }) => !latestAuthoritativeToken(token.id, token)?.updatedAt)) await boardSyncQueueRef.current;
+    for (const { token } of changes) {
+      const art = changingFace.current.get(token.id);
+      if (art) await art;
+    }
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     const sceneId = changes[0]!.token.sceneId;
     const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
@@ -66,8 +73,14 @@ export function useBoardSync(options: BoardSyncOptions) {
         return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
       }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
     };
-    const confirmed = await commitBatch(sceneId, payload);
-    if (confirmed) return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
+    const pending = commitBatch(sceneId, payload);
+    for (const { token } of changes) moving.current.set(token.id, pending);
+    try {
+      const confirmed = await pending;
+      if (confirmed) return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
+    } finally {
+      for (const { token } of changes) if (moving.current.get(token.id) === pending) moving.current.delete(token.id);
+    }
   }
 
   async function commitBatch(sceneId: string, payload: TokenMoveBatchRequest) {
@@ -112,12 +125,48 @@ export function useBoardSync(options: BoardSyncOptions) {
     );
   }
 
-  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
+  async function changeFaces(piece: Pick<Token, "id" | "sceneId">, before: TokenFaceState, faceChange: TokenFaceCommand) {
+    if (blankCanvasDemoOpen || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+    const { id, sceneId } = piece;
+    let confirmed: Token | undefined;
+    const pending = runWorkspaceBoundAction(async (request) => {
+      // A die may be in mid-drag. Commit against the confirmed position and
+      // reject an intervening change of art even if movement also advanced.
+      await Promise.all([boardSyncQueueRef.current, moving.current.get(id)]);
+      const token = latestAuthoritativeToken(id);
+      const sets = snapshotRef.current.tokenFaceSets;
+      if (!sets || !token?.updatedAt || token.sceneId !== sceneId || !sameTokenFaces(tokenFaceState(token, sets), before)) {
+        throw new Error("The token or its faces changed. Reopen Token faces to review the current artwork.");
+      }
+      const payload = { faceChange, expectedUpdatedAt: token.updatedAt };
+      return apiPatch<Token>(`/api/v1/tokens/${id}`, payload, {
+        signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:face:${id}`, token.updatedAt, payload)
+      });
+    }, (updated) => {
+      if (updated.id !== id || updated.sceneId !== sceneId) return;
+      applyTokensToSnapshot([updated]);
+      if (faceChange.action === "set") {
+        const faces = faceChange.faces ? [{ tokenId: id, faces: faceChange.faces }] : [];
+        setSnapshot((current) => {
+          const latest = current.tokens.find((token) => token.id === id);
+          if (!latest || latest.updatedAt > updated.updatedAt) return current;
+          return { ...current, tokenFaceSets: replaceTokenFaces(current.tokenFaceSets, [piece], faces) };
+        });
+      }
+      confirmed = updated;
+    });
+    changingFace.current.set(id, pending.catch(() => undefined));
+    try { await pending; return confirmed; }
+    finally { changingFace.current.delete(id); }
+  }
+
+  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest, faces?: PrivateTokenFaces[]) {
     const sceneRevisions = new Map<string, Scene>();
     for (const token of tokens) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
       const scene = sceneRevisions.get(token.sceneId) ?? await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      const payload = { ...tokenRestorePayload(token), expectedUpdatedAt: scene.updatedAt };
+      const tokenFaces = faces?.find((set) => set.tokenId === token.id)?.faces;
+      const payload = { ...tokenRestorePayload(token), ...(tokenFaces ? { tokenFaces } : {}), expectedUpdatedAt: scene.updatedAt };
       const created = await apiPost<Token>(`/api/v1/scenes/${token.sceneId}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:restore:${token.id}`, scene.updatedAt, payload) });
       if (!workspaceBoundRequestIsCurrent(request)) return;
       applyTokensToSnapshot([created]);
@@ -169,20 +218,20 @@ export function useBoardSync(options: BoardSyncOptions) {
       return;
     }
 
-    await createTokensOnServer(action.tokens, request);
+    await createTokensOnServer(action.tokens, request, action.faces);
   }
 
   return {
     localOnly: blankCanvasDemoOpen,
-    move,
+    move, changeFaces,
     replayPlan(reviewed: ReviewedMove, direction: BoardHistoryDirection) {
       const payload = direction === "undo" ? reviewed.next : { ...reviewed.next, movementPlan: reviewed.plan };
       return commitBatch(reviewed.sceneId, payload);
     },
     persistSceneCanvasTokenResize,
     flush: () => boardSyncQueueRef.current,
-    reset() { boardSyncQueueRef.current = Promise.resolve(); },
-    create(tokens: Token[]) { enqueueBoardSync((request) => createTokensOnServer(tokens, request)); },
+    reset() { boardSyncQueueRef.current = Promise.resolve(); moving.current.clear(); changingFace.current.clear(); },
+    create(tokens: Token[], faces?: PrivateTokenFaces[]) { enqueueBoardSync((request) => createTokensOnServer(tokens, request, faces)); },
     remove(tokens: Token[]) { enqueueBoardSync((request) => deleteTokensOnServer(tokens, request)); },
     replay(action: BoardHistoryAction, direction: BoardHistoryDirection) {
       enqueueBoardSync((request) => persistBoardHistoryAction(action, direction, request));

@@ -131,14 +131,14 @@ describe("scene background calibration", () => {
 
   it("wires every App background replacement path through reset and calibration launch", () => {
     const saveSettings = appFunctionBody("saveSceneSettings", "moveSelectedScene", editorSource);
-    const uploadMap = appFunctionBody("uploadMap", "uploadSelectedTokenImage");
-    const uploadLibrary = appFunctionBody("uploadAssetToLibrary", "retryAssetUpload");
-    const setExisting = appFunctionBody("setSceneBackgroundFromAsset", "updateAssetLifecycle");
+    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const uploadMap = appFunctionBody("uploadMap", "uploadSelectedTokenImage", assets);
+    const uploadLibrary = appFunctionBody("uploadAssetToLibrary", "retryAssetUpload", assets);
+    const setExisting = appFunctionBody("setSceneBackgroundFromAsset", "updateAssetLifecycle", assets);
 
     expect(saveSettings).toContain("sceneMapConfigurationMetadata(targetScene, mapConfiguration");
     expect(saveSettings).toContain("finishSceneBackgroundChange(scene");
-    expect(uploadMap).toContain("uploadPreparedSceneMap({ scene: latestScene");
-    expect(uploadMap).toContain("finishSceneBackgroundChange(result.scene");
+    expect(uploadMap).toContain("await uploadAssetToLibrary(file, true");
     expect(uploadLibrary).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
     expect(uploadLibrary).toContain("await setSceneBackgroundFromAsset(asset)");
     expect(uploadLibrary).toContain("finishSceneBackgroundChange(result.scene");

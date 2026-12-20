@@ -1,6 +1,7 @@
 import type { Scene, SceneAnnotationKind } from "@open-tabletop/core";
 import type { ArchiveImportCollection, ArchiveImportScope } from "./content-import-data.js";
 import type { Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
+import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 /** Shared, state-free types and helpers for the workspace shell. */
 export interface FailedArchiveImport {
@@ -15,6 +16,11 @@ export interface ArchiveImportAttempt {
   scope: ArchiveImportScope;
   collections: ArchiveImportCollection[];
   transport: "json" | "stream";
+  copyName?: string;
+  /** Set only after confirmation. A retry uses these exact values. */
+  expectedReviewFingerprint?: string;
+  expectedCampaignId?: string;
+  expectedUpdatedAt?: string;
 }
 export interface SceneViewportSize {
   width: number;
@@ -25,11 +31,22 @@ export type ChatExportFormat = "json" | "ndjson";
 export type ChatModerationResolution = "open" | "follow_up" | "reviewed";
 export type ArchiveExportVersion = "0.2.0";
 export type ArchiveRedactionMode = "portable";
-export type ArchiveImportMode = "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run";
+export type ArchiveImportMode = "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run" | "copy";
 export type ManageCategoryId = "account" | "campaign" | "people" | "scenes" | "archives" | "serverAdmin";
 export type WorkspaceMode = "live" | "prep" | "ai" | "manage";
 export type RulesSaveOutcome = "success" | "failure";
-export type ActorActionCommitOptions = { targetActorId?: string; applyEffect?: boolean; consumeResources?: boolean; saveOutcomes?: Record<string, RulesSaveOutcome>; effectChoice?: string; weaponMastery?: Dnd5eSrdWeaponMasteryUse; continuationId?: string; reviewActorNames?: Record<string, string>; /** Commit a routine result without the review dialog; it can be undone. */ oneStep?: boolean };
+export interface ActorActionCommitOptions extends ActorActionResourceInput {
+  targetActorId?: string;
+  applyEffect?: boolean;
+  consumeResources?: boolean;
+  saveOutcomes?: Record<string, RulesSaveOutcome>;
+  effectChoice?: string;
+  weaponMastery?: Dnd5eSrdWeaponMasteryUse;
+  continuationId?: string;
+  reviewActorNames?: Record<string, string>;
+  /** Commit a routine result without the review dialog. It can be undone. */
+  oneStep?: boolean;
+}
 export interface CombatRewardRequestPayload {
   recipientActorIds: string[];
   totalXp?: number;

@@ -1,5 +1,5 @@
 import {
-  computeFogRevealPolygon, computeLightVisionPolygons, computeTokenVisionPolygons, exceedsSceneVisionBudget,
+  computeFogRevealPolygon, computeSceneLightPolygons, computeTokenVisionPolygons, exceedsSceneVisionBudget,
   foregroundContains, isPointVisibleInSceneVision, lampFrames, tokenCenter, visibleLamps,
   type Scene, type Token, type VisionPolygon, type VisionSnapshot,
 } from "@open-tabletop/core";
@@ -7,6 +7,9 @@ import { useDeferredValue, useId, useMemo } from "react";
 import { BoardLightingLayer, polygonPoints } from "./board-layers.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { compassBearing } from "./token-lamp-presets.js";
+import { WallSightArrow } from "./wall-sight-arrow.js";
+import { previewDoorWalls } from "./door-preview.js";
+import { DaylightTint } from "./scene-daylight.js";
 
 export function sceneSightLayers(scene: Scene, tokens: Token[]) {
   if (exceedsSceneVisionBudget(scene.walls, scene.lights, tokens, scene.id)) return;
@@ -14,7 +17,7 @@ export function sceneSightLayers(scene: Scene, tokens: Token[]) {
   // particular sentry. Hidden zones and the actual light sources still apply.
   const hidden = scene.fog.filter((region) => !region.hidden && region.mode === "hide")
     .map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => !!polygon);
-  const lights = scene.lights.flatMap((source) => computeLightVisionPolygons(scene, source));
+  const lights = computeSceneLightPolygons(scene);
   return { hidden, lights, frames: lampFrames(scene, tokens) };
 }
 
@@ -43,11 +46,12 @@ export function previewTokenSight(scene: Scene, token: Token, tokens: Token[], l
   return { seen, vision, sight, covered, lights: [...lights, ...carried], origin };
 }
 
-export function TokenSightPreview({ scene, token, tokens, art, aim }: {
+export function TokenSightPreview({ scene: original, token, tokens, art, aim }: {
   scene: Scene; token: Token; tokens: Token[]; art?: string; aim?(degrees: number): void;
 }) {
   const pattern = "sight-grid-" + useId().replace(/:/g, "");
   const draft = useDeferredValue(token);
+  const scene = useMemo(() => previewDoorWalls(original), [original]);
   const layers = useMemo(() => sceneSightLayers(scene, tokens), [scene, tokens]);
   const preview = useMemo(() => layers && previewTokenSight(scene, draft, tokens, layers), [scene, draft, tokens, layers]);
   if (!preview) return <p role="alert">This view exceeds the map's lighting budget. Try a shorter range.</p>;
@@ -57,7 +61,7 @@ export function TokenSightPreview({ scene, token, tokens, art, aim }: {
   const unit = Math.max(scene.width, scene.height) / 60;
   const grid = Math.max(unit * 1.5, scene.gridSize);
   return <section className="sight-preview" aria-label="GM sentry preview">
-    <header><strong>Sentry preview</strong><span>{scene.visibilityMode === "dynamic" ? "Scene light" : "Ambient light"}</span></header>
+    <header><strong>Sentry preview</strong><span>{scene.visibilityMode === "dynamic" ? "Scene light" : "Ambient light"}{scene.daylight && " · " + scene.daylight}</span></header>
     <div className="sight-stage">
       <svg aria-hidden="true" viewBox={box}>
         <defs><pattern id={pattern} patternUnits="userSpaceOnUse" width={grid} height={grid} x={scene.gridOrigin?.x} y={scene.gridOrigin?.y}>
@@ -68,6 +72,7 @@ export function TokenSightPreview({ scene, token, tokens, art, aim }: {
           <rect width={scene.width} height={scene.height} fill={"url(#" + pattern + ")"} />}
         {sight.map((polygon) => <polygon key={polygon.id} className="sight-footprint" points={polygonPoints(polygon)} />)}
       </svg>
+      <DaylightTint daylight={scene.daylight} />
       <BoardLightingLayer width={scene.width} height={scene.height} polygons={lights} lights={scene.lights} />
       <DynamicVisibilityMask scene={scene} vision={vision} />
       <svg viewBox={box} className="sight-bearings" aria-hidden="true" data-aim={Boolean(aim)} onClick={(event) => {
@@ -81,6 +86,8 @@ export function TokenSightPreview({ scene, token, tokens, art, aim }: {
       }}>
         {scene.walls.map((wall) => <line key={wall.id} className="sight-wall" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2}
           strokeWidth={unit * .5} data-open={!!wall.open} data-kind={wall.kind} />)}
+        {scene.walls.map((wall) => wall.blocksVisionFrom &&
+          <WallSightArrow key={"sight-" + wall.id} wall={wall} unit={unit * .2} />)}
         {covered.map((roof) => <rect key={roof.id} x={roof.x} y={roof.y} width={roof.width} height={roof.height}
           rx={roof.shape === "ellipse" ? roof.width / 2 : undefined} ry={roof.shape === "ellipse" ? roof.height / 2 : undefined}
           className="sight-roof" />)}

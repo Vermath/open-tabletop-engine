@@ -130,6 +130,7 @@ describe("natural d20 extraction", () => {
     const die = { type: "die", sides: 20, results: [20] };
     expect(dnd5eSrdNaturalD20FromRollTerms([die])).toBe(20);
     expect(dnd5eSrdNaturalD20FromRollTerms([{ ...die, kept: [] }])).toBeUndefined();
+    expect(dnd5eSrdNaturalD20FromRollTerms([{ ...die, success: { comparison: "atLeast", target: 12 } }])).toBeUndefined();
   });
 });
 

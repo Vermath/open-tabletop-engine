@@ -1,0 +1,98 @@
+.modal-dialog.board-image-dialog {
+  width: min(30rem, 100%);
+  max-height: calc(100dvh - 40px);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.board-image-dialog > header,
+.board-image-dialog > footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.board-image-dialog h2 {
+  margin: 0;
+  font-size: var(--type-title);
+}
+.board-image-dialog > header svg { color: var(--brass); }
+.board-image-dialog > footer { justify-content: flex-end; }
+.board-image-dialog > footer > button { min-height: 42px; }
+.board-image-dialog > .board-image-preview {
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 104px;
+  text-align: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  white-space: normal;
+  background: var(--surface-2);
+  border-style: dashed;
+}
+.board-image-preview img {
+  width: 32%;
+  max-width: 112px;
+  height: 86px;
+  background: var(--surface-0);
+  object-fit: contain;
+  border-radius: var(--radius-s);
+}
+.board-image-preview > span {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+  color: var(--accent-strong);
+  font-size: var(--type-small);
+}
+.board-image-preview > span strong { color: var(--paper); font-size: var(--type-body); }
+.board-image-preview > span small { color: var(--muted); font-size: var(--type-small); }
+.board-image-dialog .board-image-choices,
+.board-image-dialog .board-image-options {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.board-image-choices legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+  font-weight: 650;
+  max-width: 100%;
+}
+.board-image-choices .ghost-button {
+  min-height: 42px;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+}
+.board-image-choices svg { flex-shrink: 0; }
+.board-image-choices button[aria-pressed=true] {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-strong) 15%, var(--surface-1));
+  box-shadow: inset 3px 0 var(--accent-strong);
+}
+.board-image-options label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--type-small);
+}
+.board-image-options select { min-width: 0; }
+.board-image-dialog p { font-size: var(--type-small); }
+.board-image-dialog [role=alert] { color: var(--red); }
+@media (max-width: 390px) {
+  .board-image-dialog .board-image-choices .ghost-button {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2) var(--space-1);
+    text-align: center;
+    font-size: var(--type-small);
+  }
+  .board-image-dialog > footer > button { flex: auto; white-space: normal; }
+}

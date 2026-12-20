@@ -1,17 +1,21 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
+import { audioAssetId } from "./audio-cue-plan.js";
+import { sceneMixTrackIds } from "./scene-mix.js";
 import { restoreCardDeck } from "./card-deck.js";
 import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
-import { foundryAdapterId } from "@open-tabletop/core";
+import { foundryAdapterId, isTokenFaceAsset } from "@open-tabletop/core";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { campaignArchiveEmbeddedAssetMaxBytes } from "./archive-validation.js";
 import { findRegisteredSystem } from "./registries.js";
 import { type StateStore } from "./store.js";
+import { preserveCampaignPluginGrants } from "./plugin-archive.js";
 
 const ALL_PERMISSIONS: PermissionName[] = [
   "campaign.read", "campaign.update", "campaign.delete", "world.read", "world.create", "world.update", "world.delete",
@@ -199,6 +203,7 @@ export function addArchiveRecordsById(
  * the scene, actor, and image it needs to remain usable after import.
  */
 export function closeArchiveRecordDependencies(data: EngineState, source: EngineState): Set<ExportSelectableArchiveCollection> {
+  const explicitTracks = new Set(data.audioTracks.map((track) => track.id));
   const addedCollections = new Set<ExportSelectableArchiveCollection>();
   const add = (collection: ExportSelectableArchiveCollection, ids: Iterable<string>) => {
     const changed = addArchiveRecordsById(data, source, collection, ids);
@@ -255,6 +260,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       ...data.campaignSessions.flatMap((record) => record.sceneIds)
     ].filter((id): id is string => Boolean(id));
     changed = add("scenes", sceneIds) || changed;
+    changed = add("audioTracks", data.scenes.flatMap(sceneMixTrackIds)) || changed;
 
     const tokenIds = [
       ...data.scenes.flatMap((scene) => scene.levels?.arrivals ?? []),
@@ -262,6 +268,11 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       ...data.combats.flatMap((record) => record.combatants.map((combatant) => combatant.tokenId))
     ];
     changed = add("tokens", tokenIds) || changed;
+    // Faces travel with their token, never as an independent public collection.
+    if (source.tokenFaceSets.length) {
+      const included = new Set(data.tokens.map((token) => token.id));
+      data.tokenFaceSets = source.tokenFaceSets.filter((set) => included.has(set.tokenId));
+    }
 
     const actorIds = [
       ...data.calculationOverrides.map((record) => record.actorId),
@@ -332,15 +343,23 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     }
 
     const assetIds = [
+      ...data.audioTracks.map((track) => audioAssetId(track.url)),
       ...data.scenes.map((record) => record.backgroundAssetId),
       ...data.scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
       ...data.tokens.map((record) => record.imageAssetId),
+      ...data.tokenFaceSets.flatMap((set) => set.faces.map((face) => face.imageAssetId)),
       ...data.actors.map((record) => record.imageAssetId),
       ...data.handouts.flatMap((record) => record.assetIds ?? [])
     ].filter((id): id is string => Boolean(id));
     changed = add("assets", assetIds) || changed;
   }
+  // Selecting a map includes its audio files without starting the source table's mix on import.
+  data.audioTracks = data.audioTracks.map((track) => explicitTracks.has(track.id) ? track : quietTrack(track));
   return addedCollections;
+}
+
+function quietTrack(track: EngineState["audioTracks"][number]) {
+  return { ...track, playing: false, startedAt: undefined };
 }
 
 export function archiveForExportScope(
@@ -388,6 +407,8 @@ export function archiveForExportScope(
     (relation) => relation.worldId === worldId || (scopedWorldRecordIds.has(relation.sourceRecordId) && scopedWorldRecordIds.has(relation.targetRecordId)),
   );
   data.scenes = archive.data.scenes.filter((scene) => scene.worldId === worldId);
+  const mixTrackIds = new Set(data.scenes.flatMap(sceneMixTrackIds));
+  data.audioTracks = archive.data.audioTracks.filter((track) => mixTrackIds.has(track.id)).map(quietTrack);
   const sceneIds = new Set(data.scenes.map((scene) => scene.id));
   // A world-only export must not smuggle another world through a portal.
   data.scenes = data.scenes.map((scene) => {
@@ -397,6 +418,7 @@ export function archiveForExportScope(
   });
   data.tokens = archive.data.tokens.filter((token) => sceneIds.has(token.sceneId));
   const tokenIds = new Set(data.tokens.map((token) => token.id));
+  data.tokenFaceSets = archive.data.tokenFaceSets.filter((set) => tokenIds.has(set.tokenId));
   data.encounters = archive.data.encounters.filter((encounter) => encounter.worldId === worldId || encounter.tokenIds.some((id) => tokenIds.has(id)));
   const linkedActorIds = new Set(
     [
@@ -469,11 +491,16 @@ export function archiveForExportScope(
   data.auditLogs = archive.data.auditLogs.filter((log) => log.targetId !== undefined && includedIds.has(log.targetId));
   closeArchiveRecordDependencies(data, archive.data);
   const assetIds = new Set<string>();
+  for (const track of data.audioTracks) {
+    const assetId = audioAssetId(track.url);
+    if (assetId) assetIds.add(assetId);
+  }
   for (const scene of data.scenes) {
     if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
     for (const tile of scene.foregroundTiles ?? []) if (tile.imageAssetId) assetIds.add(tile.imageAssetId);
   }
   for (const token of data.tokens) if (token.imageAssetId) assetIds.add(token.imageAssetId);
+  for (const set of data.tokenFaceSets) for (const face of set.faces) assetIds.add(face.imageAssetId);
   for (const actor of data.actors) if (actor.imageAssetId) assetIds.add(actor.imageAssetId);
   for (const handout of data.handouts) for (const assetId of handout.assetIds ?? []) assetIds.add(assetId);
   data.assets = archive.data.assets.filter((asset) => assetIds.has(asset.id));
@@ -613,6 +640,7 @@ export function normalizeArchiveForImport(archive: CampaignArchive, organization
       scimGroupRoleMappings: data.scimGroupRoleMappings ?? [],
       invites: data.invites ?? [],
       pluginReviews: [],
+      pluginRecoveries: [],
       systemInstallations: [],
       contentImports: data.contentImports ?? [],
       campaignArchiveImportOperations: []
@@ -878,6 +906,9 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     addDependency("actors", token.actorId, "tokens", token.id, "actorId");
     addDependency("scenes", token.sceneId, "tokens", token.id, "sceneId");
   }
+  for (const set of state.tokenFaceSets.filter((set) => set.campaignId === campaignId)) {
+    addDependency("tokens", set.tokenId, "tokenFaceSets", set.id, "tokenId");
+  }
   for (const preset of state.fogPresets.filter((preset) => preset.campaignId === campaignId)) addDependency("scenes", preset.sourceSceneId, "fogPresets", preset.id, "sourceSceneId");
   for (const message of state.chat.filter((entry) => entry.campaignId === campaignId)) {
     addDependency("scenes", message.sceneId, "chat", message.id, "sceneId");
@@ -1122,6 +1153,7 @@ export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "
     (data[collection] as Array<{ id: string }>) = archive.data[collection] as Array<{ id: string }>;
   }
   const includeAssetFiles = collections.includes("assets");
+  if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
   return {
     ...archive,
     data,
@@ -1138,6 +1170,7 @@ export const regeneratableArchiveCollections = [
   "scenes",
   "assets",
   "tokens",
+  "tokenFaceSets",
   "actors",
   "calculationOverrides",
   "items",
@@ -1175,6 +1208,7 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   scenes: "scn",
   assets: "asset",
   tokens: "tok",
+  tokenFaceSets: "tface",
   actors: "act",
   calculationOverrides: "calcovr",
   items: "item",
@@ -1203,8 +1237,35 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   fogPresets: "fogp"
 };
 
-export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { userId: string; organizationId: string; authorizedSourceOffers?: ReadonlySet<string> }): CampaignArchive {
-  const data = clonePlain(archive.data);
+export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
+  userId: string; organizationId: string; authorizedSourceOffers?: ReadonlySet<string>; independent?: boolean;
+}): CampaignArchive {
+  // Copies must opt in to each collection with an ID remapper. In particular
+  // undo roots and advancement approvals belong to the original actor IDs.
+  // Leaving their IDs unchanged could replace the source rows during merge.
+  const data = emptyState();
+  for (const collection of regeneratableArchiveCollections) {
+    Object.assign(data, { [collection]: clonePlain(archive.data[collection] ?? []) });
+  }
+  if (!options.independent) data.users = clonePlain(archive.data.users ?? []);
+  else {
+    // A named copy is a fresh installation. Neither authority nor uncommitted
+    // work from an add-on can follow it into a different table or registry.
+    data.permissionGrants = data.permissionGrants.filter((grant) => grant.subjectType !== "plugin");
+    data.pluginStorage = [];
+    data.proposals = data.proposals.filter((row) => row.createdByType !== "plugin" ||
+      !["draft", "pending", "approved"].includes(row.status));
+  }
+  for (const actor of data.actors) {
+    if (actor.systemId === "dnd-5e-srd") delete actor.data[DND_CHARACTER_REVIEW_DATA_KEY];
+    if (options.independent) actor.permissions = {};
+  }
+  for (const scene of data.scenes) {
+    delete scene.sceneEditHistory;
+    delete scene.occupiedLevel;
+    if (scene.levels) delete scene.levels.undo;
+    if (options.independent) delete scene.permissions;
+  }
   if (options.authorizedSourceOffers) {
     for (const actor of data.actors) {
       if (!options.authorizedSourceOffers.has(actor.id)) {
@@ -1221,6 +1282,13 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // Keep pack identities available for dependency checks. The import policy
+  // still strips server-global compendia before merging a campaign.
+  remappedData.compendia = clonePlain(archive.data.compendia ?? []);
+  // A private label is prose even when it happens to match an asset ID.
+  for (const [index, set] of data.tokenFaceSets.entries()) {
+    set.faces.forEach((face, i) => { remappedData.tokenFaceSets[index]!.faces[i]!.label = face.label; });
+  }
   for (const [index, board] of data.tableRules.entries()) {
     remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
   }
@@ -1234,7 +1302,16 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
   // A card name or description can happen to equal a campaign record ID.
   for (const [index, deck] of data.cardDecks.entries()) remappedData.cardDecks[index]!.input = deck.input;
+  for (const [index, track] of data.audioTracks.entries()) {
+    const source = audioAssetId(track.url);
+    const copy = source && idMap.get(source);
+    Object.assign(remappedData.audioTracks[index]!, {
+      name: track.name, kind: track.kind, url: copy ? `/api/v1/assets/${copy}/blob` : track.url,
+    });
+  }
   for (const [index, scene] of data.scenes.entries()) {
+    if (scene.sceneMix) remappedData.scenes[index]!.sceneMix = scene.sceneMix.map((layer) =>
+      "trackId" in layer ? { ...layer, trackId: idMap.get(layer.trackId) ?? layer.trackId } : { ...layer });
     if (scene.levels) remappedData.scenes[index]!.levels = {
       links: scene.levels.links.map((link) => ({ ...link, destinationSceneId: idMap.get(link.destinationSceneId) ?? link.destinationSceneId })),
       arrivals: scene.levels.arrivals?.map((id) => idMap.get(id) ?? id),
@@ -1249,13 +1326,26 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
     remapped.defaultSystemId = campaign.defaultSystemId;
     if (campaign.systemBindings !== undefined) remapped.systemBindings = campaign.systemBindings;
   }
-  for (const collection of ["actors", "items", "compendia", "pendingAdvancements"] as const) {
+  for (const collection of ["actors", "items"] as const) {
     for (const [index, record] of (data[collection] ?? []).entries()) remappedData[collection][index]!.systemId = record.systemId;
   }
   const copiedCampaignIds = new Set(remappedData.campaigns.map((campaign) => campaign.id));
+  if (options.independent) {
+    // Named copies start as private tables. Importing content from a different
+    // server must never create its user accounts or restore their controls.
+    for (const token of remappedData.tokens) if (token.ownerUserIds?.length) token.ownerUserIds = [options.userId];
+  }
   for (const campaign of remappedData.campaigns) {
     campaign.organizationId = options.organizationId;
     campaign.ownerUserId = options.userId;
+    if (options.independent) {
+      campaign.visibility = "private";
+      campaign.eventSequence = 0;
+      delete campaign.archivedAt;
+      delete campaign.archivedByUserId;
+      delete campaign.restoredAt;
+      delete campaign.restoredByUserId;
+    }
   }
   remappedData.members = remappedData.members.filter((member) => !copiedCampaignIds.has(member.campaignId));
   for (const campaign of remappedData.campaigns) {
@@ -1324,7 +1414,7 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
 export function secureArchiveIdentityForImport(
   state: EngineState,
   archive: CampaignArchive,
-  options: { userId: string; organizationId: string }
+  options: { userId: string; organizationId: string; warnings?: string[] }
 ): CampaignArchive {
   const data = clonePlain(archive.data);
   const existingUserIds = new Set(state.users.map((user) => user.id));
@@ -1354,6 +1444,7 @@ export function secureArchiveIdentityForImport(
     if (existing) {
       campaign.ownerUserId = existing.ownerUserId;
       campaign.organizationId = existing.organizationId;
+      if (state.pluginRecoveries.some((row) => row.campaignId === existing.id)) campaign.createdAt = existing.createdAt;
       continue;
     }
     newCampaignIds.add(campaign.id);
@@ -1383,6 +1474,7 @@ export function secureArchiveIdentityForImport(
   }
   data.members = [...memberByCampaignAndUser.values()];
 
+  preserveCampaignPluginGrants(state, data, newCampaignIds, options.userId, options.warnings);
   data.permissionGrants = data.permissionGrants
     .filter((grant) => newCampaignIds.has(grant.campaignId))
     .filter((grant) => grant.subjectType !== "user" || knownUserIds.has(grant.subjectId))
@@ -1488,13 +1580,18 @@ export function clonePlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Array<{ collection: keyof EngineState; id: string }>): CampaignArchive {
+export function archiveConflictIds(conflicts: Array<{ collection: keyof EngineState; id: string }>) {
   const conflictsByCollection = new Map<keyof EngineState, Set<string>>();
   for (const conflict of conflicts) {
     const ids = conflictsByCollection.get(conflict.collection) ?? new Set<string>();
     ids.add(conflict.id);
     conflictsByCollection.set(conflict.collection, ids);
   }
+  return conflictsByCollection;
+}
+
+export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Array<{ collection: keyof EngineState; id: string }>): CampaignArchive {
+  const conflictsByCollection = archiveConflictIds(conflicts);
   const data = { ...archive.data };
   for (const collection of Object.keys(data) as Array<keyof EngineState>) {
     const conflictIds = conflictsByCollection.get(collection);
@@ -1502,6 +1599,8 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
     const records = archive.data[collection] as Array<{ id: string }>;
     (data[collection] as Array<{ id: string }>) = records.filter((record) => !conflictIds.has(record.id));
   }
+  const skippedTokens = conflictsByCollection.get("tokens");
+  if (skippedTokens) data.tokenFaceSets = data.tokenFaceSets.filter((set) => !skippedTokens.has(set.tokenId));
   const importedAssetIds = new Set(data.assets.map((asset) => asset.id));
   return {
     ...archive,
@@ -1569,6 +1668,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     scenes: upsertRecords(state.scenes, archive.data.scenes),
     assets: upsertRecords(state.assets, importedAssets),
     tokens: upsertRecords(state.tokens, archive.data.tokens),
+    tokenFaceSets: upsertRecords(state.tokenFaceSets, archive.data.tokenFaceSets),
     actors: upsertRecords(state.actors, archive.data.actors),
     calculationOverrides: upsertRecords(state.calculationOverrides, archive.data.calculationOverrides ?? []),
     characterTransfers: upsertRecords(state.characterTransfers, archive.data.characterTransfers ?? []),
@@ -1597,6 +1697,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     systemInstallations: 0,
     pluginStorage: upsertRecords(state.pluginStorage, archive.data.pluginStorage ?? []),
     pluginReviews: 0,
+    pluginRecoveries: 0,
     contentImports: upsertRecords(state.contentImports, archive.data.contentImports ?? []),
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
@@ -1641,8 +1742,10 @@ export function findArchiveConflicts(state: EngineState, archive: CampaignArchiv
   for (const collection of Object.keys(archive.data) as Array<keyof EngineState>) {
     const target = state[collection] as Array<{ id: string }>;
     const incoming = archive.data[collection] as Array<{ id: string }>;
+    if (!incoming.length || !target.length) continue;
+    const existing = new Set(target.map((item) => item.id));
     for (const record of incoming) {
-      if (target.some((item) => item.id === record.id)) conflicts.push({ collection, id: record.id });
+      if (existing.has(record.id)) conflicts.push({ collection, id: record.id });
     }
   }
   return conflicts;
@@ -1668,25 +1771,16 @@ export function campaignIdsForArchiveConflicts(
   conflicts: Array<{ collection: keyof EngineState; id: string }>
 ): string[] {
   const campaignIds = new Set<string>();
-  for (const conflict of conflicts) {
-    const records = state[conflict.collection] as unknown as Array<{ id: string; campaignId?: string; sceneId?: string; threadId?: string }>;
-    const record = records.find((item) => item.id === conflict.id);
-    if (!record) continue;
-    if (conflict.collection === "campaigns") {
-      campaignIds.add(conflict.id);
-      continue;
-    }
-    if (typeof record.campaignId === "string") {
-      campaignIds.add(record.campaignId);
-      continue;
-    }
-    if (conflict.collection === "tokens" && record.sceneId) {
-      const campaignId = state.scenes.find((scene) => scene.id === record.sceneId)?.campaignId;
-      if (campaignId) campaignIds.add(campaignId);
-      continue;
-    }
-    if (conflict.collection === "aiToolCalls" && record.threadId) {
-      const campaignId = state.aiThreads.find((thread) => thread.id === record.threadId)?.campaignId;
+  // Read each affected collection once, resolving parent-only IDs from live
+  // rows. Selecting and confirming a full archive both run this check.
+  for (const [collection, ids] of archiveConflictIds(conflicts)) {
+    const records = state[collection] as Array<{ id: string; campaignId?: string; sceneId?: string; threadId?: string }>;
+    const scenes = collection === "tokens" ? new Map(state.scenes.map((row) => [row.id, row.campaignId])) : undefined;
+    const threads = collection === "aiToolCalls" ? new Map(state.aiThreads.map((row) => [row.id, row.campaignId])) : undefined;
+    for (const row of records) {
+      if (!ids.has(row.id)) continue;
+      const campaignId = collection === "campaigns" ? row.id : row.campaignId ??
+        (row.sceneId && scenes?.get(row.sceneId)) ?? (row.threadId && threads?.get(row.threadId));
       if (campaignId) campaignIds.add(campaignId);
     }
   }
@@ -1789,6 +1883,10 @@ export function archiveReferenceProtection(
   }
 
   for (const scene of archive.data.scenes) {
+    for (const id of sceneMixTrackIds(scene)) {
+      const error = validateReference(scene.campaignId, "audioTracks", id, "Scene mix", true);
+      if (error) return { ok: false, error };
+    }
     for (const link of scene.levels?.links ?? []) {
       const error = validateReference(scene.campaignId, "scenes", link.destinationSceneId, `Passage ${link.id}`, true);
       if (error) return { ok: false, error };
@@ -1814,6 +1912,33 @@ export function archiveReferenceProtection(
       validateReference(campaignId, "actors", token.actorId, `Token ${token.id}`) ??
       validateReference(campaignId, "assets", token.imageAssetId, `Token ${token.id}`);
     if (error) return { ok: false, error };
+  }
+  if (archive.data.tokenFaceSets.length || (state.tokenFaceSets.length && archive.data.assets.length)) {
+    const owners = new Map(state.tokenFaceSets.map((set) => [set.tokenId, set.id]));
+    const existing = new Map(state.tokenFaceSets.map((set) => [set.id, set]));
+    const changedSets = new Set(archive.data.tokenFaceSets.map((set) => set.id));
+    const changedAssets = new Set(archive.data.assets.map((asset) => asset.id));
+    const assets = new Map([...state.assets, ...archive.data.assets].map((asset) => [asset.id, asset]));
+    for (const set of archive.data.tokenFaceSets) {
+      const current = existing.get(set.id);
+      if ((current && current.tokenId !== set.tokenId) || (owners.has(set.tokenId) && owners.get(set.tokenId) !== set.id)) {
+        return { ok: false, error: "A token can have only one private face set" };
+      }
+      const error = validateReference(set.campaignId, "tokens", set.tokenId, "Token faces", true);
+      if (error) return { ok: false, error };
+      owners.set(set.tokenId, set.id);
+      existing.set(set.id, set);
+    }
+    for (const set of existing.values()) {
+      for (const face of set.faces) {
+        if (!changedSets.has(set.id) && !changedAssets.has(face.imageAssetId)) continue;
+        const asset = assets.get(face.imageAssetId);
+        if (!asset || !isTokenFaceAsset(asset, set.campaignId) ||
+            validateReference(set.campaignId, "assets", face.imageAssetId, "Token faces", true)) {
+          return { ok: false, error: "Token faces require active managed images in the same campaign" };
+        }
+      }
+    }
   }
   for (const actor of archive.data.actors) {
     const error =
@@ -1849,6 +1974,7 @@ export function archiveReferenceProtection(
       validateReference(message.campaignId, "rolls", message.rollId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rollableTables", message.rollableTableId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "cardDecks", message.cardDeckId, `Chat message ${message.id}`, false) ??
+      validateReference(message.campaignId, "diceMacros", message.macroInvite?.macroId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "chat", message.replyToMessageId, `Chat message ${message.id}`, false);
     if (error) return { ok: false, error };
   }

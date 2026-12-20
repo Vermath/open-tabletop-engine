@@ -136,6 +136,25 @@ test("a pointer ruler redraws only its transient preview", async ({ page }) => {
   expect(after.lighting - before.lighting).toBe(0);
   await page.mouse.up();
   await expect(ruler).toHaveCount(0);
+
+  await page.mouse.click(x, y);
+  await page.mouse.click(x + 75, y);
+  await expect(ruler).toHaveAttribute("data-waypoints", "2");
+  await page.mouse.move(x + 75, y + 50);
+  await page.mouse.down();
+  await expect(ruler).toHaveAttribute("data-waypoints", "3");
+  const tip = () => ruler.locator("line:not([clip-path])").last().getAttribute("x2").then(Number);
+  const start = await tip();
+  const pinned = await settledCounts(page);
+  await page.mouse.move(x + 130, y + 50, { steps: 24 });
+  await expect.poll(tip).toBeGreaterThan(start);
+  const extended = await renderCounts(page);
+  expect(extended.scene - pinned.scene).toBe(0);
+  expect(extended.token - pinned.token).toBe(0);
+  expect(extended.lighting - pinned.lighting).toBe(0);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Clear route" }).click();
+  await expect(ruler).toHaveCount(0);
 });
 
 test("a pointer drag paints the moving piece without rendering the scene on each frame", async ({ page }) => {

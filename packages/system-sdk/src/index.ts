@@ -1,6 +1,17 @@
 import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
+import {
+  defaultDnd5eSrdAttributes,
+  dnd5eSrdAbilityKeys,
+  dnd5eSrdSkills,
+  dnd5eSrdSkillDefinition,
+  dnd5eSrdSaveProficienciesForClass,
+  dnd5eSrdSkillProficienciesForClass,
+  dnd5eSrdSkillProficienciesFromExplicit,
+  normalizeDnd5eSrdSkillId,
+  type Dnd5eSrdSkill
+} from "./dnd-check-proficiencies.js";
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
@@ -16,7 +27,8 @@ import {
   type Dnd5eSrdDamageResolution,
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
-import { dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
@@ -39,6 +51,7 @@ import { validateDeclarativeSystemManifest } from "./declarative-system.js";
 export * from "./declarative-system.js";
 export * from "./dnd-calculation-explanations.js";
 export * from "./dnd-roll-identifiers.js";
+export { dnd5eSrdCastingRequestError, dnd5eSrdPactLevel } from "./dnd-casting.js";
 export { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, dnd5eSrdXpThresholds, dnd5eSrdMulticlassPrerequisites, dnd5eSrdAbilityScoreImprovementLevels } from "./dnd-static-content.js";
 export * from "./dnd-validation-preview.js";
 export * from "./dnd-effect-lifecycle.js";
@@ -70,6 +83,7 @@ export * from "./dnd-exploration-math.js";
 export * from "./dnd-resolution-types.js";
 export { migrateDnd5eSrdLegacyLegendaryActions } from "./dnd-monster-stat-blocks.js";
 export { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, dnd5eSrdMonsterCatalog } from "./dnd-monster-catalog.js";
+export { dnd5eSrdCompendiumProvenance } from "./dnd-compendium-catalog.js";
 export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterStatBlock } from "./dnd-monster-stat-blocks.js";
 
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
@@ -1152,12 +1166,20 @@ export function genericFantasyQuickRolls(actor: Actor, items: Item[] = []): Quic
 
 export function dnd5eSrdQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
   const abilities = dnd5eSrdAbilityKeys();
+  const saves = savingThrowInputs(actor, items);
+  const skills = skillCheckInputs(actor);
   return [
     ...abilities.map((ability) => dnd5eSrdAbilityCheck(actor, ability)),
-    ...abilities.map((ability) => dnd5eSrdSavingThrow(actor, ability, items)),
+    ...abilities.map((ability) => savingThrowDetails(actor, ability, saves).roll),
     dnd5eSrdInitiativeRoll(actor),
     ...dnd5eSrdCoreCombatRolls(actor, items),
-    ...dnd5eSrdSkills().map((skill) => dnd5eSrdSkillCheck(actor, skill.id)),
+    ...dnd5eSrdSkills().map((skill) => skillCheckDetails(actor, skill, skills).roll),
+    ...additionalActionRolls(actor, items)
+  ];
+}
+
+function additionalActionRolls(actor: Actor, items: Item[]): QuickRoll[] {
+  return [
     ...dnd5eSrdToolProficiencies(actor, "toolProficiencies").map((toolId) => dnd5eSrdToolCheck(actor, toolId)),
     ...dnd5eSrdClassFeatureRolls(actor),
     ...dnd5eSrdSpeciesTraitRolls(actor),
@@ -2132,6 +2154,7 @@ function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
   const level = dnd5eSrdCharacterLevel(actor);
   const attunement = dnd5eSrdAttunementStateForData(actor.data);
   return items
+    .map((item) => dnd5eSrdCurrentSpellGrant(actor, item))
     .filter((item) => {
       if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return false;
       if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) return false;
@@ -2243,7 +2266,7 @@ function dnd5eSrdEffectRolls(actor: Actor, items: Item[]): QuickRoll[] {
   return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
     if (item.type !== "spell" && item.type !== "item") return [];
     const data = recordValue(item.data);
-    if (!dnd5eSrdHasEffectRollData(data)) return [];
+    if (!dnd5eSrdHasEffectRollData(data) && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) return [];
     return [dnd5eSrdEffectRoll(actor, item, data)];
   });
 }
@@ -2740,6 +2763,10 @@ export function dnd5eSrdAbilityCheck(actor: Actor, ability: string): QuickRoll {
 }
 
 export function dnd5eSrdInitiativeRoll(actor: Actor): QuickRoll {
+  return initiativeDetails(actor).roll;
+}
+
+function initiativeDetails(actor: Actor) {
   const conditionRoll = dnd5eSrdD20Automation(actor, "initiative", "dexterity");
   const remarkableAthlete = dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
   const statBlockBonus = dnd5eSrdExactMonsterInitiativeBonus(actor);
@@ -2747,12 +2774,13 @@ export function dnd5eSrdInitiativeRoll(actor: Actor): QuickRoll {
   const metadata = remarkableAthlete.metadata || statBlockBonus !== undefined
     ? { ...remarkableAthlete.metadata, ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
     : undefined;
-  return {
+  const roll: QuickRoll = {
     id: "initiative",
     label: "Initiative",
     formula: `${remarkableAthlete.d20}${formatSignedNumber(baseBonus + remarkableAthlete.modifier)}`,
     ...(metadata ? { metadata } : {})
   };
+  return { roll, statBlockBonus, automation: remarkableAthlete };
 }
 
 function dnd5eSrdSaveFeatureAdvantageSources(actor: Actor, ability: string): string[] {
@@ -2763,12 +2791,25 @@ function dnd5eSrdSaveFeatureAdvantageSources(actor: Actor, ability: string): str
 }
 
 export function dnd5eSrdSavingThrow(actor: Actor, ability: string, items: Item[] = []): QuickRoll {
-  const modifier = genericFantasyAttributeModifier(actor, ability);
-  const proficiencyBonus = dnd5eSrdSaveProficiencies(actor).includes(ability) ? dnd5eSrdProficiencyBonus(actor) : 0;
+  return savingThrowDetails(actor, ability, savingThrowInputs(actor, items)).roll;
+}
+
+function savingThrowInputs(actor: Actor, items: Item[]) {
+  return {
+    proficiency: dnd5eSrdProficiencyBonus(actor),
+    saves: dnd5eSrdSaveProficiencies(actor),
+    itemBonus: dnd5eSrdEquippedItemNumericBonus(actor, items, "savingThrowBonus"),
+    blessed: dnd5eSrdActorConditions(actor).some((condition) => condition.id === "blessed")
+  };
+}
+
+function savingThrowDetails(actor: Actor, ability: string, inputs: ReturnType<typeof savingThrowInputs>) {
+  const abilityBonus = genericFantasyAttributeModifier(actor, ability);
+  const saveProficiency = inputs.saves.includes(ability) ? inputs.proficiency : 0;
   const statBlockBonus = dnd5eSrdExactMonsterSaveBonus(actor, ability);
-  const baseBonus = statBlockBonus ?? modifier + proficiencyBonus;
-  const itemBonus = dnd5eSrdEquippedItemNumericBonus(actor, items, "savingThrowBonus").total;
-  const bonus = dnd5eSrdActorConditions(actor).some((condition) => condition.id === "blessed") ? "+1d4" : "";
+  const baseBonus = statBlockBonus ?? abilityBonus + saveProficiency;
+  const itemBonus = inputs.itemBonus.total;
+  const bonus = inputs.blessed ? "+1d4" : "";
   const label = `${ability.charAt(0).toUpperCase()}${ability.slice(1)} Save`;
   const conditionRoll = dnd5eSrdD20Automation(actor, "saving-throw", ability, dnd5eSrdSaveFeatureAdvantageSources(actor, ability));
   const dangerSense = conditionRoll.advantageSources.includes("Danger Sense");
@@ -2776,31 +2817,51 @@ export function dnd5eSrdSavingThrow(actor: Actor, ability: string, items: Item[]
   const metadata = conditionRoll.metadata || itemBonus !== 0 || statBlockBonus !== undefined
     ? { ...conditionRoll.metadata, ...(dangerSense ? { exceptConditions: ["Incapacitated"] } : {}), ...(gnomishCunning ? { savingThrows: ["intelligence", "wisdom", "charisma"] } : {}), ...(itemBonus !== 0 ? { itemBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
     : undefined;
-  return {
+  const roll: QuickRoll = {
     id: `save-${ability}`,
     label,
     formula: conditionRoll.automaticFailure ? "0" : `${conditionRoll.d20}${formatSignedNumber(baseBonus + itemBonus + conditionRoll.modifier)}${bonus}`,
     ...(metadata ? { metadata } : {})
   };
+  return { roll, automation: conditionRoll, abilityBonus, saveProficiency, statBlockBonus };
 }
 
 export function dnd5eSrdSkillCheck(actor: Actor, skillId: string): QuickRoll {
-  const skill = dnd5eSrdSkillDefinition(skillId);
-  const modifier = genericFantasyAttributeModifier(actor, skill.ability);
-  const proficiencyMultiplier = dnd5eSrdSkillProficiencyMultiplier(actor, skill.id);
+  return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor)).roll;
+}
+
+function skillCheckInputs(actor: Actor) {
+  const proficiency = dnd5eSrdProficiencyBonus(actor);
+  return {
+    proficiency,
+    trained: dnd5eSrdSkillProficienciesForClass(stringValue(actor.data.class), actor.data.skillProficiencies),
+    expertise: dnd5eSrdSkillProficienciesFromExplicit(actor.data.skillExpertise),
+    jackOfAllTrades: dnd5eSrdHasJackOfAllTrades(actor) ? Math.floor(proficiency / 2) : 0
+  };
+}
+
+function skillCheckDetails(actor: Actor, skill: Dnd5eSrdSkill, inputs: ReturnType<typeof skillCheckInputs>) {
+  const abilityBonus = genericFantasyAttributeModifier(actor, skill.ability);
+  const proficiencyMultiplier = inputs.expertise.includes(skill.id) ? 2 : inputs.trained.includes(skill.id) ? 1 : 0;
+  const proficiencyContribution = proficiencyMultiplier * inputs.proficiency;
   const statBlockBonus = dnd5eSrdExactMonsterSkillBonus(actor, skill.id);
-  const jackOfAllTradesBonus = statBlockBonus === undefined && proficiencyMultiplier === 0 && dnd5eSrdHasJackOfAllTrades(actor) ? Math.floor(dnd5eSrdProficiencyBonus(actor) / 2) : 0;
-  const baseBonus = statBlockBonus ?? modifier + proficiencyMultiplier * dnd5eSrdProficiencyBonus(actor) + jackOfAllTradesBonus;
+  const jackOfAllTradesBonus = statBlockBonus === undefined && proficiencyMultiplier === 0 ? inputs.jackOfAllTrades : 0;
+  const baseBonus = statBlockBonus ?? abilityBonus + proficiencyContribution + jackOfAllTradesBonus;
   const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability, skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : []);
   const skillRoll = skill.id === "athletics" && dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
   const metadata = skillRoll.metadata || jackOfAllTradesBonus > 0 || statBlockBonus !== undefined
     ? { ...skillRoll.metadata, ...(jackOfAllTradesBonus > 0 ? { feature: "Jack of All Trades", bonus: jackOfAllTradesBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
     : undefined;
-  return {
+  const numericModifier = baseBonus + skillRoll.modifier;
+  const roll: QuickRoll = {
     id: `skill-${skill.id}`,
     label: `${skill.label} Check`,
-    formula: `${skillRoll.d20}${formatSignedNumber(baseBonus + skillRoll.modifier)}`,
+    formula: `${skillRoll.d20}${formatSignedNumber(numericModifier)}`,
     ...(metadata ? { metadata } : {})
+  };
+  return {
+    roll, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, numericModifier,
+    automation: skillRoll, jackOfAllTrades: jackOfAllTradesBonus
   };
 }
 
@@ -9316,31 +9377,37 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   };
 }
 
+function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions">): GenericFantasySheet {
+  const inventory: Item[] = [];
+  const spells: Item[] = [];
+  for (const item of items) {
+    if (item.actorId !== actor.id) continue;
+    if (item.type === "spell") spells.push(item);
+    else inventory.push(item);
+  }
+  return { actorId: actor.id, summary: summarizeActor(actor), ...fields, inventory, spells };
+}
+
 export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  return {
-    actorId: actor.id,
-    summary: summarizeActor(actor),
+  return fantasySheet(actor, items, {
     data: actor.data,
     quickRolls: genericFantasyQuickRolls(actor, items),
-    conditions: genericFantasyActorConditions(actor),
-    inventory: items.filter((item) => item.actorId === actor.id && item.type !== "spell"),
-    spells: items.filter((item) => item.actorId === actor.id && item.type === "spell")
-  };
+    conditions: genericFantasyActorConditions(actor)
+  });
 }
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  const sheet = genericFantasySheet(actor, items);
+  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
   const armorClassDetails = dnd5eSrdArmorClass(actor, items);
   const armorClassData = dnd5eSrdArmorClassSheetData(actor, armorClassDetails);
   const speedDetails = dnd5eSrdSpeed(actor, items);
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
-  return {
-    ...sheet,
-    data: { ...sheet.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
-    quickRolls: dnd5eSrdQuickRolls(actor, items),
+  return fantasySheet(actor, items, {
+    data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
+    quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     conditions: dnd5eSrdActorConditions(actor)
-  };
+  });
 }
 
 export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = []): ActorCalculationExplanation {
@@ -9510,12 +9577,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     terms: [{ label: `Stored ${temporaryHp.key}`, signedValue: temporaryHp.current, source: actorSource }]
   };
 
-  const initiativeAutomation = dnd5eSrdD20Automation(actor, "initiative", "dexterity");
-  const initiativeRoll = dnd5eSrdInitiativeRoll(actor);
-  const statBlockInitiative = dnd5eSrdExactMonsterInitiativeBonus(actor);
-  const remarkableInitiative = dnd5eSrdHasChampionRemarkableAthlete(actor)
-    ? dnd5eSrdFeatureAdvantageRoll(initiativeAutomation, "Remarkable Athlete")
-    : initiativeAutomation;
+  const { roll: initiativeRoll, automation: remarkableInitiative, statBlockBonus: statBlockInitiative } = initiativeDetails(actor);
   const initiativeTerms: CalculationTerm[] = [
     d20Term(remarkableInitiative),
     statBlockInitiative !== undefined
@@ -9540,14 +9602,10 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     flags: initiativeFlags
   };
 
+  const saves = savingThrowInputs(actor, actorItems);
+  const { itemBonus, blessed } = saves;
   const savingThrows: Dnd5eSrdRollCalculationInput[] = dnd5eSrdAbilityKeys().map((ability) => {
-    const automation = dnd5eSrdD20Automation(actor, "saving-throw", ability, dnd5eSrdSaveFeatureAdvantageSources(actor, ability));
-    const roll = dnd5eSrdSavingThrow(actor, ability, actorItems);
-    const abilityBonus = genericFantasyAttributeModifier(actor, ability);
-    const saveProficiency = dnd5eSrdSaveProficiencies(actor).includes(ability) ? proficiency : 0;
-    const statBlockBonus = dnd5eSrdExactMonsterSaveBonus(actor, ability);
-    const itemBonus = dnd5eSrdEquippedItemNumericBonus(actor, actorItems, "savingThrowBonus");
-    const blessed = dnd5eSrdActorConditions(actor).some((condition) => condition.id === "blessed");
+    const { roll, automation, abilityBonus, saveProficiency, statBlockBonus } = savingThrowDetails(actor, ability, saves);
     const terms: CalculationTerm[] = automation.automaticFailure
       ? [{ label: "Automatic failure", formula: "0", source: rollModeSource(automation) }]
       : [
@@ -9571,18 +9629,10 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     };
   });
 
+  const skills = skillCheckInputs(actor);
   const skillCalculations = dnd5eSrdSkills().map((skill) => {
-    const baseAutomation = dnd5eSrdD20Automation(actor, "skill-check", skill.ability);
-    const automation = skill.id === "athletics" && dnd5eSrdHasChampionRemarkableAthlete(actor)
-      ? dnd5eSrdFeatureAdvantageRoll(baseAutomation, "Remarkable Athlete")
-      : baseAutomation;
-    const abilityBonus = genericFantasyAttributeModifier(actor, skill.ability);
-    const proficiencyMultiplier = dnd5eSrdSkillProficiencyMultiplier(actor, skill.id);
-    const proficiencyContribution = proficiencyMultiplier * proficiency;
-    const statBlockBonus = dnd5eSrdExactMonsterSkillBonus(actor, skill.id);
-    const jackOfAllTrades = statBlockBonus === undefined && proficiencyMultiplier === 0 && dnd5eSrdHasJackOfAllTrades(actor) ? Math.floor(proficiency / 2) : 0;
-    const numericModifier = (statBlockBonus ?? abilityBonus + proficiencyContribution + jackOfAllTrades) + automation.modifier;
-    const roll = dnd5eSrdSkillCheck(actor, skill.id);
+    const { roll, automation, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, jackOfAllTrades, numericModifier } =
+      skillCheckDetails(actor, skill, skills);
     const terms: CalculationTerm[] = [
       d20Term(automation),
       ...(statBlockBonus !== undefined
@@ -9686,9 +9736,13 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
   const coreRollIds = new Set([
     "initiative",
     ...dnd5eSrdAbilityKeys().flatMap((ability) => [`ability-${ability}`, `save-${ability}`]),
-    ...dnd5eSrdSkills().map((skill) => `skill-${skill.id}`)
+    ...skillCalculations.map(({ skill }) => `skill-${skill.id}`)
   ]);
-  const actionRolls: Dnd5eSrdRollCalculationInput[] = dnd5eSrdQuickRolls(actor, actorItems)
+  // Core checks above already carry their terms. Keep action order and skip reserved IDs.
+  const actionRolls: Dnd5eSrdRollCalculationInput[] = [
+    ...dnd5eSrdCoreCombatRolls(actor, actorItems),
+    ...additionalActionRolls(actor, actorItems)
+  ]
     .filter((roll) => !coreRollIds.has(roll.id))
     .map((roll) => {
       const item = actorItems.find((candidate) => roll.id.startsWith(`item-${candidate.id}-`) || roll.id.startsWith(`spell-${candidate.id}-`));
@@ -9899,16 +9953,17 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     // temporary Hit Points are never bypassed by that presentation shortcut.
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
-  const ritualAvailable = requestedItem?.type === "spell" && dnd5eSrdWizardRitualSpellAvailable(input.actor, requestedItem);
-  let blocked = options.ritualCast && requestedItem?.type === "spell" && !ritualAvailable
-    ? { code: "ritual_cast_unavailable", reason: `${requestedItem.name} is not an eligible Wizard ritual in this actor's stored spellbook.` }
-    : requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !(options.ritualCast && ritualAvailable)
-    ? { code: "spell_not_prepared", reason: `${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used.` }
-    : requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
+  let blocked = dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
+    requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
     : options.ignoreSourceActionRestrictions
     ? undefined
-    : dnd5eSrdResolutionBlock(input.actor, actionKind);
+    : dnd5eSrdResolutionBlock(input.actor, actionKind));
+  if (!blocked && options.ritualCast) {
+    metadata.ritualCast = true;
+    warnings.push("Ritual casting takes 10 extra minutes. Check time and material costs with the GM.");
+  }
+  if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   const targetInputs = targets.length > 0 ? targets : [];
   if (!blocked && dnd5eSrdGuardedContinuation(input.roll, Boolean(input.combat))) {
@@ -11594,13 +11649,8 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   if (dnd5eSrdActiveRageEffect(actor) && rollId === DND_5E_SRD_CONCENTRATION_ROLL_ID) {
     throw new Error("Rage is active, so this actor cannot maintain Concentration. End Rage before using this concentration action");
   }
-  const ritualAvailable = requestedItem?.type === "spell" && dnd5eSrdWizardRitualSpellAvailable(actor, requestedItem);
-  if (options.ritualCast && requestedItem?.type === "spell" && !ritualAvailable) {
-    throw new Error(`${requestedItem.name} is not an eligible Wizard ritual in this actor's stored spellbook`);
-  }
-  if (requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !(options.ritualCast && ritualAvailable)) {
-    throw new Error(`${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used`);
-  }
+  const castingProblem = dnd5eSrdCastingProblem(actor, requestedItem, rollId, options);
+  if (castingProblem) throw new Error(castingProblem.reason);
   if (requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(actor, requestedItem)) {
     throw new Error(`${requestedItem.name} requires active attunement before its actions can be used`);
   }
@@ -13282,37 +13332,6 @@ function genericFantasyAttributeModifier(actor: Actor, ability: string): number 
   return abilityModifier(numericValue(attributes?.[ability], 10));
 }
 
-function dnd5eSrdAbilityKeys(): string[] {
-  return Object.keys(defaultDnd5eSrdAttributes());
-}
-
-function dnd5eSrdSkills(): Array<{ id: string; label: string; ability: string }> {
-  return [
-    { id: "acrobatics", label: "Acrobatics", ability: "dexterity" },
-    { id: "animal-handling", label: "Animal Handling", ability: "wisdom" },
-    { id: "arcana", label: "Arcana", ability: "intelligence" },
-    { id: "athletics", label: "Athletics", ability: "strength" },
-    { id: "deception", label: "Deception", ability: "charisma" },
-    { id: "history", label: "History", ability: "intelligence" },
-    { id: "insight", label: "Insight", ability: "wisdom" },
-    { id: "intimidation", label: "Intimidation", ability: "charisma" },
-    { id: "investigation", label: "Investigation", ability: "intelligence" },
-    { id: "medicine", label: "Medicine", ability: "wisdom" },
-    { id: "nature", label: "Nature", ability: "intelligence" },
-    { id: "perception", label: "Perception", ability: "wisdom" },
-    { id: "performance", label: "Performance", ability: "charisma" },
-    { id: "persuasion", label: "Persuasion", ability: "charisma" },
-    { id: "religion", label: "Religion", ability: "intelligence" },
-    { id: "sleight-of-hand", label: "Sleight of Hand", ability: "dexterity" },
-    { id: "stealth", label: "Stealth", ability: "dexterity" },
-    { id: "survival", label: "Survival", ability: "wisdom" }
-  ];
-}
-
-function dnd5eSrdSkillDefinition(skillId: string): { id: string; label: string; ability: string } {
-  return dnd5eSrdSkills().find((skill) => skill.id === normalizeDnd5eSrdSkillId(skillId)) ?? { id: "perception", label: "Perception", ability: "wisdom" };
-}
-
 function dnd5eSrdTools(): Array<{ id: string; label: string; ability: string }> {
   return [
     { id: "alchemists-supplies", label: "Alchemist's Supplies", ability: "intelligence" },
@@ -13361,10 +13380,6 @@ function dnd5eSrdToolDefinition(toolId: string): { id: string; label: string; ab
   return dnd5eSrdTools().find((tool) => tool.id === normalizeDnd5eSrdToolId(toolId)) ?? { id: "gaming-set", label: "Gaming Set", ability: "wisdom" };
 }
 
-function defaultDnd5eSrdAttributes(): Record<string, number> {
-  return { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 };
-}
-
 function dnd5eSrdProficiencyBonus(actor: Actor): number {
   return dnd5eSrdProficiencyBonusForLevel(numericValue(actor.data.level, 1), actor.data.proficiencyBonus);
 }
@@ -13375,70 +13390,6 @@ function dnd5eSrdProficiencyBonusForLevel(level: number, explicit: unknown): num
 
 function dnd5eSrdSaveProficiencies(actor: Actor): string[] {
   return dnd5eSrdSaveProficienciesForClass(stringValue(actor.data.class), actor.data.saveProficiencies);
-}
-
-function dnd5eSrdSaveProficienciesForClass(className: string | undefined, explicit: unknown): string[] {
-  const defaultAttributes = defaultDnd5eSrdAttributes();
-  const explicitProficiencies = normalizeStringArray(explicit).map((ability) => ability.toLowerCase()).filter((ability) => ability in defaultAttributes);
-  if (Array.isArray(explicit)) return explicitProficiencies;
-  if (!className) return [];
-  const normalizedClass = className.toLowerCase();
-  if (normalizedClass === "barbarian" || normalizedClass === "fighter") return ["strength", "constitution"];
-  if (normalizedClass === "bard") return ["dexterity", "charisma"];
-  if (normalizedClass === "cleric") return ["wisdom", "charisma"];
-  if (normalizedClass === "druid") return ["intelligence", "wisdom"];
-  if (normalizedClass === "paladin") return ["wisdom", "charisma"];
-  if (normalizedClass === "ranger") return ["strength", "dexterity"];
-  if (normalizedClass === "monk") return ["strength", "dexterity"];
-  if (normalizedClass === "sorcerer") return ["constitution", "charisma"];
-  if (normalizedClass === "warlock") return ["wisdom", "charisma"];
-  if (normalizedClass === "wizard") return ["intelligence", "wisdom"];
-  if (normalizedClass === "rogue") return ["dexterity", "intelligence"];
-  return [];
-}
-
-function dnd5eSrdSkillProficiencyMultiplier(actor: Actor, skillId: string): number {
-  const normalizedSkillId = normalizeDnd5eSrdSkillId(skillId);
-  if (dnd5eSrdSkillProficiencies(actor, "skillExpertise").includes(normalizedSkillId)) return 2;
-  return dnd5eSrdSkillProficiencies(actor, "skillProficiencies").includes(normalizedSkillId) ? 1 : 0;
-}
-
-function dnd5eSrdSkillProficiencies(actor: Actor, field: "skillProficiencies" | "skillExpertise"): string[] {
-  if (field === "skillExpertise") return dnd5eSrdSkillProficienciesFromExplicit(actor.data.skillExpertise);
-  return dnd5eSrdSkillProficienciesForClass(stringValue(actor.data.class), actor.data.skillProficiencies);
-}
-
-function dnd5eSrdSkillProficienciesForClass(className: string | undefined, explicit: unknown): string[] {
-  const explicitProficiencies = dnd5eSrdSkillProficienciesFromExplicit(explicit);
-  if (Array.isArray(explicit)) return explicitProficiencies;
-  if (!className) return [];
-  const normalizedClass = className.toLowerCase();
-  if (normalizedClass === "bard") return ["performance", "persuasion", "perception"];
-  if (normalizedClass === "cleric") return ["medicine", "religion"];
-  if (normalizedClass === "paladin") return ["athletics", "persuasion"];
-  if (normalizedClass === "ranger") return ["nature", "perception", "survival"];
-  if (normalizedClass === "monk") return ["acrobatics", "stealth"];
-  if (normalizedClass === "sorcerer") return ["arcana", "persuasion"];
-  if (normalizedClass === "warlock") return ["arcana", "intimidation"];
-  if (normalizedClass === "wizard") return ["arcana", "history"];
-  if (normalizedClass === "rogue") return ["stealth", "sleight-of-hand"];
-  if (normalizedClass === "fighter" || normalizedClass === "barbarian") return ["athletics", "intimidation"];
-  return [];
-}
-
-function dnd5eSrdSkillProficienciesFromExplicit(explicit: unknown): string[] {
-  const skillIds = new Set(dnd5eSrdSkills().map((skill) => skill.id));
-  return Array.from(
-    new Set(
-      normalizeStringArray(explicit)
-        .map((skill) => normalizeDnd5eSrdSkillId(skill))
-        .filter((skill) => skillIds.has(skill))
-    )
-  );
-}
-
-function normalizeDnd5eSrdSkillId(skill: string): string {
-  return skill.trim().replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
 function dnd5eSrdToolProficiencyMultiplier(actor: Actor, toolId: string): number {
@@ -16853,15 +16804,6 @@ function dnd5eSrdWarlockPactMagicSlotCount(level: number): number {
   if (normalized >= 17) return 4;
   if (normalized >= 11) return 3;
   if (normalized >= 2) return 2;
-  return 1;
-}
-
-function dnd5eSrdWarlockPactMagicSlotLevel(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 9) return 5;
-  if (normalized >= 7) return 4;
-  if (normalized >= 5) return 3;
-  if (normalized >= 3) return 2;
   return 1;
 }
 

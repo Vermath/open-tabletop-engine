@@ -56,12 +56,16 @@ test("the map remembers ground across a reconnect while live sight still conceal
     await toggle.click();
     await expect(memory).toHaveCount(0);
     await expect(guard).toHaveCount(0);
-    await toggle.click();
-    await expect(memory).toHaveCount(1);
+    const presentation = await player.evaluate(() => Object.entries(localStorage)
+      .filter(([key]) => key.includes("otte:preference:map-memory:")).map(([, value]) => value));
+    expect(presentation).toEqual(["true"]);
     await player.reload();
     await player.getByRole("button", { name: "Live Table", exact: true }).click();
     const show = player.getByRole("button", { name: "Show scene", exact: true });
     if (await show.isVisible()) await show.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(memory).toHaveCount(0);
+    await toggle.click();
     await expect(memory).toHaveCount(1);
     await expect(guard).toHaveCount(0);
 

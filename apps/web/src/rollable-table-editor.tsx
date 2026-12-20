@@ -8,11 +8,13 @@ import { TablePreview } from "./rollable-table-preview.js";
 import { tableStarters } from "./rollable-table-starters.js";
 import { errorMessage } from "./sheet-format.js";
 import { downloadPreset, maxPresetBytes, readPresetFile } from "./tabular-preset.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import "./rollable-table-editor.css";
 
 interface EditorProps {
   active: boolean; readOnly: boolean; source?: RollableTable; busy: boolean; error: string; changed: boolean;
-  loadLatest?(): void; close(): void; save(input: RollableTableInput): void;
+  draftKey?: string;
+  loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => void): void;
 }
 
 type Starter = typeof tableStarters[number]["tables"][number];
@@ -68,10 +70,19 @@ function initialDraft(table?: RollableTable): RollableTableInput {
   return { name, category, entries, visibility };
 }
 
-export default function TableEditor({ active, readOnly, source, busy, error, changed, loadLatest, close, save }: EditorProps) {
+export function validTableDraft(value: unknown): value is RollableTableInput {
+  const draft = value as RollableTableInput;
+  return typeof draft?.name === "string" && draft.name.length <= 100 && Object.keys(draft).length === 4 &&
+    (draft.visibility === "gm_only" || draft.visibility === "public") && ["loot", "encounter", "rumor"].includes(draft.category) &&
+    Array.isArray(draft.entries) && draft.entries.length > 0 && draft.entries.length <= limits.rows &&
+    draft.entries.every((row) => typeof row?.text === "string" && row.text.length <= limits.text &&
+      Number.isFinite(row.weight) && Object.keys(row).length === 2);
+}
+
+export default function TableEditor({ active, readOnly, draftKey, source, busy, error, changed, loadLatest, close, save }: EditorProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [draft, setDraft] = useState(() => initialDraft(source));
+  const [draft, setDraft, device] = useDeviceDraft(source || readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft);
   const [undo, setUndo] = useState<RollableTableInput>();
   const [tab, setTab] = useState<typeof tabs[number]>("Results");
   const [starter, choose] = useState(tableStarters[0]!.tables[0]!);
@@ -120,6 +131,10 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
     setUndo(undefined);
   }
 
+  function submit() {
+    if (canSave) save(draft, () => device.reset(initialDraft(source)));
+  }
+
   function apply(replace: boolean) {
     if (reading || !incoming.length || (!replace && tooMany)) return;
     setUndo(draft);
@@ -134,7 +149,7 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
   return <div ref={dialog} className="rollable-editor" popover="manual" role="dialog" aria-labelledby={titleId} data-active={active}
     onKeyDown={(event) => {
       if (event.key === "Escape" && !busy) { event.preventDefault(); event.stopPropagation(); close(); }
-      else if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canSave) { event.preventDefault(); save(draft); }
+      else if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canSave) { event.preventDefault(); submit(); }
     }}>
     <header>
       <BookOpen size={20} aria-hidden="true" />
@@ -144,7 +159,7 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
     {readOnly ? <div className="rollable-scroll">
       {source ? <TablePreview heading={source.visibility === "public" ? "Public table" : "GM only"} entries={source.entries} />
         : <p>This table is no longer available.</p>}
-    </div> : <form onSubmit={(event) => { event.preventDefault(); if (canSave) save(draft); }}>
+    </div> : <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <fieldset disabled={busy}>
         <div className="rollable-meta">
           <label>Table name<input required maxLength={100} value={draft.name} onChange={(event) => update({ name: event.target.value })} placeholder="Name this table" /></label>
@@ -161,6 +176,10 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
         <div className="rollable-columns" key={tab}>
           <div className="rollable-scroll rollable-edit">
             {results ? <>
+              {device.status !== "idle" && <div className="rollable-hint">
+                <DeviceDraftNotice status={device.status} />
+                <button type="button" className="ghost-button" onClick={() => { device.reset(initialDraft()); close(); }}>Discard draft</button>
+              </div>}
               {undo && <div className="rollable-hint" role="status">Draft updated<button type="button" className="ghost-button" onClick={() => {
                 setDraft(undo); setUndo(undefined);
               }}>Undo import</button></div>}

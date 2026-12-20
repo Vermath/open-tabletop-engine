@@ -15,6 +15,20 @@ describe("web static runtime", () => {
     expect(createWebPermissionsPolicy(undefined, "invalid")).toBe(createWebPermissionsPolicy());
   });
 
+  it("returns a bind failure without interrupting a running table", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-web-runtime-port-"));
+    writeFileSync(join(root, "index.html"), "<main>Live table</main>");
+    const first = await startWebStaticRuntime({ host: "127.0.0.1", port: 0, root });
+    try {
+      await expect(startWebStaticRuntime({ host: first.host, port: first.port, root })).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(await (await fetch(first.url)).text()).toBe("<main>Live table</main>");
+    } finally {
+      await first.close();
+      unlinkSync(join(root, "index.html"));
+      rmdirSync(root);
+    }
+  });
+
   it("adds only the configured CDN origin to production fetch permissions", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-web-runtime-cdn-"));
     const dist = join(root, "dist");

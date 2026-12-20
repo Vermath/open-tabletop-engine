@@ -54,6 +54,7 @@ pnpm docs:site:check
 
 ## Client UX
 
+- [What stays on this device](docs/api/device-storage.md) explains private notes, autosaved drafts, offline play, shared records and backups.
 - Two crafted themes: Midnight (default) and Ember, toggled from the rail and persisted per browser.
 - Command palette: press `Ctrl+K` (or `Cmd+K`) to jump to scenes, switch workspaces or campaigns, toggle the AI Agent, and roll dice formulas such as `2d6+3` directly from the search box.
 - Quick dice tray in the chat rail builds formulas with one click; roll cards celebrate natural 20s and flag natural 1s.
@@ -77,7 +78,11 @@ pnpm --filter @open-tabletop/api dev
 pnpm --filter @open-tabletop/web dev
 ```
 
-Choose **Explore demo** on a fresh local development server to open **Vault Entry** with a calibrated battle map, five illustrated tokens, and **The Vault Watch** encounter. Set `OTTE_DEMO_SEED=true` to opt in on a production server or `OTTE_DEMO_SEED=false` to start without demo data. The illustrated demo has a dedicated browser test with its own store.
+For a disposable, two-seat game after installing dependencies, run `pnpm sample`. Open [the local sample](http://127.0.0.1:3157) in separate browser profiles and choose **Run as GM** and **Join as player**. Set `OTTE_SAMPLE_PORT` to change the port. The launcher binds to loopback and uses a fresh temporary SQLite database with fictional characters, artwork and uploads. Stopping the sample removes the shared state. Browser storage is independent, so use test profiles if you want to discard all local data too. This build is for local development only.
+
+Choose **Explore demo** on a fresh local development server to open **Vault Entry**. Its calibrated map includes five illustrated tokens with matching portraits, two working doors and **The Vault Watch** encounter. Players can read **The Ember Key** in the handouts.
+
+The server installs the art only when it first creates the demo store. Reopening a store or importing a campaign preserves its map. For a new copy in an existing workspace, select **Play Ember Vault** when creating a campaign. Set `OTTE_DEMO_SEED=true` to opt in on a production server or `OTTE_DEMO_SEED=false` to start without demo data. The illustrated demo has a dedicated browser test with its own store.
 
 Build or test the desktop and relay packages:
 

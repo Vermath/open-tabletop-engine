@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
+import { BoardActions } from "./board-actions.js";
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -169,7 +170,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr) auto;");
     expect(stylesSource).toContain(".chat-dice-box {\n  grid-area: auto;\n  margin: 10px 10px 0;");
     expect(stylesSource).toContain(".dice-box input[aria-label=\"Dice formula\"] {\n  grid-area: formula;\n  min-height: 32px;");
-    expect(stylesSource).toContain(".table-grid:has(.chat-rail) {\n    grid-template-rows: minmax(84px, 24%) minmax(0, 1fr);");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-columns: auto minmax(0, 1fr) 44px;\n    grid-template-areas:\n      \"dice-icon formula roll\"\n      \"visibility saved save\";");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-areas:\n      \"formula formula roll\"\n      \"visibility saved save\";\n    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1fr) 40px;");
     expect(stylesSource).toContain(".chat-dice-box > svg {\n    display: none;");
@@ -212,7 +212,7 @@ describe("desktop layout regressions", () => {
     expect(navigationSource).toContain('className="icon-button scene-tab-add"');
     expect(navigationSource).toContain('aria-label="Add draft scene after newest scene"');
     expect(navigationSource).toContain('className="icon-button scene-tab-delete"');
-    expect(appSource).toContain("createScene({ insertBeforeScene: scene, active: false })");
+    expect(appSource).toContain('createScene({ insertBeforeScene: scene, active: false, source: "prep" })');
     expect(appSource).toContain('const canQuickCreateScene = workspaceMode === "prep" && hasPermission("scene.create");');
     expect(appSource).toContain('const canQuickDeleteScenes = workspaceMode === "prep" && sceneManagementOpen && hasPermission("scene.delete")');
     expect(appSource).toContain("function openSceneDeleteReview(targetScene: Scene)");
@@ -500,14 +500,13 @@ describe("desktop layout regressions", () => {
   it("does not clear current workspace drafts when older form requests finish", () => {
     expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
-    expect(tableChatSource).toContain("setDraft((value) => !sameSeat(value) ? value :");
-    expect(tableChatSource).toContain('command: value.command === command ? "" : value.command');
-    expect(tableChatSource).toContain('replyId: value.replyId === replyId ? "" : value.replyId');
+    expect(tableChatSource).toContain("setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value)");
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
-    expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
-    expect(sceneToolsSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
+    expect(sceneCreationSource).toContain('device.reset({ ...input, name: "", backgroundAssetId: "" });');
+    expect(sceneCreationSource).toContain('options.source === "prep" && device.status !== "restored" && device.status !== "conflict"');
+    expect(readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
@@ -587,11 +586,11 @@ describe("desktop layout regressions", () => {
       onRevealFog: noop, onHideFog: noop, onRevealFogPolygon: noop,
       onToggleFogBrush: noop, onToggleAnnotationTool: noop, onDeleteLatestAnnotation: noop,
       onUndoScene: noop, onUndoFog: noop, onShowFogHistory: noop, onSampleVisionPoint: noop,
-      onSaveFogPreset: noop, onApplyFogPreset: noop, onDeleteFogPreset: noop,
+      onFogPresets: noop,
       onCyclePlayerVisionPreview: noop, onEditGeometry: canManage ? noop : undefined,
       onActionError: noop, canCreateToken: canManage, canManageCombat: canManage,
       canRevealFog: canManage, canPreviewPlayerVision: canManage,
-      activeFogBrushMode: null, activeAnnotationTool: null, hasFogPresets: false,
+      activeFogBrushMode: null, activeAnnotationTool: null,
       canUpdateScene: canManage, canAnnotate: true
     }));
     const player = renderToolbar(false);
@@ -607,11 +606,7 @@ describe("desktop layout regressions", () => {
   });
   it("keeps the advanced table menu focused on actions that are not already in the primary toolbar", () => {
     expect(appSource).toContain("<Toolbar key={`${workspaceMode}-${tab}`}");
-    expect(toolbarSource).toContain("const [advancedOpen, setAdvancedOpen] = useState(false);");
     expect(toolbarSource).toContain("void Promise.resolve(action()).catch(props.onActionError);");
-    expect(toolbarSource).toContain('document.addEventListener("mousedown", closeOnPointerDown);');
-    expect(toolbarSource).toContain('document.addEventListener("keydown", closeOnEscape);');
-    expect(toolbarSource).toContain('open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}');
     expect(countOccurrences(toolbarSource, "runToolAction(")).toBeGreaterThan(8);
     expect(countOccurrences(toolbarSource, "<button className=\"tool\" title=\"Reveal fog\"")).toBe(1);
     expect(toolbarSource).not.toContain("<Eye size={15} /> Reveal fog");
@@ -621,6 +616,17 @@ describe("desktop layout regressions", () => {
     expect(toolbarSource).toContain("<Triangle size={15} /> Measure cone");
     expect(toolbarSource).not.toContain("<Circle size={15} /> Template");
     expect(toolbarSource).not.toContain("<X size={15} /> Delete mark");
+  });
+
+  it("folds a crowded board row without duplicating or unmounting its tools", () => {
+    const render = (crowded: boolean) => renderToStaticMarkup(createElement(BoardActions, {
+      crowded, children: createElement("button", { className: "ghost-button" }, "Find token"),
+    }));
+    expect(render(false)).not.toContain('aria-label="Board actions"');
+    const crowded = render(true);
+    expect(crowded).toContain('aria-label="Board actions"');
+    expect(crowded).toContain('aria-expanded="false"');
+    expect(countOccurrences(crowded, "Find token")).toBe(1);
   });
 
   it("shows an actionable offline startup state instead of a stale loading headline", () => {

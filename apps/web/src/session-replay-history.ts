@@ -26,8 +26,7 @@ export interface ReplayHistory {
 export function correctReplayHistory(history: ReplayHistory, change: ChatCorrection): ReplayHistory {
   const { chat, rolls } = history;
   if (change.kind === "message") {
-    if (!chat.records.some(row => row.id === change.message.id)) return history;
-    const records = upsertNewestRealtimeRecords(chat.records, [change.message]);
+    const records = upsertNewestRealtimeRecords(chat.records, [change.message], { replaceOnly: true });
     return records === chat.records ? history : { ...history, chat: { ...chat, records } };
   }
   const removed = chat.records.find(row => row.id === change.id);

@@ -5,9 +5,9 @@ import { MapLayerStack, SceneCanvas } from "./scene-canvas.js";
 import { useReconciledVision, type VisionReconciliation } from "./vision-reconciliation.js";
 
 const MemoizedSceneCanvas = memoWithEventProps(SceneCanvas, [
-  "onCalibrationPoint", "onSelect", "onInspectToken", "onSelectMany", "onSelectBackgroundAsset",
+  "onSelect", "onInspectToken", "onSelectMany", "onSelectBackgroundAsset",
   "onClearSelection", "onMoved", "onTokenMovePersist", "onTokenResizePersist",
-  "onTokenResizeCommit", "onTokenLayerCycle", "onTokenDrop", "onFogStroke", "onAnnotationCreate",
+  "onTokenResizeCommit", "onTokenLayerCycle", "onTokenDrop", "onBoardImages", "onFogStroke", "onAnnotationCreate",
   "onLevelCommand", "onSelectLevel", "onCreateLevel",
   "onDoorInteraction",
   "onOpenLamp", "onSwitchLamp",

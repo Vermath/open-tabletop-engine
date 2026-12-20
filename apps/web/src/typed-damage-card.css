@@ -93,6 +93,14 @@
 }
 .typed-damage .damage-choices [type="search"] { margin-block: 2px 4px; }
 .typed-damage .damage-source { color: var(--accent-strong); font-weight: 600; }
+.typed-damage .damage-origin {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 9px;
+  border-inline-start: 3px solid var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.typed-damage .damage-origin button { justify-self: start; }
 .typed-damage .damage-result {
   padding: 9px;
   border: 1px solid var(--line);

@@ -28,8 +28,20 @@ export async function tableSeat(page: Page, seat: "gm" | "player", address = "/"
   if (address === "/") await page.getByRole("button", { name: "Live Table", exact: true }).click();
 }
 
-/** The first visitor also waits for the dev server to compile the workspace.
- * Keep ordinary interaction assertions on their shorter default timeout. */
+/** GMs reach their account from Manage, including in a second tab. */
+export async function openGmDeviceStorage(page: Page) {
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Manage workspace panel" });
+  const account = panel.getByRole("navigation", { name: "Manage sections" }).getByRole("button", { name: /^Account\b/ });
+  await account.click();
+  await expect(account).toHaveAttribute("aria-current", "page");
+  const device = panel.locator("#device-storage");
+  await device.locator("summary").click();
+  await expect(device).toHaveAttribute("open", "");
+  return device;
+}
+
+/** Cold browsers still have to load the table and restore a session. */
 export async function expectCurrentCampaign(page: Page, name: string) {
   const current = page.getByLabel("Current campaign", { exact: true });
   await expect(current).toBeVisible({ timeout: 20_000 });

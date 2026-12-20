@@ -1,3 +1,4 @@
+import { expectCurrentCampaign } from "./table-seats.js";
 import { abilityRoll } from "./inspector-navigation.js";
 import type { APIResponse, Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
@@ -39,12 +40,6 @@ type RerollResult = {
 };
 
 type HeroicPair = Pick<RerollResult, "originalRoll" | "reroll">;
-
-async function expectCurrentCampaign(page: Page, campaignName: string): Promise<void> {
-  const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(currentCampaign).toBeVisible();
-  await expect(currentCampaign).toHaveText(campaignName);
-}
 
 async function showInspector(page: Page): Promise<void> {
   const show = page.getByRole("button", { name: "Show inspector", exact: true });

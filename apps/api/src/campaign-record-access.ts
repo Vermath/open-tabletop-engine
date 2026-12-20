@@ -1,5 +1,6 @@
 import {
   hasPermission,
+  matchesInlineRoll,
   normalizeHandout,
   normalizeJournalEntry,
   type Actor,
@@ -15,14 +16,20 @@ import {
   type Scene
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE
+  DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE,
+  readDndControlledCreature
 } from "@open-tabletop/system-sdk";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { seatFloors } from "./scene-levels.js";
+import { projectSecretDoors } from "./secret-doors.js";
 
 export function canCampaign(store: StateStore, userId: string, campaignId: string, permission: PermissionName): boolean {
   return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
+}
+
+export function canManageSceneSecrets(store: StateStore, userId: string, campaignId: string): boolean {
+  return canCampaign(store, userId, campaignId, "scene.update") && canCampaign(store, userId, campaignId, "token.reveal");
 }
 
 export function campaignMemberUserIds(store: StateStore, campaignId: string): Set<string> {
@@ -57,8 +64,9 @@ export function canReadSceneRecord(store: StateStore, userId: string, scene: Sce
 export function readableScenesForUser(store: StateStore, userId: string, campaignId: string): Scene[] {
   const includePrepared = canAccessPreparedScenes(store, userId, campaignId);
   const floors = includePrepared ? undefined : seatFloors(store.state, campaignId, userId);
-  return store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
+  const scenes = store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
     (includePrepared || (floors?.has(scene.id) ?? scene.active) || hasDelegatedScenePermission(scene, userId, "scene.read")));
+  return canManageSceneSecrets(store, userId, campaignId) ? scenes : scenes.map((scene) => projectSecretDoors(scene));
 }
 
 export function campaignIdForScene(store: StateStore, sceneId: string): string | undefined {
@@ -90,6 +98,34 @@ export function actorPayloadForUser(store: StateStore, userId: string, actor: Ac
   return canReadActorPrivateData(store, userId, actor.campaignId, actor) ? actor : redactedActorPayload(actor);
 }
 
+// A transformation detaches suppressed equipment for rules resolution. The
+// original sheet still owns it until the restoration snapshot is applied.
+function suppressionId(item: Item): string | undefined {
+  const marker = item.data?.dnd5eTransformationSuppressedBy;
+  return !item.actorId && typeof marker === "string" ? marker : undefined;
+}
+
+function suppressedEquipment(actor: Actor) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return undefined;
+  const record = readDndControlledCreature(actor);
+  if (record?.kind !== "transformation" || record.status !== "active" ||
+    record.campaignId !== actor.campaignId || record.linkedActorId !== actor.id) return undefined;
+  const items = record.transformation?.snapshot?.items;
+  return Array.isArray(items) ? { id: record.id, items } : undefined;
+}
+
+function canReadSuppressedEquipment(store: StateStore, userId: string, item: Item): boolean {
+  const marker = suppressionId(item);
+  if (marker === undefined) return true;
+  return store.state.actors.some((actor) => {
+    if (actor.campaignId !== item.campaignId) return false;
+    const suppression = suppressedEquipment(actor);
+    return suppression?.id === marker &&
+      suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id) &&
+      canReadActorPrivateData(store, userId, item.campaignId, actor);
+  });
+}
+
 // A public stash or shop can still contain private fields. Omit them from a
 // copy, including on older records with incomplete or unrecognized metadata.
 function sharedInventoryItem(item: Item, userId: string, canManage: boolean): Item {
@@ -113,15 +149,25 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
   // out of listings even for callers with campaign-wide private access.
   const allActors = canCampaign(store, userId, campaignId, "actor.readPrivate");
   const visibleActors = new Map<string, boolean>();
+  const visibleSuppression = new Map<string, string>();
   for (const actor of store.state.actors) {
     if (actor.campaignId === campaignId && !visibleActors.has(actor.id)) {
-      visibleActors.set(actor.id, allActors || actorGrantsPrivateRead(actor, userId));
+      const visible = allActors || actorGrantsPrivateRead(actor, userId);
+      visibleActors.set(actor.id, visible);
+      const suppression = visible && suppressedEquipment(actor);
+      if (suppression) {
+        for (const saved of suppression.items) {
+          if (saved?.actorId === actor.id) visibleSuppression.set(saved.id, suppression.id);
+        }
+      }
     }
   }
   const canManage = canCampaign(store, userId, campaignId, "campaign.update");
   const result: Item[] = [];
   for (const item of store.state.items) {
     if (item.campaignId !== campaignId || (item.actorId && !visibleActors.get(item.actorId))) continue;
+    const marker = suppressionId(item);
+    if (marker !== undefined && visibleSuppression.get(item.id) !== marker) continue;
     result.push(sharedInventoryItem(item, userId, canManage));
   }
   return result;
@@ -132,7 +178,7 @@ export function listedItemForUser(store: StateStore, userId: string, item: Item)
   if (item.actorId) {
     const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
     if (!actor || !canReadActorPrivateData(store, userId, item.campaignId, actor)) return undefined;
-  }
+  } else if (!canReadSuppressedEquipment(store, userId, item)) return undefined;
   return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
 }
 
@@ -154,7 +200,8 @@ export function inventoryEventForUser(store: StateStore, userId: string, event: 
 }
 
 export function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
-  return item.campaignId === campaignId && (!item.actorId || canReadActorPrivateDataById(store, userId, campaignId, item.actorId));
+  if (item.campaignId !== campaignId) return false;
+  return item.actorId ? canReadActorPrivateDataById(store, userId, campaignId, item.actorId) : canReadSuppressedEquipment(store, userId, item);
 }
 
 export function canReadItemPrivateDataById(store: StateStore, userId: string, campaignId: string, itemId: string): boolean {
@@ -164,7 +211,13 @@ export function canReadItemPrivateDataById(store: StateStore, userId: string, ca
 
 export function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
   const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor) return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+  if (!hiddenActor && canReadSuppressedEquipment(store, userId, item)) {
+    return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+  }
+  return redactedItemPayload(item);
+}
+
+export function redactedItemPayload(item: Item): Item & { redacted: true } {
   return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
 }
 
@@ -181,9 +234,21 @@ export function encounterPayloadForUser(store: StateStore, userId: string, encou
 
 type Audience = Pick<JournalEntry, "campaignId" | "visibility" | "visibleToUserIds" | "visibleToActorIds">;
 
+/** Calculate before changing ownership or detaching references. Both seats
+ * need a fresh projection, including the one that can no longer read it. */
+export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
+  const previousOwner = actor.ownerUserId;
+  if (previousOwner === nextOwner) return;
+  const targetsActor = (entry: JournalEntry | Handout) => entry.campaignId === actor.campaignId
+    && entry.visibility === "specific_characters" && entry.visibleToActorIds?.includes(actor.id);
+  if (!store.state.journals.some(targetsActor) && !store.state.handouts.some(targetsActor)) return;
+  return { refreshFor: (reader: string) => reader === previousOwner || reader === nextOwner };
+}
+
 function sharedWithReader(store: StateStore, userId: string, audience: Audience): boolean {
-  if (audience.visibility === "public" || audience.visibleToUserIds.includes(userId)) return true;
-  if (!audience.visibleToActorIds.length) return false;
+  if (audience.visibility === "public") return true;
+  if (audience.visibility === "specific_players") return audience.visibleToUserIds.includes(userId);
+  if (audience.visibility !== "specific_characters" || !audience.visibleToActorIds.length) return false;
   const recipients = new Set(audience.visibleToActorIds);
   return store.state.actors.some((actor) =>
     actor.campaignId === audience.campaignId && actor.ownerUserId === userId && recipients.has(actor.id)
@@ -249,6 +314,9 @@ export function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRol
   if (roll.visibility === "whisper") {
     return roll.userId === userId || canModerate || Boolean(linkedMessage && linkedMessage.visibility === "whisper" && linkedMessage.recipientUserIds.includes(userId));
   }
+  // A GM note includes the inline total in the author's own chat text.
+  // Let them replay that exact record without opening other GM rolls.
+  if (linkedMessage && roll.userId === userId && matchesInlineRoll(linkedMessage, roll)) return true;
   return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
 }
 

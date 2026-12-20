@@ -1,7 +1,10 @@
 import type { TableRule, TableRuleEvent, TableRulePrompt, TableRules } from "@open-tabletop/api-contracts";
 import type { Scene } from "@open-tabletop/core";
 import { renderToStaticMarkup as html } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CampaignMemberInfo } from "./api.js";
+import { writeLocalDraft } from "./local-draft-storage.js";
+import { ruleDraftKey, validDeviceRuleDraft } from "./table-rule-device.js";
 import { currentRules } from "./table-rules-action.js";
 import { TableRuleEditor } from "./table-rules-editor.js";
 import { RuleHistoryEntry, TableRulesPanel } from "./table-rules-panel.js";
@@ -40,6 +43,55 @@ const controls = { busy: false, stopped: false, send: () => {}, back: () => {}, 
 const common = { board, scenes: sources.scenes, onRefresh: async () => {} };
 
 describe("table rule drafts", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects saved authorization fields and accepts incomplete editor fields", () => {
+    const draft = { ...ruleDraft(rule), sourceVersion: null };
+    expect(validDeviceRuleDraft(draft)).toBe(true);
+    expect(validDeviceRuleDraft({ ...draft, name: "", effects: {}, trigger: { kind: "round", round: 0 } })).toBe(true);
+    for (const change of [{ ...rule }, { armed: true }, { previewKey: "old" }, { action: "arm" },
+      { trigger: { ...rule.trigger, action: "arm" } }, { effects: { sound: "unknown" } }, { trigger: null },
+      { effects: { notice: Array(610).fill("x").join("") } }, { mode: "enabled" }, { effects: [] }]) {
+      expect(validDeviceRuleDraft({ ...draft, ...change })).toBe(false);
+    }
+    expect(ruleDraft(draft)).not.toHaveProperty("sourceVersion");
+  });
+
+  it("reopens only for the same GM and blocks a saved edit when a trigger now needs review", () => {
+    const seat: CampaignMemberInfo = {
+      id: "a-seat", role: "gm", active: true, userId: "gm", user: { id: "gm", displayName: "GM" },
+      permissions: ["campaign.read", "campaign.update", "scene.read", "scene.update", "token.read", "token.reveal", "combat.manage"],
+      campaignId, createdAt: now, updatedAt: now,
+    };
+    const key = (who: CampaignMemberInfo) => ruleDraftKey(who, campaignId, "gm", rule.id, rule.name);
+    const draftKey = key(seat)!;
+    expect(draftKey).toBeTruthy();
+    expect(key({ ...seat, campaignId: "away" })).toBeUndefined();
+    expect(key({ ...seat, permissions: seat.permissions.filter((right) => right !== "token.reveal") })).toBeUndefined();
+    expect(key({ ...seat, role: "player" })).toBeUndefined();
+    expect(key({ ...seat, id: "next" })).not.toBe(draftKey);
+    expect(ruleDraftKey(seat, campaignId, "gm", undefined, "Last orders")).not.toBe(ruleDraftKey(seat, campaignId, "gm", undefined, ""));
+    const values = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    } });
+    const sourceVersion = ruleEditVersion(rule, board);
+    writeLocalDraft(draftKey, { ...ruleDraft(rule), sourceVersion, name: "Unsent scene" });
+    const save = vi.fn();
+    const render = (version: string) => html(<TableRuleEditor initial={rule} draftKey={draftKey} version={version}
+      sources={sources} editing stale={false} {...controls} save={save} />);
+    const restored = render(sourceVersion);
+    expect(restored).toContain("Unsent scene");
+    expect(restored).toContain("Draft restored from this device");
+    expect(restored).not.toMatch(/type="submit"[^>]*disabled/);
+    const stale = render(ruleEditVersion(rule, { ...board, pending: [prompt] }));
+    expect(stale).toContain("Review saved rule");
+    expect(stale).toContain("Discard draft");
+    expect(stale).toMatch(/type="submit"[^>]*disabled/);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("chooses only eligible scene features and prioritizes the live scene", () => {
     expect(chooseTrigger("door", sources)).toEqual({ kind: "door", wallId: "arch", sceneId: "old" });
     expect(chooseTrigger("area", sources)).toEqual(rule.trigger);

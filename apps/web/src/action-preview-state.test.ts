@@ -5,15 +5,14 @@ import {
   actionPreviewContinuationTickets,
   actorActionDraftForScope,
   actorActionDraftScopeKey,
-  actorActionTargetLabel,
+  actorActionTargets,
   actionPreviewForFingerprint,
   actionPreviewIsReady,
   actionPreviewStatusMessage,
   createActionPreviewFingerprint,
   initialActorActionDraft,
   initialActionPreviewState,
-  reduceActionPreviewState,
-  scopedActorActionTargetIds
+  reduceActionPreviewState
 } from "./action-preview-state.js";
 
 function fingerprint(overrides: Partial<Parameters<typeof createActionPreviewFingerprint>[0]> = {}): string {
@@ -96,30 +95,53 @@ describe("actor action draft boundaries", () => {
       .toMatchObject({ targetActorId: "hero-1", applyEffect: false, consumeResources: true });
     expect(actorActionDraftForScope(dirty, actorActionDraftScopeKey({ campaignId: "camp-1", actorId: "hero-2", sceneId: "scene-1", combatId: "combat-2" }), "hero-2"))
       .toMatchObject({ targetActorId: "hero-2", applyEffect: false, consumeResources: true });
+    const switched = actorActionDraftScopeKey({ campaignId: "camp-1", actorId: "hero-1", sceneId: "scene-1", combatId: "combat-1", currentUserId: "another" });
+    expect(actorActionDraftForScope(dirty, switched, "hero-1")).toEqual(initialActorActionDraft(switched, "hero-1"));
   });
 
-  it("keeps targets on the selected scene when the source has no scene token and disambiguates duplicate names", () => {
-    const actors = [
-      { id: "hero", name: "Aric" },
-      { id: "old-cultist", name: "Cultist" },
-      { id: "new-cultist", name: "Cultist" }
-    ];
-    const ids = scopedActorActionTargetIds({
-      actorIds: actors.map((actor) => actor.id),
+  it("scopes targets to the scene, even when the source has no token and a namesake is on another map", () => {
+    const actors = [{ id: "hero", name: "Aric" }, { id: "old", name: "Cultist" }, { id: "new", name: "Cultist" }];
+    const result = actorActionTargets({
+      actors, sourceActorId: "hero", currentUserId: "player", sceneId: "sanctum", combatActorIds: ["hero", "old", "new"],
       tokens: [
-        { actorId: "old-cultist", sceneId: "market" },
-        { actorId: "new-cultist", sceneId: "sanctum" }
-      ],
-      sourceActorId: "hero",
-      sceneId: "sanctum",
-      combatActorIds: ["hero", "old-cultist", "new-cultist"]
+        { id: "one", name: "Old cultist", actorId: "old", sceneId: "market", targetedByUserIds: ["player"] },
+        { id: "two", name: "New cultist", actorId: "new", sceneId: "sanctum" }
+      ]
     });
+    expect([...result.byId.keys()]).toEqual(["hero", "new"]);
+    expect(result.labels).toEqual({ hero: "Aric", new: "Cultist" });
+    expect(result.shortcuts).toEqual([]);
+    expect(actorActionTargets({ actors, tokens: [], sourceActorId: "hero" }).actors).toEqual([actors[0]]);
+    expect(actorActionTargets({ actors, tokens: [], sourceActorId: "hero", combatActorIds: ["new"] }).actors).toEqual(result.actors);
+  });
 
-    expect(ids).toContain("hero");
-    expect(ids).toEqual(["hero", "new-cultist"]);
-    expect(ids).not.toContain("old-cultist");
-    expect(actorActionTargetLabel(actors[2]!, actors.slice(1), "Sanctum token 2")).toBe("Cultist (Sanctum token 2)");
-    expect(scopedActorActionTargetIds({ actorIds: actors.map((actor) => actor.id), tokens: [], sourceActorId: "hero" })).toEqual(["hero"]);
+  it("deduplicates marked creatures and distinguishes matching names, including repeated token aliases", () => {
+    const actors = ["Aric", "Cultist", "Cultist", "cultist", "Cultist"].map((name, i) => ({ id: String(i), name }));
+    const tokens = ["Aric", "North", "South", "South", "Cultist", "Clone", "No actor"].map((name, i) => ({
+      id: "token-" + i, name, actorId: i === 5 ? "1" : String(i), sceneId: "hall",
+      targetedByUserIds: i === 2 ? ["other"] : i === 0 ? [] : ["player"]
+    }));
+    const result = actorActionTargets({ actors, tokens, sceneId: "hall", sceneName: "Hall", sourceActorId: "0", sourceTokenId: "token-0", currentUserId: "player" });
+    expect(result.labels).toEqual({
+      0: "Aric", 1: "Cultist (North)", 2: "Cultist (South / token-2)", 3: "cultist (South / token-3)", 4: "Cultist (Hall / token-4)"
+    });
+    expect(result.shortcuts.map(({ actor }) => actor.id)).toEqual(["0", "1", "3", "4"]);
+    expect(result.firstToken.get("1")).toBe(tokens[1]);
+  });
+
+  it("reads names and links a bounded number of times per target on a large board", () => {
+    let nameReads = 0;
+    let linkReads = 0;
+    const actors = Array.from({ length: 500 }, (_, id) => ({ id: String(id), get name() { nameReads++; return "Hero " + id; } }));
+    const tokens = actors.map(({ id }) => ({
+      id: "token-" + id, name: "Hero " + id, sceneId: "large",
+      get actorId() { linkReads++; return id; }, targetedByUserIds: ["player"]
+    }));
+    const result = actorActionTargets({ actors, tokens, sceneId: "large", sourceActorId: "0", currentUserId: "player" });
+    expect(result.labels["499"]).toBe("Hero 499");
+    expect(result.shortcuts).toHaveLength(500);
+    expect(nameReads).toBeLessThanOrEqual(actors.length * 3);
+    expect(linkReads).toBeLessThanOrEqual(tokens.length * 6);
   });
 });
 

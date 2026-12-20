@@ -10,7 +10,8 @@ export function projectedCellCorners(grid: Grid) {
   return [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]];
 }
 
-/** One repeating tile even when there are millions of cells. */
+/** One repeating tile even when there are millions of cells. The square
+ * preview uses the same SVG origin transform as the projected grids. */
 export function ProjectedGridOverlay({ scene, preview = false }: {
   scene: Grid & Pick<Scene, "width" | "height">;
   preview?: boolean;
@@ -21,13 +22,15 @@ export function ProjectedGridOverlay({ scene, preview = false }: {
   const pointy = scene.gridType === "hex-pointy";
   const flat = scene.gridType === "hex-flat";
   const tail = pointy ? ` M${w/2},${h}v${h/2}` : flat ? ` M${w},${h/2}h${w/2}` : "";
+  const square = scene.gridType === "square";
+  const path = square ? `M0,${h} V0 H${w}` : "M" + projectedCellCorners(scene).join("L") + "Z" + tail;
   return (
     <svg className={preview ? "grid-swatch" : "grid-lines projected-grid"} data-grid={scene.gridType} width="100%" height="100%"
       style={{ backgroundImage: "none" }} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <pattern id={id} width={repeat.x} height={repeat.y} patternTransform={`translate(${x} ${y})`} patternUnits="userSpaceOnUse">
-          <path d={"M" + projectedCellCorners(scene).join("L") + "Z" + tail} fill="none" stroke={preview ? "currentColor" : "var(--paper)"}
-            opacity={preview ? .8 : .32} strokeWidth={preview ? 1.25 : 1} vectorEffect="non-scaling-stroke" />
+          <path d={path} fill="none" stroke={preview ? "currentColor" : "var(--paper)"}
+            opacity={preview ? .8 : .32} strokeWidth={square ? 2 : preview ? 1.25 : 1} vectorEffect="non-scaling-stroke" />
         </pattern>
       </defs>
       <rect width="100%" height="100%" fill={`url(#${id})`} />

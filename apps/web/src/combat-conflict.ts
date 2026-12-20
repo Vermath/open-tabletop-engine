@@ -17,9 +17,8 @@ export function staleWriteCurrentCombat(error: unknown, combatId: string): Comba
 
 /**
  * A turn/round advance may be retried against refreshed combat state only when
- * the concurrent write left the turn position exactly where the user saw it;
- * anything else (someone already advanced, combatants changed order length)
- * requires explicit review so a retry can never double-advance the round.
+ * the same participants would take the same turn. A swap, replacement or
+ * defeat can change the destination without changing the roster length.
  */
 export function combatTurnAdvanceRetryIsSafe(
   attempted: Pick<Combat, "round" | "turnIndex" | "combatants">,
@@ -28,6 +27,11 @@ export function combatTurnAdvanceRetryIsSafe(
   return (
     refreshed.round === attempted.round &&
     refreshed.turnIndex === attempted.turnIndex &&
-    refreshed.combatants.length === attempted.combatants.length
+    refreshed.combatants.length === attempted.combatants.length &&
+    attempted.combatants.every((before, index) => {
+      const after = refreshed.combatants[index];
+      return after && before.id === after.id && before.actorId === after.actorId &&
+        before.tokenId === after.tokenId && before.defeated === after.defeated;
+    })
   );
 }

@@ -1,4 +1,4 @@
-import type { CampaignMember, PermissionGrant, PermissionName, UserRole } from "./types.js";
+import type { CampaignMember, ChatMessage, DiceRoll, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
@@ -151,6 +151,54 @@ const rolePermissions: Record<UserRole, PermissionName[]> = {
 
 export function permissionsForRole(role: UserRole): PermissionName[] {
   return [...rolePermissions[role]];
+}
+
+type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;
+
+/** An invitation is an inert reference, never an expression or a saved character selection. */
+export function isMacroInvite(value: unknown): value is NonNullable<ChatMessage["macroInvite"]> {
+  const ref = value as ChatMessage["macroInvite"];
+  return typeof ref?.macroId === "string" && Boolean(ref.macroId.trim()) && Object.keys(ref).length === 2 &&
+    typeof ref.expectedMacroUpdatedAt === "string" && Number.isFinite(Date.parse(ref.expectedMacroUpdatedAt));
+}
+
+export function isMacroPrompt(text: string) {
+  return typeof text === "string" && text.trim().length > 0 && text.length <= 240 && !/^\s*\//m.test(text) && !text.includes("[[");
+}
+
+export function validMacroInvitation(message: ChatMessage) {
+  return isMacroInvite(message.macroInvite) && isMacroPrompt(message.body) && message.type === "plain" &&
+    message.visibility === "public" && Array.isArray(message.recipientUserIds) && !message.recipientUserIds.length &&
+    !message.replyToMessageId && !message.rollId && message.inlineRollAt === undefined &&
+    !message.sceneId && !message.cardDeckId && !message.rollableTableId;
+}
+
+/** An inline result may grant its author replay access only for the exact
+ * roll they sent. A message containing bracketed prose is always just text. */
+export function matchesInlineRoll(message: ChatMessage, roll: DiceRoll): message is ChatMessage & { inlineRollAt: number } {
+  const at = message.inlineRollAt;
+  return at !== undefined && Number.isInteger(at) && at >= 0 && message.rollId === roll.id &&
+    message.campaignId === roll.campaignId && message.visibility === roll.visibility &&
+    message.userId === roll.userId && Number.isSafeInteger(roll.total) && message.body.startsWith(String(roll.total), at);
+}
+
+export function chatReplyParticipants(parent: ReplyParent) {
+  const participants = new Set(parent.visibility === "whisper" ? parent.recipientUserIds : []);
+  return participants.add(parent.userId);
+}
+
+/** Reply audiences can narrow. The caller checks access to the parent and
+ * active membership for each recipient. Moderators retain normal read access. */
+export function allowsChatReply(
+  parent: ReplyParent,
+  visibility: ChatMessage["visibility"],
+  recipientUserIds: readonly string[],
+): boolean {
+  if (parent.visibility === "public") return true;
+  if (visibility === "gm_only") return parent.visibility === "gm_only";
+  if (visibility !== "whisper" || !recipientUserIds.length) return false;
+  const original = chatReplyParticipants(parent);
+  return recipientUserIds.every((id) => original.has(id));
 }
 
 export function hasPermission(input: {

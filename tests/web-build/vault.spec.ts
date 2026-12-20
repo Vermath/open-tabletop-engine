@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "../e2e/map-drawing.js";
 
-for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 568, height: 320 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
   test(`play the local sample, start over and exit at ${viewport.width}px without a session`, async ({ page }, info) => {
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);
@@ -32,6 +32,9 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     await expect(token).toBeInViewport({ ratio: .99 });
     await expect(page.getByText("Live to players")).toHaveCount(0);
     await expect(page.getByText("Local demo · Only in this tab")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "The Ember Vault", exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expect(page.locator(".workspace-heading .eyebrow")).toHaveText("Generic Fantasy");
     const lead = page.locator('[data-token-id="tok_ember_vault_valen"]');
     await expect(lead).toHaveAttribute("aria-pressed", "true");
     if (viewport.width <= 900) {
@@ -50,6 +53,13 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     const objective = page.locator(".vault-objective");
     await expect(objective).toHaveAttribute("data-goal", "gate");
     await expect(guide.locator(".vault-hero img")).toHaveCount(2);
+    await expect(objective.locator("span")).toBeInViewport({ ratio: .98 });
+    await expect(lead).toBeInViewport({ ratio: .98 });
+    const viewportFrame = page.locator(".scene-viewport");
+    await expect.poll(() => viewportFrame.evaluate(element => {
+      const board = element.querySelector(".scene-board")!.getBoundingClientRect();
+      return board.height / element.clientHeight;
+    })).toBeGreaterThan(viewport.width === 390 ? .85 : .45);
     await expect(page.getByRole("button", { name: "Manage", exact: true })).toBeInViewport({ ratio: .98 });
     await expect(guide.getByText("Open the south gate")).toBeVisible();
     const caption = guide.getByText("Open the south gate");
@@ -68,6 +78,7 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     await expect(token).toHaveAttribute("aria-pressed", "true");
     await expect(objective).toHaveAttribute("data-goal", "move");
     await expect(objective.locator("polyline")).toBeVisible();
+    await expect(objective.locator("span")).toBeInViewport({ ratio: .98 });
     await capture(page, info, "vault-path");
     await guide.getByRole("button", { name: "Move Mira" }).click();
     await expect(objective).toHaveAttribute("data-goal", "sentry");
@@ -79,13 +90,21 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     await expect(guide).toContainText(/Valen rolled \d+/);
     if (await guide.getByRole("button", { name: "Move Valen" }).count()) {
       await guide.getByRole("button", { name: "Move Valen" }).click();
-      await guide.getByRole("button", { name: /Mira · Disarm/ }).click();
+      await expect(objective.locator("span")).toBeInViewport({ ratio: .98 });
+      const disarm = guide.getByRole("button", { name: /Mira · Disarm/ });
+      await expect(disarm).toBeInViewport({ ratio: .98 });
+      await disarm.click();
     }
     await expect(guide).toContainText(/Ember key recovered|The vault sealed/);
+    await expect(objective.locator("span")).toBeInViewport({ ratio: .98 });
+    await expect(guide.getByRole("button", { name: "Play again" })).toBeInViewport({ ratio: .98 });
     await capture(page, info, "vault-finish");
     await guide.getByRole("button", { name: "See rolls" }).click();
     await expect(page.getByRole("tabpanel", { name: "Chat" })).toContainText("Ember key");
+    await expect(page.locator(".chat-rail-stream")).toBeInViewport();
+    await capture(page, info, "vault-rolls");
     if (viewport.width <= 900) await page.getByRole("button", { name: "Show scene" }).click();
+    await expect(guide).toBeInViewport({ ratio: .98 });
     await guide.getByRole("button", { name: "Play again" }).click();
     await guide.getByRole("button", { name: "Keep playing" }).click();
     await expect(guide).toContainText(/Ember key recovered|The vault sealed/);

@@ -1,5 +1,10 @@
 import type { FogRegion, LightSource, Scene, SceneForegroundTile, Token, TokenSense, TokenVisionCone, VisionPoint, VisionPolygon, Wall } from "./types.js";
 
+export {
+  distanceToSegment, isPointInsideVisionPolygon, isPointInsideVisionPolygons, isPointVisibleInSceneVision,
+  visionSenseBypassesAmbientDarkness, visionSensesBypassDarkness,
+} from "./vision-sampling.js";
+
 const FULL_CIRCLE = Math.PI * 2;
 const ANGLE_EPSILON = 0.0002;
 const GEOMETRY_EPSILON = 0.000001;
@@ -8,6 +13,7 @@ const DEFAULT_CIRCLE_POINTS = 72;
 const DEFAULT_BRUSH_RADIUS = 70;
 const DEFAULT_BRUSH_MAX_POINTS = 64;
 const DEFAULT_BRUSH_MAX_RAW_POINTS = 512;
+export const MAX_SCENE_FOG_REGIONS = 5_000;
 
 interface Segment {
   a: VisionPoint;
@@ -48,9 +54,12 @@ export function isTokenVisionCone(value: unknown): value is TokenVisionCone {
 /** Keep the part of the already occluded polygon on one side of a beam
  * boundary. A sector up to 180° is the intersection of two half planes. */
 function cut(points: VisionPoint[], origin: VisionPoint, degrees: number, side: 1 | -1): VisionPoint[] {
-  if (!points.length) return [];
   const radians = degrees * Math.PI / 180;
-  const x = Math.cos(radians) * side, y = Math.sin(radians) * side;
+  return clipHalfPlane(points, origin, { x: Math.cos(radians) * side, y: Math.sin(radians) * side });
+}
+
+function clipHalfPlane(points: VisionPoint[], origin: VisionPoint, { x, y }: VisionPoint): VisionPoint[] {
+  if (!points.length) return [];
   const signed = (p: VisionPoint) => (p.x - origin.x) * x + (p.y - origin.y) * y;
   const kept: VisionPoint[] = [];
   let from = points.at(-1)!;
@@ -228,6 +237,35 @@ export function computeLightVisionPolygons(scene: Pick<Scene, "width" | "height"
   ];
 }
 
+/** Outdoor light is illumination only. Keep token sight, darkness, roofs
+ * and authored fog on the normal visibility path for every viewer. The
+ * tint is drawn separately, behind the grid, counters and structures. */
+export function computeSceneLightPolygons(scene: Pick<Scene, "id" | "width" | "height" | "walls" | "lights" | "visibilityMode" | "daylight">) {
+  const polygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
+  const { id, width, height, daylight } = scene;
+  if (scene.visibilityMode === "dynamic" && (daylight === "day" || daylight === "dusk")) {
+    polygons.push({
+      id: "daylight_" + id, source: "light", sourceId: id, lightingEffect: "light", opacity: 0,
+      lightLevel: daylight === "day" ? "bright" : "dim",
+      points: [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }],
+    });
+  }
+  return polygons;
+}
+
+/** A preset preserves authored coordinates. Like the brush, an edge circle can extend past
+ * the border, but every control point must fit the destination without clamping. */
+export function fogPresetFitsScene(scene: Pick<Scene, "width" | "height">, regions: readonly Omit<FogRegion, "id">[]): boolean {
+  const inside = (point: VisionPoint) => isFinitePoint(point) && point.x >= 0 && point.x <= scene.width && point.y >= 0 && point.y <= scene.height;
+  return Array.isArray(regions) && regions.length > 0 && regions.length <= MAX_SCENE_FOG_REGIONS && regions.every((region) => {
+    if (!inside(region) || !Number.isFinite(region.radius) || region.radius > Math.max(scene.width, scene.height) ||
+        typeof region.hidden !== "boolean" || (region.mode !== undefined && region.mode !== "hide" && region.mode !== "reveal")) return false;
+    if (region.shape === "polygon") return region.radius >= 0 && Array.isArray(region.points) && region.points.length >= 3 &&
+      region.points.length <= DEFAULT_BRUSH_MAX_POINTS && region.points.every(inside);
+    return (region.shape === undefined || region.shape === "circle") && region.radius > 0 && region.points === undefined;
+  });
+}
+
 export function computeFogRevealPolygon(scene: Pick<Scene, "width" | "height">, fog: FogRegion): VisionPolygon | undefined {
   if (fog.hidden) return undefined;
   const points = fog.shape === "polygon" && fog.points?.length ? computePolygonRegion(scene, fog.points) : computeCirclePolygon(scene, { x: fog.x, y: fog.y }, fog.radius);
@@ -246,61 +284,22 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
   if (radius <= 0) return [];
   // Walls wholly outside the radius can never stop a ray, so skip them; this keeps
   // large maps cheap because each source only pays for walls near it.
-  const segments = [...sceneBounds(scene.width, scene.height), ...visionBlockingWallSegments(scene.walls).filter((segment) => segmentWithinRadius(origin, radius, segment))];
-  const angles = candidateAngles(origin, radius, segments);
-  const hits = angles.map((angle) => castRay(origin, radius, angle, segments)).sort((a, b) => a.angle - b.angle);
-  return compactPolygon(hits.map((hit) => clampPoint(hit.point, scene.width, scene.height)));
-}
-
-export function isPointInsideVisionPolygon(point: VisionPoint, polygon: VisionPolygon | VisionPoint[]): boolean {
-  const points = Array.isArray(polygon) ? polygon : polygon.points;
-  if (points.length < 3) return false;
-  for (let index = 0; index < points.length; index += 1) {
-    const a = points[index]!;
-    const b = points[(index + 1) % points.length]!;
-    if (distanceToSegment(point, a, b) <= 0.5) return true;
+  const segments = sceneBounds(scene.width, scene.height);
+  const boundaries: VisionPoint[] = [];
+  for (const wall of scene.walls) {
+    const effect = sightBarrier(wall, origin);
+    if (effect === false) continue;
+    if (effect !== true) { boundaries.push(effect); continue; }
+    const segment = { a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } };
+    if (segmentWithinRadius(origin, radius, segment)) segments.push(segment);
   }
-  let inside = false;
-  for (let index = 0, previous = points.length - 1; index < points.length; previous = index, index += 1) {
-    const currentPoint = points[index]!;
-    const previousPoint = points[previous]!;
-    const crosses = currentPoint.y > point.y !== previousPoint.y > point.y && point.x < ((previousPoint.x - currentPoint.x) * (point.y - currentPoint.y)) / (previousPoint.y - currentPoint.y) + currentPoint.x;
-    if (crosses) inside = !inside;
-  }
-  return inside;
-}
-
-export function isPointInsideVisionPolygons(point: VisionPoint, polygons: VisionPolygon[]): boolean {
-  return polygons.some((polygon) => isPointInsideVisionPolygon(point, polygon));
-}
-
-/** Applies the same visibility rules to server disclosure and player map sampling. */
-export function isPointVisibleInSceneVision(point: VisionPoint, options: {
-  visibilityMode?: Scene["visibilityMode"];
-  fogActive: boolean;
-  polygons: readonly VisionPolygon[];
-}): boolean {
-  const containing = options.polygons.filter((polygon) => isPointInsideVisionPolygon(point, polygon));
-  if (containing.some((polygon) => polygon.source === "fog" && polygon.mode === "hide")) return false;
-  const ownedVision = containing.filter((polygon) => polygon.source === "token");
-  const darkness = containing.filter((polygon) => polygon.lightingEffect === "darkness");
-  if (!visionSensesBypassDarkness(ownedVision, darkness)) return false;
-  if (options.visibilityMode === "dynamic") {
-    if (ownedVision.length === 0) return false;
-    return ownedVision.some((polygon) => visionSenseBypassesAmbientDarkness(polygon.senseType)) ||
-      containing.some((polygon) => polygon.source === "light" && polygon.lightingEffect !== "darkness");
-  }
-  return !options.fogActive || containing.some((polygon) => polygon.source !== "light" && polygon.mode !== "hide");
-}
-
-export function visionSenseBypassesAmbientDarkness(senseType: VisionPolygon["senseType"]): boolean {
-  return senseType === "darkvision" || senseType === "blindsight" || senseType === "tremorsense" || senseType === "truesight";
-}
-
-export function visionSensesBypassDarkness(visionPolygons: ReadonlyArray<Pick<VisionPolygon, "senseType">>, darknessPolygons: ReadonlyArray<Pick<VisionPolygon, "magical">>): boolean {
-  if (darknessPolygons.length === 0) return true;
-  const bypassesMagical = visionPolygons.some((polygon) => polygon.senseType === "blindsight" || polygon.senseType === "tremorsense" || polygon.senseType === "truesight");
-  return bypassesMagical || (!darknessPolygons.some((polygon) => polygon.magical) && visionPolygons.some((polygon) => polygon.senseType === "darkvision"));
+  const angles = candidateAngles(origin, segments);
+  const lines = segments.map((segment) => prepareLine(origin, segment));
+  const bins = indexLines(lines, radius);
+  let points = compactPolygon(angles.map((angle) =>
+    clampPoint(castRay(origin, radius, angle, bins?.[directionBin(angle)] ?? lines), scene.width, scene.height)));
+  for (const normal of boundaries) points = clipHalfPlane(points, origin, normal);
+  return points;
 }
 
 export function buildSmoothFogBrushPolygon(scene: Pick<Scene, "width" | "height">, rawPoints: VisionPoint[], options: SmoothFogBrushOptions = {}): { points: VisionPoint[]; radius: number } | undefined {
@@ -354,7 +353,7 @@ function computePolygonRegion(scene: Pick<Scene, "width" | "height">, points: Vi
   return compactPolygon(points.map((point) => clampPoint(point, scene.width, scene.height)));
 }
 
-function candidateAngles(origin: VisionPoint, radius: number, segments: Segment[]): number[] {
+function candidateAngles(origin: VisionPoint, segments: Segment[]): number[] {
   const angles = new Map<number, number>();
   for (let index = 0; index < DEFAULT_RAY_COUNT; index += 1) {
     addAngle(angles, (index / DEFAULT_RAY_COUNT) * FULL_CIRCLE);
@@ -380,39 +379,53 @@ function normalizeAngle(angle: number): number {
   return normalized < 0 ? normalized + FULL_CIRCLE : normalized;
 }
 
-function castRay(origin: VisionPoint, radius: number, angle: number, segments: Segment[]): { angle: number; point: VisionPoint } {
-  const rayEnd = {
-    x: origin.x + Math.cos(angle) * radius,
-    y: origin.y + Math.sin(angle) * radius
-  };
-  let closest = { t: 1, point: rayEnd };
-  for (const segment of segments) {
-    const hit = raySegmentIntersection(origin, rayEnd, segment.a, segment.b);
-    if (hit && hit.t >= -GEOMETRY_EPSILON && hit.t < closest.t) closest = hit;
-  }
-  return { angle, point: closest.point };
+/** The offset, direction and numerator for a wall are constant for
+ * every ray from this eye. Keep the inner loop allocation-free. */
+function prepareLine(origin: VisionPoint, { a, b }: Segment) {
+  const ax = a.x - origin.x, ay = a.y - origin.y;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return { ax, ay, dx, dy, numerator: ax * dy - ay * dx };
 }
 
-function raySegmentIntersection(origin: VisionPoint, rayEnd: VisionPoint, a: VisionPoint, b: VisionPoint): { t: number; point: VisionPoint } | undefined {
-  const ray = { x: rayEnd.x - origin.x, y: rayEnd.y - origin.y };
-  const segment = { x: b.x - a.x, y: b.y - a.y };
-  const denominator = cross(ray, segment);
-  if (Math.abs(denominator) < GEOMETRY_EPSILON) return undefined;
-  const fromOriginToSegment = { x: a.x - origin.x, y: a.y - origin.y };
-  const t = cross(fromOriginToSegment, segment) / denominator;
-  const u = cross(fromOriginToSegment, ray) / denominator;
-  if (t < -GEOMETRY_EPSILON || t > 1 + GEOMETRY_EPSILON || u < -GEOMETRY_EPSILON || u > 1 + GEOMETRY_EPSILON) return undefined;
-  return {
-    t,
-    point: {
-      x: origin.x + ray.x * t,
-      y: origin.y + ray.y * t
+/** Bin long casts by direction. Enclose each segment in a circle extended
+ * by the accepted endpoint and ray tolerances. A ray hitting the segment
+ * has to pass through the circle. Keep all directions when the source is
+ * inside it, e.g. a lamp exactly on a shared corner. */
+const DIRECTION_BINS = 64;
+const directionBin = (angle: number) => Math.floor(angle * (DIRECTION_BINS / FULL_CIRCLE));
+function indexLines(lines: ReturnType<typeof prepareLine>[], radius: number) {
+  if (lines.length < 32) return;
+  const bins: (typeof lines)[] = Array.from({ length: DIRECTION_BINS }, () => []);
+  for (const line of lines) {
+    const cx = line.ax + line.dx / 2, cy = line.ay + line.dy / 2;
+    const distance = Math.hypot(cx, cy);
+    const reach = Math.hypot(line.dx, line.dy) * (.5 + GEOMETRY_EPSILON) + (radius + 1) * GEOMETRY_EPSILON;
+    if (distance <= reach) {
+      for (const bin of bins) bin.push(line);
+    } else {
+      const center = Math.atan2(cy, cx);
+      const half = Math.asin(reach / distance) + ANGLE_EPSILON;
+      const end = directionBin(center + half);
+      for (let i = directionBin(center - half); i <= end; i++) bins[(i + DIRECTION_BINS) % DIRECTION_BINS]!.push(line);
     }
-  };
+  }
+  return bins;
 }
 
-function cross(a: VisionPoint, b: VisionPoint): number {
-  return a.x * b.y - a.y * b.x;
+function castRay(origin: VisionPoint, radius: number, angle: number, lines: ReturnType<typeof prepareLine>[]): VisionPoint {
+  const endX = origin.x + Math.cos(angle) * radius;
+  const endY = origin.y + Math.sin(angle) * radius;
+  const rx = endX - origin.x, ry = endY - origin.y;
+  let closest = 1;
+  for (const line of lines) {
+    const denominator = rx * line.dy - ry * line.dx;
+    if (Math.abs(denominator) < GEOMETRY_EPSILON) continue;
+    const t = line.numerator / denominator;
+    if (t < -GEOMETRY_EPSILON || t >= closest) continue;
+    const u = (line.ax * ry - line.ay * rx) / denominator;
+    if (u >= -GEOMETRY_EPSILON && u <= 1 + GEOMETRY_EPSILON) closest = t;
+  }
+  return closest === 1 ? { x: endX, y: endY } : { x: origin.x + rx * closest, y: origin.y + ry * closest };
 }
 
 function sceneBounds(width: number, height: number): Segment[] {
@@ -432,15 +445,53 @@ function segmentWithinRadius(origin: VisionPoint, radius: number, segment: Segme
   return distance(origin, { x: segment.a.x + dx * t, y: segment.a.y + dy * t }) <= radius + 1;
 }
 
-function visionBlockingWallSegments(walls: Wall[]): Segment[] {
-  return walls
-    .filter((wall) => wallBlocksVision(wall) && distance({ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 }) > 0.5)
-    .map((wall) => ({ a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } }));
-}
-
-export function wallBlocksVision(wall: Pick<Wall, "blocksVision" | "kind" | "open" | "locked">): boolean {
+export function wallBlocksVision(wall: Pick<Wall, "blocksVision" | "kind" | "open" | "locked" | "concealed">): boolean {
+  if (wall.concealed) return true;
   if ((wall.kind === "door" && !wall.locked || wall.kind === "window") && wall.open) return false;
   return wall.blocksVision;
+}
+
+type WallLine = Pick<Wall, "x1" | "x2" | "y1" | "y2" | "blocksVisionFrom" | "concealed">;
+
+/** The arrow points in the direction a ray can travel, towards the side
+ * that cannot see back. Map Y increases downwards. */
+export function wallSightDirection(wall: WallLine): VisionPoint | undefined {
+  if (wall.concealed) return;
+  if (wall.blocksVisionFrom !== "left" && wall.blocksVisionFrom !== "right") return;
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length <= .5) return;
+  const scale = (wall.blocksVisionFrom === "left" ? 1 : -1) / length;
+  return { x: dy * scale, y: -dx * scale };
+}
+
+export function validWallSight(wall: WallLine & Pick<Wall, "blocksVision">): boolean {
+  return wall.blocksVisionFrom === undefined || wall.blocksVisionFrom === "both" ||
+    (wall.blocksVision === true && [wall.x1, wall.y1, wall.x2, wall.y2].every(Number.isFinite) && !!wallSightDirection(wall));
+}
+
+/** Evaluate a wall once per source, before casting rays. An eye or lamp
+ * exactly on the span (including a shared endpoint) keeps only the forward
+ * half plane. Beyond either end a collinear source has no crossing. */
+function sightBarrier(wall: Wall, origin: VisionPoint): boolean | VisionPoint {
+  if (!wallBlocksVision(wall)) return false;
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
+  const squared = dx * dx + dy * dy;
+  if (!(squared > .25)) return false;
+  const normal = wallSightDirection(wall);
+  if (!normal) return true;
+  const x = origin.x - wall.x1, y = origin.y - wall.y1;
+  const side = x * normal.x + y * normal.y;
+  if (Math.abs(side) > GEOMETRY_EPSILON) return side > 0;
+  const along = x * dx + y * dy;
+  return along >= -GEOMETRY_EPSILON && along <= squared + GEOMETRY_EPSILON ? normal : false;
+}
+
+/** Directional test for an existing segment intersection or handle trace. */
+export function wallBlocksSightFrom(wall: Wall, origin: VisionPoint, target: VisionPoint): boolean {
+  const effect = sightBarrier(wall, origin);
+  return typeof effect === "boolean" ? effect :
+    (target.x - origin.x) * effect.x + (target.y - origin.y) * effect.y < -GEOMETRY_EPSILON;
 }
 
 function clampPoint(point: VisionPoint, width: number, height: number): VisionPoint {
@@ -566,11 +617,4 @@ function roundPoint(point: VisionPoint): VisionPoint {
     x: Math.round(point.x * 1000) / 1000,
     y: Math.round(point.y * 1000) / 1000
   };
-}
-
-export function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
-  const lengthSquared = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-  if (lengthSquared === 0) return Math.hypot(point.x - a.x, point.y - a.y);
-  const t = Math.max(0, Math.min(1, ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / lengthSquared));
-  return Math.hypot(point.x - (a.x + (b.x - a.x) * t), point.y - (a.y + (b.y - a.y) * t));
 }

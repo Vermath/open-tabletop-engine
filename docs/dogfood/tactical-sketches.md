@@ -1,5 +1,24 @@
 # Mark a plan on the map
 
+## Return to a view or spotlight a location
+
+On a connected live map, zoom and pan to the place you want. Open **Reactions and effects → Saved views**, enter a name and choose **Save view**. Select the name to go back there. You can save six views per map in this browser. They belong to the current account, campaign, scene and map background. Removing one leaves the map unchanged.
+
+To point out a doorway as GM, choose **Spotlight a place**. Tap the map or aim with the arrows and press Enter. Escape cancels. You can also use **Share spotlight** beside a saved view. Only the location and zoom go out with your table name. The audience must be able to see the spot. A secret bookmark name stays on your device.
+
+Players can choose **Show me**, ignore the invitation or dismiss it. The ring fades after 15 seconds. If you followed, **Return to my view** stays available after it fades. Use the checkbox in **Reactions and effects** to hide these invitations and other temporary marks.
+
+## Measure a route
+
+Choose **Ruler** or press **R**. Drag for a quick measurement that disappears when you let go. To measure around a corner, tap your starting point and tap each turn. **Shift** while releasing a drag pins the first leg. Once a point is pinned, another tap or drag extends the route. **Undo waypoint** removes the last turn. **Clear route** starts over.
+
+- **Snap** aligns the route with square grid intersections or projected cell centers. Turn it off to recover the original taps. A gridless map measures pixels.
+- The label shows the full route distance and, when different, the cost of crossing [difficult terrain](terrain-painting.md). The ruler follows the line you chose. Use [Plan move](movement-planner.md) for paths around walls and to move a piece.
+- With the board focused, press Enter to start and use the arrows to aim. **Shift + Enter** pins a turn. Enter finishes the measurement. Backspace undoes a waypoint. Escape clears the route.
+- The route stays private unless you choose **Share 12s** on a connected live map. Only the pinned line and your table name appear to viewers who can see the full route. No token moves. The ruler accepts up to 64 points and clears when you change tools.
+
+Older maps and integrations may also have a saved ruler. Under **Layers** → **Terrain & cover**, **Measure saved ruler** shows its distance separately from the cost to move your chosen figure to its endpoint. The latter starts at the figure and keeps it inside the map. If the map or figure changes, review again. **Commit reviewed move** moves the piece directly. Use **Plan move** to route around obstacles.
+
 ## Share a route with the party
 
 1. Open **Live Table** and the live map. Players choose **Party sketch**. GMs choose **Drawing** and then **Party · 12s**. Press **D** to open drawing settings from the board.

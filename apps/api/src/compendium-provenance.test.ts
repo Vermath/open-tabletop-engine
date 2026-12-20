@@ -1,5 +1,6 @@
 import { createTimestamped, type Actor, type CampaignArchive, type CompendiumProvenance, type Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
+import { campaignCompendiumEntries, campaignCompendiumEntry } from "./campaign-compendium.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -44,6 +45,39 @@ function addDndPurchaser(store: MemoryStateStore): Actor {
 }
 
 describe("campaign compendium provenance and conflict safety", () => {
+  it("resolves the same isolated entry as the catalog and drops removed or reassigned campaign items", () => {
+    const store = new MemoryStateStore();
+    const campaignId = "camp_demo";
+    for (const systemId of ["dnd-5e-srd", "generic-fantasy", "stellar-frontiers", "mystic-noir", "local-system"]) {
+      const item = createTimestamped("itm", {
+        campaignId, systemId, type: "item", name: "Vault key",
+        data: { summary: "From the campaign", compendiumProvenance: userProvenance(systemId) },
+      }) satisfies Item;
+      store.state.items.push(item);
+      const entryId = `campaign-item:${item.id}`;
+      const lookup = () => campaignCompendiumEntry(store, campaignId, systemId, entryId, true);
+      const catalog = campaignCompendiumEntries(store, campaignId, systemId, true);
+      const entry = catalog.find((candidate) => candidate.id === entryId);
+      expect(entry?.name).toBe(item.name);
+      expect(lookup()).toStrictEqual(entry);
+      expect(campaignCompendiumEntry(store, campaignId, systemId, entryId)).toBeUndefined();
+      expect(campaignCompendiumEntry(store, "other", systemId, entryId, true)).toBeUndefined();
+      const copy = lookup()!;
+      copy.data.summary = "Edited in a draft";
+      copy.provenance.license.name = "Edited in a draft";
+      expect(lookup()).toStrictEqual(entry);
+
+      const position = store.state.items.indexOf(item);
+      store.state.items[position] = { ...item, actorId: "act_assigned" };
+      expect(lookup()).toBeUndefined();
+      store.state.items.splice(position, 1);
+      expect(lookup()).toBeUndefined();
+      for (const builtin of catalog.filter((candidate) => candidate.id !== entryId)) {
+        expect(campaignCompendiumEntry(store, campaignId, systemId, builtin.id)).toStrictEqual(builtin);
+      }
+    }
+  });
+
   it("filters the standalone catalog, reports provenance, protects homebrew, and archives its metadata", async () => {
     const store = new MemoryStateStore();
     const homebrew = createTimestamped("itm", {

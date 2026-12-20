@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "build:sample": "vite build --mode table-sample --outDir .sample-dist && tsc -p tsconfig.server.json --outDir .sample-dist/server",
     "start": "node server.mjs",
     "build": "tsc -p tsconfig.json && vite build && tsc -p tsconfig.server.json",
     "lint": "tsc -p tsconfig.json --noEmit",

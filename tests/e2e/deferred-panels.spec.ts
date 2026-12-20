@@ -5,8 +5,8 @@ import { expect, test } from "@playwright/test";
 async function loginAsDemoGm(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 }
 
 async function openServerAdmin(page: Page) {
@@ -36,8 +36,8 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
 
   await page.unroute(chunkPattern, failOnce);
   await failure.getByRole("button", { name: "Reload workspace" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openServerAdmin(page);
   await expect(page.locator(".admin-panel")).toBeVisible();

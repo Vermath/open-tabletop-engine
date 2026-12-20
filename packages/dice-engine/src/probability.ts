@@ -1,4 +1,5 @@
 import type { ParsedDie, ParsedTerm } from "./index.js";
+import { meetsDiceTarget } from "./pools.js";
 
 /** Counts of equally likely, completed face combinations. No RNG is consumed. */
 export interface DiceDistribution {
@@ -27,6 +28,17 @@ type Charge = (work: number) => void;
 export function effectiveKeptCount(term: ParsedDie): number {
   if (term.dropCount !== undefined) return Math.max(0, term.count - term.dropCount);
   return Math.min(term.count, term.keepCount ?? term.count);
+}
+
+/** Inclusive contribution of one kept die after removing a rerolled face. */
+export function faceRange(term: ParsedDie) {
+  if (term.fate) return { low: -1, high: 1 };
+  const low = term.reroll === 1 ? 2 : 1;
+  const high = term.reroll === term.sides ? term.sides - 1 : term.sides;
+  if (!term.success) return { low, high };
+  const left = Number(meetsDiceTarget(low, term.success));
+  const right = Number(meetsDiceTarget(high, term.success));
+  return { low: Math.min(left, right), high: Math.max(left, right) };
 }
 
 export function diceChance(distribution: DiceDistribution, target: number, comparison: DiceComparison = "atLeast"): DiceChance {
@@ -68,6 +80,28 @@ function binomialRow(n: number) {
   const row = [1n];
   for (let i = 1; i <= n; i++) row.push(row[i - 1]! * BigInt(n - i + 1) / BigInt(i));
   return row;
+}
+
+/** An inclusive target divides the ordered faces into two contiguous
+ * groups. For k successes, keep/drop either keeps successes first or
+ * discards up to n-kept of them. No face tuple enumeration is needed. */
+function poolCounts(term: ParsedDie, kept: number, charge: Charge): bigint[] {
+  const { count: n, sides, reroll, success } = term;
+  if (!success) throw new Error("Missing dice pool target.");
+  const legal = sides - Number(reroll !== undefined);
+  const wins = (success.comparison === "atLeast" ? sides - success.target + 1 : success.target)
+    - Number(reroll !== undefined && meetsDiceTarget(reroll, success));
+  if (!kept || !wins || wins === legal) return [BigInt(legal) ** BigInt(n)];
+  charge(n * n + kept + 1);
+  const keepHigh = term.keep === "highest" || term.drop === "lowest";
+  const removed = keepHigh === (success.comparison === "atLeast") ? 0 : n - kept;
+  const counts = Array<bigint>(kept + 1).fill(0n);
+  const choose = binomialRow(n);
+  for (let k = 0; k <= n; k++) {
+    const score = Math.max(0, Math.min(kept, k - removed));
+    counts[score] = counts[score]! + choose[k]! * BigInt(wins) ** BigInt(k) * BigInt(legal - wins) ** BigInt(n - k);
+  }
+  return counts;
 }
 
 /**
@@ -150,14 +184,16 @@ export function distributionForTerms(terms: readonly ParsedTerm[]): DiceDistribu
       dice += term.count;
       if (dice > maxDice || term.sides > maxSides) throw new RangeError(`The chart supports up to ${maxDice} dice and ${maxSides} sides per die.`);
       const kept = effectiveKeptCount(term);
-      const low = term.reroll === 1 ? 2 : 1;
-      const high = term.reroll === term.sides ? term.sides - 1 : term.sides;
+      const { low, high } = faceRange(term);
       const span = high - low;
       if (counts.length + kept * span > maxTotals) throw new RangeError(`The chart can span up to ${maxTotals} totals. Try fewer dice or smaller sides.`);
       rerolls ||= term.reroll !== undefined;
       const omitted = term.reroll !== undefined && term.reroll > low && term.reroll < high ? term.reroll - low : undefined;
       min += kept * (term.sign === -1 ? -high : low);
-      if (kept === term.count) {
+      if (term.success) {
+        const values = poolCounts(term, kept, charge);
+        counts = convolve(counts, term.sign === -1 ? values.reverse() : values, charge);
+      } else if (kept === term.count) {
         const hole = term.sign === -1 && omitted !== undefined ? span - omitted : omitted;
         for (let i = 0; i < term.count; i++) counts = uniform(counts, span, hole, charge);
       } else {

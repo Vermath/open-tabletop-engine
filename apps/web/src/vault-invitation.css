@@ -79,17 +79,21 @@
 .vault-invitation small { color: var(--muted); font-size: var(--type-small); }
 
 @media (max-height: 680px) and (min-width: 791px) {
-  .vault-stage { max-height: 32vh; }
-  .vault-piece, .vault-piece.sentry { width: min(12%, 9vh); }
-  .vault-piece.valen { top: 57%; }
+  .vault-invitation .vault-stage { max-height: 32vh; }
+  .vault-invitation .vault-piece, .vault-invitation .vault-piece.sentry { width: min(12%, 9vh); }
+  .vault-invitation .vault-piece.valen { top: 57%; }
 }
-@media (max-width: 790px) {
+@media (min-width: 791px) and (max-height: 535px) {
+  .entry-shell .entry-brand:has(.vault-invitation) { align-self: start; gap: 12px; }
+  .vault-invitation .vault-stage { max-width: 280px; }
+}
+@media (max-width: 790px), (max-height: 535px) {
   .vault-invitation { display: grid; min-height: 146px; align-items: center; }
   .vault-invitation .vault-stage { position: absolute; right: 0; width: 64%; height: 100%; max-height: none; z-index: -1; }
   .vault-invitation .vault-stage::after { background: linear-gradient(90deg, var(--surface-0), transparent 92%); }
-  .vault-piece.sentry { width: 19%; top: 18%; left: 63%; }
-  .vault-piece.valen { width: 22%; left: 51%; top: 50%; }
-  .vault-piece.mira { display: none; }
+  .vault-invitation .vault-piece.sentry { width: 19%; top: 18%; left: 63%; }
+  .vault-invitation .vault-piece.valen { width: 22%; left: 51%; top: 50%; }
+  .vault-invitation .vault-piece.mira { display: none; }
   .vault-invite-copy { gap: 7px; padding: 14px 16px; }
   .vault-invitation .vault-invite-copy h2 { font-size: var(--type-display); text-shadow: 0 2px 6px var(--color-black); }
   .vault-invitation p { display: none; }

@@ -103,7 +103,7 @@ describe("calculation explanation and campaign compatibility API", () => {
         actorId: "act_missing_for_compatibility",
         type: "item",
         name: "Preserved unknown-system item",
-        data: { unknownHomebrewField: { preserved: true } }
+        data: { unknownHomebrewField: { preserved: true }, compendiumProvenance: { contentVersion: "__proto__" } }
       }) satisfies Item;
       store.state.items.push(driftedItem, orphanedItem);
       const stateBeforeGet = campaignDataSnapshot(store);
@@ -147,7 +147,10 @@ describe("calculation explanation and campaign compatibility API", () => {
       });
       expect(report.systems).toEqual(expect.arrayContaining([
         expect.objectContaining({ systemId: "dnd-5e-srd", coreCompatible: true, actorCount: expect.any(Number), itemContentVersions: expect.any(Object) }),
-        expect.objectContaining({ systemId: "missing-ruleset", coreCompatible: false, itemCount: 1 })
+        expect.objectContaining({
+          systemId: "missing-ruleset", coreCompatible: false, itemCount: 1,
+          itemContentVersions: { ["__proto__"]: 1 }
+        })
       ]));
       expect(report.issues.map((issue) => issue.code)).toEqual(expect.arrayContaining([
         "system.missing",

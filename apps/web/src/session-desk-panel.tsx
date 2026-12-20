@@ -8,6 +8,10 @@ import type { SessionCheckContext } from "./session-check-navigation.js";
 import type { JournalCreateOptions } from "./journal-panel.js";
 import { DeferredPanel, LazySessionCheckPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
 import { prepareSessionReportAttempt, type SessionReportAttempt } from "./session-report.js";
+import { validSessionPlan, type DeviceSessionPlan } from "./session-plan-draft.js";
+import { deviceTimeZone } from "./table-schedule-time.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
 export { sessionReportAllowed } from "./session-report.js";
@@ -78,6 +82,11 @@ export interface SessionDraft {
   savedTime?: string;
   sceneIds: string[];
   encounterIds: string[];
+}
+
+interface SessionSaveAttempt {
+  key: string;
+  acknowledged?(): void;
 }
 
 export function sessionDraftFromSession(session?: CampaignSessionInfo, nextNumber = 1): SessionDraft {
@@ -163,6 +172,7 @@ export function LiveSessionBanner(props: { session: CampaignSessionInfo; sceneNa
 
 export function SessionDeskPanel(props: {
   campaignId: string;
+  currentUserId?: string;
   sessions: CampaignSessionInfo[];
   tools?: ReceivedTableTools;
   members?: CampaignMemberInfo[];
@@ -187,6 +197,9 @@ export function SessionDeskPanel(props: {
   const completionRequestsRef = useRef(new Set<string>());
   const editorRef = useRef<HTMLDivElement>(null);
   const selected = props.sessions.find((session) => session.id === selectedId);
+  const seat = props.canManage ? props.members?.find((member) => member.campaignId === props.campaignId
+    && member.userId === props.currentUserId && member.permissions.includes("campaign.update")) : undefined;
+  const planKey = localDraftKeyForSeat("session-plan", seat, selected?.id ?? "new");
   const sessions = campaignSessionSort(props.sessions);
   const [schedulingId, setSchedulingId] = useState("");
   const [recapId, setRecapId] = useState("");
@@ -222,11 +235,11 @@ export function SessionDeskPanel(props: {
     return newest;
   }
 
-  async function saveSession(input: SessionDraft, expectedUpdatedAt = input.expectedUpdatedAt, idempotencyKey = campaignSessionMutationKey(input.id ? "update" : "create", input.id)) {
+  async function saveSession(input: SessionDraft, attempt: SessionSaveAttempt = { key: campaignSessionMutationKey(input.id ? "update" : "create", input.id) }) {
     if (!input.title.trim() || busy) return;
     setBusy(true);
     try {
-      const updated = await persistCampaignSession(props.campaignId, input, expectedUpdatedAt, idempotencyKey);
+      const updated = await persistCampaignSession(props.campaignId, input, input.expectedUpdatedAt, attempt.key);
       const newest = replaceSession(updated, !input.id);
       setSelectedId(updated.id);
       setCreating(false);
@@ -235,6 +248,7 @@ export function SessionDeskPanel(props: {
         props.onStatus(`${updated.title} saved, but its requested schedule (${input.scheduledFor ? formatDateTime(sessionScheduledForIso(input.scheduledFor)!) : "unscheduled"}) was not confirmed. Review the latest saved session before editing again.`);
         return;
       }
+      attempt.acknowledged?.();
       setRetryAction(undefined);
       props.onStatus(`${updated.title} ${input.id ? "updated" : "planned"}${updated.scheduledFor ? ` for ${formatDateTime(updated.scheduledFor)}` : " as unscheduled"}`);
       return newest;
@@ -242,7 +256,7 @@ export function SessionDeskPanel(props: {
       const latest = input.id ? await refreshStaleCampaignSession(error, input.id) : undefined;
       if (latest) replaceSession(latest);
       const conflict = error instanceof ApiError && error.status === 409;
-      setRetryAction(conflict ? undefined : { label: "Retry session save", run: async () => { await saveSession(input, expectedUpdatedAt, idempotencyKey); } });
+      setRetryAction(conflict ? undefined : { label: "Retry session save", run: async () => { await saveSession(input, attempt); } });
       props.onStatus(conflict ? "Session changed elsewhere. Your draft is preserved. Review the latest saved session before editing again." : `Session save failed: ${errorMessage(error)}`);
     } finally {
       setBusy(false);
@@ -380,7 +394,9 @@ export function SessionDeskPanel(props: {
         {(creating || selected) && (
           <div className="session-content" ref={editorRef} tabIndex={-1}>
             <SessionEditor
-              key={selected?.id ?? "new-session"}
+              key={planKey ?? selected?.id ?? "new-session"}
+              draftKey={planKey}
+              onDraftChange={() => { if (retryAction?.label === "Retry session save") setRetryAction(undefined); }}
               session={selected}
               onRecap={canRecap && selected ? () => setRecapId(selected.id) : undefined}
               onCheck={props.canManage && props.tableCheck ? (preferredSceneId, unsaved) => setChecking({
@@ -418,12 +434,13 @@ export function SessionDeskPanel(props: {
       </DeferredPanel>}
       {canRecap && props.recapSource && props.onCreateRecap && selected?.id === recapId &&
         <DeferredPanel label="session highlights">
-          <LazySessionReplayEditor campaignId={props.campaignId} source={props.recapSource} sessionId={recapId} canReadPrivate
+          <LazySessionReplayEditor campaignId={props.campaignId} seat={seat} source={props.recapSource} sessionId={recapId} canReadPrivate
             onCreate={props.onCreateRecap} onClose={() => setRecapId("")} />
         </DeferredPanel>}
       {canSchedule && props.tools && props.onToolsUpdate && selected?.status === "planned" && schedulingId === selected.id &&
         <DeferredPanel label="session dates">
           <LazyTableSchedulePlanner session={selected} tools={props.tools} members={props.members ?? []} onUpdate={props.onToolsUpdate}
+            draftKey={localDraftKeyForSeat("session-dates", seat, selected.id)}
             onSessionChange={replaceSession} onClose={() => setSchedulingId("")} />
         </DeferredPanel>}
     </section>
@@ -432,6 +449,8 @@ export function SessionDeskPanel(props: {
 
 export function SessionEditor(props: {
   session?: CampaignSessionInfo;
+  draftKey?: string;
+  onDraftChange?(): void;
   dates?: { shared: boolean; label: string; open(): void };
   onRecap?(): void;
   onCheck?(preferredSceneId: string, unsaved: boolean): void;
@@ -441,14 +460,24 @@ export function SessionEditor(props: {
   canManage: boolean;
   canStart: boolean;
   busy: boolean;
-  onSave(input: SessionDraft): Promise<CampaignSessionInfo | void>;
+  onSave(input: SessionDraft, attempt?: SessionSaveAttempt): Promise<CampaignSessionInfo | void>;
   onStart(sceneId: string): Promise<void> | false | undefined;
   onComplete(notes: string): Promise<void> | false | undefined;
   onDelete(): Promise<void> | false | undefined;
   onCancel(): void;
 }) {
-  const [draft, setDraft] = useState<SessionDraft>(() => sessionDraftFromSession(props.session, props.nextNumber));
-  const [baseline, setBaseline] = useState(draft);
+  const [baseline, setBaseline] = useState(() => sessionDraftFromSession(props.session, props.nextNumber));
+  const [local, setLocal, device] = useDeviceDraft<DeviceSessionPlan | undefined>(
+    props.canManage ? props.draftKey : undefined, undefined, (value): value is DeviceSessionPlan => validSessionPlan(value, props.session));
+  const draft = local?.draft ?? baseline;
+  const timeZone = deviceTimeZone();
+  const zoneChanged = !!local && !!draft.scheduledFor && local.timeZone !== timeZone;
+  function setDraft(change: (current: SessionDraft) => SessionDraft, confirmZone = false) {
+    props.onDraftChange?.();
+    const next = change(draft);
+    if (JSON.stringify(next) === JSON.stringify(baseline)) device.reset(undefined);
+    else setLocal({ draft: next, requestKey: crypto.randomUUID(), timeZone: zoneChanged && !confirmZone ? local.timeZone : timeZone });
+  }
   const [activateSceneId, setActivateSceneId] = useState(props.session?.sceneIds[0] ?? "");
   const [deleteArmed, setDeleteArmed] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -457,7 +486,7 @@ export function SessionEditor(props: {
   const validActivateSceneId = persistedScenes.some((scene) => scene.id === activateSceneId) ? activateSceneId : "";
 
   useEffect(() => {
-    if (!props.session || props.session.updatedAt === baseline.expectedUpdatedAt) return;
+    if (!props.session || (props.session.updatedAt === baseline.expectedUpdatedAt && !stale)) return;
     const latest = sessionDraftFromSession(props.session, props.nextNumber);
     if (dirty) {
       // A retry from the desk can confirm this exact draft without going through
@@ -468,26 +497,29 @@ export function SessionEditor(props: {
         return;
       }
     }
-    setDraft(latest);
+    if (local) device.reset(undefined);
     setBaseline(latest);
-  }, [dirty, draft, props.session, props.nextNumber, baseline.expectedUpdatedAt]);
+  }, [dirty, draft, props.session, props.nextNumber, baseline.expectedUpdatedAt, stale, local, device]);
   useEffect(() => {
     if (activateSceneId !== validActivateSceneId) setActivateSceneId(validActivateSceneId);
   }, [activateSceneId, validActivateSceneId]);
 
   async function saveDraft() {
-    if (props.busy || stale || !props.canManage) return;
-    const saved = await props.onSave(draft);
+    if (props.busy || stale || zoneChanged || !props.canManage) return;
+    const saved = local && props.draftKey ? await props.onSave(draft, {
+      key: "session-plan:" + local.requestKey, acknowledged: () => device.reset(undefined),
+    }) : await props.onSave(draft);
     if (!saved) return;
     const latest = sessionDraftFromSession(saved, props.nextNumber);
-    setDraft(latest);
+    if (local) device.reset(undefined);
     setBaseline(latest);
   }
 
   function reloadDraft() {
     if (props.busy) return;
     const latest = sessionDraftFromSession(props.session, props.nextNumber);
-    setDraft(latest);
+    props.onDraftChange?.();
+    device.reset(undefined);
     setBaseline(latest);
   }
   return (
@@ -498,9 +530,16 @@ export function SessionEditor(props: {
         {props.onCheck && <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={props.busy}
           onClick={() => props.onCheck?.(validActivateSceneId, dirty)}><ClipboardCheck size={15} aria-hidden="true" /> Check table</button>}
       </div>
+      <DeviceDraftNotice status={device.status} />
+      {zoneChanged && <div className="lore-load-state error editor-conflict" role="alert">
+        <span>This draft used {local.timeZone}. Review the time before saving in {timeZone}.</span>
+        <button className="ghost-button small" type="button" disabled={props.busy} onClick={() => setDraft((current) => current, true)}>
+          Use {timeZone} for this time
+        </button>
+      </div>}
       {stale && dirty && props.session && (
         <div className="lore-load-state error editor-conflict" role="alert">
-          <span>This session changed elsewhere. Your draft is preserved; review the latest saved content before saving.</span>
+          <span>This session changed elsewhere. Review the latest version before discarding your edits.</span>
           <details>
             <summary>Review latest saved session</summary>
             <p><strong>{props.session.title}</strong></p>
@@ -513,8 +552,8 @@ export function SessionEditor(props: {
           <button className="ghost-button small" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft and load latest</button>
         </div>
       )}
-      <label><span>Title</span><input aria-label="Session title" value={draft.title} required disabled={!props.canManage || props.busy} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} /></label>
-      <label><span>Scheduled for</span><input aria-label="Session scheduled time" type="datetime-local" value={draft.scheduledFor} disabled={!props.canManage || props.busy || props.dates?.shared} onChange={(event) => setDraft((current) => ({ ...current, scheduledFor: event.target.value }))} /></label>
+      <label><span>Title</span><input aria-label="Session title" maxLength={160} value={draft.title} required disabled={!props.canManage || props.busy} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} /></label>
+      <label><span>Scheduled for</span><input aria-label="Session scheduled time" type="datetime-local" value={draft.scheduledFor} disabled={!props.canManage || props.busy || props.dates?.shared} onChange={(event) => setDraft((current) => ({ ...current, scheduledFor: event.target.value }), true)} /></label>
       {props.onRecap && <div className="button-row wrap">
         <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={props.onRecap} disabled={props.busy}>
           <Film size={15} aria-hidden="true" /> Session highlights
@@ -528,18 +567,18 @@ export function SessionEditor(props: {
         <small className="account-summary">{dirty ? "Save changes to plan dates." : props.dates.shared
           ? "Shared in Table tools." : "Poll availability or collect RSVPs."}</small>
       </div>}
-      <label><span>Agenda</span><textarea aria-label="Session agenda" value={draft.agenda} rows={4} disabled={!props.canManage || props.busy} placeholder="Opening beat, scenes, encounters, close" onChange={(event) => setDraft((current) => ({ ...current, agenda: event.target.value }))} /></label>
-      <label><span>Notes</span><textarea aria-label="Session notes" value={draft.notes} rows={4} disabled={!props.canManage || props.busy} placeholder="Live notes and follow-ups" onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} /></label>
+      <label><span>Agenda</span><textarea aria-label="Session agenda" maxLength={20000} value={draft.agenda} rows={4} disabled={!props.canManage || props.busy} placeholder="Opening beat, scenes, encounters, close" onChange={(event) => setDraft((current) => ({ ...current, agenda: event.target.value }))} /></label>
+      <label><span>Notes</span><textarea aria-label="Session notes" maxLength={20000} value={draft.notes} rows={4} disabled={!props.canManage || props.busy} placeholder="Live notes and follow-ups" onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} /></label>
       <details className="lore-link-drawer" open={!props.session}>
         <summary>Linked scenes <span>{formatNumber(draft.sceneIds.length)}</span></summary>
         <div className="lore-target-grid">
-          {props.scenes.length === 0 ? <span className="account-summary">No prep scenes yet.</span> : props.scenes.map((scene) => <label key={scene.id}><input type="checkbox" checked={draft.sceneIds.includes(scene.id)} disabled={!props.canManage || props.busy} onChange={(event) => setDraft((current) => ({ ...current, sceneIds: toggleId(current.sceneIds, scene.id, event.target.checked) }))} /><span>{scene.name}</span></label>)}
+          {props.scenes.length === 0 ? <span className="account-summary">No prep scenes yet.</span> : props.scenes.map((scene) => <label key={scene.id}><input type="checkbox" checked={draft.sceneIds.includes(scene.id)} disabled={!props.canManage || props.busy || draft.sceneIds.length >= 100 && !draft.sceneIds.includes(scene.id)} onChange={(event) => setDraft((current) => ({ ...current, sceneIds: toggleId(current.sceneIds, scene.id, event.target.checked) }))} /><span>{scene.name}</span></label>)}
         </div>
       </details>
       <details className="lore-link-drawer" open={!props.session || (props.session.encounterIds.length === 0 && props.encounters.length > 0)}>
         <summary>Linked encounters <span>{formatNumber(draft.encounterIds.length)} selected · {formatNumber(props.encounters.length)} available</span></summary>
         <div className="lore-target-grid">
-          {props.encounters.length === 0 ? <span className="account-summary">No saved encounters.</span> : props.encounters.map((encounter) => <label key={encounter.id}><input type="checkbox" checked={draft.encounterIds.includes(encounter.id)} disabled={!props.canManage || props.busy} onChange={(event) => setDraft((current) => ({ ...current, encounterIds: toggleId(current.encounterIds, encounter.id, event.target.checked) }))} /><span>{encounter.name}</span></label>)}
+          {props.encounters.length === 0 ? <span className="account-summary">No saved encounters.</span> : props.encounters.map((encounter) => <label key={encounter.id}><input type="checkbox" checked={draft.encounterIds.includes(encounter.id)} disabled={!props.canManage || props.busy || draft.encounterIds.length >= 100 && !draft.encounterIds.includes(encounter.id)} onChange={(event) => setDraft((current) => ({ ...current, encounterIds: toggleId(current.encounterIds, encounter.id, event.target.checked) }))} /><span>{encounter.name}</span></label>)}
         </div>
       </details>
       {props.session?.status === "planned" && props.canStart && (
@@ -550,7 +589,14 @@ export function SessionEditor(props: {
       )}
       {dirty && props.session?.status !== "completed" && <p className="account-summary">Save your changes before starting or completing this session.</p>}
       {props.session?.status === "live" && props.canManage && <button className="primary-button" type="button" disabled={props.busy || dirty || stale} onClick={() => { if (!dirty && !stale && !props.busy) void props.onComplete(draft.notes); }}><CheckCircle2 size={14} /> Complete session</button>}
-      {props.canManage && <div className="button-row wrap"><button className="ghost-button" type="submit" disabled={props.busy || stale || !draft.title.trim()}><Save size={14} /> Save</button>{!props.session && <button className="ghost-button" type="button" onClick={props.onCancel}><X size={14} /> Cancel</button>}{props.session?.status === "planned" && (deleteArmed ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onDelete()}><Trash2 size={14} /> Confirm delete</button> : <button className="ghost-button" type="button" onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>)}</div>}
+      {props.canManage && <div className="button-row wrap">
+        <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || !draft.title.trim()}><Save size={14} /> Save</button>
+        {local && !stale && <button className="ghost-button" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft</button>}
+        {!props.session && <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><X size={14} /> Cancel</button>}
+        {props.session?.status === "planned" && (deleteArmed
+          ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onDelete()}><Trash2 size={14} /> Confirm delete</button>
+          : <button className="ghost-button" type="button" onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>)}
+      </div>}
     </form>
   );
 }

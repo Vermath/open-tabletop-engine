@@ -55,6 +55,53 @@ function campaignSession(id: string, status: CampaignSession["status"], number: 
 }
 
 describe("atomic encounter monster placement", () => {
+  it("requires an unchanged reviewed roster and clear footprints, then places only the missing monsters once", async () => {
+    const store = withPlacementEncounter(new MemoryStateStore());
+    const scene = store.state.scenes.find((row) => row.id === "scn_vault_entry")!;
+    scene.walls = [{ id: "block", x1: 125, y1: 300, x2: 125, y2: 450, kind: "wall", blocksMovement: true, blocksVision: true }];
+    const saved = store.state.encounters.find((row) => row.id === encounterId)!;
+    saved.threats = [{ id: "goblin-boss", count: 2 }];
+    const originalActors = store.state.actors.length;
+    const originalTokens = store.state.tokens.length;
+    const app = await buildApp({ store });
+    const submit = (key: string, payload: EncounterMonsterPlacementBatchInput) =>
+      app.inject({ method: "POST", url: path, headers: { ...gmHeaders, "idempotency-key": "stage-" + key }, payload });
+    const candidates = [placement("Guard 1", 0), placement("Guard 2", 50)];
+    const payload = { ...batch(scene.updatedAt, candidates), expectedEncounterUpdatedAt: saved.updatedAt };
+    try {
+      const stale = await submit("stale-plan", { ...payload, expectedEncounterUpdatedAt: "2022-02-02T02:02:02.000Z" });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toMatchObject({ code: "stale_write", resourceType: "encounter" });
+      for (const [key, x, status] of [["before", -1, 400], ["beyond", scene.width - 40, 400], ["wall", 100, 409], ["overlap", 37, 409]] as const) {
+        const response = await submit(key, { ...payload, placements: [candidates[0]!, placement("Guard 2", x)] });
+        expect(response.statusCode, response.body.slice(0, 200)).toBe(status);
+      }
+      expect((await submit("short", { ...payload, placements: [candidates[0]!] })).statusCode).toBe(409);
+      expect((await submit("wrong", { ...payload, placements: [candidates[0]!, { ...candidates[1]!, threatId: "animated-armor" }] })).statusCode).toBe(409);
+      expect(store.state.actors).toHaveLength(originalActors);
+      expect(store.state.tokens).toHaveLength(originalTokens);
+      expect(saved.tokenIds).toHaveLength(0);
+      const result = await submit("reviewed", payload);
+      expect(result.statusCode, result.body.slice(0, 220)).toBe(200);
+      expect((await submit("reviewed", payload)).body).toBe(result.body);
+      const { scene: updated, encounter } = result.json();
+      const again = { ...batch(updated.updatedAt, [placement("Extra", 200)]), expectedEncounterUpdatedAt: encounter.updatedAt };
+      expect((await submit("already", again)).statusCode).toBe(409);
+      expect(store.state.actors).toHaveLength(originalActors + 2);
+      const latest = store.state.encounters.find((row) => row.id === saved.id)!;
+      latest.threats = [{ id: "goblin-boss", count: 3 }];
+      const occupied = await submit("occupied", { ...again, placements: [placement("Guard 3", 0)] });
+      expect(occupied.statusCode).toBe(409);
+      const staged = await submit("missing", { ...again, placements: [{ ...placement("Guard 3", 200), layer: "gm" }] });
+      expect(staged.statusCode, staged.body.slice(0, 210)).toBe(200);
+      expect(staged.json().encounter.tokenIds).toHaveLength(3);
+      expect(staged.json().placements[0].sceneToken.layer).toBe("gm");
+      expect(store.state.actors).toHaveLength(originalActors + 3);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("commits every actor/token pair once and durably replays the exact response", async () => {
     const store = withPlacementEncounter(new MemoryStateStore());
     const liveSession = campaignSession("cses_atomic_live", "live", 1);
@@ -321,6 +368,13 @@ describe("atomic encounter monster placement", () => {
       });
       expect(missingEncounterPermission.statusCode).toBe(403);
       expect(missingEncounterPermission.json().message).toContain("combat.manage");
+      grant.permissions = ["actor.create", "token.create", "combat.manage"];
+      const noHiddenAccess = await app.inject({
+        method: "POST", url: path,
+        headers: { ...playerHeaders, "idempotency-key": "encounter-placement-private-access" },
+        payload: { ...batch(scene.updatedAt), expectedEncounterUpdatedAt: store.state.encounters.find((row) => row.id === encounterId)!.updatedAt },
+      });
+      expect(noHiddenAccess.statusCode).toBe(403);
       expect(store.state.actors).toHaveLength(initialActorCount);
       expect(store.state.tokens).toHaveLength(initialTokenCount);
     } finally {

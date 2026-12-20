@@ -1,3 +1,4 @@
+import type { CampaignArchiveReview } from "@open-tabletop/api-contracts";
 import type { ContentImportBatch, ContentImportEntityKind, ContentImportSource, MapAsset } from "@open-tabletop/core";
 import { recordValue, stringValue } from "./sheet-format.js";
 
@@ -77,12 +78,28 @@ export function campaignArchiveTargetId(value: unknown): string | undefined {
 }
 
 
+const archiveLabels: Record<string, string> = {
+  chat: "chat messages", aiMemory: "AI memory entries", contentImports: "import batches",
+  pluginStorage: "plugin storage entries", tableClocks: "progress clocks", worldRelations: "world connections",
+  campaignSessions: "sessions", dndRulesMutations: "D&D rules changes",
+};
+
+/** User-facing nouns for both the detailed review and the compact outcome. */
+export function archiveRecordLabel(collection: string, count?: number): string {
+  const plural = Object.hasOwn(archiveLabels, collection) ? archiveLabels[collection]!
+    : collection.replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase()).replace(/^ai /, "AI ");
+  if (count !== 1) return plural;
+  if (plural === "compendia") return "compendium";
+  return plural.replace(/ies$/, "y").replace(/ches$/, "ch").replace(/s$/, "");
+}
+
 export function summarizeImport(result: CampaignImportResult): string {
   const collections = ["campaigns", "members", "scenes", "tokens", "actors", "journals", "handouts", "chat", "rolls", "combats", "contentImports"];
-  const changed = collections.map((collection) => [collection, result.counts[collection] ?? 0] as const).filter(([, count]) => count > 0);
-  const summary = changed.slice(0, 5).map(([collection, count]) => `${count} ${collection}`).join(", ");
-  const suffix = result.assetFiles > 0 ? `; restored ${result.assetFiles} asset files` : "";
-  return summary ? `${summary}${suffix}` : `No campaign records changed${suffix}`;
+  const changed = [...new Set([...collections, ...Object.keys(result.counts)])]
+    .map((collection) => [collection, result.counts[collection] ?? 0] as const).filter(([, count]) => count > 0);
+  const summary = changed.slice(0, 5).map(([collection, count]) => `${count} ${archiveRecordLabel(collection, count)}`).join(", ");
+  const suffix = result.assetFiles > 0 ? ` · ${result.assetFiles} ${archiveRecordLabel("assetFiles", result.assetFiles)}` : "";
+  return (summary || (result.dryRun ? "No campaign records selected" : "No campaign records changed")) + suffix;
 }
 
 
@@ -287,6 +304,7 @@ export function srdJsonImportEntities(body: string, fallbackKind: ContentImportE
 
 export interface FailedAssetUpload {
   file: File;
+  sceneId?: string;
   setAsBackground: boolean;
   folder: string;
   tags: string;
@@ -295,6 +313,7 @@ export interface FailedAssetUpload {
 
 
 export type CampaignImportResult = {
+  review?: CampaignArchiveReview;
   importedCampaignIds: string[];
   counts: Record<string, number>;
   conflicts: Array<{ collection: string; id: string }>;
@@ -415,4 +434,4 @@ export function childAssetFolderOptions(folderOptions: string[], currentFolder: 
 
 export type ArchiveImportScope = "all" | "assets_only" | "selected_collections";
 
-export type ArchiveImportCollection = "assets" | "scenes" | "tokens" | "actors" | "items" | "journals" | "handouts" | "chat" | "rolls" | "diceMacros" | "rollableTables" | "cardDecks" | "encounters" | "combats" | "contentImports" | "fogPresets" | "tableRules" | "tableClocks";
+export type ArchiveImportCollection = (typeof import("./archive-export-estimate.js").archiveImportCollectionOptions)[number]["id"];

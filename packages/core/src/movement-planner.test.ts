@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createTimestamped, gridCellAt, gridCellCenter, gridNeighbors, measureScenePath, movementHitsWall, movementRange,
-  movementReactions, seedState, type Scene, type Token, type VisionPoint, type VisionPolygon, type Wall,
+  firstReactionExit, movementOpponents, movementReactions, seedState, type Scene, type Token, type VisionPoint, type VisionPolygon, type Wall,
 } from "./index.js";
 
 const state = seedState();
@@ -167,5 +167,41 @@ describe("seat-specific planning", () => {
     expect(movementReactions(scene, token, [start, target], [foe])).toEqual([]);
     expect(movementReactions(scene, token, points, [foe, token, { ...foe, id: "map", layer: "map" }])).toEqual([foe]);
     expect(movementReactions(scene, token, points, [])).toEqual([]);
+  });
+
+  it("finds the cheapest unprovoking detour, still allows approaching a foe and checks every waypoint", () => {
+    const foe = { ...token, disposition: "hostile" as const, id: "foe", x: 150, y: 50 };
+    const visible = [foe, token, { ...foe, id: "prop", layer: "map" as const }, { ...foe, id: "other", sceneId: "other" }];
+    expect(movementOpponents(scene, token, visible)).toEqual([foe]);
+    const end = { x: 325, y: 125 };
+    const direct = movementRange(scene, token, options).routeTo(end)!;
+    expect(direct.cost).toBe(25);
+    expect(firstReactionExit(scene, direct.points, foe)).toBe(4);
+    const policy = { ...options, avoidReactions: true };
+    const protectedRange = movementRange(scene, token, policy, undefined, visible);
+    const detour = protectedRange.routeTo(end)!;
+    expect(detour.cost).toBe(29.14);
+    expect(movementReactions(scene, token, detour.points, visible)).toEqual([]);
+    expect(protectedRange.routeTo(target)?.cost).toBe(15);
+    expect(movementRange(scene, token, { ...policy, budget: 26 }, undefined, visible).routeTo(end)).toBeUndefined();
+    expect(movementRange(scene, token, { ...policy, via: [target] }, undefined, visible).routeTo(end)).toBeUndefined();
+    expect(movementRange(scene, token, policy, undefined, []).routeTo(end)).toEqual(direct);
+    expect(movementRange(scene, token, policy).issue).toContain("combat grid");
+    expect(movementRange({ ...scene, gridType: "gridless" }, token, policy, undefined, visible).issue).toContain("combat grid");
+  });
+
+  it.each(["hex-flat", "hex-pointy", "isometric", "dimetric"] as const)("routes around %s reach on its calibrated lattice", (gridType) => {
+    const map = { ...scene, gridType, width: 1000, height: 900, gridSize: 40.5, gridOrigin: { x: .5, y: 2 } };
+    const cell = gridCellAt(map, { x: 370, y: 400 });
+    const point = (q: number) => gridCellCenter(map, { q: cell.q + q, r: cell.r });
+    const spot = (q: number) => ({ x: point(q).x - 20, y: point(q).y - 20, width: 40, height: 40 });
+    const mover = { ...token, ...spot(0) };
+    const enemy = { ...token, ...spot(2), id: "enemy", disposition: "hostile" as const };
+    const direct = movementRange(map, mover, options).routeTo(point(4))!;
+    expect(movementReactions(map, mover, direct.points, [enemy])).toEqual([enemy]);
+    const field = movementRange(map, mover, { ...options, budget: 60, avoidReactions: true }, undefined, [enemy]);
+    const detour = field.routeTo(point(4))!;
+    expect(detour.cost).toBeGreaterThan(direct.cost);
+    expect(movementReactions(map, mover, detour.points, [enemy])).toEqual([]);
   });
 });

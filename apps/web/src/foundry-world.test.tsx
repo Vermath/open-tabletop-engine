@@ -111,7 +111,7 @@ describe("map preview and image choices", () => {
         { kind: "door", locked: true, open: false, blocksVision: true },
         { kind: "door", locked: false, open: true, blocksMovement: true, blocksVision: true },
         { kind: "window", blocksVision: false, blocksMovement: true },
-        { kind: "wall", blocksVision: true, blocksMovement: true }
+        { kind: "door", concealed: true, locked: false, open: false, blocksVision: true, blocksMovement: true }
       ],
       lights: [
         { kind: "light", x: 175, y: 150, radius: 60, brightRadius: 25, color: "#ffdd77" },

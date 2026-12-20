@@ -23,7 +23,7 @@ export function TableOutboxStatus({ outbox }: { outbox: TableOutbox }) {
         {items.map((item, i) => (
           <li key={item.idempotencyKey}>
             <div>
-              <small>{item.kind === "roll" ? "Roll" : "Message"} · {item.data.visibility === "public" ? "Everyone" : item.data.visibility === "whisper" ? "Whisper" : "GM only"} · {new Date(item.queuedAt).toLocaleTimeString()}</small>
+              <small>{item.kind === "roll" ? "Roll" : item.data.inlineRoll ? "Inline roll" : "Message"} · {item.data.visibility === "public" ? "Everyone" : item.data.visibility === "whisper" ? "Whisper" : "GM only"} · {new Date(item.queuedAt).toLocaleTimeString()}</small>
               <p>{item.kind === "roll" ? item.data.formula : item.data.body}</p>
             </div>
             <button className="ghost-button small" type="button" disabled={sending === item.idempotencyKey}

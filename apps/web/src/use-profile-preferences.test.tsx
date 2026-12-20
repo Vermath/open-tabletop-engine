@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import * as profile from "./profile-preferences.js";
+import { playPreferencesKey, validDeviceProfile } from "./play-preferences.js";
 import { useProfilePreferences } from "./use-profile-preferences.js";
 
 function browser() {
@@ -11,16 +12,18 @@ function browser() {
     setItem: (key: string, value: string) => data.set(key, value),
     removeItem: (key: string) => data.delete(key)
   };
+  vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("window", { localStorage, matchMedia: () => ({ matches: false }), dispatchEvent: vi.fn() });
   vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
   vi.stubGlobal("document", { documentElement: { dataset: {} }, hidden: false });
   return data;
 }
 
-function fixture(signedIn = true) {
-  browser();
+function fixture(signedIn = true, localDemo = false, sync = false) {
+  const data = browser();
   const snapshot = createBlankCanvasDemoSnapshot("2026-07-17T12:00:00.000Z");
   const user = snapshot.session!.user;
+  if (sync) data.set(playPreferencesKey(user), JSON.stringify({ sync: true }));
   if (!signedIn) delete snapshot.session;
   const signedInUser = snapshot.session?.user;
   const realtimeSelectionRef = {
@@ -37,7 +40,7 @@ function fixture(signedIn = true) {
   let controls!: ReturnType<typeof useProfilePreferences>;
   function Probe() {
     controls = useProfilePreferences({
-      signedInUser, realtimeSelectionRef, runAction, setStatus,
+      signedInUser, localDemo, realtimeSelectionRef, runAction, setStatus,
       // No intermediate renders. Queued requests must use each response's revision.
       snapshotRef: { current: snapshot },
       setSnapshot(change) { rendered = typeof change === "function" ? change(rendered) : change; },
@@ -54,15 +57,79 @@ function fixture(signedIn = true) {
     user, displayName: "Robin", idempotencyKey: "profile-form",
     preferences: { ...profile.defaultUserPreferences, interfaceSounds: { enabled: true, volume: 0.84 } }
   };
-  return { controls, input, pending, runAction, save, setStatus, realtimeSelectionRef, rendered: () => rendered };
+  return { data, controls, input, pending, runAction, save, setStatus, realtimeSelectionRef, rendered: () => rendered };
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe("profile form and shortcuts", () => {
+  it("changes local preferences and display names without writing to the host account", async () => {
+    const { controls, input, pending, save, setStatus, rendered } = fixture(true, true);
+    await controls.saveProfilePreferences(input);
+    controls.toggleTheme();
+    controls.toggleInterfaceSounds();
+    await Promise.all(pending);
+    expect(save).not.toHaveBeenCalled();
+    expect(rendered().session?.user).toMatchObject({ displayName: input.displayName, preferences: { theme: "ember" } });
+    expect(setStatus).toHaveBeenCalledWith("Preferences updated in this tab");
+  });
+
+  it("returns one confirmation to the profile form and only announces shortcut saves on the rail", async () => {
+    const { controls, input, pending, setStatus } = fixture();
+    await expect(controls.saveProfilePreferences({ ...input, sync: true })).resolves.toBe("Profile preferences synced");
+    expect(setStatus).not.toHaveBeenCalled();
+    controls.toggleTheme();
+    await Promise.all(pending);
+    expect(setStatus).toHaveBeenCalledTimes(1);
+    expect(setStatus).toHaveBeenCalledWith("Profile preferences synced");
+  });
+
+  it("keeps play settings local by default without changing the server revision", async () => {
+    const { data, controls, input, pending, save, rendered } = fixture();
+    const status = await controls.saveProfilePreferences({ ...input, displayName: input.user.displayName });
+    expect(status).toContain("on this device");
+    controls.toggleTheme();
+    controls.toggleDice3d();
+    controls.toggleInterfaceSounds();
+    await Promise.all(pending);
+    expect(save).not.toHaveBeenCalled();
+    expect(rendered().session!.user).toEqual(input.user);
+    const raw = data.get(playPreferencesKey(input.user))!;
+    const stored = JSON.parse(raw);
+    expect(validDeviceProfile(stored)).toBe(true);
+    expect(stored).toEqual({ sync: false, preferences: {
+      ...input.preferences, theme: "ember", dice3dEnabled: false, interfaceSounds: { enabled: false, volume: 0.84 },
+    } });
+    expect(raw).not.toContain(input.user.displayName);
+    expect(data.get(playPreferencesKey({ ...input.user, id: "someone-else" }))).toBeUndefined();
+    for (const bad of [{ sync: 1 }, { sync: true, name: "hidden" }, { preferences: {} }, { sync: false, preferences: { ...input.preferences, theme: "invalid" } },
+      { sync: false, preferences: { ...input.preferences, interfaceSounds: { enabled: false, volume: 2 } } }]) {
+      expect(validDeviceProfile(bad)).toBe(false);
+    }
+  });
+
+  it("updates the public name separately and stops syncing as soon as a player opts out", async () => {
+    const { controls, data, pending, input, save } = fixture(true, false, true);
+    await controls.saveProfilePreferences({ ...input, sync: false });
+    expect(save.mock.calls[0]![0]).toMatchObject({ displayName: "Robin", sync: false });
+    controls.toggleTheme();
+    await Promise.all(pending);
+    expect(save).toHaveBeenCalledOnce();
+    expect(JSON.parse(data.get(playPreferencesKey(input.user))!).sync).toBe(false);
+  });
+
+  it("does not silently send personal settings to the host when device storage is blocked", async () => {
+    const { controls, pending, save, setStatus } = fixture();
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("full"); });
+    controls.toggleDice3d();
+    await Promise.all(pending);
+    expect(save).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("storage is unavailable"));
+  });
+
   it("merges queued shortcut changes into the latest profile revision and name", async () => {
     const { controls, input, pending, save, rendered, runAction } = fixture();
-    const form = controls.saveProfilePreferences(input);
+    const form = controls.saveProfilePreferences({ ...input, sync: true });
     controls.toggleTheme();
     controls.toggleDice3d();
     controls.toggleInterfaceSounds();
@@ -81,7 +148,7 @@ describe("profile form and shortcuts", () => {
   });
 
   it("skips superseded sound toggles before writing them", async () => {
-    const { controls, pending, save } = fixture();
+    const { controls, pending, save } = fixture(true, false, true);
     controls.toggleInterfaceSounds();
     controls.toggleInterfaceSounds();
     await Promise.all(pending);

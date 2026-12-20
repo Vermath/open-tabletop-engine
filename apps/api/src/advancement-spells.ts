@@ -1,0 +1,163 @@
+import { campaignCompendiumEntry, compendiumItemData } from "./campaign-compendium.js";
+import { isRecord } from "./route-input.js";
+import { cloneRecord, hashStableJson } from "./stable-json.js";
+import { createTimestamped, type Actor, type Item, type CompendiumCatalogEntry } from "@open-tabletop/core";
+import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
+import type { StateStore } from "./store.js";
+import { spellCompendiumId } from "./actor-spells.js";
+
+export function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdSpellAdvancementPlan | undefined {
+  if (!isRecord(value) || typeof value.className !== "string") return undefined;
+  const integer = (entry: unknown): entry is number => typeof entry === "number" && Number.isInteger(entry) && entry > 0;
+  const stringArray = (entry: unknown): entry is string[] =>
+    Array.isArray(entry) && entry.every((item) => typeof item === "string" && item.trim().length > 0);
+  if (!integer(value.classLevel) || !integer(value.maxSpellLevel) || !integer(value.preparedSpellCapacity)) return undefined;
+  const profile = dnd5eSrdSpellcastingClassProfile(value.className, value.classLevel);
+  if (
+    !profile ||
+    value.className !== profile.className ||
+    value.spellcastingAbility !== profile.spellcastingAbility ||
+    value.acquisitionMode !== profile.acquisitionMode ||
+    value.maxSpellLevel !== profile.maxSpellLevel ||
+    value.preparedSpellCapacity !== profile.preparedSpellCapacity
+  )
+    return undefined;
+  if (
+    !stringArray(value.preparedSpellIds) ||
+    !stringArray(value.wizardSpellbookAdditions) ||
+    !stringArray(value.resultingSpellbookSpellIds) ||
+    !stringArray(value.materializedSpellIds)
+  )
+    return undefined;
+  if (value.preparedSpellIds.length !== value.preparedSpellCapacity || new Set(value.preparedSpellIds).size !== value.preparedSpellIds.length)
+    return undefined;
+  if (
+    profile.className === "Wizard" &&
+    (value.wizardSpellbookAdditions.length !== profile.spellbookAdditions ||
+      new Set(value.wizardSpellbookAdditions).size !== profile.spellbookAdditions)
+  )
+    return undefined;
+  if (profile.className !== "Wizard" && (value.wizardSpellbookAdditions.length > 0 || value.resultingSpellbookSpellIds.length > 0))
+    return undefined;
+  const materialized = profile.className === "Wizard" ? value.resultingSpellbookSpellIds : value.preparedSpellIds;
+  if (hashStableJson(value.materializedSpellIds) !== hashStableJson(materialized)) return undefined;
+  if (!Array.isArray(value.spellGrants) || value.spellGrants.length !== materialized.length) return undefined;
+  const prepared = new Set(value.preparedSpellIds);
+  const expectedGrants = materialized.map((compendiumEntryId) => ({
+    compendiumEntryId,
+    itemData: dnd5eSrdClassSpellGrantData({
+      compendiumEntryId,
+      className: profile.className,
+      selectedAtLevel: profile.classLevel,
+      prepared: prepared.has(compendiumEntryId),
+      inSpellbook: profile.className === "Wizard",
+    }),
+  }));
+  if (hashStableJson(value.spellGrants) !== hashStableJson(expectedGrants)) return undefined;
+  return structuredClone(value) as Dnd5eSrdSpellAdvancementPlan;
+}
+
+interface SpellMutation {
+  existing?: Item;
+  entry: CompendiumCatalogEntry;
+  data: Record<string, unknown>;
+}
+
+/** Resolve and validate every grant before changing the actor or any item. */
+export function planAdvancementSpells(
+  store: StateStore,
+  actor: Actor,
+  spellAdvancement: Dnd5eSrdSpellAdvancementPlan,
+  currentSpellItems: Item[],
+): { changes: SpellMutation[] } | { error: string } {
+  const spellItemMutations: SpellMutation[] = [];
+  const selectedSpellIds = new Set(spellAdvancement.preparedSpellIds);
+  const materializedSpellIds = new Set(spellAdvancement.materializedSpellIds);
+
+  const classKey = spellAdvancement.className.toLowerCase();
+  const matchesClass = (source: unknown): boolean =>
+    isRecord(source) && source.kind === "class" && typeof source.className === "string" && source.className.toLowerCase() === classKey;
+  const existingByEntryId = new Map<string, Item[]>();
+  // Materialized choices come first, then earlier class grants in inventory order.
+  const affectedEntryIds = new Set(materializedSpellIds);
+  for (const item of currentSpellItems) {
+    const entryId = spellCompendiumId(item);
+    if (!entryId) continue;
+    const group = existingByEntryId.get(entryId);
+    if (group) group.push(item);
+    else existingByEntryId.set(entryId, [item]);
+    const leveled = typeof item.data.level === "number" && item.data.level >= 1;
+    if (!leveled || !Array.isArray(item.data.spellSources) || !item.data.spellSources.some(matchesClass)) continue;
+    if (spellAdvancement.className === "Wizard" && !materializedSpellIds.has(entryId)) {
+      return { error: "The stored Wizard spellbook disagrees with its class-spell items; repair the sheet before advancing" };
+    }
+    affectedEntryIds.add(entryId);
+  }
+  for (const entryId of affectedEntryIds) {
+    const entry = campaignCompendiumEntry(store, actor.campaignId, actor.systemId, entryId);
+    if (!entry || entry.type !== "spell")
+      return { error: `${entryId} is no longer available as a canonical SRD spell; preview the advancement again` };
+    const classes = Array.isArray(entry.data.classes) ? entry.data.classes.filter((value): value is string => typeof value === "string") : [];
+    const spellLevel = typeof entry.data.level === "number" && Number.isInteger(entry.data.level) ? entry.data.level : -1;
+    if (!classes.some((value) => value.toLowerCase() === classKey) || spellLevel < 1 || spellLevel > spellAdvancement.maxSpellLevel) {
+      return { error: `${entry.name} is no longer eligible for this ${spellAdvancement.className} advancement; preview the advancement again` };
+    }
+    const existingItems = existingByEntryId.get(entryId) ?? [];
+    const targets: Array<Item | undefined> = existingItems.length > 0 ? existingItems : [undefined];
+    for (const existing of targets) {
+      const sources =
+        existing && Array.isArray(existing.data.spellSources)
+          ? (structuredClone(existing.data.spellSources).filter((source) => isRecord(source)) as Record<string, unknown>[])
+          : [];
+      const alwaysPrepared = existing?.data.alwaysPrepared === true;
+      const grantData = dnd5eSrdClassSpellGrantData({
+        compendiumEntryId: entryId,
+        className: spellAdvancement.className,
+        selectedAtLevel: spellAdvancement.classLevel,
+        prepared: alwaysPrepared || selectedSpellIds.has(entryId),
+        alwaysPrepared,
+        inSpellbook: spellAdvancement.className === "Wizard",
+      });
+      if (!sources.some(matchesClass)) {
+        sources.push({ ...grantData.spellSources[0]! });
+      }
+      const data = {
+        ...(existing ? cloneRecord(existing.data) : {}),
+        ...compendiumItemData(entry, existing),
+        ...grantData,
+        inSpellbook: existing?.data.inSpellbook === true || grantData.inSpellbook,
+        spellSources: sources,
+        ...(spellAdvancement.className === "Wizard" ? { preparationMode: "spellbook" } : {}),
+      };
+      spellItemMutations.push({ ...(existing ? { existing } : {}), entry, data });
+    }
+  }
+
+  return { changes: spellItemMutations };
+}
+
+export function writeAdvancementSpells(store: StateStore, actor: Actor, spellItemMutations: SpellMutation[], changedAt: string) {
+  const changedSpellItems: Item[] = [];
+  for (const mutation of spellItemMutations) {
+    const item =
+      mutation.existing ??
+      createTimestamped("itm", {
+        campaignId: actor.campaignId,
+        systemId: actor.systemId,
+        actorId: actor.id,
+        type: "spell",
+        name: mutation.entry.name,
+        data: mutation.data,
+      });
+    item.name = mutation.entry.name;
+    item.data = mutation.data;
+    item.updatedAt = changedAt;
+    if (!mutation.existing) {
+      item.createdAt = changedAt;
+      store.state.items.push(item);
+    }
+    changedSpellItems.push(item);
+  }
+
+  return changedSpellItems;
+}

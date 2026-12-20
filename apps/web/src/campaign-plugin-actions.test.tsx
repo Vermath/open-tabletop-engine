@@ -54,6 +54,16 @@ describe("campaign plugin commands", () => {
     expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Reload to reconcile plugin state."));
   });
 
+  it("routes a reviewed permission replacement to exactly one installed package and campaign", async () => {
+    const { actions, campaign, setStatus } = fixture();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({});
+    await actions.installPlugin({ ...plugin, installed: true, installedVersion: "1.0.0", id: "notes/field #1" }, "1.0.0", ["chat.write"]);
+    expect(post).toHaveBeenCalledWith("/api/v1/campaigns/" + campaign.id + "/plugins/notes%2Ffield%20%231/install", {
+      version: "1.0.0", permissions: ["chat.write"], expectedUpdatedAt: campaign.updatedAt,
+    }, { signal: expect.any(AbortSignal), idempotencyKey: expect.any(String) });
+    expect(setStatus).toHaveBeenCalledWith("Notes reinstalled");
+  });
+
   it("ignores a pending approval notice after switching accounts", async () => {
     const { actions, realtimeSelectionRef, refresh, setStatus } = fixture();
     vi.spyOn(api, "apiPost").mockResolvedValue({ approvalRequired: true });

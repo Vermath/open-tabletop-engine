@@ -5,7 +5,7 @@ import { DeferredPanel } from "./deferred-panels.js";
 
 const LibraryCopyDialog = lazy(() => import("./library-copy-dialog.js"));
 
-export function LibraryCopyControl(props: { campaignId: string; campaignName: string; refresh(): Promise<void> }) {
+export function LibraryCopyControl(props: { campaignId: string; campaignName: string; refresh(): Promise<void>; openEncounter?(id: string): void }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="ghost-button wide" onClick={() => setOpen(true)}>

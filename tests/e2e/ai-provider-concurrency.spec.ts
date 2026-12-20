@@ -52,8 +52,8 @@ interface CampaignSummary {
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto(webBaseUrl);
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 }
 
 async function browserApi<T>(
@@ -195,8 +195,8 @@ test("a blocked AI provider does not block combat and reconnect restores both du
       status: "completed",
       assistantMessage: "The controlled E2E provider turn completed after the table mutation.",
     }));
-    await expect(tablePage.getByLabel("Current campaign", { exact: true })).toBeVisible();
     await expectEmberTable(tablePage);
+    await expect(tablePage.getByLabel("Current campaign", { exact: true })).toBeVisible();
   } finally {
     await request.post(`${apiControlBaseUrl}/ai/release`).catch(() => undefined);
     await aiResponsePromise?.catch(() => undefined);

@@ -42,7 +42,10 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bstore\.state\.[A-Za-z0-9_]+\s*=/, "primary-state assignment"],
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
-    [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
+    [/\b(?:saveCampaignRecord|saveTableMessage)\s*\(/, "campaign record mutation"],
+    [/\bsaveCharacter\s*\(/, "character creation"],
+    [/\b(?:saveActorChange|applyCompendiumItem)\s*\(/, "actor or item mutation"],
+    [/\b(?:createContentItem|advanceCampaignAggregateRevision)\s*\(/, "content revision"],
     [/\b(?:appendAudit|saveAdminJob)\s*\(/, "direct administration mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]
   ];
@@ -54,7 +57,7 @@ describe("GET read-side-effect contract", () => {
   const byPath = new Map(getRoutes.map((route) => [route.path, route]));
 
   it("locks the audited GET inventory, including the delegated read audits", () => {
-    expect(getRoutes).toHaveLength(134);
+    expect(getRoutes).toHaveLength(135);
     expect(byPath.size).toBe(getRoutes.length);
     for (const { name, reads } of routeSources) {
       expect(getRoutes.filter((route) => route.sourceName === name), name).toHaveLength(reads);
@@ -62,6 +65,7 @@ describe("GET read-side-effect contract", () => {
     expect(new Set(readSideEffectInventory).size).toBe(26);
     expect(readSideEffectInventory.filter((path) => !byPath.has(path))).toEqual([]);
     expect(getRoutes.filter((route) => route.sourceName === "calculation-override-routes.ts").map((route) => route.path)).toEqual([
+      "/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/calculation-explanation",
       "/api/v1/campaigns/:campaignId/actors/:actorId/calculation-overrides",
     ]);
 

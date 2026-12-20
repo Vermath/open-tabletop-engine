@@ -27,8 +27,8 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("sceneId: props.scene?.id");
     expect(actorPanelSource).toContain("combatId: props.combat?.id");
     expect(actorPanelSource).toContain("actionTargetActors.map((actor)");
-    expect(actorPanelSource).toContain("const tokenActionTargetOptions = sceneTargetTokens");
-    expect(actorPanelSource).toContain("actorActionTargetLabel(actor, actionTargetActors, tokenContext)");
+    expect(actorPanelSource).toContain("actorActionTargets({");
+    expect(actorPanelSource).toContain("shortcuts: tokenActionTargetOptions");
     expect(actorPanelSource).toContain("reviewActorNames: actionTargetNameOverrides");
     expect(actorActionsSource).toContain("options.reviewActorNames?.[candidate.id] ?? candidate.name");
     expect(actorPanelSource).not.toContain("props.actionTargetActorId");
@@ -38,13 +38,14 @@ describe("actor action preview wiring", () => {
 
   it("keeps the review available and never bypasses the exact prepared commit, even in one step", () => {
     expect(actorPanelSource).toContain("Preview ready - nothing committed");
-    expect(actorPanelSource).toContain("Continue to final review opens the exact server-prepared consequences first");
+    expect(actorPanelSource).toContain("Continue to final review shows the exact outcome first");
     expect(actorPanelSource).toContain('aria-label="Continue to final review"');
     // One-step use is opt-in per click, and only skips the dialog for a result the server resolved completely.
     expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");
     expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);");
     expect(actorActionsSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");
-    expect(actorActionsSource).toContain("final exact-action review open; nothing committed yet");
+    // The modal announces its uncommitted state. A separate toast can obscure both choices on a phone.
+    expect(actorActionsSource).not.toContain("final exact-action review open");
     expect(actorActionsSource).toContain("preparedPreviewKey: prepared.preparation.preparedPreviewKey");
     expect(actorActionsSource).toContain("action pending GM confirmation");
   });

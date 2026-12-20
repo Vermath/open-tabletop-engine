@@ -1,4 +1,3 @@
-import { parseFormula } from "@open-tabletop/dice-engine";
 import type { Dice3dPreferenceEnvironment } from "./dice-3d.js";
 import { tableInviteUrl, tableRoot, tableStorageKey } from "./table-path.js";
 
@@ -36,23 +35,6 @@ export function clearJoinUrl(): void {
 
 export function absoluteInviteUrl(acceptUrl: string): string {
   return tableInviteUrl(acceptUrl, window.location.origin);
-}
-
-export function initialSavedDiceFormulas(): string[] {
-  const fallback = ["1d20+5", "2d20kh1+5", "2d20kl1+5", "1d8+3", "2d6"];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(tableStorageKey("otte:savedDiceFormulas")) ?? "[]") as unknown;
-    if (!Array.isArray(parsed)) return fallback;
-    // Legacy presets have no owner. Never show another seat's private roll or
-    // sheet bindings in this browser's shared list of numeric shortcuts.
-    const formulas = parsed.filter((value): value is string => {
-      if (typeof value !== "string" || value.includes("@") || /^\/(?:gmroll|gr)\s/i.test(value.trim())) return false;
-      try { return parseFormula(value.trim()).length > 0; } catch { return false; }
-    }).map((value) => value.trim()).slice(0, 12);
-    return formulas.length > 0 ? formulas : fallback;
-  } catch {
-    return fallback;
-  }
 }
 
 export function initialStoredId(key: string, fallback: string): string {

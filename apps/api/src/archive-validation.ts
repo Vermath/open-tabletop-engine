@@ -1,16 +1,18 @@
 import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
+import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
-import { terrainSurfaces } from "@open-tabletop/api-contracts";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits } from "@open-tabletop/core";
+import { terrainSurfaces, validSceneMix } from "@open-tabletop/api-contracts";
+import { archivedMixSourcesMatch } from "./scene-mix.js";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
-import type { Scene } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
-import { sceneGridTypes, emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
+import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
 import { assertDeclarativeArchiveSystemRequirements, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 
@@ -143,6 +145,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   ],
   rolls: [id("campaignId"), id("userId"), name("formula"), enumeration("visibility", "public", "gm_only", "whisper"), array("terms"), number("total")],
   cardDecks: [id("campaignId"), object("input")],
+  tokenFaceSets: [id("campaignId"), id("tokenId"), { field: "faces", valid: isTokenFaceList, expected: "2–12 distinct token faces with short private labels" }],
   rollableTables: [id("campaignId"), { field: "name", valid: (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 100, expected: "a table name of 1 to 100 characters" },
     enumeration("category", "loot", "encounter", "rumor"), enumeration("visibility", "public", "gm_only"),
     { field: "entries", valid: validTableEntries, expected: "1 to 100 weighted text entries" }],
@@ -265,6 +268,9 @@ export function validateCampaignArchiveShape(
     if (collection === "doorRequests" && records.length > 0) {
       return { ok: false, error: "Live door requests belong to the original table" };
     }
+    if (collection === "pluginRecoveries" && records.length > 0) {
+      return { ok: false, error: "Plugin recovery data belongs to the original campaign" };
+    }
     if (collection === "campaignArchiveImportOperations" && records.length > 0) {
       return { ok: false, error: "Campaign archive operational recovery data is not portable" };
     }
@@ -299,6 +305,21 @@ export function validateCampaignArchiveShape(
     return { ok: false, error: `Campaign archive manifest campaignId ${manifest.campaignId} does not match an archived campaign` };
   }
 
+  const records = data as Partial<EngineState>;
+  if (records.chat?.some((message) => message.macroInvite !== undefined && !validMacroInvitation(message))) {
+    return { ok: false, error: "A macro invitation must be a plain public prompt with only its macro ID and revision" };
+  }
+  if (records.chat?.some((message) => message.inlineRollAt !== undefined)) {
+    const rolls = new Map(records.rolls?.map((roll) => [roll.id, roll]));
+    for (const message of records.chat) {
+      if (message.inlineRollAt === undefined) continue;
+      const roll = message.rollId && rolls.get(message.rollId);
+      if (!roll || !matchesInlineRoll(message, roll)) {
+        return { ok: false, error: `Chat message ${message.id} must match its linked inline roll, author and audience` };
+      }
+    }
+  }
+
   const files = value.files ?? [];
   if (!Array.isArray(files)) return { ok: false, error: "Campaign archive files must be an array" };
   if (manifest.assetFileCount !== undefined && manifest.assetFileCount !== files.length) {
@@ -318,6 +339,14 @@ export function validateCampaignArchiveShape(
     }
   }
   const sceneRecords = Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : [];
+  if (sceneRecords.some((scene) => scene.sceneMix !== undefined)) {
+    const sources = (Array.isArray(data.audioTracks) ? data.audioTracks.filter(isRecord) : []) as unknown as AudioTrack[];
+    const tracks = new Map(sources.map((track) => [track.id, track]));
+    const filesById = assetsById as unknown as ReadonlyMap<string, MapAsset>;
+    if ((sceneRecords as unknown as Scene[]).some((scene) => !archivedMixSourcesMatch(scene, tracks, filesById))) {
+      return { ok: false, error: "Archive scene mix must use matching campaign tracks and audio assets" };
+    }
+  }
   if (sceneRecords.some((scene) => scene.levels)) {
     const scenes = new Map((sceneRecords as unknown as Scene[]).map((scene) => [scene.id, scene]));
     const tokens = new Map((Array.isArray(data.tokens) ? data.tokens.filter(isRecord) : []).map((token) => [token.id, token.sceneId]));
@@ -423,6 +452,12 @@ export function campaignArchiveAssetMaxFiles(): number {
 }
 
 function validateNestedArchiveRecord(collection: string, record: Record<string, unknown>): string | undefined {
+  if (collection === "tokens" && ("tokenFaces" in record || "faceChange" in record || "tokenFaceSets" in record || "faces" in record)) {
+    return "Private token faces must be separate from public tokens";
+  }
+  if (collection === "tokenFaceSets" && Object.keys(record).some((key) => !["id", "campaignId", "tokenId", "faces", "createdAt", "updatedAt"].includes(key))) {
+    return "Unknown token face set field";
+  }
   if (collection === "cardDecks" && !validArchivedCardDeck(record)) return "Expected a valid deck definition without live hands, piles or draw order";
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
@@ -481,7 +516,14 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
       if (Array.isArray(gridState.walls) && (!gridState.walls.every(isRecord) || !validDoorAccess(gridState.walls as unknown as Scene["walls"]))) {
         return "walls must contain valid player door access settings";
       }
+      if (Array.isArray(gridState.walls) && !(gridState.walls as Scene["walls"]).every(validWallSight)) {
+        return "walls must contain a valid sight direction for each one-way barrier";
+      }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
+      if (gridState.daylight !== undefined && !isSceneDaylight(gridState.daylight)) return "daylight must be day, dusk or night";
+      if (gridState.sceneMix !== undefined && !validSceneMix(gridState.sceneMix)) return "sceneMix must contain valid, distinct sound layers";
+      if (gridState.soundZones !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
+          !validSoundZones(gridState.soundZones, { width: gridState.width, height: gridState.height }))) return "soundZones must be valid map sounds inside the scene";
       if (gridState.difficultTerrain !== undefined) {
         const terrain = gridState.difficultTerrain;
         if (!Array.isArray(terrain)) return "difficultTerrain must be a list";

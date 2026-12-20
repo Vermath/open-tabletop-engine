@@ -1,16 +1,39 @@
 import { readFile } from "node:fs/promises";
 import { createId, createTimestamped, emberVaultGeometry, emberVaultId, emberVaultLayout, normalizeHandout, nowIso, type Actor, type Campaign, type Encounter, type Handout, type Item, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import { dnd5eSrdCharacterTemplate, dnd5eSrdMonsterActorData, type CharacterTemplate } from "@open-tabletop/system-sdk";
+import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
+import type { AssetStorage } from "./asset-storage.js";
 import type { StateStore } from "./store.js";
 
 type IngestDemoAsset = (campaignId: string, name: string, bytes: Buffer) => Promise<MapAsset>;
 
+/** Originals and renditions may have been written even if the provider throws. */
+export function stageVaultAssets(storage: Pick<AssetStorage, "put" | "delete">) {
+  const attempted: MapAsset[] = [];
+  const writer: Pick<AssetStorage, "put"> = {
+    put: async (asset, bytes) => {
+      attempted.push(asset);
+      asset.storage = await storage.put(asset, bytes);
+      return asset.storage;
+    },
+  };
+  const transaction: ArchiveAssetRestoreTransaction = {
+    get restoredFiles() { return attempted.length; },
+    commit: async () => {},
+    rollback: async () => {
+      const results = await Promise.allSettled(attempted.map((asset) => storage.delete(asset)));
+      const failures = results.filter((result) => result.status === "rejected");
+      if (failures.length) throw new AggregateError(failures.map((failure) => failure.reason), "Failed to remove staged Ember Vault assets");
+    },
+  };
+  return { writer, transaction };
+}
 
 const { width, height, gridSize, visionRadius, heroes: [valenStart, miraStart] } = emberVaultLayout;
 const threats = { sentry: "animated-armor", scout: "goblin-warrior", elemental: "magma-mephit" };
 const adversaries = emberVaultLayout.adversaries.map((row) => ({ ...row, threatId: threats[row.id] }));
 
-export async function seedDemoPresentation(store: StateStore, ingest: IngestDemoAsset): Promise<void> {
+export async function seedDemoPresentation(store: StateStore, ingest: IngestDemoAsset): Promise<boolean> {
   const campaignId = "camp_demo";
   const sceneId = "scn_vault_entry";
   const { state } = store;
@@ -18,13 +41,14 @@ export async function seedDemoPresentation(store: StateStore, ingest: IngestDemo
   const scene = state.scenes.find((candidate) => candidate.id === sceneId && candidate.campaignId === campaignId);
   const sceneTokens = state.tokens.filter((token) => token.sceneId === sceneId);
   const [valenToken] = sceneTokens;
+  const valen = state.actors.find((actor) => actor.id === "act_valen" && actor.campaignId === campaignId);
   const mira = state.actors.find((actor) => actor.id === "act_generic_demo" && actor.campaignId === campaignId);
-  if (!campaign || !scene || !mira || scene.name !== "Vault Entry" || scene.backgroundAssetId || scene.metadata.demoPresentationVersion) return;
-  if (scene.updatedAt !== scene.createdAt || sceneTokens.length !== 1 || valenToken?.id !== "tok_valen" || valenToken.updatedAt !== valenToken.createdAt) return;
+  if (!campaign || !scene || !valen || !mira || scene.name !== "Vault Entry" || scene.backgroundAssetId || scene.metadata.demoPresentationVersion) return false;
+  if (scene.updatedAt !== scene.createdAt || sceneTokens.length !== 1 || valenToken?.id !== "tok_valen" || valenToken.actorId !== valen.id || valenToken.updatedAt !== valenToken.createdAt) return false;
 
-  await populateVault(store, campaign, scene, valenToken, mira, ingest, emberVaultId);
+  await populateVault(store, campaign, scene, valenToken, valen, mira, ingest, emberVaultId);
   scene.metadata.demoPresentationVersion = 1;
-  store.save();
+  return true;
 }
 
 /** Construct a new adventure in a private staging store before publishing the campaign. */
@@ -55,23 +79,24 @@ export async function buildEmberVaultStarter(
     visionEnabled: true, visionRadius, metadata: {},
   });
   store.state.tokens.push(valenToken);
-  const { encounter, miraToken } = await populateVault(store, campaign, scene, valenToken, mira, ingest, createId);
-  valen.imageAssetId = valenToken.imageAssetId;
-  mira.imageAssetId = miraToken.imageAssetId;
+  const { encounter, miraToken } = await populateVault(store, campaign, scene, valenToken, valen, mira, ingest, createId);
   encounter.partyActorIds = [valen.id, mira.id];
   encounter.tokenIds.unshift(valenToken.id, miraToken.id);
   encounter.systemId = campaign.defaultSystemId;
   encounter.threats = adversaries.map((monster) => ({ id: monster.threatId, count: 1 }));
+  return scene;
+}
+
+function addAdventureHook(store: StateStore, campaign: Campaign) {
   const handout = normalizeHandout(createTimestamped("hnd", {
-    campaignId, title: "The Ember Key", visibility: "public", tags: ["adventure"], assetIds: [],
+    campaignId: campaign.id, title: "The Ember Key", visibility: "public", tags: ["adventure"], assetIds: [],
     body: "At dawn the mountain vents will open. Bring the ember key from the inner vault to the village before the warning bell falls silent. You enter from the south. A sentinel watches the crossing, and a blue ward marks the key chamber to the northeast.",
     createdBy: campaign.ownerUserId, updatedBy: campaign.ownerUserId,
   }) satisfies Handout);
   store.state.handouts.push(handout);
-  return scene;
 }
 
-async function populateVault(store: StateStore, campaign: Campaign, scene: Scene, valenToken: Token, mira: Actor, ingest: IngestDemoAsset, recordId: (prefix: string, slug: string) => string) {
+async function populateVault(store: StateStore, campaign: Campaign, scene: Scene, valenToken: Token, valen: Actor, mira: Actor, ingest: IngestDemoAsset, recordId: (prefix: string, slug: string) => string) {
   const { state } = store;
   const campaignId = campaign.id;
   const sceneId = scene.id;
@@ -99,6 +124,8 @@ async function populateVault(store: StateStore, campaign: Campaign, scene: Scene
   });
 
   const tokenDefaults = { sceneId, width: gridSize, height: gridSize, rotation: 0, layer: "player", hidden: false, locked: false, metadata: {} } as const;
+  valen.imageAssetId = valenPortrait.id;
+  mira.imageAssetId = miraPortrait.id;
   Object.assign(valenToken, { x: valenStart.x, y: valenStart.y, width: gridSize, height: gridSize, visionRadius, imageAssetId: valenPortrait.id, updatedAt: timestamp });
   const miraToken: Token = {
     ...tokenDefaults, ...timestamps, id: recordId("tok", "ember_vault_mira"), actorId: mira.id, name: mira.name, x: miraStart.x, y: miraStart.y,
@@ -126,5 +153,6 @@ async function populateVault(store: StateStore, campaign: Campaign, scene: Scene
     tokenIds: hostileTokens.map((token) => token.id)
   };
   state.encounters.push(encounter);
+  addAdventureHook(store, campaign);
   return { encounter, miraToken };
 }

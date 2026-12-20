@@ -7,11 +7,17 @@ import { createCampaignArchiveImportOperation } from "./campaign-archive-import-
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { LocalAssetStorage } from "./asset-storage.js";
-import { FileStateStore, MemoryStateStore } from "./store.js";
+import { FileStateStore, MemoryStateStore, type StateStore } from "./store.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+
+const durableStores = [
+  { name: "JSON", filename: "state.json", Store: FileStateStore },
+  { name: "SQLite", filename: "state.sqlite", Store: SqliteStateStore }
+];
 
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 
-function changedArchive(store: MemoryStateStore | FileStateStore, name: string, addedId: string): CampaignArchive {
+function changedArchive(store: Pick<StateStore, "state">, name: string, addedId: string): CampaignArchive {
   const archive = makeArchive(store.state, "camp_demo");
   const current = archive.data.actors.find((actor) => actor.id === "act_valen")!;
   archive.data.actors = archive.data.actors.map((actor) => actor.id === current.id ? { ...actor, name, updatedAt: new Date(Date.parse(actor.updatedAt) + 1_000).toISOString() } : actor);
@@ -19,7 +25,7 @@ function changedArchive(store: MemoryStateStore | FileStateStore, name: string, 
   return archive;
 }
 
-async function importArchive(app: Awaited<ReturnType<typeof buildApp>>, store: MemoryStateStore | FileStateStore, archive: CampaignArchive, key: string) {
+async function importArchive(app: Awaited<ReturnType<typeof buildApp>>, store: Pick<StateStore, "state">, archive: CampaignArchive, key: string) {
   const campaign = store.state.campaigns.find((candidate) => candidate.id === "camp_demo")!;
   return app.inject({
     method: "POST",
@@ -154,10 +160,10 @@ describe("campaign archive import operation API", () => {
     }
   });
 
-  it("survives a real state-store restart and returns exact overlap conflict rows", async () => {
+  it.each(durableStores)("$name survives a real state-store restart and returns exact overlap conflict rows", async ({ filename, Store }) => {
     const directory = mkdtempSync(join(tmpdir(), "otte-archive-operation-restart-"));
-    const statePath = join(directory, "state.json");
-    const firstStore = new FileStateStore(statePath);
+    const statePath = join(directory, filename);
+    const firstStore = new Store(statePath);
     const firstApp = await buildApp({ store: firstStore, uploadDir: join(directory, "uploads") });
     let operationId = "";
     try {
@@ -169,7 +175,7 @@ describe("campaign archive import operation API", () => {
       firstStore.close();
     }
 
-    const restartedStore = new FileStateStore(statePath);
+    const restartedStore = new Store(statePath);
     const restartedApp = await buildApp({ store: restartedStore, uploadDir: join(directory, "uploads") });
     try {
       const actor = restartedStore.state.actors.find((candidate) => candidate.id === "act_valen")!;
@@ -201,11 +207,11 @@ describe("campaign archive import operation API", () => {
     }
   }, 15_000);
 
-  it("restores durable pre-import asset bytes after restart", async () => {
+  it.each(durableStores)("$name restores durable pre-import asset bytes after restart", async ({ filename, Store }) => {
     const directory = mkdtempSync(join(tmpdir(), "otte-archive-asset-operation-"));
-    const statePath = join(directory, "state.json");
+    const statePath = join(directory, filename);
     const uploadDir = join(directory, "uploads");
-    const firstStore = new FileStateStore(statePath);
+    const firstStore = new Store(statePath);
     const storage = new LocalAssetStorage(uploadDir);
     const at = "2026-07-15T12:00:00.000Z";
     const oldBytes = Buffer.from("old-map-bytes");
@@ -242,7 +248,7 @@ describe("campaign archive import operation API", () => {
       firstStore.close();
     }
 
-    const restartedStore = new FileStateStore(statePath);
+    const restartedStore = new Store(statePath);
     const restartedStorage = new LocalAssetStorage(uploadDir);
     const restartedApp = await buildApp({ store: restartedStore, assetStorage: restartedStorage, uploadDir });
     try {
@@ -263,9 +269,9 @@ describe("campaign archive import operation API", () => {
     }
   }, 15_000);
 
-  it("replays the exact committed rollback response after a process restart", async () => {
+  it.each(durableStores)("$name replays the exact committed rollback response after a process restart", async ({ filename, Store }) => {
     const directory = mkdtempSync(join(tmpdir(), "otte-archive-operation-replay-"));
-    const statePath = join(directory, "state.json");
+    const statePath = join(directory, filename);
     const uploadDir = join(directory, "uploads");
     let rollbackRequest: {
       method: "POST";
@@ -276,7 +282,7 @@ describe("campaign archive import operation API", () => {
     let committedBody = "";
 
     try {
-      const firstStore = new FileStateStore(statePath);
+      const firstStore = new Store(statePath);
       const firstApp = await buildApp({ store: firstStore, uploadDir });
       try {
         const imported = await importArchive(firstApp, firstStore, changedArchive(firstStore, "Replay import", "act_replay_import"), "archive-operation-replay-import");
@@ -297,13 +303,17 @@ describe("campaign archive import operation API", () => {
         firstStore.close();
       }
 
-      const restartedStore = new FileStateStore(statePath);
+      const restartedStore = new Store(statePath);
       const restartedApp = await buildApp({ store: restartedStore, uploadDir });
       try {
         const replay = await restartedApp.inject(rollbackRequest!);
         expect(replay.statusCode).toBe(200);
         expect(replay.headers["idempotency-replayed"]).toBe("true");
         expect(replay.body).toBe(committedBody);
+        expect(restartedStore.state.campaignArchiveImportOperations).toMatchObject([
+          { id: rollbackRequest!.payload.confirmOperationId, status: "rolled_back" }
+        ]);
+        expect(makeArchive(restartedStore.state, "camp_demo").data.campaignArchiveImportOperations).toEqual([]);
       } finally {
         await restartedApp.close();
         restartedStore.close();

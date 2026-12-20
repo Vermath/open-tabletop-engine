@@ -52,6 +52,8 @@ test("a player plans a detour, pays for mud and undoes every waypoint in one ste
     const bounds = (await board.boundingBox())!;
     await board.click({ position: { x: x * bounds.width / 800, y: y * bounds.height / 600 } });
   };
+  // The first visit compiles the deferred route planner in a dev server.
+  await expect(panel).toBeVisible({ timeout: 20_000 });
   await expect(board).toBeFocused();
   await expect(map.locator(".movement-band").first()).toHaveAttribute("d", /^M/);
   await budget.fill("12");

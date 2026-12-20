@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { ContentImportBatch, Scene } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
-const previewRoute = campaign + "/content-imports/preview";
+const previewRoute = tableRoute(campaign + "/content-imports/preview");
 const original = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCKj4DwADhAHwaWoWWwAAAABJRU5ErkJggg==";
 
 function expedition(suffix: string, picture: string) {
@@ -73,7 +73,7 @@ test("convert local Foundry exports, review conflicts and media, apply a selecti
   const save = dialog.getByRole("button", { name: "Preview selected" });
   const requests: string[] = [];
   page.on("request", (request) => {
-    if (request.url().includes("never-fetch.invalid") || (request.url() === previewRoute && request.method() === "POST")) requests.push(request.url());
+    if (request.url().includes("never-fetch.invalid") || (previewRoute(request.url()) && request.method() === "POST")) requests.push(request.url());
   });
 
   await file.setInputFiles({ name: "bad.ndjson", mimeType: "application/json", buffer: Buffer.from("bad data") });
@@ -118,11 +118,11 @@ test("convert local Foundry exports, review conflicts and media, apply a selecti
   await page.setViewportSize({ width: 1366, height: 900 });
   await capture(page, dialog, info, "foundry-actor");
   expect(requests).toEqual([]);
-  const saving = page.waitForResponse((r) => r.url() === previewRoute && r.request().method() === "POST");
+  const saving = page.waitForResponse((r) => previewRoute(r.url()) && r.request().method() === "POST");
   await save.click();
   const response = await saving;
   expect(response.status(), (await response.text()).slice(0, 250)).toBe(200);
-  expect(requests).toEqual([previewRoute]);
+  expect(requests).toEqual([response.url()]);
   const sent = response.request().postData()!;
   for (const omitted of ["never-fetch.invalid", "forbiddenMacro", "Private omitted code", "ownership", "Harbor feather"]) expect(sent).not.toContain(omitted);
   const batch = await response.json() as ContentImportBatch;

@@ -1,13 +1,17 @@
 import type { Visibility, WorldRecord, WorldRecordKind, WorldRecordLifecycle, WorldRelation, WorldRelationType } from "@open-tabletop/core";
 import { Eye, Link2, Network, Plus, Save, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
+import { upsertNewestPrependedRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { sameWorldWorkspace, useWorldDraft, type WorldWorkspace } from "./world-device-draft.js";
+import {
+  RecordInputs, RelationInputs, recordFields, recordPayload, relationEndpoints, relationFields, relationPayload,
+  validRecordFields, validRelationFields,
+} from "./world-graph-fields.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 
-const worldRecordKinds: WorldRecordKind[] = ["npc", "location", "quest", "faction"];
 const worldRecordLifecycles: WorldRecordLifecycle[] = ["draft", "active", "inactive", "resolved", "archived"];
-const worldRelationTypes: WorldRelationType[] = ["located_in", "member_of", "allied_with", "opposed_to", "serves", "leads", "involved_in", "related_to"];
 
 export interface WorldRecordWriteInput {
   worldId?: string;
@@ -89,12 +93,12 @@ function graphMatchesWorld(worldId: string | undefined, selectedWorldId: string)
   return worldId === selectedWorldId;
 }
 
-function tagsFromInput(value: string): string[] {
-  return [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))];
+/** An edit response may arrive after a newer edit or a deletion. */
+function replaceExisting<T extends { id: string; updatedAt: string }>(rows: T[], saved: T) {
+  return rows.map((row) => row.id === saved.id && row.updatedAt <= saved.updatedAt ? saved : row);
 }
 
-export function WorldGraphPanel(props: {
-  campaignId: string;
+export function WorldGraphPanel(props: WorldWorkspace & {
   campaignUpdatedAt: string;
   selectedWorldId: string;
   records: WorldRecord[];
@@ -107,225 +111,159 @@ export function WorldGraphPanel(props: {
   onRefreshSharedState(): Promise<void>;
   onStatus(message: string): void;
 }) {
-  const [busyAction, setBusyAction] = useState("");
+  const [busy, setBusy] = useState(false);
   const [selectedRecordId, setSelectedRecordId] = useState("");
-  const [newKind, setNewKind] = useState<WorldRecordKind>("npc");
-  const [newName, setNewName] = useState("");
-  const [newSummary, setNewSummary] = useState("");
-  const [newDescription, setNewDescription] = useState("");
-  const [newVisibility, setNewVisibility] = useState<Visibility>("gm_only");
-  const [newTags, setNewTags] = useState("");
-  const [editName, setEditName] = useState("");
-  const [editKind, setEditKind] = useState<WorldRecordKind>("npc");
-  const [editSummary, setEditSummary] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editVisibility, setEditVisibility] = useState<Visibility>("gm_only");
-  const [editTags, setEditTags] = useState("");
-  const [deleteRecordArmed, setDeleteRecordArmed] = useState(false);
-  const [relationSourceId, setRelationSourceId] = useState("");
-  const [relationTargetId, setRelationTargetId] = useState("");
-  const [relationType, setRelationType] = useState<WorldRelationType>("related_to");
-  const [relationLabel, setRelationLabel] = useState("");
-  const [relationNotes, setRelationNotes] = useState("");
-  const [relationVisibility, setRelationVisibility] = useState<Visibility>("gm_only");
   const [selectedRelationId, setSelectedRelationId] = useState("");
-  const [editRelationType, setEditRelationType] = useState<WorldRelationType>("related_to");
-  const [editRelationLabel, setEditRelationLabel] = useState("");
-  const [editRelationNotes, setEditRelationNotes] = useState("");
-  const [editRelationVisibility, setEditRelationVisibility] = useState<Visibility>("gm_only");
+  const [deleteRecordArmed, setDeleteRecordArmed] = useState(false);
+  const [deleteRelation, setDeleteRelation] = useState<Pick<WorldRelation, "id" | "updatedAt">>();
+  const latest = useRef(props);
+  latest.current = props;
+  const inFlight = useRef(false);
+  const current = () => sameWorldWorkspace(props, latest.current);
 
-  const graph = useMemo(() => readableWorldGraph(props.records, props.relations, props.canUpdate), [props.canUpdate, props.records, props.relations]);
+  const graph = useMemo(() => readableWorldGraph(
+    props.records.filter((record) => record.campaignId === props.campaignId),
+    props.relations.filter((relation) => relation.campaignId === props.campaignId),
+    props.canUpdate,
+  ), [props.canUpdate, props.campaignId, props.records, props.relations]);
   const records = graph.records.filter((record) => graphMatchesWorld(record.worldId, props.selectedWorldId));
   const recordIds = new Set(records.map((record) => record.id));
   const relations = graph.relations.filter((relation) => recordIds.has(relation.sourceRecordId) || recordIds.has(relation.targetRecordId));
-  const selectedRecord = props.records.find((record) => record.id === selectedRecordId);
-  const selectedRelation = props.relations.find((relation) => relation.id === selectedRelationId);
+  const selectedRecord = records.find((record) => record.id === selectedRecordId);
+  const selectedRelation = relations.find((relation) => relation.id === selectedRelationId);
+  const pendingRemoval = relations.find((relation) => relation.id === deleteRelation?.id && relation.updatedAt === deleteRelation.updatedAt);
   const recordName = (recordId: string) => graph.records.find((record) => record.id === recordId)?.name ?? "Unavailable record";
-  const createWorldId = props.selectedWorldId === "all" || props.selectedWorldId === "unfiled" ? undefined : props.selectedWorldId;
+  const worldId = props.selectedWorldId === "all" || props.selectedWorldId === "unfiled" ? undefined : props.selectedWorldId;
+  const context = { busy, campaignId: props.campaignId, seat: props.seat, worldId };
+  const newRecord = useWorldDraft({ ...context, editor: "world-record", creating: true, allowed: props.canCreate,
+    initial: recordFields(), valid: validRecordFields });
+  const recordEdit = useWorldDraft({ ...context, editor: "world-record", source: selectedRecord, allowed: props.canUpdate,
+    initial: recordFields(selectedRecord), valid: validRecordFields });
+  const first = records[0]?.id;
+  const other = graph.records.find((record) => record.id !== first)?.id;
+  const newRelation = useWorldDraft({ ...context, editor: "world-relation", creating: true, allowed: props.canUpdate,
+    initial: relationFields(undefined, first, other), valid: validRelationFields });
+  const relationEdit = useWorldDraft({ ...context, editor: "world-relation", source: selectedRelation, allowed: props.canUpdate,
+    initial: relationFields(selectedRelation), valid: validRelationFields });
+  const endpoints = relationEndpoints(newRelation.fields, graph.records);
 
+  useEffect(() => setDeleteRecordArmed(false), [selectedRecord?.id, selectedRecord?.updatedAt]);
+  useEffect(() => { if (!pendingRemoval) setDeleteRelation(undefined); }, [pendingRemoval]);
   useEffect(() => {
-    if (selectedRecordId && !graph.records.some((record) => record.id === selectedRecordId)) setSelectedRecordId("");
-  }, [graph.records, selectedRecordId]);
+    if (!selectedRecord) setSelectedRecordId("");
+    if (!selectedRelation) setSelectedRelationId("");
+  }, [selectedRecord, selectedRelation]);
 
-  useEffect(() => {
-    if (!selectedRecord) return;
-    setEditName(selectedRecord.name);
-    setEditKind(selectedRecord.kind);
-    setEditSummary(selectedRecord.summary);
-    setEditDescription(selectedRecord.description);
-    setEditVisibility(selectedRecord.visibility);
-    setEditTags(selectedRecord.tags.join(", "));
-    setDeleteRecordArmed(false);
-  }, [selectedRecord?.id]);
-
-  useEffect(() => {
-    const first = records[0]?.id ?? "";
-    if (!relationSourceId || !graph.records.some((record) => record.id === relationSourceId)) setRelationSourceId(first);
-    const alternate = graph.records.find((record) => record.id !== (relationSourceId || first))?.id ?? "";
-    if (!relationTargetId || !graph.records.some((record) => record.id === relationTargetId) || relationTargetId === relationSourceId) setRelationTargetId(alternate);
-  }, [graph.records, records, relationSourceId, relationTargetId]);
-
-  useEffect(() => {
-    if (!selectedRelation) return;
-    setEditRelationType(selectedRelation.type);
-    setEditRelationLabel(selectedRelation.label ?? "");
-    setEditRelationNotes(selectedRelation.notes ?? "");
-    setEditRelationVisibility(selectedRelation.visibility);
-  }, [selectedRelation?.id]);
-
-  async function handleMutationError(label: string, error: unknown) {
-    if (isStaleWriteError(error)) {
-      await props.onRefreshSharedState();
-      props.onStatus(`${label}: ${staleDraftPreservedMessage}`);
-      return;
+  async function mutate(label: string, action: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      if (!current()) return;
+      if (isStaleWriteError(error)) {
+        await props.onRefreshSharedState();
+        if (current()) props.onStatus(label + ". " + staleDraftPreservedMessage);
+      } else props.onStatus(label + ". " + errorMessage(error));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
-    props.onStatus(`${label}: ${errorMessage(error)}`);
   }
 
-  async function createRecord() {
-    if (!newName.trim() || busyAction) return;
-    setBusyAction("record-create");
-    try {
+  function createRecord() {
+    if (!props.canCreate || !newRecord.fields.name.trim()) return;
+    return mutate("World record creation failed", async () => {
       const record = await createWorldRecord(props.campaignId, {
-        worldId: createWorldId,
-        kind: newKind,
-        name: newName.trim(),
-        summary: newSummary.trim(),
-        description: newDescription.trim(),
-        lifecycle: "draft",
-        visibility: newVisibility,
-        tags: tagsFromInput(newTags),
-        metadata: {},
-        expectedCampaignUpdatedAt: props.campaignUpdatedAt
+        ...recordPayload(newRecord.fields), worldId, lifecycle: "draft", metadata: {}, expectedCampaignUpdatedAt: props.campaignUpdatedAt,
       });
-      props.onRecordsChange([...props.records, record]);
-      setSelectedRecordId(record.id);
-      setNewName("");
-      setNewSummary("");
-      setNewDescription("");
-      setNewTags("");
-      props.onStatus(`${record.name} added to the world graph`);
+      if (!current() || !latest.current.canCreate || record.campaignId !== props.campaignId) return;
+      newRecord.reset();
+      props.onRecordsChange(upsertNewestPrependedRealtimeRecord(latest.current.records, record));
+      if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRecordId(record.id);
+      props.onStatus(record.name + " added to the world graph");
       await props.onRefreshSharedState();
-    } catch (error) {
-      await handleMutationError("World record creation failed", error);
-    } finally {
-      setBusyAction("");
-    }
+    });
   }
 
-  async function saveRecord() {
-    if (!selectedRecord || !editName.trim() || busyAction) return;
-    setBusyAction("record-save");
-    try {
-      const updated = await updateWorldRecord(selectedRecord.id, {
-        kind: editKind,
-        name: editName.trim(),
-        summary: editSummary.trim(),
-        description: editDescription.trim(),
-        visibility: editVisibility,
-        tags: tagsFromInput(editTags),
-        expectedUpdatedAt: selectedRecord.updatedAt
-      });
-      props.onRecordsChange(props.records.map((record) => record.id === updated.id ? updated : record));
-      props.onStatus(`${updated.name} updated`);
-    } catch (error) {
-      await handleMutationError("World record update failed", error);
-    } finally {
-      setBusyAction("");
-    }
+  function saveRecord() {
+    const revision = recordEdit.revision;
+    if (!props.canUpdate || !selectedRecord || !revision || recordEdit.stale || !recordEdit.fields.name.trim()) return;
+    return mutate("World record update failed", async () => {
+      const updated = await updateWorldRecord(selectedRecord.id, { ...recordPayload(recordEdit.fields), expectedUpdatedAt: revision });
+      if (!current() || !latest.current.canUpdate || updated.id !== selectedRecord.id || updated.campaignId !== props.campaignId) return;
+      recordEdit.reset();
+      props.onRecordsChange(replaceExisting(latest.current.records, updated));
+      props.onStatus(updated.name + " updated");
+    });
   }
 
-  async function setLifecycle(lifecycle: WorldRecordLifecycle) {
-    if (!selectedRecord || busyAction || lifecycle === selectedRecord.lifecycle) return;
-    setBusyAction("record-lifecycle");
-    try {
+  function setLifecycle(lifecycle: WorldRecordLifecycle) {
+    if (!props.canUpdate || !selectedRecord || recordEdit.touched || selectedRecord.lifecycle === lifecycle) return;
+    return mutate("World record lifecycle change failed", async () => {
       const updated = await changeWorldRecordLifecycle(selectedRecord.id, lifecycle, selectedRecord.updatedAt);
-      props.onRecordsChange(props.records.map((record) => record.id === updated.id ? updated : record));
-      props.onStatus(`${updated.name} marked ${titleCaseLabel(updated.lifecycle)}`);
-    } catch (error) {
-      await handleMutationError("World record lifecycle change failed", error);
-    } finally {
-      setBusyAction("");
-    }
+      if (!current() || !latest.current.canUpdate || updated.id !== selectedRecord.id || updated.campaignId !== props.campaignId) return;
+      props.onRecordsChange(replaceExisting(latest.current.records, updated));
+      props.onStatus(updated.name + " marked " + titleCaseLabel(updated.lifecycle));
+    });
   }
 
-  async function removeRecord() {
-    if (!selectedRecord || busyAction) return;
-    setBusyAction("record-delete");
-    try {
+  function removeRecord() {
+    if (!props.canDelete || !selectedRecord || !deleteRecordArmed || recordEdit.stale) return;
+    return mutate("World record deletion failed", async () => {
       const deleted = await deleteWorldRecord(selectedRecord.id, selectedRecord.updatedAt);
-      props.onRecordsChange(props.records.filter((record) => record.id !== deleted.record.id));
-      props.onRelationsChange(props.relations.filter((relation) => !deleted.deletedRelationIds.includes(relation.id)));
+      if (!current() || !latest.current.canDelete || deleted.record.id !== selectedRecord.id) return;
+      recordEdit.reset();
+      if (deleted.deletedRelationIds.includes(selectedRelationId)) relationEdit.reset();
+      props.onRecordsChange(latest.current.records.filter((record) => record.id !== deleted.record.id));
+      props.onRelationsChange(latest.current.relations.filter((relation) => !deleted.deletedRelationIds.includes(relation.id)));
       setSelectedRecordId("");
-      props.onStatus(`${deleted.record.name} and ${formatNumber(deleted.deletedRelationIds.length)} attached relations removed`);
-    } catch (error) {
-      await handleMutationError("World record deletion failed", error);
-    } finally {
-      setDeleteRecordArmed(false);
-      setBusyAction("");
-    }
+      props.onStatus(deleted.record.name + " and " + formatNumber(deleted.deletedRelationIds.length) + " attached relations removed");
+    });
   }
 
-  async function createRelation() {
-    if (!relationSourceId || !relationTargetId || relationSourceId === relationTargetId || busyAction) return;
-    setBusyAction("relation-create");
-    try {
+  function createRelation() {
+    if (!props.canUpdate || !endpoints.available) return;
+    return mutate("World relation creation failed", async () => {
       const relation = await createWorldRelation(props.campaignId, {
-        worldId: createWorldId,
-        sourceRecordId: relationSourceId,
-        targetRecordId: relationTargetId,
-        type: relationType,
-        label: relationLabel.trim() || undefined,
-        notes: relationNotes.trim() || undefined,
-        visibility: relationVisibility,
-        expectedCampaignUpdatedAt: props.campaignUpdatedAt
+        ...relationPayload(newRelation.fields), worldId, sourceRecordId: newRelation.fields.sourceId,
+        targetRecordId: newRelation.fields.targetId, expectedCampaignUpdatedAt: props.campaignUpdatedAt,
       });
-      props.onRelationsChange([...props.relations, relation]);
-      setSelectedRelationId(relation.id);
-      setRelationLabel("");
-      setRelationNotes("");
-      props.onStatus(`Relation added: ${recordName(relation.sourceRecordId)} ${titleCaseLabel(relation.type)} ${recordName(relation.targetRecordId)}`);
+      if (!current() || !latest.current.canUpdate || relation.campaignId !== props.campaignId) return;
+      newRelation.reset();
+      props.onRelationsChange(upsertNewestPrependedRealtimeRecord(latest.current.relations, relation));
+      if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRelationId(relation.id);
+      props.onStatus("Connected " + recordName(relation.sourceRecordId) + " and " + recordName(relation.targetRecordId));
       await props.onRefreshSharedState();
-    } catch (error) {
-      await handleMutationError("World relation creation failed", error);
-    } finally {
-      setBusyAction("");
-    }
+    });
   }
 
-  async function saveRelation() {
-    if (!selectedRelation || busyAction) return;
-    setBusyAction("relation-save");
-    try {
-      const updated = await updateWorldRelation(selectedRelation.id, {
-        type: editRelationType,
-        label: editRelationLabel.trim() || undefined,
-        notes: editRelationNotes.trim() || undefined,
-        visibility: editRelationVisibility,
-        expectedUpdatedAt: selectedRelation.updatedAt
-      });
-      props.onRelationsChange(props.relations.map((relation) => relation.id === updated.id ? updated : relation));
+  function saveRelation() {
+    const revision = relationEdit.revision;
+    if (!props.canUpdate || !selectedRelation || !revision || relationEdit.stale) return;
+    return mutate("World relation update failed", async () => {
+      const updated = await updateWorldRelation(selectedRelation.id, { ...relationPayload(relationEdit.fields), expectedUpdatedAt: revision });
+      if (!current() || !latest.current.canUpdate || updated.id !== selectedRelation.id || updated.campaignId !== props.campaignId) return;
+      relationEdit.reset();
+      props.onRelationsChange(replaceExisting(latest.current.relations, updated));
       props.onStatus("World relation updated");
-    } catch (error) {
-      await handleMutationError("World relation update failed", error);
-    } finally {
-      setBusyAction("");
-    }
+    });
   }
 
-  async function removeRelation(relation: WorldRelation) {
-    if (busyAction) return;
-    setBusyAction(`relation-delete:${relation.id}`);
-    try {
+  function removeRelation(relation: WorldRelation) {
+    if (!props.canUpdate || pendingRemoval !== relation || (selectedRelationId === relation.id && relationEdit.stale)) return;
+    return mutate("World relation deletion failed", async () => {
       const deleted = await deleteWorldRelation(relation.id, relation.updatedAt);
-      props.onRelationsChange(props.relations.filter((candidate) => candidate.id !== deleted.id));
-      if (selectedRelationId === deleted.id) setSelectedRelationId("");
+      if (!current() || !latest.current.canUpdate || deleted.id !== relation.id) return;
+      props.onRelationsChange(latest.current.relations.filter((candidate) => candidate.id !== deleted.id));
+      if (selectedRelationId === deleted.id) {
+        relationEdit.reset();
+        setSelectedRelationId("");
+      }
+      setDeleteRelation(undefined);
       props.onStatus("World relation removed");
-    } catch (error) {
-      await handleMutationError("World relation deletion failed", error);
-    } finally {
-      setBusyAction("");
-    }
+    });
   }
 
   return (
@@ -334,11 +272,12 @@ export function WorldGraphPanel(props: {
         <div><span className="section-title">World graph</span><h3>People, places, quests &amp; factions</h3></div>
         <Network size={19} aria-hidden="true" />
       </div>
-      <p className="account-summary">First-class campaign records with explicit lifecycle, visibility, and typed connections.</p>
+      <p className="account-summary">{props.canCreate ? "Add a person, place, quest or faction. Link records to show how they fit together."
+        : "Choose a record to see its details and explore the connections shared with you."}</p>
 
       <div className="world-record-grid" aria-label="World records">
         {records.length === 0 ? <div className="empty-state compact">No graph records in this atlas view.</div> : records.map((record) => (
-          <button className={selectedRecordId === record.id ? "world-record-card active" : "world-record-card"} type="button" key={record.id} aria-pressed={selectedRecordId === record.id} onClick={() => setSelectedRecordId(record.id)}>
+          <button className={selectedRecordId === record.id ? "world-record-card active" : "world-record-card"} type="button" disabled={busy} key={record.id} aria-pressed={selectedRecordId === record.id} onClick={() => setSelectedRecordId(record.id)}>
             <span>{titleCaseLabel(record.kind)}</span>
             <strong>{record.name}</strong>
             <small>{titleCaseLabel(record.lifecycle)} · {record.visibility === "public" ? "Players" : "GM only"}</small>
@@ -348,33 +287,43 @@ export function WorldGraphPanel(props: {
       </div>
 
       {selectedRecord && (
-        <form className="world-graph-editor" aria-label={`Edit world record ${selectedRecord.name}`} onSubmit={(event) => { event.preventDefault(); void saveRecord(); }}>
-          <div className="world-graph-editor-row">
-            <label><span>Kind</span><select value={editKind} disabled={!props.canUpdate || Boolean(busyAction)} onChange={(event) => setEditKind(event.target.value as WorldRecordKind)}>{worldRecordKinds.map((kind) => <option key={kind} value={kind}>{titleCaseLabel(kind)}</option>)}</select></label>
-            <label><span>Lifecycle</span><select value={selectedRecord.lifecycle} disabled={!props.canUpdate || Boolean(busyAction)} onChange={(event) => void setLifecycle(event.target.value as WorldRecordLifecycle)}>{worldRecordLifecycles.map((lifecycle) => <option key={lifecycle} value={lifecycle}>{titleCaseLabel(lifecycle)}</option>)}</select></label>
-            <label><span>Visibility</span><select value={editVisibility} disabled={!props.canUpdate || Boolean(busyAction)} onChange={(event) => setEditVisibility(event.target.value as Visibility)}><option value="gm_only">GM only</option><option value="public">Players</option></select></label>
-          </div>
-          <label><span>Name</span><input value={editName} readOnly={!props.canUpdate} required onChange={(event) => setEditName(event.target.value)} /></label>
-          <label><span>Summary</span><input value={editSummary} readOnly={!props.canUpdate} maxLength={500} onChange={(event) => setEditSummary(event.target.value)} /></label>
-          <label><span>Description</span><textarea value={editDescription} readOnly={!props.canUpdate} rows={4} onChange={(event) => setEditDescription(event.target.value)} /></label>
-          <label><span>Tags</span><input value={editTags} readOnly={!props.canUpdate} placeholder="ally, harbor, chapter 2" onChange={(event) => setEditTags(event.target.value)} /></label>
-          {props.canUpdate && <div className="button-row wrap"><button className="ghost-button" type="submit" disabled={Boolean(busyAction) || !editName.trim()}><Save size={14} /> Save record</button>{props.canDelete && (deleteRecordArmed ? <button className="danger-button" type="button" disabled={Boolean(busyAction)} onClick={() => void removeRecord()}><Trash2 size={14} /> Confirm delete</button> : <button className="ghost-button" type="button" disabled={Boolean(busyAction)} onClick={() => setDeleteRecordArmed(true)}><Trash2 size={14} /> Delete record</button>)}</div>}
+        <form className="world-graph-editor" aria-label={"Edit world record " + selectedRecord.name} onSubmit={(event) => { event.preventDefault(); void saveRecord(); }}>
+          {recordEdit.notice}
+          {recordEdit.stale && <div className="lore-load-state error editor-conflict" role="alert">
+            <span>This record changed elsewhere. Review the latest version before discarding your edits.</span>
+            <details><summary>Review latest saved record</summary>
+              <p>{selectedRecord.name} · {titleCaseLabel(selectedRecord.kind)} · {titleCaseLabel(selectedRecord.visibility)}</p>
+              <p>{selectedRecord.summary}</p><p>{selectedRecord.description}</p><p>{selectedRecord.tags.join(", ")}</p>
+            </details>
+          </div>}
+          <RecordInputs {...recordEdit} disabled={!props.canUpdate || busy}>
+            <label><span>Lifecycle</span>
+              <select value={selectedRecord.lifecycle} disabled={!props.canUpdate || busy || recordEdit.touched}
+                onChange={(event) => void setLifecycle(event.target.value as WorldRecordLifecycle)}>
+                {worldRecordLifecycles.map((value) => <option key={value} value={value}>{titleCaseLabel(value)}</option>)}
+              </select>
+            </label>
+          </RecordInputs>
+          {recordEdit.touched && <p className="account-summary">Save or discard these edits before changing the lifecycle.</p>}
+          {props.canUpdate && <div className="button-row wrap">
+            <button className="ghost-button" type="submit" disabled={busy || recordEdit.stale || !recordEdit.fields.name.trim()}><Save size={14} /> Save record</button>
+            {recordEdit.discard}
+            {props.canDelete && !recordEdit.stale && (deleteRecordArmed ? <>
+              <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteRecordArmed(false)}>Keep record</button>
+              <button className="danger-button" type="button" disabled={busy} onClick={() => void removeRecord()}><Trash2 size={14} /> Confirm delete</button>
+            </> : <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteRecordArmed(true)}><Trash2 size={14} /> Delete record</button>)}
+          </div>}
         </form>
       )}
 
       {props.canCreate && (
-        <details className="lore-create-drawer">
+        <details className="lore-create-drawer" open={newRecord.touched}>
           <summary><Plus size={14} aria-hidden="true" /> Add graph record</summary>
-          <form onSubmit={(event) => { event.preventDefault(); void createRecord(); }}>
-            <div className="world-graph-editor-row">
-              <label><span>Kind</span><select value={newKind} onChange={(event) => setNewKind(event.target.value as WorldRecordKind)}>{worldRecordKinds.map((kind) => <option key={kind} value={kind}>{titleCaseLabel(kind)}</option>)}</select></label>
-              <label><span>Visibility</span><select value={newVisibility} onChange={(event) => setNewVisibility(event.target.value as Visibility)}><option value="gm_only">GM only</option><option value="public">Players</option></select></label>
-            </div>
-            <label><span>Name</span><input value={newName} required maxLength={160} onChange={(event) => setNewName(event.target.value)} /></label>
-            <label><span>Summary</span><input value={newSummary} maxLength={500} onChange={(event) => setNewSummary(event.target.value)} /></label>
-            <label><span>Description</span><textarea value={newDescription} rows={3} onChange={(event) => setNewDescription(event.target.value)} /></label>
-            <label><span>Tags</span><input value={newTags} placeholder="comma-separated" onChange={(event) => setNewTags(event.target.value)} /></label>
-            <button className="primary-button" type="submit" disabled={Boolean(busyAction) || !newName.trim()}><Plus size={14} /> Create record</button>
+          <form aria-label="New world record" onSubmit={(event) => { event.preventDefault(); void createRecord(); }}>
+            {newRecord.notice}
+            <RecordInputs {...newRecord} disabled={busy} />
+            <button className="primary-button" type="submit" disabled={busy || !newRecord.fields.name.trim()}><Plus size={14} /> Create record</button>
+            {newRecord.discard}
           </form>
         </details>
       )}
@@ -383,40 +332,49 @@ export function WorldGraphPanel(props: {
         <div className="lore-list-heading"><span><Link2 size={14} aria-hidden="true" /> Typed relations</span><strong>{formatNumber(relations.length)}</strong></div>
         {relations.length === 0 ? <div className="empty-state compact">No typed relations in this view.</div> : relations.map((relation) => (
           <article className={selectedRelationId === relation.id ? "world-relation-row active" : "world-relation-row"} key={relation.id}>
-            <button type="button" onClick={() => setSelectedRelationId(relation.id)}>
+            <button type="button" disabled={busy} aria-pressed={selectedRelationId === relation.id} onClick={() => setSelectedRelationId(relation.id)}>
               <strong>{recordName(relation.sourceRecordId)}</strong><span>{relation.label || titleCaseLabel(relation.type)}</span><strong>{recordName(relation.targetRecordId)}</strong>
               <small><Eye size={12} aria-hidden="true" /> {relation.visibility === "public" ? "Players" : "GM only"}</small>
             </button>
-            {props.canUpdate && <button className="icon-button" type="button" aria-label={`Delete relation from ${recordName(relation.sourceRecordId)} to ${recordName(relation.targetRecordId)}`} disabled={Boolean(busyAction)} onClick={() => void removeRelation(relation)}><Trash2 size={14} /></button>}
+            {props.canUpdate && <button className="icon-button" type="button"
+              aria-label={"Delete relation from " + recordName(relation.sourceRecordId) + " to " + recordName(relation.targetRecordId)}
+              disabled={busy || (selectedRelationId === relation.id && relationEdit.stale)}
+              onClick={() => setDeleteRelation({ id: relation.id, updatedAt: relation.updatedAt })}><Trash2 size={14} /></button>}
           </article>
         ))}
+        {props.canUpdate && pendingRemoval && <div className="operator-section">
+          <p>Remove the connection from {recordName(pendingRemoval.sourceRecordId)} to {recordName(pendingRemoval.targetRecordId)}?</p>
+          <div className="button-row wrap">
+            <button type="button" className="ghost-button small" disabled={busy} onClick={() => setDeleteRelation(undefined)}>Keep connection</button>
+            <button type="button" className="danger-button small" disabled={busy} onClick={() => void removeRelation(pendingRemoval)}>Confirm removal</button>
+          </div>
+        </div>}
       </section>
 
-      {selectedRelation && props.canUpdate && (
+      {selectedRelation && (props.canUpdate ? (
         <form className="world-graph-editor" aria-label="Edit selected world relation" onSubmit={(event) => { event.preventDefault(); void saveRelation(); }}>
-          <div className="world-graph-editor-row">
-            <label><span>Type</span><select value={editRelationType} onChange={(event) => setEditRelationType(event.target.value as WorldRelationType)}>{worldRelationTypes.map((type) => <option key={type} value={type}>{titleCaseLabel(type)}</option>)}</select></label>
-            <label><span>Visibility</span><select value={editRelationVisibility} onChange={(event) => setEditRelationVisibility(event.target.value as Visibility)}><option value="gm_only">GM only</option><option value="public">Players</option></select></label>
-          </div>
-          <label><span>Label</span><input value={editRelationLabel} maxLength={160} onChange={(event) => setEditRelationLabel(event.target.value)} /></label>
-          <label><span>Notes</span><textarea value={editRelationNotes} rows={3} maxLength={2000} onChange={(event) => setEditRelationNotes(event.target.value)} /></label>
-          <button className="ghost-button" type="submit" disabled={Boolean(busyAction)}><Save size={14} /> Save relation</button>
+          {relationEdit.notice}
+          {relationEdit.stale && <div className="lore-load-state error editor-conflict" role="alert">
+            <span>This connection changed elsewhere. Review the latest version before discarding your edits.</span>
+            <details><summary>Review latest saved connection</summary>
+              <p>{recordName(selectedRelation.sourceRecordId)} · {titleCaseLabel(selectedRelation.type)} · {recordName(selectedRelation.targetRecordId)}</p>
+              <p>{selectedRelation.label} · {titleCaseLabel(selectedRelation.visibility)}</p><p>{selectedRelation.notes}</p>
+            </details>
+          </div>}
+          <RelationInputs {...relationEdit} disabled={busy} records={graph.records} />
+          <button className="ghost-button" type="submit" disabled={busy || relationEdit.stale}><Save size={14} /> Save relation</button>
+          {relationEdit.discard}
         </form>
-      )}
+      ) : <p className="account-summary">{selectedRelation.notes || "No connection notes."}</p>)}
 
-      {props.canUpdate && graph.records.length >= 2 && (
-        <details className="lore-create-drawer">
+      {props.canUpdate && (graph.records.length >= 2 || newRelation.touched) && (
+        <details className="lore-create-drawer" open={newRelation.touched}>
           <summary><Link2 size={14} aria-hidden="true" /> Connect records</summary>
-          <form onSubmit={(event) => { event.preventDefault(); void createRelation(); }}>
-            <div className="world-graph-editor-row">
-              <label><span>From</span><select value={relationSourceId} onChange={(event) => setRelationSourceId(event.target.value)}>{graph.records.map((record) => <option key={record.id} value={record.id}>{record.name}</option>)}</select></label>
-              <label><span>Relation</span><select value={relationType} onChange={(event) => setRelationType(event.target.value as WorldRelationType)}>{worldRelationTypes.map((type) => <option key={type} value={type}>{titleCaseLabel(type)}</option>)}</select></label>
-              <label><span>To</span><select value={relationTargetId} onChange={(event) => setRelationTargetId(event.target.value)}>{graph.records.filter((record) => record.id !== relationSourceId).map((record) => <option key={record.id} value={record.id}>{record.name}</option>)}</select></label>
-            </div>
-            <label><span>Label</span><input value={relationLabel} maxLength={160} placeholder="Optional display label" onChange={(event) => setRelationLabel(event.target.value)} /></label>
-            <label><span>Notes</span><textarea value={relationNotes} rows={2} maxLength={2000} onChange={(event) => setRelationNotes(event.target.value)} /></label>
-            <label><span>Visibility</span><select value={relationVisibility} onChange={(event) => setRelationVisibility(event.target.value as Visibility)}><option value="gm_only">GM only</option><option value="public">Players</option></select></label>
-            <button className="primary-button" type="submit" disabled={Boolean(busyAction) || !relationSourceId || !relationTargetId || relationSourceId === relationTargetId}><Link2 size={14} /> Create relation</button>
+          <form aria-label="New world relation" onSubmit={(event) => { event.preventDefault(); void createRelation(); }}>
+            {newRelation.notice}
+            <RelationInputs {...newRelation} disabled={busy} records={graph.records} creating />
+            <button className="primary-button" type="submit" disabled={busy || !endpoints.available}><Link2 size={14} /> Create relation</button>
+            {newRelation.discard}
           </form>
         </details>
       )}

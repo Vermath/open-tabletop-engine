@@ -7,6 +7,7 @@ import { isAssetDeliverable } from "./asset-operations.js";
 import { canCampaign, canReadHandout, canReadJournalEntry, canReadSceneRecord } from "./campaign-record-access.js";
 import { cardFaces } from "./card-deck.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
+import { encounterLibrary, type CopyableEncounter } from "./library-copy-encounters.js";
 import { validatedTable } from "./rollable-tables.js";
 import type { StateStore } from "./store.js";
 
@@ -18,6 +19,7 @@ export class LibraryCopyError extends Error {
 export type CopySource =
   | { kind: "scene"; row: Scene }
   | { kind: "journal"; row: JournalEntry }
+  | { kind: "encounter"; row: CopyableEncounter }
   | { kind: "handout"; row: Handout }
   | { kind: "deck"; row: StoredCardDeck }
   | { kind: "table"; row: RollableTable }
@@ -93,17 +95,24 @@ export function libraryCatalog(
     if (row.backgroundAssetId) dependencies.unshift({ kind: "image", id: row.backgroundAssetId, relation: "background" });
     add({ kind: "scene", row }, row.name, `${row.width} × ${row.height} · ${counted(row.walls.length, "wall")} · ${counted(row.lights.length, "light")}`, dependencies, omissions);
   }
+  const maps = new Set(catalog.items.map((item) => item.id));
+  const unavailableEncounters = encounterLibrary(store, userId, source, destination, maps, (row, summary, dependencies) =>
+    add({ kind: "encounter", row }, row.name, summary, dependencies));
+  if (unavailableEncounters) {
+    catalog.unavailable += unavailableEncounters;
+    catalog.unavailableEncounters = unavailableEncounters;
+  }
   for (const row of state.journals) {
     if (row.campaignId !== source.id || !canReadJournalEntry(store, userId, row)) continue;
     const dependencies: LibraryDependency[] = [];
     if (row.parentId) dependencies.push({ kind: "journal", id: row.parentId, relation: "folder" });
     const links = row.links ?? [];
     for (const link of links) {
-      if (link.targetType === "scene" || link.targetType === "handout" || link.targetType === "journal") {
+      if (supportsLink(link.targetType)) {
         dependencies.push({ kind: link.targetType, id: link.targetId, relation: "journal link" });
       }
     }
-    const omissions = links.length > dependencies.filter((item) => item.relation === "journal link").length ? ["Character, item or encounter links omitted"] : [];
+    const omissions = links.length > dependencies.filter((item) => item.relation === "journal link").length ? ["Character or item links omitted"] : [];
     add({ kind: "journal", row }, row.title, row.kind === "folder" ? "Folder only" : counted(row.body.length, "character"), dependencies, omissions);
   }
   for (const row of state.handouts) {
@@ -135,6 +144,6 @@ export function libraryCatalog(
   return { catalog, records, userId, source: describe(source) };
 }
 
-export function supportsLink(kind: string): kind is Extract<LibraryCopyKind, "scene" | "journal" | "handout"> {
-  return kind === "scene" || kind === "journal" || kind === "handout";
+export function supportsLink(kind: string): kind is Extract<LibraryCopyKind, "scene" | "journal" | "handout" | "encounter"> {
+  return kind === "scene" || kind === "journal" || kind === "handout" || kind === "encounter";
 }

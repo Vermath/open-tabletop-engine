@@ -21,7 +21,12 @@ export function upsertNewestRealtimeRecord<T extends { id: string; updatedAt: st
   return upsertNewestRealtimeRecords(records, [next]);
 }
 
-export function upsertNewestRealtimeRecords<T extends { id: string; updatedAt: string }>(records: T[], updates: readonly T[]): T[] {
+type VersionedRecord = { id: string; updatedAt: string };
+
+export function upsertNewestRealtimeRecords<T extends VersionedRecord>(
+  records: T[], updates: readonly T[], { replaceOnly = false }: { replaceOnly?: boolean } = {}
+): T[] {
+  if (!updates.length) return records;
   const byId = new Map(updates.map((record) => [record.id, record]));
   let merged = records;
   for (const [index, current] of records.entries()) {
@@ -32,7 +37,20 @@ export function upsertNewestRealtimeRecords<T extends { id: string; updatedAt: s
     if (merged === records) merged = [...records];
     merged[index] = next;
   }
-  return byId.size > 0 ? [...merged, ...byId.values()] : merged;
+  return byId.size > 0 && !replaceOnly ? [...merged, ...byId.values()] : merged;
+}
+
+/** Delayed action, reward and undo receipts may arrive after newer edits or deletes. */
+export function mergeActorChanges<S extends Record<"actors" | "items" | "combats", VersionedRecord[]>>(
+  current: S,
+  changes: { actors?: readonly S["actors"][number][]; items?: readonly S["items"][number][]; combat?: S["combats"][number] }
+): S {
+  const actors = upsertNewestRealtimeRecords(current.actors, changes.actors ?? [], { replaceOnly: true });
+  const items = upsertNewestRealtimeRecords(current.items, changes.items ?? [], { replaceOnly: true });
+  const combats = upsertNewestRealtimeRecords(current.combats, changes.combat ? [changes.combat] : [], { replaceOnly: true });
+  return actors === current.actors && items === current.items && combats === current.combats
+    ? current
+    : { ...current, actors, items, combats };
 }
 
 /** Keep newest-first collections ordered while rejecting an older revision. */

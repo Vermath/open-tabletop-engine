@@ -43,10 +43,13 @@ export function toggleGroup(draft: TraceDraft, kind: ProposalItem["kind"], inclu
   };
 }
 
+export function mapFrameKey(scene: Scene) {
+  return JSON.stringify([scene.campaignId, scene.id, scene.createdAt, scene.backgroundAssetId, scene.width, scene.height,
+    scene.gridType, scene.gridSize, scene.gridOrigin?.x, scene.gridOrigin?.y]);
+}
+
 export function sameTraceGeometry(a: Scene, b: Scene) {
-  return a.id === b.id && a.campaignId === b.campaignId && a.backgroundAssetId === b.backgroundAssetId
-    && a.width === b.width && a.height === b.height && a.gridType === b.gridType && a.gridSize === b.gridSize
-    && a.gridOrigin?.x === b.gridOrigin?.x && a.gridOrigin?.y === b.gridOrigin?.y;
+  return mapFrameKey(a) === mapFrameKey(b);
 }
 
 /** A parallel portion of an existing segment is protected, including open

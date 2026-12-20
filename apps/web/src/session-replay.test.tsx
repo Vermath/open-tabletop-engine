@@ -9,6 +9,7 @@ import {
   replaySources, replayTranscript, selectedHighlights, suggestedHighlights, type Replay, type ReplaySource,
 } from "./session-replay.js";
 import { replayDocument } from "./session-replay-download.js";
+import { restoreReplayEdits, saveReplayEdits, validReplayEdits } from "./session-replay-draft.js";
 import { createChatCorrections, invalidatesEarlierHistory, type ChatCorrection } from "./chat-corrections.js";
 import { correctReplayHistory, initialReplayHistory, loadReplayHistory, withReplayHistory, type ReplayHistory } from "./session-replay-history.js";
 import { ReplayTimeline } from "./session-replay-timeline.js";
@@ -67,6 +68,35 @@ function source(text: string, index: number): ReplaySource {
 afterEach(() => vi.restoreAllMocks());
 
 describe("session highlight sources and edits", () => {
+  it("restores authored edits without caching sources or retaining a changed chat selection", () => {
+    const original = fixture();
+    const scope = sessionScope(original);
+    const chat = replaySources(original, scope, "public").find((item) => item.text === publicLine)!;
+    const note = { ...chat, kind: "Note" as const, key: "highlights:custom" };
+    const draft = {
+      ...initialReplayDraft(scope, "public"), notes: [note], picked: new Set([note.key, chat.key]),
+      previousPicks: new Set([chat.key]), captions: new Map([[note.key, "My note"], [chat.key, "Edited speech"]]),
+    };
+    const stored = saveReplayEdits(draft, scope, "public");
+    const raw = JSON.stringify(stored);
+    expect(raw).not.toContain(publicLine);
+    expect(raw).not.toMatch(/Hidden|Secret/);
+    expect(validReplayEdits(JSON.parse(raw), "public")).toBe(true);
+    expect(validReplayEdits(stored, "gm_only")).toBe(false);
+    for (const bad of [{ notes: [chat] }, { notes: [null] }, { picked: ["k", 2] }, { captions: [["key", null]] }]) {
+      expect(validReplayEdits({ ...stored, ...bad }, "public")).toBe(false);
+    }
+    const restored = restoreReplayEdits(JSON.parse(raw));
+    expect(restored.previousPicks).toEqual(new Set([chat.key]));
+    const changed = fixture();
+    changed.chat = changed.chat.map((item) => item.id === message.id ? { ...item, updatedAt: finish, body: "Revised" } : item);
+    const sources = replaySources(changed, scope, "public", restored.notes);
+    const selected = selectedHighlights(restored, sources);
+    expect(selected).toEqual(new Set([note.key]));
+    const result = buildReplay(restored, sources.filter((row) => selected.has(row.key)), false);
+    expect(result.moments).toEqual([{ kind: "Note", at: chat.at, text: "My note" }]);
+  });
+
   it("scopes by inclusive dates, keeps private drafts separate and never derives from whispers", () => {
     const snapshot = fixture();
     const scope = sessionScope(snapshot);

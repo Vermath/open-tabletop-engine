@@ -43,6 +43,7 @@ function pairInUse(state: EngineState, pair: Pair) {
   const sceneIds = new Set(campaignScenes.map((scene) => scene.id));
   return collections.some((records) => records.some((record) =>
     record.campaignId === campaignId && record.id !== pair.actor.id && referencesPair(record, pair)))
+    || state.tokenFaceSets.some((set) => set.tokenId === pair.token.id)
     || state.tokens.some((token) => token.id !== pair.token.id && sceneIds.has(token.sceneId) && referencesPair(token, pair))
     || campaignScenes.some((scene) => referencesPair(scene.coverOverrides, pair) || referencesPair(scene.annotations, pair));
 }

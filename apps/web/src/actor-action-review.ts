@@ -1,15 +1,18 @@
 import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
-import { rulesBoundaryFromAction } from "./rules-support-boundary.js";
-import { formatNumber } from "./sheet-format.js";
+import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
+import { formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
+import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
   action?: {
     label: string;
     kind: "action" | "bonusAction" | "reaction" | "free";
+    metadata?: Record<string, unknown>;
     ledger?: { actionsUsed: number; actionSurgeGrants: number };
   };
   blocked?: { reason: string; code: string; supportStatus?: "automated" | "manual" | "unsupported" };
@@ -85,13 +88,18 @@ export function actorActionPreviewRequiresInput(
 export function actorActionRequest(
   rollId: string,
   expectedUpdatedAt: string,
-  options: { consumeResources: boolean; applyEffect?: boolean; targetActorId?: string; saveOutcomes?: Record<string, string>; effectChoice?: string; weaponMastery?: unknown; continuationId?: string },
+  options: ActorActionResourceInput & { consumeResources: boolean; applyEffect?: boolean; targetActorId?: string; saveOutcomes?: Record<string, string>; effectChoice?: string; weaponMastery?: unknown; continuationId?: string },
   visibility: string
 ) {
   return {
     rollId,
     expectedUpdatedAt,
     consumeResources: options.consumeResources,
+    ...(options.spellSlotLevel !== undefined ? { spellSlotLevel: options.spellSlotLevel } : {}),
+    ...(options.useFreeResource !== undefined ? { useFreeResource: options.useFreeResource } : {}),
+    ...(options.resourceAmount !== undefined ? { resourceAmount: options.resourceAmount } : {}),
+    ...(options.ritualCast !== undefined ? { ritualCast: options.ritualCast } : {}),
+    ...(options.usePactSlot !== undefined ? { usePactSlot: options.usePactSlot } : {}),
     applyEffect: options.applyEffect,
     targetActorId: options.targetActorId,
     visibility,
@@ -100,6 +108,18 @@ export function actorActionRequest(
     weaponMastery: options.weaponMastery,
     continuationId: options.continuationId
   };
+}
+
+/** Even with resource tracking off, an active combat can spend an action
+ * or consume a committed attack. Outside combat the API rejects attempts to
+ * prepare a simple roll that changes nothing. */
+export function unspentRollRequiresPreparation(preview: {
+  resolution?: ActorActionResolutionPreview;
+  controlledCreatureHandoff?: unknown;
+}, activeCombat: boolean): boolean {
+  const action = preview.resolution?.action;
+  if (!action || preview.controlledCreatureHandoff || action.metadata?.continuationId) return true;
+  return activeCombat && action.kind !== "free";
 }
 
 /**
@@ -153,21 +173,38 @@ export interface PreparedTypedDamageResponse {
   };
 }
 
+/** Some resolvers also copy their structured guidance into the warnings array.
+ * Keep that array intact for the commit policy, but only read each message once. */
+export function additionalActionWarnings(resolution: ActorActionResolutionPreview) {
+  const explained = new Set([
+    resolution.blocked?.reason,
+    resolution.manualResolutionRequired?.reason,
+    resolution.weaponMastery?.message,
+    resolution.pendingChoice?.reason
+  ]);
+  return unique(resolution.warnings ?? []).filter((warning) => !explained.has(warning));
+}
+
 export function actorActionConsequenceReview(
   actorName: string,
   prepared: Pick<PreparedActorActionResponse, "rolls" | "resolution">,
   options: { actorNames?: ReadonlyMap<string, string>; boundary?: RulesSupportBoundary; applyEffect?: boolean; supportsEffect?: boolean } = {}
 ): ConsequenceReviewRequest {
   const resolution = prepared.resolution;
+  const boundary = options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false);
   const actorNameFor = (actorId: string) => options.actorNames?.get(actorId) ?? resolution.effects?.find((effect) => effect.targetActorId === actorId)?.targetActorName ?? actorId;
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
-    { label: "Economy", value: resolution.action.kind },
+    { label: "Economy", value: titleCaseLabel(resolution.action.kind) },
+    ...(resolution.action.metadata?.ritualCast === true ? [{ label: "Ritual Adept", value: "Spellbook ritual · no slot" }] : []),
+    ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
     ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
   ] : [];
   const rollItems = (prepared.rolls ?? []).map((roll, index) => ({
     label: roll.label ?? resolution.rolls?.[index]?.label ?? `Roll ${index + 1}`,
-    value: `${roll.formula} = ${formatNumber(roll.total)}`,
+    value: roll.formula === String(roll.total)
+      ? roll.total === 0 ? "No dice required" : formatNumber(roll.total) + " (fixed)"
+      : `${roll.formula} = ${formatNumber(roll.total)}`,
     detail: roll.targetActorId ? `Target: ${actorNameFor(roll.targetActorId)}` : undefined
   }));
   const targetIds = unique([
@@ -180,6 +217,9 @@ export function actorActionConsequenceReview(
     ...(resolution.weaponMastery?.secondaryTargetActorId ? [resolution.weaponMastery.secondaryTargetActorId] : [])
   ]);
   const targetItems = targetIds.map((actorId) => ({ label: "Target", value: actorNameFor(actorId) }));
+  const targetSummary = targetIds.length === 1 && targetIds[0]
+    ? options.actorNames?.get(targetIds[0]) ?? "1 target"
+    : targetIds.length ? formatNumber(targetIds.length) + " targets" : "";
   const effectItems = (resolution.effects ?? []).map((effect) => ({
     label: `${effect.type} - ${actorNameFor(effect.targetActorId)}`,
     value: effect.amount !== undefined ? `${formatNumber(effect.amount)}${effect.damageType ? ` ${effect.damageType}` : ""}` : effect.conditionName ?? effect.effectChoice ?? "Structured effect",
@@ -202,9 +242,9 @@ export function actorActionConsequenceReview(
     detail: `${titleCase(resolution.weaponMastery.capability)} capability; ${resolution.weaponMastery.source}, page ${formatNumber(resolution.weaponMastery.sourcePage)}${resolution.weaponMastery.geometry ? `; geometry inferred: no; reviewed: ${resolution.weaponMastery.geometry.confirmedByUser ? "yes" : "no"}` : ""}`
   }] : [];
   const reviewItems: ConsequenceReviewItem[] = [
-    ...(resolution.blocked ? [{ label: "Blocked", value: resolution.blocked.reason }] : []),
-    ...(resolution.manualResolutionRequired ? [{ label: resolution.manualResolutionRequired.supportStatus === "unsupported" ? "Unsupported" : "DM decision", value: resolution.manualResolutionRequired.reason }] : []),
-    ...(resolution.warnings ?? []).map((warning) => ({ label: "Warning", value: warning })),
+    ...(resolution.manualResolutionRequired && !boundary.explanation.includes(resolution.manualResolutionRequired.reason)
+      ? [{ label: resolution.manualResolutionRequired.supportStatus === "unsupported" ? "Unsupported" : "DM decision", value: resolution.manualResolutionRequired.reason }] : []),
+    ...additionalActionWarnings(resolution).map((warning) => ({ label: "Warning", value: warning })),
     ...(resolution.attunement && resolution.attunement.overLimitBy > 0 ? [{ label: "Attunement", value: `${formatNumber(resolution.attunement.overLimitBy)} over the limit` }] : [])
   ];
   const stateItems: ConsequenceReviewItem[] = [
@@ -232,10 +272,14 @@ export function actorActionConsequenceReview(
   ]);
   return {
     title: `Review ${actorName}'s action`,
-    summary: "The server prepared these exact consequences. Commit applies this prepared revision once; cancel preserves current state.",
-    source: "D&D 5e SRD server resolver",
+    summary: [
+      resolution.action?.label ?? resolution.rolls?.[0]?.label ?? "Prepared action",
+      targetSummary,
+      ...(resolution.resourceConsumption ?? []).map((resource) => resource.label + " × " + formatNumber(resource.amount))
+    ].filter(Boolean).join(" · "),
+    source: actionRuleSource,
     sections,
-    boundary: options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false),
+    boundary,
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),
     confirmLabel: "Commit exact action"
   };
@@ -248,39 +292,61 @@ export function typedDamageConsequenceReview(input: {
   prepared: PreparedTypedDamageResponse;
   roll?: TemplateHit["roll"];
   saves?: TemplateHit["saves"];
+  separate?: TemplateHit["separate"];
   ended?: string[];
 }): ConsequenceReviewRequest {
   const roll = input.roll ?? input.prepared.preparation?.damageRoll;
-  const damageItems: ConsequenceReviewItem[] = [
-    { label: "Damage", value: `${formatNumber(input.amount)} ${input.damageType}` },
-    ...(roll ? [{ label: "Server roll", value: `${roll.formula} = ${formatNumber(roll.total)}` }] : [])
-  ];
-  const targetItems = input.prepared.batch.targets.flatMap((target) => {
-    const changes = target.preview.changes ?? [];
+  const formula = roll && roll.formula.trim() !== String(roll.total) ? roll.formula + " = " : "";
+  const baseDamage = formula + formatNumber(input.amount) + " " + input.damageType;
+  const targetItems = input.prepared.batch.targets.map((target) => {
     const save = input.saves?.get(target.actorId);
     const check = concentrationCheck(target);
-    const heading: ConsequenceReviewItem = {
-      label: target.actorName, value: formatNumber(save?.damage ?? input.amount) + " " + input.damageType,
+    const { hpLabel, hpAfter, temp, lifecycle, lostConcentration, saves, components } = damageImpact(target);
+    const amount = formatNumber(save?.damage ?? input.amount) + " " + input.damageType;
+    const adjusted = components.map((part) => part.defense === "normal" ? part.amount + " " + part.damageType
+      : part.amount + " " + part.damageType + " → " + part.adjustedAmount + " (" + part.defense.replaceAll("-", " ") + ")");
+    return {
+      label: target.actorName, value: hpLabel ?? amount,
       detail: [
         save?.outcomeLabel,
+        adjusted.join(" + ") || (hpLabel && amount),
+        temp && "Temporary HP " + damageChangeValue(temp.before) + " → " + damageChangeValue(temp.after),
+        typeof lifecycle?.after === "string" && lifecycle.after !== "conscious" && titleCase(lifecycle.after),
+        hpAfter === 0 && typeof saves.failures === "number" && "Death saves · " + damageChangeValue(saves),
+        lostConcentration && "Concentration ends",
         check?.passed && "Concentration kept · DC " + check.dc + " save recorded",
         input.ended?.includes(target.actorId) && "Concentration already ended"
       ].filter(Boolean).join(" · ")
     };
-    return [heading, ...changes.map((change) => ({ label: `${target.actorName} ${change.path}`, value: `${displayValue(change.before)} to ${displayValue(change.after)}`, detail: change.operation }))];
   });
+  const exact = input.prepared.batch.targets.flatMap((target) => (target.preview.changes ?? []).map((change) => ({
+    label: target.actorName + " " + change.path,
+    value: change.operation === "add" ? "Added " + damageChangeValue(change.after)
+      : change.operation === "remove" ? "Removed " + damageChangeValue(change.before)
+      : damageChangeValue(change.before) + " → " + damageChangeValue(change.after)
+  })));
   const blockingIssues = input.prepared.batch.targets.flatMap((target) => (target.preview.blockers ?? []).map((blocker) => `${target.actorName}: ${blocker.message}`));
+  const separate = input.separate?.map(({ name, outcomeLabel, amount }) => ({
+    label: name, value: formatNumber(amount) + " " + input.damageType + " before defenses", detail: outcomeLabel
+  })) ?? [];
   return {
     title: input.label,
-    summary: "Check each character’s damage and saves. Confirm to apply the changes together.",
+    summary: separate.length
+      ? "D&D sheets update together. The other figures update individually afterward. A later conflict leaves earlier changes in place."
+      : "Check each character’s damage and saves. Confirm to apply the changes together.",
     notice: input.ended?.length
       ? "Damage is still pending. Cancelling leaves any concentration changes you already confirmed in place."
       : "Damage is still pending. Cancel or press Escape to leave HP unchanged.",
     source: "D&D 5e SRD typed-damage resolver",
-    boundary: { status: "automated", label: "Automated", explanation: "The server calculated each target's typed damage and defenses.", sources: ["D&D 5e SRD typed-damage resolver"] },
-    sections: [section("damage", "Damage", damageItems), section("targets", "Targets and exact changes", targetItems)].filter((value): value is ConsequenceReviewSection => Boolean(value)),
+    boundary: { status: "automated", label: "Automated", explanation: "The server checked each character’s defenses before calculating HP.", sources: ["D&D 5e SRD typed-damage resolver"] },
+    sections: [
+      section("targets", "Base damage · " + baseDamage, targetItems),
+      section("separate", "Applied separately afterward", separate),
+      exact.length ? { id: "exact", label: "Exact changes · " + exact.length, items: exact, collapsed: true } : undefined
+    ].filter((value): value is ConsequenceReviewSection => Boolean(value)),
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),
-    confirmLabel: "Apply every target atomically"
+    confirmLabel: separate.length ? "Apply D&D, then other figures"
+      : "Apply damage to " + targetItems.length + (targetItems.length === 1 ? " character" : " characters")
   };
 }
 

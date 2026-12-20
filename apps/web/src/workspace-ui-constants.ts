@@ -1,7 +1,10 @@
 export const keyboardShortcutRows: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "Ctrl+K", label: "Command palette" },
+  { keys: "Tab", label: "Find links to the inspector, map and chat message field" },
+  { keys: "Shift+Tab", label: "From the map or active inspector tab, find the return link" },
   { keys: "F", label: "Focus the battle map" },
   { keys: "1–6", label: "Use a personal hotbar slot on the live map" },
+  { keys: "Shift+1–3", label: "Switch hotbar to Play, Combat or Social" },
   { keys: "V", label: "Select tool" },
   { keys: "R", label: "Ruler" },
   { keys: "C", label: "Measure circle" },

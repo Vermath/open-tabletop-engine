@@ -10,7 +10,9 @@ import {
 } from "./paired-storage-backup.js";
 import { errorMessage } from "./route-errors.js";
 import {
+  assetMetadataInventory,
   assetMetadataInventoryForAssets,
+  recoveryAssets,
   type AssetSnapshotIdentity,
   type SqliteBackupResult,
   type SqliteStateStore
@@ -80,7 +82,7 @@ export async function createPairedBackup(
   const { backupDirectory, revision, assets } = await coordinator.runExclusive(() => ({
     backupDirectory: store.backupArtifactDirectory(),
     revision: restoreRevision(store),
-    assets: structuredClone(store.state.assets)
+    assets: structuredClone(recoveryAssets(store.state))
   }));
   const identity = assetSnapshot ?? (await createManagedAssetSnapshot(assets, assetStorage, backupDirectory, { uploadDir })).identity;
   let published = false;
@@ -102,7 +104,7 @@ export async function createPairedBackup(
       if (restoreRevision(store) !== revision || !existsSync(join(snapshot.directory, snapshot.manifestFileName))) {
         throw new BackupPreconditionError("state_changed", "Storage changed while the paired asset snapshot was being created; retry backup");
       }
-      if (!sameAssetInventory(assetMetadataInventoryForAssets(store.state.assets, assetStorage.provider), inventory)) {
+      if (!sameAssetInventory(assetMetadataInventory(store.state, assetStorage.provider), inventory)) {
         throw new BackupPreconditionError("state_changed", "Managed asset snapshot inventory no longer matches the SQLite asset inventory");
       }
       const backup = store.createBackup({

@@ -1,4 +1,4 @@
-import type { EngineState, SystemCapability, SystemInstallation } from "@open-tabletop/core";
+import type { EngineState, SystemCapability } from "@open-tabletop/core";
 import { validateSystemManifest, type SystemManifest } from "@open-tabletop/system-sdk";
 
 export const installedSystems: SystemManifest[] = [
@@ -68,28 +68,41 @@ export const installedSystems: SystemManifest[] = [
   }
 ];
 
-export function registeredSystems(state: Pick<EngineState, "systemInstallations">): SystemManifest[] {
+type Registry = Pick<EngineState, "systemInstallations">;
+
+/** Invalid retained installations must not hide the next valid version. */
+function registeredManifest(manifest: SystemManifest): SystemManifest | undefined {
+  try {
+    const copy = structuredClone(manifest);
+    validateSystemManifest(copy);
+    return copy;
+  } catch {
+    return undefined;
+  }
+}
+
+export function registeredSystems(state: Registry): SystemManifest[] {
   const manifests = [...installedSystems];
   const ids = new Set(manifests.map((manifest) => manifest.id));
   for (const installation of state.systemInstallations) {
-    try {
-      validateSystemManifest(structuredClone(installation.manifest));
-    } catch {
-      continue;
-    }
-    if (ids.has(installation.manifest.id)) continue;
-    manifests.push(structuredClone(installation.manifest));
-    ids.add(installation.manifest.id);
+    if (!installation?.manifest || ids.has(installation.manifest.id)) continue;
+    const manifest = registeredManifest(installation.manifest);
+    if (!manifest) continue;
+    manifests.push(manifest);
+    ids.add(manifest.id);
   }
   return manifests;
 }
 
-export function findRegisteredSystem(state: Pick<EngineState, "systemInstallations">, systemId: string): SystemManifest | undefined {
-  return registeredSystems(state).find((manifest) => manifest.id === systemId);
-}
-
-export function systemInstallationByManifestId(state: Pick<EngineState, "systemInstallations">, systemId: string): SystemInstallation | undefined {
-  return state.systemInstallations.find((installation) => installation.manifest.id === systemId);
+export function findRegisteredSystem(state: Registry, systemId: string): SystemManifest | undefined {
+  const bundled = installedSystems.find((system) => system.id === systemId);
+  if (bundled) return bundled;
+  for (const installation of state.systemInstallations) {
+    if (installation?.manifest?.id !== systemId) continue;
+    const manifest = registeredManifest(installation.manifest);
+    if (manifest) return manifest;
+  }
+  return undefined;
 }
 
 export function systemRuntimeCapabilities(systemId: string): SystemCapability[] {

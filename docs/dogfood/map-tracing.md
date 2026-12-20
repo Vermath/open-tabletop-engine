@@ -6,7 +6,7 @@ Use **Prep → Trace map** to turn a still background into editable walls, doors
 
 1. Upload a PNG, JPEG, WebP or AVIF still image as the scene background. On a square map, open **Calibrate grid** and choose **Find printed grid**. If you already placed points, clear them first.
 2. Check the suggested intersections, cell count, spacing and origin. Adjust the coordinates or mark your own points if lines are missing or uneven. No settings change until you choose **Apply square grid**.
-3. For hexagonal or isometric grids, use the existing manual calibration instructions. A gridless map can still be traced.
+3. For manual alignment, [measure a block or span, set known spacing or align hexagons and diamonds](grid-alignment.md). A gridless map can still be traced.
 
 ## Review a trace
 
@@ -14,13 +14,13 @@ Use **Prep → Trace map** to turn a still background into editable walls, doors
 2. Try **Strong lines and glows** for a simpler draft, **Balanced** for a first pass, or **Fine detail** to see weaker candidates. Check or clear an entire type. Select any feature on the map or step through the list to fine-tune its position or exclude it.
 3. Drag a handle or type scene-pixel coordinates. To add a wall or door, choose the tool and mark both ends. Hold Shift to draw along one axis. **Insert door** splits a selected wall around an open doorway. Uncheck **Door starts open** to block sight and movement immediately. Click once to add a light, then adjust its radius and color. **Place at center** also works with the keyboard.
 4. Inspect entrances and corners at a higher zoom. **Undo trace edit** backs out one draft change. Close the dialog to discard all changes. Escape leaves a drawing tool before closing the preview.
-5. Review the totals and choose **Apply map trace**. The app appends the selected features in one scene edit. Existing features, map placement, grid size, offset, fog and tokens stay in place. The shared scene’s **Undo scene edit** can restore the previous state. In Blank Canvas, changes stay on this device.
+5. Review the totals. Choose **Apply map trace** to append the selected features immediately. Choose **Refine in Walls & lights** to check sight, join corners, add windows, hide a door or adjust the glow before sharing. The full editor opens with the same selected feature if you included it. **Undo map edit** removes the whole transfer in one step. Choose **Save map edits** to publish.
 
-If another editor changes the scene, choose **Review latest**. Check their additions and move or exclude any overlaps. If the map or its scale changed, reopen Trace map.
+Both paths leave map placement, grid size, offset, fog and tokens in place. **Undo scene edit** can restore the previous shared state. In Blank Canvas, changes stay in this tab.
+
+Only features you include enter the [Walls & lights](walls-and-lights.md) draft. The scan preview expires when you close it. An existing device draft blocks the transfer. Save or discard that draft first. If another editor changes the scene, choose **Review latest**. Check their additions and move or exclude any overlaps. If the map or its scale changed, reopen Trace map.
 
 ## What works well
-
-After applying a trace, open [Walls & lights](walls-and-lights.md) to join corners, adjust ranges, insert windows and check sight without moving a token.
 
 - Repeated thin square-grid lines, straight horizontal or vertical masonry with contrasting edges, and isolated colored lights work best. Curves, diagonals, heavy texture and labels need more manual work. A decorative glow can look like a light and a passage can resemble a door. Check every inclusion before sharing.
 - Tracing uses a bounded working copy with at most 1,920,000 pixels and 1,800 pixels on the longest side. Original pixels and scene dimensions stay intact. Animated maps, SVG files and external image links are ineligible.

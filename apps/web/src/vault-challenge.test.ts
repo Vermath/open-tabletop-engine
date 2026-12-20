@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { vaultCrossing, vaultObjective, vaultProgress } from "./vault-challenge.js";
+import { vaultCrossing, vaultFrame, vaultObjective, vaultProgress } from "./vault-challenge.js";
 
 describe("local Ember Key challenge", () => {
   it("reconstructs exactly the three adventure checks while ignoring unrelated and repeated rolls", () => {
@@ -40,11 +40,27 @@ describe("local Ember Key challenge", () => {
     expect(vaultObjective(3, false).icon).toBe("recovered");
   });
 
+  it("centres the corridor first, then frames all turns through the gates to the ward", () => {
+    const width = 2800;
+    const hall = vaultFrame(vaultObjective(0, false), width);
+    expect(hall.width).toBeLessThan(.5);
+    const trip = vaultObjective(2, false, { x: 1310, y: 1780 }, { x: 2250, y: 250 });
+    const focus = vaultFrame(trip, width);
+    for (const point of trip.route!) {
+      expect(point.x).toBeGreaterThan(width * focus.left);
+      expect(point.x).toBeLessThan(width * (focus.left + focus.width));
+    }
+    const ward = vaultFrame(vaultObjective(2, false), width);
+    expect(ward.left + ward.width).toBe(1);
+  });
+
   it("permits free dragging and never asks to move a hero back through a doorway they crossed", () => {
     expect(vaultCrossing(0, { y: 1730 })).toBeUndefined();
     expect(vaultCrossing(1, { y: 1730 })).toEqual({ x: 1450, y: 1250 });
     expect(vaultCrossing(1, { y: 1200 })).toBeUndefined();
-    expect(vaultCrossing(2, { y: 1200 })).toEqual({ x: 2250, y: 250 });
+    const landing = vaultCrossing(2, { y: 1200 })!;
+    expect(landing).toEqual({ x: 1850, y: 250 });
+    expect(vaultObjective(2, false).at.x - (landing.x + 50)).toBeGreaterThan(400);
     expect(vaultCrossing(2, { y: 250 })).toBeUndefined();
     expect(vaultCrossing(2)).toBeUndefined();
   });

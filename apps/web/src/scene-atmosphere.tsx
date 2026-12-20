@@ -1,10 +1,12 @@
-import { isSceneWeather, type MapAsset, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { usePaletteTarget } from "./palette-launch.js";
+import { isSceneDaylight, isSceneWeather, type MapAsset, type Scene, type SceneDaylight, type SceneWeather } from "@open-tabletop/core";
 import { CloudFog, CloudRain, CloudRainWind, Flame, Pause, Play, Snowflake, Sun, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { assetThumbnailUrl } from "./api.js";
 import { mapHasMotion, setMapMotionPaused, useMapMotion } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
+import { DaylightControls, DaylightTint } from "./scene-daylight.js";
 import { errorMessage } from "./sheet-format.js";
 
 const effects = {
@@ -16,21 +18,24 @@ const effects = {
   embers: { label: "Embers", icon: Flame }
 } as const;
 type Effect = keyof typeof effects;
-type SaveWeather = (weather?: SceneWeather) => Promise<void>;
+type SaveWeather = (weather?: SceneWeather, daylight?: SceneDaylight) => Promise<void>;
 
 interface AtmosphereProps {
   scene: Scene;
   asset?: MapAsset;
   userId: string;
+  switching?: boolean;
   lampMotion?: boolean;
+  canSetDaylight?: boolean;
   onSave?: SaveWeather;
 }
 
-export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion }: AtmosphereProps) {
+export function SceneAtmosphere({ scene, asset, userId, onSave, switching, lampMotion, canSetDaylight }: AtmosphereProps) {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
   const motion = Boolean(lampMotion) || mapHasMotion(scene, asset);
   const mode = useMapMotion(userId, motion || open);
+  usePaletteTarget("weather", Boolean(onSave) && !switching, () => setOpen(true));
   if (!motion && !onSave) return null;
   const paused = mode !== "playing";
   const reduced = mode === "reduced";
@@ -42,14 +47,16 @@ export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion }: At
   </button>;
   if (!onSave) return toggle;
   const weather = isSceneWeather(scene.weather) ? scene.weather : undefined;
+  const daylight = isSceneDaylight(scene.daylight) ? scene.daylight : undefined;
   const { label, icon: Icon } = effects[weather?.kind ?? "clear"];
   return <>
-    <button ref={launcher} className="icon-button map-atmosphere-button" type="button" aria-haspopup="dialog"
-      aria-label="Scene weather and motion" title={`Scene weather and motion · ${label}${weather ? " " + weather.intensity + "%" : ""}`}
-      data-active={!!weather || undefined} onClick={() => setOpen(true)}>
+    <button ref={launcher} className="icon-button map-atmosphere-button" type="button" aria-haspopup="dialog" disabled={switching}
+      aria-label="Scene weather and motion" title={`Scene weather, lighting and motion · ${label}${weather ? " " + weather.intensity + "%" : ""}${daylight ? " · " + daylight : ""}`}
+      data-active={!!weather || !!daylight || undefined} onClick={() => setOpen(true)}>
       <Icon size={18} aria-hidden="true" />
     </button>
     {open && createPortal(<WeatherDialog current={weather} asset={asset} name={scene.name} paused={paused}
+      daylight={daylight} dynamic={scene.visibilityMode === "dynamic"} canSetDaylight={canSetDaylight}
       launcher={launcher.current} onSave={onSave} onClose={() => setOpen(false)}>{toggle}</WeatherDialog>, document.body)}
   </>;
 }
@@ -58,18 +65,22 @@ function sameWeather(left?: SceneWeather, right?: SceneWeather) {
   return left?.kind === right?.kind && left?.intensity === right?.intensity;
 }
 
-function WeatherDialog({ current, asset, name, paused, launcher, onSave, onClose, children }: {
+function WeatherDialog({ current, daylight, dynamic, canSetDaylight, asset, name, paused, launcher, onSave, onClose, children }: {
   current?: SceneWeather; asset?: MapAsset; name: string; paused: boolean; launcher: HTMLButtonElement | null;
+  daylight?: SceneDaylight; dynamic: boolean; canSetDaylight?: boolean;
   onSave: SaveWeather; onClose(): void; children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [initial, setInitial] = useState(current);
+  const [initialLight, setInitialLight] = useState(daylight);
+  const [light, setLight] = useState(daylight);
   const [kind, setKind] = useState<Effect>(current?.kind ?? "clear");
   const [intensity, setIntensity] = useState(current?.intensity ?? 60);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const draft = kind === "clear" ? undefined : { kind, intensity };
-  const conflict = !sameWeather(initial, current);
+  const conflict = !sameWeather(initial, current) || initialLight !== daylight || (!canSetDaylight && light !== daylight);
+  const unchanged = sameWeather(draft, current) && light === daylight;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -81,11 +92,11 @@ function WeatherDialog({ current, asset, name, paused, launcher, onSave, onClose
   }, [launcher]);
 
   async function apply() {
-    if (pending || conflict || sameWeather(draft, current)) return;
+    if (pending || conflict || unchanged) return;
     setPending(true);
     setError(undefined);
     try {
-      await onSave(draft);
+      await onSave(draft, light);
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -96,7 +107,7 @@ function WeatherDialog({ current, asset, name, paused, launcher, onSave, onClose
   return <dialog ref={dialog} className="scene-weather-dialog" aria-label="Scene weather and motion" aria-modal="true"
     onKeyDown={(event) => event.stopPropagation()} onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}>
     <header>
-      <div><h2>Scene weather</h2><p>{name}</p></div>
+      <div><h2>Weather and lighting</h2><p>{name}</p></div>
       <button className="icon-button" type="button" aria-label="Close scene weather" disabled={pending} onClick={onClose}>
         <X size={18} aria-hidden="true" />
       </button>
@@ -105,9 +116,11 @@ function WeatherDialog({ current, asset, name, paused, launcher, onSave, onClose
       {asset?.mimeType.startsWith("image/") && !asset.image?.animated && asset.lifecycle?.status !== "deleted"
         ? <img src={assetThumbnailUrl(asset)} alt="" />
         : <WeatherValley />}
+      <DaylightTint daylight={light} />
       {draft && <SceneWeatherLayer {...draft} width={480} height={160} paused={paused} preview />}
       <span>{paused ? "Still preview" : "Preview"}</span>
     </div>
+    {canSetDaylight && <DaylightControls current={light} dynamic={dynamic} pending={pending} onChange={setLight} />}
     <div className="weather-presets" role="group" aria-label="Weather effect">
       {(Object.keys(effects) as Effect[]).map((id) => {
         const { label, icon: Icon } = effects[id];
@@ -125,15 +138,16 @@ function WeatherDialog({ current, asset, name, paused, launcher, onSave, onClose
     <div className="weather-personal">{children}<p>Applies to map videos, weather and animated lights on this device.</p></div>
     {error && <p role="alert">{error}</p>}
     {conflict && !pending && <div role="alert">
-      <p>Another editor changed the weather while you were previewing.</p>
+      <p>Another editor changed the weather or lighting while you were previewing.</p>
       <button type="button" className="ghost-button" onClick={() => {
         setInitial(current); setKind(current?.kind ?? "clear"); setIntensity(current?.intensity ?? 60); setError(undefined);
-      }}>Load current weather</button>
+        setInitialLight(daylight); setLight(daylight);
+      }}>Load current settings</button>
     </div>}
     <footer>
-      <p>Everyone on this scene sees the weather you apply.</p>
-      <button type="button" className="primary-button" disabled={pending || conflict || sameWeather(draft, current)} onClick={() => void apply()}>
-        {pending ? "Applying…" : "Apply weather"}
+      <p>Applies to everyone on this scene.</p>
+      <button type="button" className="primary-button" disabled={pending || conflict || unchanged} onClick={() => void apply()}>
+        {pending ? "Applying…" : light === daylight ? "Apply weather" : sameWeather(draft, current) ? "Apply lighting" : "Apply both"}
       </button>
     </footer>
   </dialog>;

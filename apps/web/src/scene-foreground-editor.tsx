@@ -2,13 +2,19 @@ import type { MapAsset, Scene, SceneForegroundCommand, SceneForegroundTile } fro
 import { Check, House, Image, Layers, MessageSquareText, Move, PencilRuler, Trash2, Trees, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import type { CampaignMemberInfo } from "./api.js";
 import { scenePointFromClient } from "./board-geometry.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
+import {
+  AreaRecovery, canResumeForeground, editableArea, isForegroundDraft, storedArea, type ForegroundDraft,
+} from "./scene-area-draft.js";
 import {
   foregroundFrameFromPoint, foregroundFrameValid, initialForegroundFrame,
   type ForegroundAction, type ForegroundDrag, type ForegroundFrame,
 } from "./scene-foreground-geometry.js";
 import { ForegroundArt, foregroundPosition, foregroundTint } from "./scene-foreground-layer.js";
 import { errorMessage } from "./sheet-format.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 
 export interface SceneForegroundProps {
   onSaveForeground?(scene: Scene, command: SceneForegroundCommand): Promise<void>;
@@ -16,6 +22,7 @@ export interface SceneForegroundProps {
 
 interface EditorProps {
   scene: Scene;
+  deviceSeat?: CampaignMemberInfo;
   images: Map<string, MapAsset>;
   boardRef: RefObject<HTMLDivElement | null>;
   onSave: NonNullable<SceneForegroundProps["onSaveForeground"]>;
@@ -38,28 +45,35 @@ export function ForegroundTools(props: EditorProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const count = props.scene.foregroundTiles?.length ?? 0;
+  const draftKey = open ? privateMapDraftKey("foreground", props.scene, props.deviceSeat) : undefined;
   return <>
     <button type="button" className="ghost-button" aria-label="Foreground" aria-haspopup="dialog" ref={opener}
       title="Foreground · roofs, canopies and entry cues" onClick={() => setOpen(true)}>
       <Layers size={16} aria-hidden="true" /><span>Foreground{count ? ` · ${count}` : ""}</span>
     </button>
-    {open && <ForegroundEditor {...props} onClose={() => { setOpen(false); opener.current?.focus(); }} />}
+    {open && <ForegroundEditor key={draftKey} {...props} draftKey={draftKey} onClose={() => { setOpen(false); opener.current?.focus(); }} />}
   </>;
 }
 
-function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorProps & { onClose(): void }) {
+function ForegroundEditor({ scene, images, boardRef, onSave, onClose, draftKey }: EditorProps & { draftKey?: string; onClose(): void }) {
+  const [draft, write, device] = useDeviceDraft<ForegroundDraft | undefined>(draftKey, undefined, isForegroundDraft);
+  const [recovering, setRecovering] = useState(Boolean(draft));
+  const [switchTo, setSwitchTo] = useState<string>();
   const [base, setBase] = useState(scene);
-  const [tile, setTile] = useState(() => newTile(scene));
+  const [initial, setInitial] = useState(() => newTile(scene));
+  const tile = draft ? editableArea(draft.tile) : initial;
   const [placing, setPlacing] = useState(false);
-  const [placed, setPlaced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const existing = base.foregroundTiles?.some(({ id }) => tile.id === id);
-  const changed = base.updatedAt !== scene.updatedAt;
+  const existing = Boolean(base.foregroundTiles?.some(({ id }) => tile.id === id));
+  const placed = draft?.placed ?? existing;
+  const changed = base.updatedAt !== scene.updatedAt || !!draft && !canResumeForeground(scene, draft);
   const valid = foregroundFrameValid(tile, scene);
   const imageAssets = [...images.values()].filter((asset) => asset.campaignId === scene.campaignId && asset.storage && /^image\/(png|jpeg|webp|avif|gif)$/i.test(asset.mimeType));
   const image = imageAssets.find((asset) => asset.id === tile.imageAssetId);
+  const canSave = !changed && valid && tile.label.trim() && (tile.kind !== "image" || image) &&
+    (tile.kind !== "cue" || tile.entryText?.trim());
   useEffect(() => {
     if (placing) return;
     const element = dialog.current;
@@ -69,10 +83,16 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
 
   function select(id: string) {
     const selected = scene.foregroundTiles?.find((candidate) => candidate.id === id);
+    if (draft) device.reset(undefined);
+    setRecovering(false);
+    setSwitchTo(undefined);
     setBase(scene);
-    setTile(selected ?? newTile(scene));
-    setPlaced(Boolean(selected));
+    setInitial(selected ?? newTile(scene));
     setError("");
+  }
+
+  function setTile(next: SceneForegroundTile, positioned = placed) {
+    write({ revision: base.updatedAt, existing, tile: storedArea(next), placed: positioned });
   }
 
   function changeKind(kind: typeof kinds[number]) {
@@ -93,6 +113,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
     setBusy(true);
     try {
       await onSave(base, command);
+      if (draft) device.reset(undefined);
       onClose();
     } catch (reason) {
       setBusy(false);
@@ -104,8 +125,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
     return <PositionForeground board={boardRef.current} scene={scene} tile={tile} image={image} placed={placed && valid}
       onDone={(bounds) => {
         if (bounds) {
-          setTile({ ...tile, ...bounds });
-          setPlaced(true);
+          setTile({ ...tile, ...bounds }, true);
         }
         setPlacing(false);
       }} />;
@@ -115,12 +135,22 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
     <header><Layers size={18} /><h2>Foreground</h2>
       <button className="icon-button" type="button" aria-label="Close foreground editor" onClick={onClose}><X size={17} /></button>
     </header>
-    <form onSubmit={(event) => {
+    {recovering && draft ? <fieldset>
+      <AreaRecovery kind="area" resume={changed ? undefined : () => setRecovering(false)} discard={() => select("")} />
+    </fieldset> : switchTo !== undefined ? <fieldset>
+      <p>Discard your current edits to open another area?</p>
+      <div className="foreground-actions">
+        <button type="button" className="ghost-button" onClick={() => select(switchTo)}>Discard and switch</button>
+        <button type="button" className="primary-button" onClick={() => setSwitchTo(undefined)}>Keep editing</button>
+      </div>
+    </fieldset> : <form onSubmit={(event) => {
       event.preventDefault();
-      if (valid && tile.label.trim()) void save({ ...tile, label: tile.label.trim(), entryText: tile.entryText?.trim() || undefined });
+      if (canSave) void save({ ...tile, label: tile.label.trim(), entryText: tile.entryText?.trim() || undefined });
     }}>
       <fieldset disabled={busy}>
-        {Boolean(scene.foregroundTiles?.length) && <label>Area<select value={existing ? tile.id : ""} onChange={(event) => select(event.target.value)}>
+        {Boolean(scene.foregroundTiles?.length) && <label>Area<select value={existing ? tile.id : ""} onChange={(event) => {
+          if (draft) setSwitchTo(event.target.value); else select(event.target.value);
+        }}>
           <option value="">+ New area</option>
           {scene.foregroundTiles?.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.audience === "gm" ? "GM only" : item.lifted ? "Raised" : "Players"}</option>)}
         </select></label>}
@@ -153,7 +183,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
           <div>
             {(["x", "y", "width", "height"] as const).map((field) => <label key={field}>{field.length === 1 ? field.toUpperCase() : field === "width" ? "Width" : "Height"}
               <input type="number" step="any" min={field.length === 1 ? 0 : 1} required
-                value={Number.isFinite(tile[field]) ? tile[field] : ""} onChange={(event) => { setPlaced(true); setTile({ ...tile, [field]: event.target.valueAsNumber }); }} />
+                value={Number.isFinite(tile[field]) ? tile[field] : ""} onChange={(event) => setTile({ ...tile, [field]: event.target.valueAsNumber }, true)} />
             </label>)}
           </div>
         </details>
@@ -175,16 +205,17 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose }: EditorPr
           : "Only players with a token inside that can see the area receive its name and message."}
           {tile.kind === "cue" && " Players never see the boundary."}</p>
         {changed && <p role="alert">The scene changed during editing. <button type="button" className="ghost-button small" onClick={() => select(tile.id)}>Reload area</button></p>}
+        <DeviceDraftNotice status={device.status} />
         {error && <p role="alert">{error}</p>}
         <div className="foreground-actions">
           {existing && <button type="button" className="ghost-button" disabled={changed} onClick={() => void save({ remove: tile.id })}><Trash2 size={15} />Remove area</button>}
-          <button className="primary-button" type="submit"
-            disabled={changed || !valid || !tile.label.trim() || (tile.kind === "image" && !image) || (tile.kind === "cue" && !tile.entryText?.trim())}>
+          {draft && !changed && <button type="button" className="ghost-button" onClick={() => select(tile.id)}>Discard draft</button>}
+          <button className="primary-button" type="submit" disabled={!canSave}>
             <Check size={16} />{busy ? "Saving…" : "Save area"}
           </button>
         </div>
       </fieldset>
-    </form>
+    </form>}
   </dialog>;
 }
 

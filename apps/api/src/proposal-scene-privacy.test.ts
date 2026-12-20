@@ -71,7 +71,10 @@ describe("scene proposal privacy", () => {
     const store = new MemoryStateStore();
     const proposal = createTimestamped("prop", {
       campaignId: "camp_demo", createdByUserId: "usr_demo_gm", createdByType: "user", title: "Unvalidated annotation draft", summary: "", status: "approved", approvalRequired: true,
-      changesJson: [{ entity: "scene", action: "update", id: "scn_vault_entry", data: { annotations: [null, { visibility: "gm", label: "Private draft" }, { visibility: "public", label: "Public draft", affectedTokenIds: "invalid" }] } }], diffJson: {}
+      changesJson: [{ entity: "scene", action: "update", id: "scn_vault_entry", data: {
+        annotations: [null, { visibility: "gm", label: "Private draft" }, { visibility: "public", label: "Public draft", affectedTokenIds: "invalid" }],
+        coverOverrides: [null, { sourceTokenId: "tok_valen", targetTokenId: "tok_unseen", note: "Private angle" }]
+      } }], diffJson: {}
     }) satisfies Proposal;
     store.state.proposals.push(proposal);
     const original = structuredClone(proposal.changesJson);
@@ -81,6 +84,8 @@ describe("scene proposal privacy", () => {
       expect(response.statusCode).toBe(200);
       expect(response.body).toContain("Public draft");
       expect(response.body).not.toContain("Private draft");
+      expect(response.body).not.toContain("Private angle");
+      expect(response.body).not.toContain("tok_unseen");
       expect(store.state.proposals.find((item) => item.id === proposal.id)!.changesJson).toEqual(original);
     } finally {
       await app.close();

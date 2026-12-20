@@ -1,7 +1,9 @@
-import type { AudioTrack } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene, SceneMixLayer, SceneSoundZone } from "@open-tabletop/core";
+import { canPreparePrivateMap } from "./private-map-draft-key.js";
+import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
-import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo } from "./api.js";
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
@@ -10,6 +12,10 @@ import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSel
 
 interface SoundboardOptions {
   campaignId: string;
+  seat: AudioSeat;
+  deviceSeat?: CampaignMemberInfo;
+  mapScene?: Scene;
+  mapAsset?: MapAsset;
   canManage?: boolean;
   followLive?: boolean;
   sceneDraftDirty?: RefObject<boolean>;
@@ -66,6 +72,37 @@ export function useSoundboard(options: SoundboardOptions) {
       throw error;
     }
     return applied;
+  }
+
+  async function saveMapAudio(scene: Scene, update: { soundZones: SceneSoundZone[] } | { sceneMix: SceneMixLayer[] }) {
+    if (options.sceneDraftDirty?.current) throw new Error("Save or discard pending scene edits first.");
+    const payload = { ...update, expectedUpdatedAt: scene.updatedAt };
+    const kind = "sceneMix" in update ? "mix" : "sounds";
+    const status = "sceneMix" in update ? (update.sceneMix.length ? "Saved scene mix" : "Removed scene mix") : "Saved map sounds";
+    try {
+      await runWorkspaceBoundAction(
+        (request) => {
+          if (request.campaignId !== scene.campaignId || request.userId !== userId || realtimeSelectionRef.current.sceneId !== scene.id) {
+            throw new Error("The active map changed. Reopen the soundboard.");
+          }
+          if (snapshotRef.current.scenes.find((map) => map.id === scene.id)?.updatedAt !== scene.updatedAt) {
+            throw new Error("The scene changed. Reload its map sounds before saving.");
+          }
+          return apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, {
+            signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:${kind}:${scene.id}`, scene.updatedAt, payload)
+          });
+        },
+        async (_scene, request) => {
+          await refreshAudio(request.campaignId);
+          if (workspaceBoundRequestIsCurrent(request)) setStatus(status);
+        }
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && realtimeSelectionRef.current.campaignId === campaignId && realtimeSelectionRef.current.userId === userId) {
+        await refreshAudio(campaignId);
+      }
+      throw error;
+    }
   }
 
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
@@ -140,10 +177,21 @@ export function useSoundboard(options: SoundboardOptions) {
     );
   }
 
+  const deskSeat = options.canManage && options.deviceSeat?.campaignId === campaignId &&
+    options.deviceSeat.userId === userId && options.deviceSeat.permissions.includes("scene.update")
+    ? options.deviceSeat : undefined;
   return {
     audioSoundboardOpen, setAudioSoundboardOpen,
-    playback,
+    playback: { ...playback, seat: options.seat },
     controls: {
+      deskSeat,
+      mapEditor: options.canManage && options.mapScene ? {
+        deviceSeat: deskSeat,
+        scene: options.mapScene, asset: options.mapAsset,
+        save: (scene: Scene, soundZones: SceneSoundZone[]) => saveMapAudio(scene, { soundZones }),
+        saveMix: canPreparePrivateMap(options.mapScene, deskSeat)
+          ? (scene: Scene, sceneMix: SceneMixLayer[]) => saveMapAudio(scene, { sceneMix }) : undefined,
+      } : undefined,
       ...listening, onCue: applyAudioCue,
       onToggleTrack: toggleAudioTrack,
       onDeleteTrack: deleteAudioTrack,

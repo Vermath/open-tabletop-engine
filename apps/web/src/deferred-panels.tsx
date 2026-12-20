@@ -7,11 +7,20 @@ import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./d
  * pulling every operator tool into the initial tabletop bundle.
  */
 export const deferredPanelImporters = {
+  encounters: () => import("./encounter-builder.js"),
+  combat: () => import("./combat-panel.js"),
+  journal: () => import("./journal-panel.js"),
+  worlds: () => import("./world-atlas-panel.js"),
+  handouts: () => import("./handout-library-panel.js"),
+  sessions: () => import("./session-desk-panel.js"),
+  deviceStorage: () => import("./device-storage-panel.js"),
+  transfers: () => import("./character-transfer-panel.js"),
   archives: () => import("./archive-wizards.js"),
   partyRolls: () => import("./party-roll-panel.js"),
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
   mapMemory: () => import("./scene-memory-dialog.js"),
+  fogPresets: () => import("./fog-presets.js"),
   lamp: () => import("./token-lamp-dialog.js"),
   movement: () => import("./movement-planner.js"),
   tableSchedule: () => import("./table-schedule-planner.js"),
@@ -40,6 +49,15 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
+export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
+export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
+export const LazyJournalPanel = lazy(async () => ({ default: (await deferredPanelImporters.journal()).JournalPanel }));
+export const LazyWorldAtlasPanel = lazy(async () => ({ default: (await deferredPanelImporters.worlds()).WorldAtlasPanel }));
+export const LazyHandoutLibraryPanel = lazy(async () => ({ default: (await deferredPanelImporters.handouts()).HandoutLibraryPanel }));
+export const LazySessionDeskPanel = lazy(async () => ({ default: (await deferredPanelImporters.sessions()).SessionDeskPanel }));
+export const LazyLiveSessionBanner = lazy(async () => ({ default: (await deferredPanelImporters.sessions()).LiveSessionBanner }));
+export const LazyCharacterTransferPanel = lazy(async () => ({ default: (await deferredPanelImporters.transfers()).CharacterTransferPanel }));
 export const LazyMovementPlanner = lazy(deferredPanelImporters.movement);
 export const LazyArchiveImportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveImportWizard }));
 export const LazyArchiveExportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveExportWizard }));

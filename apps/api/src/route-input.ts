@@ -27,3 +27,32 @@ export function opaqueHeaderText(value: string | string[] | undefined): string |
   const raw = Array.isArray(value) ? value[0] : value;
   return raw && raw.length > 0 ? raw : undefined;
 }
+
+export function clampNumber(value: number, min: number, max: number): number | undefined {
+  if (!Number.isFinite(value)) return undefined;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function numberFromRecord(record: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
+  const value = record[key];
+  return typeof value === "number" ? clampNumber(value, min, max) : undefined;
+}
+
+export function booleanFromRecord(record: Record<string, unknown>, key: string): boolean | undefined {
+  const value = record[key];
+  return typeof value === "boolean" ? value : undefined;
+}
+
+export function stringFromRecord(record: Record<string, unknown>, key: string): string | undefined {
+  return normalizeNonEmptyString(record[key]);
+}
+
+export function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((entry) => typeof entry === "string");
+}
+
+export function stringArrayValue(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  if (typeof value === "string" && value.trim()) return [value.trim()];
+  return [];
+}

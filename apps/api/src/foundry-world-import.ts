@@ -10,6 +10,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import { appliedContentImportRecord, contentImportRecordId } from "./archive-operations.js";
 import { isAssetDeliverable } from "./asset-operations.js";
+import { hasDoorAccess } from "./door-offers.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 
 export function foundryPermissions(entities: ContentImportEntity[]): Set<PermissionName> {
@@ -17,6 +18,10 @@ export function foundryPermissions(entities: ContentImportEntity[]): Set<Permiss
   for (const { kind, data } of entities) {
     if (kind === "scene") {
       required.add("scene.create");
+      if (hasDoorAccess(data)) {
+        required.add("scene.update");
+        required.add("token.reveal");
+      }
       if (Array.isArray(data.tokens) && data.tokens.length) required.add("token.create");
     }
     if (kind === "actor") {

@@ -11,6 +11,19 @@ The editor starts with the scene’s current walls, portals and lights. The grid
 3. Pick **Light** and place a source. Select it to adjust bright and total radius, colour, intensity, shadows and glow animation. Try **More → Darkness** for a dark region. The light preview shows the reach of sources through your drafted walls.
 4. Pick **Sight** and choose an eye position. The shaded area shows where walls and closed doors block the view. This check uses geometry alone. Use the player preview to verify fog, darkness and token senses for a specific player.
 
+## Give a balcony a one-way view
+
+Draw a wall along a balcony’s eastern edge. The people on the balcony stand to the west. A guard on the street stands to the east.
+
+1. Select the wall. In **Sight and light**, choose **West → East only**. The gold arrow points where sight can travel. The compass labels follow the segment, even if you drew it from the other end.
+2. Choose **Test west**, then **Test east**. Watch the shaded map change as the eye crosses the balcony rail. Choose the same side again to turn off the test. **Flip direction** reverses the view while keeping the eye in place.
+3. Leave **Blocks movement** checked for the railing. Clear it for a screen the party can walk through. Movement is always the same in both directions.
+4. Choose **Save map edits**. Check [a sentry’s view](token-sight.md) or preview a player to see the effects of their own light and senses. Dynamic visibility and fog with limited reveals are the best places to try this. An open board with no fog already shows the whole scene.
+
+Shadow-casting lights, darkness and [carried lamps](carried-light.md) follow the same arrow. A light with **Walls cast shadows** turned off ignores barriers. An open door or window admits both directions. Closing it restores its saved direction. Splitting a wall preserves the direction on both halves. Inserting a door leaves the surrounding wall intact and gives the opening its own settings.
+
+An eye exactly on the line or one of its endpoints can look in the arrow’s direction. Beyond an endpoint the wall ends, so add connected spans to close gaps. The editor’s arrows stay off player and shared displays. Wall geometry and settings travel with the scene.
+
 ## Adjust existing features
 
 - **Select** a segment or source, or use the feature list and step buttons. Drag a segment to translate it. Drag an endpoint to reshape it. **Join corners** moves attached ends together. Hold Alt to temporarily detach and place freely.
@@ -19,6 +32,8 @@ The editor starts with the scene’s current walls, portals and lights. The grid
 - Enter exact map-pixel positions in the inspector. With focus on the map, use the arrow keys to move the cursor or selection. Hold Shift to move one pixel. Press Enter to place a point. Use Delete or **Remove feature** to remove the selection. Ctrl or Command with Z undoes a draft edit. Add Shift to redo.
 
 ## Save and play
+
+For [secret passages](interactive-doors.md#hide-a-secret-passage), check **Secret door** and use **Sight** to see the wall as it will appear to players. Select the crossed eye on your board and choose **Reveal door** when the party discovers it.
 
 To [let players use nearby doors and windows](interactive-doors.md), select the opening and set **Player access** to **Ask GM** or **Nearby players**. Existing maps start with **GM only**.
 

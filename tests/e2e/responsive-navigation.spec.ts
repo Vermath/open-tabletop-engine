@@ -1,7 +1,11 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+async function afterLayout(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
 
 async function expectUnclippedLabels(controls: Locator) {
   const clipped = await controls.evaluateAll((elements) => elements.flatMap((element) => {
@@ -41,9 +45,15 @@ for (const viewport of [
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "More inspector panels" })).toBeVisible();
+    const more = page.getByRole("button", { name: "More inspector panels" });
+    // The portrait tablet's inspector spans the entire workspace.
+    if (viewport.width === 820) {
+      await expect(tabs.getByRole("tab")).toHaveCount(7);
+      await expect(more).toHaveCount(0);
+    } else await expect(more).toBeVisible();
     await expect.poll(() => tabs.getByRole("tab").evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1);
     await expectUnclippedLabels(tabs.getByRole("tab"));
+    expect(await tabs.evaluate((list) => list.scrollWidth <= list.clientWidth + 1)).toBe(true);
     if (viewport.width <= 1040) {
       const railControls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
       await expect(railControls).toHaveCount(6);
@@ -217,8 +227,21 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
       sceneIds.push((await response.json() as { id: string }).id);
     }
     await page.reload();
+    await expectEmberTable(page);
     await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
     await expect.poll(() => page.locator(".scene-tabs .scene-tab").count()).toBeGreaterThanOrEqual(11);
+
+    const tabs = page.getByRole("group", { name: "Scene navigation" }).locator("button.scene-tab");
+    const current = page.locator("button.scene-tab.active");
+    await current.press("End");
+    await expect(tabs.last()).toBeFocused();
+    await expect(tabs.last()).toBeInViewport();
+    await expect(current).toContainText("Vault Entry");
+    await tabs.last().press("Home");
+    await expect(tabs.first()).toBeFocused();
+    await tabs.first().press("ArrowRight");
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(current).toContainText("Vault Entry");
 
     const inspector = page.locator("#workspace-inspector");
     const originalInspectorWidth = (await inspector.boundingBox())!.width;
@@ -257,11 +280,17 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
     await sceneTools.locator(":scope > summary").click();
     await expect(sceneTools.getByRole("textbox", { name: "Scene search", exact: true })).toBeVisible();
     await expect(sceneTools.getByRole("button", { name: "Select visible scenes", exact: true })).toBeVisible();
+    await sceneTools.getByRole("textbox", { name: "Scene search", exact: true }).fill("Never matches a live scene");
+    await expect(page.getByText("No scenes match filters.")).toBeVisible();
     await sceneTools.locator(":scope > summary").click();
     await expect(sceneTools.getByRole("textbox", { name: "Scene search", exact: true })).toBeHidden();
 
     await selectInspectorPanel(page, "Actors");
     await expect(scene).toBeVisible();
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await expect(current).toBeInViewport();
+    await expect(current).toContainText("Vault Entry");
+    expect(await tabs.count()).toBeGreaterThanOrEqual(11);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {
     for (const sceneId of sceneIds.reverse()) {
@@ -452,16 +481,24 @@ test.describe("short phone scene view", () => {
 });
 
 test("a hidden chat inspector reports new messages and clears unread only when reopened", async ({ browser, page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  test.setTimeout(90_000);
+  await tableSeat(page, "gm");
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
   const preference = manage.getByRole("combobox", { name: "Chat notification preference", exact: true });
   const originalPreference = await preference.inputValue();
+  async function savePreferences() {
+    await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
+    const saved = manage.locator(".profile-preferences").getByRole("status");
+    await expect(saved).toHaveText("Profile preferences synced");
+    await afterLayout(page);
+    await expect(saved).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toHaveCount(1);
+  }
+  await manage.getByRole("checkbox", { name: "Sync play preferences across devices" }).check();
   await preference.selectOption("all");
-  await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toBeVisible();
+  await savePreferences();
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   const chatTab = page.locator("#inspector-tab-chat");
   await selectInspectorPanel(page, "Chat");
@@ -470,11 +507,8 @@ test("a hidden chat inspector reports new messages and clears unread only when r
 
   const player = await browser.newPage();
   try {
-    await player.goto("/");
-    await player.getByRole("button", { name: "Explore demo", exact: true }).click();
-    await player.getByLabel("Session user", { exact: true }).selectOption("usr_demo_player");
-    await expect(player.getByLabel("Session user", { exact: true })).toHaveValue("usr_demo_player");
-    await player.locator("#inspector-tab-chat").click();
+    await tableSeat(player, "player");
+    await selectInspectorPanel(player, "Chat");
     const message = `Hidden inspector message ${Date.now()}`;
     await player.getByRole("textbox", { name: "Chat message", exact: true }).fill(message);
     await player.getByRole("button", { name: "Send chat command", exact: true }).click();
@@ -495,7 +529,6 @@ test("a hidden chat inspector reports new messages and clears unread only when r
     await page.getByRole("button", { name: "Manage", exact: true }).click();
     await manage.locator(".manage-category-button", { hasText: "Account" }).click();
     await preference.selectOption(originalPreference);
-    await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toBeVisible();
+    await savePreferences();
   }
 });

@@ -125,12 +125,17 @@ it("restores a pending save and its recorded result across SQLite restarts", asy
     expect(store.state.partyRollRequests).toHaveLength(1);
     const response = await app.inject({ method: "POST", url, headers: player });
     expect(response.statusCode, response.body).toBe(200);
+    const close = () => app.inject({ method: "POST", url: base, headers: { ...gm, "idempotency-key": "party-close" }, payload: closeInput });
+    const closeInput = { action: "close", requestId: created.json().id, expectedUpdatedAt: store.state.partyRollRequests[0]!.updatedAt };
+    expect((await close()).statusCode).toBe(200);
     await app.close();
     store.close();
     store = new SqliteStateStore(db);
     app = await buildApp({ store });
     expect((await app.inject({ method: "POST", url, headers: player })).json()).toEqual(response.json());
     expect(store.state.partyRollRequests[0]?.recipients[0]?.result).toMatchObject({ id: response.json().id, formula: "1d20+4" });
+    expect(store.state.partyRollRequests[0]?.closedAt).toBeTruthy();
+    expect((await close()).headers["idempotency-replayed"]).toBe("true");
   } finally {
     await app.close();
     store.close();

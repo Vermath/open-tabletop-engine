@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   emptyState,
+  seedState,
   type Campaign,
   type EngineState,
   type MapAsset,
@@ -250,6 +251,125 @@ describe("SqliteStateStore", () => {
     }
   });
 
+  it("tracks a shared child only for records that still reference it", () => {
+    const first = mapAsset();
+    const shared = first.storage!;
+    const second = { ...mapAsset(), id: "asset_second", storage: shared };
+    store.state.assets.push(first, second);
+    store.save();
+    store.flush();
+    store.db.exec("delete from write_audit");
+
+    shared.key = "camp_alpha/shared.png";
+    store.save();
+    store.flush();
+    expect(writeAudit(store).map((row) => row.id)).toEqual([first.id, second.id]);
+
+    first.storage = { ...shared, key: "camp_alpha/separate.png" };
+    store.save();
+    store.flush();
+    store.db.exec("delete from write_audit");
+
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      shared.key = "camp_alpha/second.png";
+      store.save();
+      store.flush();
+      expect(stringify.mock.calls.filter(([value]) => value === first)).toHaveLength(0);
+      expect(stringify.mock.calls.filter(([value]) => value === second)).toHaveLength(1);
+    } finally {
+      stringify.mockRestore();
+    }
+    expect(writeAudit(store).map((row) => row.id)).toEqual([second.id]);
+    store.restoreDurableState();
+    expect(store.state.assets.map((asset) => asset.storage?.key)).toEqual([
+      "camp_alpha/separate.png",
+      "camp_alpha/second.png",
+    ]);
+  });
+
+  it("retries shared array edits for every owner after a later row aborts the transaction", () => {
+    const first = mapAsset();
+    const second = { ...first, id: "asset_second" };
+    store.state.assets.push(first, second);
+    store.save();
+    store.flush();
+    store.db.exec(`
+      delete from write_audit;
+      create trigger reject_second_asset
+        before update on engine_records
+        when new.collection = 'assets' and new.id = 'asset_second'
+        begin
+          select raise(abort, 'intentional second asset failure');
+        end;
+    `);
+    const durable = engineRecords(store);
+    first.renditions!.length = 0;
+    expect(second.renditions).toEqual([]);
+    store.save();
+    expect(() => store.flush()).toThrow(/intentional second asset failure/i);
+    expect(engineRecords(store)).toEqual(durable);
+    expect(writeAudit(store)).toEqual([]);
+
+    store.db.exec("drop trigger reject_second_asset");
+    store.flush();
+    expect(writeAudit(store).map((row) => row.id)).toEqual([first.id, second.id]);
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      store.save();
+      store.flush();
+      expect(stringify.mock.calls.filter(([value]) => value === first || value === second)).toHaveLength(0);
+    } finally {
+      stringify.mockRestore();
+    }
+    store.restoreDurableState();
+    expect(store.state.assets.map((asset) => asset.renditions)).toEqual([[], []]);
+  });
+
+  it("finds a deletion paired with a new key and an in-place property redefinition", () => {
+    const details: Record<string, string> = { source: "old", variant: "day" };
+    const first = { ...mapAsset(), details };
+    const second = { ...first, id: "asset_second" };
+    store.state.assets.push(first, second);
+    store.save();
+    store.flush();
+    store.db.exec("delete from write_audit");
+
+    delete details.source;
+    details.revision = "2";
+    Object.defineProperty(details, "variant", {
+      enumerable: true,
+      configurable: true,
+      writable: false,
+      value: "night",
+    });
+    store.save();
+    store.flush();
+
+    expect(writeAudit(store).map((row) => row.id)).toEqual([first.id, second.id]);
+    expect(Reflect.set(details, "variant", "modified")).toBe(false);
+    store.restoreDurableState();
+    for (const asset of store.state.assets) {
+      expect(asset).toHaveProperty("details", { revision: "2", variant: "night" });
+    }
+  });
+
+  it("persists changed getter values without replacing the original property", () => {
+    const asset = mapAsset();
+    let name = asset.name;
+    const get = () => name;
+    Object.defineProperty(asset, "name", { enumerable: true, configurable: true, get });
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+    name = "Revised map";
+    store.save();
+    store.flush();
+    expect(Object.getOwnPropertyDescriptor(asset, "name")?.get).toBe(get);
+    store.restoreDurableState();
+    expect(store.state.assets[0]?.name).toBe("Revised map");
+  });
+
   it("keeps the persisted index dirty across a rolled-back update and retries it", () => {
     store.db.exec(`
       create trigger reject_alpha_update
@@ -273,6 +393,81 @@ describe("SqliteStateStore", () => {
     expect(
       engineRecords(store).find((record) => record.id === "camp_alpha")?.data,
     ).toContain('"name":"Alpha Retried"');
+  });
+
+  it("refreshes a clean token's campaign index when its scene changes or is removed", () => {
+    const { scenes, tokens } = seedState();
+    const scene = { ...scenes[0]!, campaignId: alphaCampaign.id };
+    const token = { ...tokens[0]!, sceneId: scene.id };
+    store.state.scenes.push(scene);
+    store.state.tokens.push(token);
+    store.save();
+    store.flush();
+    const lookup = store.db.prepare("select campaign_id, data from engine_records where collection = 'tokens' and id = ?");
+    const data = JSON.stringify(token);
+    expect(lookup.get(token.id)).toEqual({ campaign_id: alphaCampaign.id, data });
+    store.db.exec(`
+      delete from write_audit;
+      create trigger reject_reindex before update on engine_records
+        when new.collection = 'tokens'
+        begin select raise(abort, 'reindex aborted'); end;
+    `);
+
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      scene.campaignId = betaCampaign.id;
+      store.save();
+      expect(() => store.flush()).toThrow(/reindex aborted/);
+      expect(writeAudit(store)).toEqual([]);
+      expect(lookup.get(token.id)).toEqual({ campaign_id: alphaCampaign.id, data });
+
+      store.db.exec("drop trigger reject_reindex");
+      store.flush();
+      expect(lookup.get(token.id)).toEqual({ campaign_id: betaCampaign.id, data });
+      store.state.scenes = [];
+      store.save();
+      store.flush();
+      expect(lookup.get(token.id)).toEqual({ campaign_id: null, data });
+      expect(stringify.mock.calls.some(([value]) => value === token)).toBe(false);
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it("accepts a byte-identical replacement as the new source without updating SQL", () => {
+    const replacement = { ...alphaCampaign };
+    store.state.campaigns[0] = replacement;
+    store.save();
+    store.flush();
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      alphaCampaign.name = "Detached";
+      store.save();
+      store.flush();
+      expect(stringify.mock.calls.some(([value]) => value === replacement)).toBe(false);
+    } finally {
+      stringify.mockRestore();
+    }
+    expect(writeAudit(store)).toEqual([]);
+    replacement.name = "Current";
+    store.save();
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([{ event: "update", id: replacement.id }]);
+    store.restoreDurableState();
+    expect(store.state.campaigns[0]?.name).toBe("Current");
+  });
+
+  it("rejects duplicate record IDs before writing and retries the outstanding edits", () => {
+    store.state.campaigns[0]!.name = "Pending";
+    store.state.campaigns.push({ ...alphaCampaign, name: "Duplicate" });
+    store.save();
+    expect(() => store.flush()).toThrow("Duplicate engine record key: campaigns/camp_alpha");
+    expect(writeAudit(store)).toEqual([]);
+    store.state.campaigns.pop();
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([{ event: "update", id: alphaCampaign.id }]);
+    store.restoreDurableState();
+    expect(store.state.campaigns[0]?.name).toBe("Pending");
   });
 
   it("deletes removed engine records without rewriting survivors", () => {
@@ -613,6 +808,24 @@ describe("SqliteStateStore", () => {
     });
     expect(reopened.state.idempotencyRecords).toEqual([record]);
     reopened.close();
+  });
+
+  it("retains records from an unrecognized collection when saving known rows", () => {
+    const database = join(directory, "state.sqlite");
+    const payload = JSON.stringify({ id: "future-row", version: 2, nested: { kept: true } });
+    store.replace(emptyState());
+    store.db.prepare("insert into engine_records (collection, id, data) values (?, ?, ?)")
+      .run("futureTools", "future-row", payload);
+    store.close();
+
+    store = new SqliteStateStore(database, { seedDemo: true });
+    expect(store.state.campaigns).toEqual([]);
+    expect(store.state).not.toHaveProperty("futureTools");
+    store.state.campaigns.push(alphaCampaign);
+    store.save();
+    store.flush();
+    expect(store.db.prepare("select data from engine_records where collection = ?").get("futureTools"))
+      .toMatchObject({ data: payload });
   });
 
   it("does not replace existing non-campaign data with the demo seed", () => {

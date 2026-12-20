@@ -1,13 +1,24 @@
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
 import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
 import { ArrowDown, ArrowLeft, ArrowUp, Castle, CloudLightning, Flame, Headphones, ListMusic, Pencil, Play, Plus, Snowflake, Sparkles, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { CampaignMemberInfo } from "./api.js";
+import { cueInput, playlistInput, saveAudioDesk, useAudioEdit, type AudioEdit } from "./audio-edit-draft.js";
+import { useDevicePreference } from "./device-preference.js";
+import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
+import { DeviceDraftNotice } from "./use-device-draft.js";
 import {
   allSounds, audioCommand, audioKinds, cueDetails, cueFromPlayback, isCue, isPlaylist, kindNames, maxLocalCues,
-  maxPlaylists, maxSteps, playTrackCommand, readAudioDesk, rememberAudio, starterCues, type AudioDesk, type Playlist, type TableCue,
+  maxPlaylists, maxSteps, playTrackCommand, previewCue, readAudioDesk, starterCues, type AudioDesk, type Playlist, type TableCue,
 } from "./audio-cues.js";
 
 interface Props {
+  deviceSeat?: CampaignMemberInfo;
+  mapEditor?: SoundEditor;
+  toggle(track: AudioTrack): Promise<void>;
+  run(label: string, task: () => Promise<void>): void;
+  endPreview(): void;
   tracks: AudioTrack[];
   scenes: Scene[];
   canActivate: boolean;
@@ -33,6 +44,8 @@ function RemoveLocal({ kind, remove }: { kind: string; remove(): void }) {
 function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCue; edit?(): void }) {
   const { tracks, scenes, canActivate, busy, quiet, play, preview } = controller;
   const { parts, layers, destination, scene, issue } = cueDetails(cue, tracks, scenes);
+  const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
+  const audition = () => previewCue(preview, name, layers, scenes.find((row) => row.id === scene?.sceneId));
   const warning = destination && !canActivate ? "Scene activation is unavailable." : issue;
   const Icon = Object.hasOwn(cueIcons, cue.id) ? cueIcons[cue.id as keyof typeof cueIcons] : Sparkles;
   const name = cue.name.trim() || "Untitled cue";
@@ -48,7 +61,7 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
         </span>
       </button>
       <button type="button" className="icon-button" aria-label={"Preview " + name} disabled={busy || quiet || !layers.length || Boolean(issue)}
-        title={quiet ? "Unmute this device to listen" : "Listen privately for 12 seconds"} onClick={() => preview(name, layers)}>
+        title={quiet ? "Unmute this device to listen" : "Listen privately for 12 seconds" + (map ? " at the first sound" : "")} onClick={audition}>
         <Headphones size={16} />
       </button>
       {edit && <button type="button" className="icon-button" aria-label={"Edit " + name} title="Edit cue" onClick={edit}><Pencil size={15} /></button>}
@@ -57,22 +70,22 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
   </div>;
 }
 
-function CueEditor({ controller, initial, save, cancel, remove }: {
-  controller: Props; initial: TableCue; save(value: TableCue): void; cancel(): void; remove(): void;
+function CueEditor({ controller, editor, cue, save, remove }: {
+  controller: Props; editor: AudioEdit<TableCue>; cue: TableCue; save(value: TableCue): void; remove(): void;
 }) {
-  const [cue, setCue] = useState(initial);
+  const { update: setCue, close: cancel } = editor;
   const { scenes, tracks, canActivate } = controller;
   const active = scenes.find((scene) => scene.active);
-  const next = { ...cue, id: cue.id || "draft", name: cue.name.trim() };
+  const next = { ...cue, id: editor.changed ? "draft" : cue.id || "draft", name: cue.name.trim() };
   const ready = isCue(next) && !cueDetails(cue, tracks, scenes).issue;
   return <div className="audio-editor">
     <div className="audio-row">
-      <button type="button" className="icon-button" aria-label="Back to cues" onClick={cancel}><ArrowLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label="Back to cues" title="Discard unfinished edits and go back" onClick={cancel}><ArrowLeft size={16} /></button>
       <input aria-label="Cue name" placeholder="Private cue name" maxLength={60} value={cue.name} onChange={(event) => setCue({ ...cue, name: event.target.value })} />
     </div>
     {audioKinds.map((kind) => {
       const source = cue.mix[kind];
-      const sounds = allSounds.filter((id) => tableSounds[id].kind === kind);
+      const sounds = allSounds.filter((id) => tableSounds[id].kind === kind && (id !== "map" || controller.mapEditor));
       const choices = files(tracks).filter((item) => item.kind === kind);
       return <div className="audio-source" key={kind}>
         <label>{kindNames[kind]}
@@ -122,19 +135,30 @@ function CueEditor({ controller, initial, save, cancel, remove }: {
         onInput={(event) => setCue({ ...cue, weather: { ...cue.weather!, intensity: event.currentTarget.valueAsNumber } })} />
       <span>{cue.weather.intensity}%</span>
     </label>}
+    <EditNotice editor={editor} />
     <div className="audio-row">
-      <button type="button" className="primary-button small" disabled={!ready} onClick={() => save(next)}>Save cue</button>
-      {initial.id && <RemoveLocal kind="cue" remove={remove} />}
+      <button type="button" className="primary-button small" disabled={!ready || editor.full} onClick={() => save(next)}>
+        {editor.changed ? "Save cue as copy" : "Save cue"}
+      </button>
+      {cue.id && !editor.changed && <RemoveLocal kind="cue" remove={remove} />}
     </div>
-    <small>Saved on this device. Playing a cue replaces the table mix and applies any scene or weather changes.</small>
+    <small>Back discards unfinished edits. Playing a cue replaces the table mix and applies any scene or weather changes.</small>
     <CueActions controller={controller} cue={cue} />
   </div>;
 }
 
-function PlaylistEditor({ initial, tracks, save, cancel, remove }: {
-  initial: Playlist; tracks: AudioTrack[]; save(value: Playlist): void; cancel(): void; remove(): void;
+function EditNotice({ editor }: { editor: Pick<AudioEdit<TableCue>, "changed" | "status" | "full"> }) {
+  return <>
+    {editor.full ? <small role="alert">This library is full. Remove a saved entry before adding another.</small> :
+      editor.changed && <small role="alert">The original changed on this device. Save a copy to keep your edits.</small>}
+    <DeviceDraftNotice status={editor.status} />
+  </>;
+}
+
+function PlaylistEditor({ editor, list, tracks, save, remove }: {
+  editor: AudioEdit<Playlist>; list: Playlist; tracks: AudioTrack[]; save(value: Playlist): void; remove(): void;
 }) {
-  const [list, setList] = useState(initial);
+  const { update: setList, close: cancel } = editor;
   const choices = files(tracks);
   const [adding, setAdding] = useState("");
   const { trackIds } = list;
@@ -146,10 +170,10 @@ function PlaylistEditor({ initial, tracks, save, cancel, remove }: {
     change(ids);
   }
   const available = trackIds.every((id) => choices.some((track) => track.id === id));
-  const next = { ...list, id: list.id || "draft", name: list.name.trim() };
+  const next = { ...list, id: editor.changed ? "draft" : list.id || "draft", name: list.name.trim() };
   return <div className="audio-editor">
     <div className="audio-row">
-      <button type="button" className="icon-button" aria-label="Back to playlists" onClick={cancel}><ArrowLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label="Back to playlists" title="Discard unfinished edits and go back" onClick={cancel}><ArrowLeft size={16} /></button>
       <input aria-label="Playlist name" placeholder="Private playlist name" maxLength={60} value={list.name} onChange={(event) => setList({ ...list, name: event.target.value })} />
     </div>
     <div className="audio-row">
@@ -170,11 +194,14 @@ function PlaylistEditor({ initial, tracks, save, cancel, remove }: {
         </li>;
       })}
     </ol>
+    <EditNotice editor={editor} />
     <div className="audio-row">
-      <button type="button" className="primary-button small" disabled={!available || !isPlaylist(next)} onClick={() => save(next)}>Save playlist</button>
-      {initial.id && <RemoveLocal kind="playlist" remove={remove} />}
+      <button type="button" className="primary-button small" disabled={!available || !isPlaylist(next) || editor.full} onClick={() => save(next)}>
+        {editor.changed ? "Save playlist as copy" : "Save playlist"}
+      </button>
+      {list.id && !editor.changed && <RemoveLocal kind="playlist" remove={remove} />}
     </div>
-    <small>Saved on this device. Changing the order puts the first track up next.</small>
+    <small>Back discards unfinished edits. Changing the order puts the first track up next.</small>
   </div>;
 }
 
@@ -183,16 +210,42 @@ function storeRecord<T extends { id: string }>(records: T[], entry: T): T[] {
     : records.map((value) => value.id === entry.id ? entry : value);
 }
 
+const tabs = ["Cues", "Tracks", "Playlists", "Map"] as const;
+const isTab = (value: unknown): value is typeof tabs[number] => tabs.some((tab) => tab === value);
+
 export default function AudioCueDesk(props: Props) {
-  const [tab, setTab] = useState<"Cues" | "Tracks" | "Playlists">("Cues");
-  const [desk, setDesk] = useState<AudioDesk>(() => readAudioDesk(props.storageKey));
-  const [temporary, setTemporary] = useState(false);
+  const [selection, setTab] = useDevicePreference(devicePreferenceKeyForSeat("soundboard", props.deviceSeat), "Cues", isTab);
+  const tab = selection === "Map" && !props.mapEditor ? "Cues" : selection;
+  const [savedDesk, setSavedDesk] = useState<AudioDesk>(() => readAudioDesk(props.storageKey));
+  const [temporary, setTemporary] = useState<AudioDesk>();
+  const desk = temporary ?? savedDesk;
   const [weather, setWeather] = useState(false);
-  const [editing, setEditing] = useState<TableCue>();
-  const [ordering, setOrdering] = useState<Playlist>();
-  const saveDesk = (next: AudioDesk) => {
-    setDesk(next);
-    setTemporary(!rememberAudio(props.storageKey, next));
+  const cueEditor = useAudioEdit(localDraftKeyForSeat("audio-cue", props.deviceSeat), cueInput, desk.cues, maxLocalCues);
+  const playlistEditor = useAudioEdit(localDraftKeyForSeat("audio-playlist", props.deviceSeat), playlistInput, desk.playlists, maxPlaylists);
+  const { value: editing, begin: setEditing } = cueEditor;
+  const { value: ordering, begin: setOrdering } = playlistEditor;
+  const [warning, setWarning] = useState("");
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== props.storageKey && event.key !== null) return;
+      if (temporary && event.newValue !== null) return;
+      setTemporary(undefined);
+      setSavedDesk(readAudioDesk(props.storageKey));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [props.storageKey, temporary]);
+
+  const saveDesk = (next: AudioDesk, draftKey?: string) => {
+    const result = saveAudioDesk(props.storageKey, savedDesk, next, draftKey);
+    if (result.status === "temporary") setTemporary(next);
+    else if (result.status === "saved" || !temporary) {
+      setTemporary(undefined);
+      setSavedDesk(result.desk);
+    }
+    setWarning(result.status === "conflict" ? "The library changed in another tab. Check your changes before saving again." :
+      result.status === "failed" ? "Could not save the library. Your draft is still here. Free some space and save again." : "");
+    return result.status === "saved" || result.status === "temporary";
   };
   const addCue = () => setEditing(cueFromPlayback(props.tracks));
   const atLimit = desk.cues.length >= maxLocalCues;
@@ -206,13 +259,18 @@ export default function AudioCueDesk(props: Props) {
   return <>
     <div className="audio-tabs" role="group" aria-label="Soundboard tools">
       {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} disabled={props.busy} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
+      {props.mapEditor && <button type="button" disabled={props.busy} aria-pressed={tab === "Map"} onClick={() => setTab("Map")}>Map</button>}
     </div>
+    {warning && <p role="alert">{warning}</p>}
     {temporary && <p role="alert">Browser storage is unavailable. Changes will be lost when you close this panel.</p>}
     <div className="audio-library" hidden={tab !== "Tracks"}>{props.children}</div>
+    {props.mapEditor && <div className="audio-library" hidden={tab !== "Map"}>
+      <MapSoundEditor key={props.mapEditor.scene.id} {...props} cues={desk.cues} editor={props.mapEditor} active={tab === "Map"} />
+    </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
-      {editing ? <CueEditor controller={props} initial={editing} cancel={() => setEditing(undefined)}
-        save={(cue) => { saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }); setEditing(undefined); }}
-        remove={() => { saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }); setEditing(undefined); }} /> : <>
+      {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing}
+        save={(cue) => { if (saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor.draftKey)) cueEditor.close(); }}
+        remove={() => { if (saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor.draftKey)) cueEditor.close(); }} /> : <>
         <div className="audio-row audio-tools">
           <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> New cue</button>
           <label title="Also update the live scene’s weather when playing a starter cue"><input type="checkbox" checked={weather} onChange={(event) => setWeather(event.target.checked)} /> Match weather</label>
@@ -224,9 +282,9 @@ export default function AudioCueDesk(props: Props) {
       </>}
     </div>
     <div className="audio-library" hidden={tab !== "Playlists"} key={ordering ? "playlist-editor" : "playlists"}>
-      {ordering ? <PlaylistEditor initial={ordering} tracks={props.tracks} cancel={() => setOrdering(undefined)}
-        save={(list) => { saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }); setOrdering(undefined); }}
-        remove={() => { saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }); setOrdering(undefined); }} /> : <>
+      {ordering ? <PlaylistEditor editor={playlistEditor} list={ordering} tracks={props.tracks}
+        save={(list) => { if (saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }, playlistEditor.draftKey)) playlistEditor.close(); }}
+        remove={() => { if (saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }, playlistEditor.draftKey)) playlistEditor.close(); }} /> : <>
         <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
           onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>
         <small>{files(props.tracks).length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>

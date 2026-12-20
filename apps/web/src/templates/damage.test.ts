@@ -92,6 +92,28 @@ describe("template damage recovery", () => {
     expect(JSON.stringify(final.sections)).toContain("DC 10 save recorded");
   });
 
+  it("distinguishes the atomic D&D update from individual changes to unlinked figures", () => {
+    const review = typedDamageConsequenceReview({
+      prepared: preview(target(caster, "ended"), target(ally, "ended")), label: hit.label, damageType: "fire", amount: 21,
+      saves: hit.saves, separate: [{ name: "Guard", amount: 10, outcomeLabel: "Saved Dexterity 14 vs DC 14" }]
+    });
+    expect(review.summary).toContain("other figures update individually");
+    expect(review.confirmLabel).toBe("Apply D&D, then other figures");
+    expect(review.sections.find((section) => section.id === "separate")?.items).toEqual([{
+      label: "Guard", value: "10 fire before defenses", detail: "Saved Dexterity 14 vs DC 14"
+    }]);
+  });
+
+  it("rejects a sheet revision changed after a save even when no concentration checks are needed", async () => {
+    const actions = controls();
+    const prepared = preview(target(caster, "ended"), target(ally, "ended"));
+    prepared.preparation!.actorUpdatedAt = { [caster.id]: "new", [ally.id]: ally.updatedAt };
+    actions.prepare.mockResolvedValue(prepared);
+    await expect(reviewTemplateConcentration(hit, plan, actions)).rejects.toThrow("changed after the save");
+    expect(actions.choose).not.toHaveBeenCalled();
+    expect(actions.endConcentration).not.toHaveBeenCalled();
+  });
+
   it("asks for a new check when ending a spell invalidates an earlier recipient's defenses", async () => {
     const actions = controls();
     actions.choose.mockResolvedValueOnce("confirm").mockResolvedValueOnce("alternative").mockResolvedValueOnce("confirm");

@@ -4,6 +4,8 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 
 ## At the table
 
+Use [**Party rolls**](./party-rolls.md) alongside Table tools for private group checks, optional instructions, difficulty targets and live results.
+
 - **Ready** lets the GM ask whether to keep playing. Each player can choose Ready or Wait and change that answer until the GM closes the check. Everyone sees the roster and named replies. Dismissing the check clears them.
 - **Polls** accepts a question and two to six choices. Named voting shows who picked each option. With **Conceal votes** selected, everyone sees the number of ballots, and only the voter sees their current choice. The GM closes the poll to reveal totals. Saving the results keeps the five most recent questions, options and totals for the table. The GM can clear that history.
 - **Timer** runs one shared countdown from one second through 24 hours. A GM can pause, resume, restart or clear it. Refreshing the browser or restarting the server preserves the deadline.
@@ -12,7 +14,56 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 - **Rules** lets authorized GMs [link triggers to reminders, narration, sounds and progress clocks](./table-rules.md). The GM can review each decision, allow a previewed rule to run automatically or pause all rules.
 - **Request pause** is available on every tab, including for observers. The signal shows no name and freezes a running countdown. Check in with the group before using **End pause**. The GM can resume the timer separately. The signal leaves the map, chat and other controls available.
 
+While you prepare a poll, countdown or progress clock, the editor saves your unfinished fields on this device for your current seat. Reopen the same editor to continue. **Discard draft** clears that copy. Only the explicit start, add or save action updates the table. If a clock has changed, review its latest progress before editing again. Ballots, ready answers, pause signals and delete confirmations stay out of device drafts.
+
+## Returning after a break
+
+Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Choose a row to jump to its source. Opening a request leaves the decision to you.
+
+When you hide the tab, disconnect or leave the live table, the browser keeps your place. **Step away** bookmarks the current moment even if you leave the tab visible. On return, **Catch up** shows changes since that point. **Show earlier updates** reveals ten more at a time. **Mark as seen** resumes live tracking on this device. Answering a check or visiting a journal leaves your bookmark intact.
+
+The list uses the current seat’s loaded history. It includes standalone public messages and linked public rolls from other people, plus shared journal titles. Whispers, replies, concealed dice, private notes and GM-only rolls stay out. A warning appears if the history window is incomplete. The board shows the latest visible scene, round and turn, so several changes can appear as one update.
+
+The local bookmark contains a timestamp, scene, combat and visible turn identifiers, and the round number. It is scoped to the table, campaign, membership and role. No message text, names, journal content or dice results are stored in it. Clearing browser data clears the bookmark. With storage disabled, it lasts only while the live table stays open.
+
+## Taking personal notes
+
+Anyone who can read the Journal can open **Journal → My notes** while signed in. Write a clue or check **Task** to track something you need to do. Choose **Add note** or **Add task**, or press Ctrl+Enter or Command+Enter. Pin an important entry, search the text or filter by **To do** and **Done**.
+
+You can link a journal entry, character or scene available to your seat. Select that link later to open the record. The notebook looks up the name when it opens and displays **Reference unavailable** if you lose access. Your writing stays separate from shared journal entries, campaign archives, chat and AI tools.
+
+**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
+
+- **Files → Open My notes offline** gives your most recent chosen notebook a shortcut on the installed web client. Signing out removes the shortcut. [Read about offline access and local storage](device-storage.md).
+- **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
+- Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
+- **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.
+- If the browser blocks storage you can keep working in this session. If storage fills up or another tab changes your copy, save the draft as a text file before leaving the editor.
+- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB. If another tab changes the saved notebook, download your current copy before reopening and merging.
+
+## Recovering journal and handout drafts
+
+Unfinished **Journal** and **Handouts** edits save automatically in this browser for your campaign, seat and role. Reopen the same editor to continue. You need the current editing and private reading permissions. Anyone with access to the browser profile can read its unencrypted storage.
+
+If this browser has an older draft for your account, **Review an older device draft** offers recovery only when the copy was saved during your current membership and since its last change. **Recover for review** resets the audience to GM only and clears earlier recipient choices. Check the audience and links before creating or saving a record. The app removes the old copy only after it verifies the new one.
+
+The server receives a record when you submit the form. If the saved version has changed, compare it with your draft and copy anything you want to keep before choosing **Discard draft and load latest**. A successful save or explicit discard clears the matching device copy. If another tab has edited it, the other copy stays intact.
+
+**Campaign canon review** keeps unfinished note text on the reviewer's device. Reopening the journal loads the saved decision. If someone revised the entry, copy any local text you want to keep before loading the latest review. **Apply review** saves the decision and note to the campaign. Readers can see the status. Only campaign managers can read the note.
+
+**Selected players** follows the chosen accounts. **Character owners** follows the current owners of the chosen characters. Switching to **GM only** removes the previous audience. To share again, select the recipients again. Former readers get a refresh without the private text or record ID. A read receipt checks the current audience on every attempt. Revoking access cannot erase files, notes or screenshots that people already saved.
+
+## Preparing a world
+
+In **Prep → Worlds**, an atlas name and description become visible to everyone with atlas access when you save. For private material, choose **Add graph record** and keep **GM only** selected. **Connect records** can link a person, place, faction or quest. Players see a shared connection and its notes only when both endpoints are public.
+
+New records and connections have separate device drafts for each destination world. **All** and **Unfiled** share the same destination for new material. Return to that world or open the same saved record to continue. A missing endpoint stays unselected until you choose a replacement. A device draft can contain private material in unencrypted browser storage.
+
+Before changing a record’s lifecycle, save or discard any edits. If someone else changes the record or connection, the editor shows the latest saved text alongside your draft. Copy anything to keep before discarding the old version. The server receives changes only through the explicit record, connection and lifecycle controls.
+
 ## Finding a session time
+
+Unsent session plans, date proposals and partial replies save on this device for the current campaign and seat. Reopen the same plan or question to continue. **Plan session** also reopens a new, unsaved plan. Use **Discard draft** to start over. Only an explicit save or submission changes campaign data. A newer saved revision or a change of time zone can require review before saving.
 
 1. In **Prep → Sessions**, save a planned session and choose **Plan with the table**. Give it a public name. The default uses the session number so private prep details stay in the desk.
 2. Set the planning time zone and duration. Add a date to start with the same local time one week later, including across daylight saving changes. Edit any option independently. If the clocks go back, select the first or second occurrence of a repeated hour. A skipped time must be changed.

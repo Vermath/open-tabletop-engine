@@ -1,6 +1,6 @@
 import type { TableSound } from "@open-tabletop/api-contracts/audio-cue";
 
-// A short original score and four weather beds, rendered off the UI thread.
+// A short original score and ambient loops, rendered off the UI thread.
 // Pairwise different phrase lengths keep their combined texture shifting.
 const rate = 22_050;
 const period = 4096;
@@ -11,12 +11,13 @@ const score = [
   [50, 57, 62, 65, 69], [45, 52, 60, 64, 69], [46, 53, 62, 65, 70], [41, 48, 60, 65, 69],
   [43, 50, 58, 62, 67], [46, 53, 62, 65, 70], [48, 55, 60, 64, 67], [50, 57, 62, 65, 69]
 ] as const;
-const lengths: Record<TableSound, number> = {
+const lengths: Record<Exclude<TableSound, "map">, number> = {
   harp: 32, choir: 40, glass: 32, drums: 24, fire: 19, rain: 23, cave: 27, wind: 21,
-  bell: 4, horn: 4, shimmer: 4, thunder: 6,
+  stream: 17, forge: 18, bell: 4, horn: 4, shimmer: 4, thunder: 6,
 };
 
 export function renderSound(sound: TableSound): ArrayBuffer {
+  if (sound === "map") throw new Error("A map mix must be resolved for the current listener.");
   const duration = lengths[sound];
   const frames = duration * rate;
   const data = new Float32Array(frames);
@@ -127,6 +128,29 @@ export function renderSound(sound: TableSound): ArrayBuffer {
       }
     } else {
       for (let i = 0; i < 7; i++) tone(random() * duration, 176 + random() * 144, 0.055, 6, 2, 3);
+    }
+  } else if (sound === "stream") {
+    // Overlap broad swells and short, rising bubble tones in the brook.
+    for (let i = 0; i < 17; i++) noise(i, 2.4, .38 + .16 * random(), .29, .017, true);
+    for (let i = 0; i < 330; i++) {
+      const at = random() * duration;
+      const hz = 380 + 1400 * random() ** 2;
+      tone(at, hz, .04 + .07 * random(), .045 + .11 * random(), .005, -hz * .55);
+      noise(at, .09, .13, .47, .1);
+    }
+  } else if (sound === "forge") {
+    // A pair of offbeat hammers over the swelling rush of a bellows.
+    for (let phrase = 0; phrase < 4; phrase++) {
+      const start = phrase * 4.5;
+      noise(start, 3.2, 1.15, .049, .003, true);
+      for (const beat of [0, .72, 1.44, 1.77, 2.86]) {
+        const at = start + beat + .04 * random();
+        const weight = beat === 1.77 ? .45 : .84;
+        noise(at, .12, weight, .7, .12);
+        tone(at, 89, .65 * weight, .33, .006, 54);
+        for (const partial of [1, 1.73, 2.28, 3.9]) tone(at, (phrase % 2 ? 610 : 564) * partial,
+          .23 * weight / partial, 1.6 / partial, .003);
+      }
     }
   } else if (sound === "thunder") {
     for (const at of [0.02, 0.23, 0.48, 1.1, 2.1]) {

@@ -1,0 +1,119 @@
+.token-faces, .face-picker-body, .face-picker-columns, .face-picker-columns section,
+.face-picker-row, .face-picker-row > div, .face-picker-gallery {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+.token-faces { padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.token-face-current, .token-face-controls, .token-faces-dialog header, .token-faces-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.token-face-current img { width: 36px; height: 36px; object-fit: cover; border-radius: 50%; }
+.token-face-current select { flex: 1; min-width: 0; }
+.token-faces .ghost-button { width: 100%; min-height: 36px; }
+.token-faces .token-face-controls { flex-wrap: wrap; }
+.token-faces .token-face-controls button { flex: 1 1 94px; padding-inline: 6px; }
+.token-faces-dialog {
+  --face-pad: var(--space-4);
+  padding: 0;
+  max-width: none;
+  width: min(800px, calc(100vw - 24px));
+  max-height: 92dvh;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  color: var(--paper);
+  font: var(--type-body)/1.4 var(--font-sans);
+  box-shadow: var(--shadow-3);
+}
+.token-faces-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.token-faces-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 65%, transparent); }
+.token-faces-dialog :is(p, h2, h3) { margin: 0; overflow-wrap: anywhere; }
+.token-faces-dialog p { color: var(--muted); }
+.token-faces-dialog :is(header, footer) {
+  flex: none;
+  padding: var(--space-3) var(--face-pad);
+  background: var(--surface-2);
+}
+.token-faces-dialog header { border-bottom: 1px solid var(--line); }
+.token-faces-dialog header > div { flex: 1; min-width: 0; }
+.token-faces-dialog header p, .face-picker-gallery span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.token-faces-dialog h2 { font: 700 var(--type-heading)/1.1 var(--font-display); }
+.token-faces-dialog h3 { font: 700 var(--type-title)/1.2 var(--font-display); }
+.token-faces-dialog h3 span { font: 650 var(--type-body) var(--font-sans); color: var(--brass); }
+.token-faces-dialog input { padding: 6px 8px; width: 100%; min-width: 0; min-height: 36px; }
+.face-picker-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--face-pad);
+  gap: var(--space-4);
+}
+.face-picker-columns { grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.face-picker-gallery { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.face-picker-gallery button, .face-picker-row > button {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  position: relative;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  border-radius: var(--radius-m);
+  color: var(--paper);
+  font-size: var(--type-small);
+}
+.face-picker-gallery button:is([data-added], :hover), .face-picker-row > button:is([aria-pressed="true"], :hover) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  opacity: 1;
+}
+.face-picker-gallery img, .face-picker-row img {
+  object-fit: contain;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+}
+.face-picker-gallery svg, .face-picker-row > button svg {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  border-radius: 50%;
+  color: var(--paper);
+  background: var(--surface-1);
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+}
+.face-picker-gallery [data-added] svg, .face-picker-row > button svg { color: var(--accent-ink); background: var(--accent-strong); }
+.face-picker-row {
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.face-picker-row > div { gap: var(--space-1); }
+.face-picker-row .token-face-controls { gap: var(--space-1); }
+.face-picker-row .token-face-controls span { margin-right: auto; color: var(--muted); }
+.face-picker-row .icon-button { height: 32px; width: 32px; flex: none; }
+.token-faces-dialog footer { flex-wrap: wrap; border-top: 1px solid var(--line); }
+.token-faces-dialog footer p { flex: 1 1 150px; }
+.token-faces-dialog footer .primary-button { margin-left: auto; }
+.token-faces [role="alert"], .token-faces-dialog [role="alert"] { color: var(--red); overflow-wrap: anywhere; }
+@media (min-width: 681px) {
+  .face-picker-gallery { max-height: 48dvh; overflow-y: auto; padding: 3px; }
+}
+@media (max-width: 680px) {
+  .token-faces-dialog { --face-pad: var(--space-3); max-height: 96dvh; }
+  .face-picker-columns { grid-template-columns: 1fr; }
+  .face-picker-gallery { max-height: 32dvh; overflow-y: auto; padding: 3px; }
+  .face-picker-row { grid-template-columns: 62px minmax(0, 1fr); }
+  .face-picker-row .icon-button { width: 36px; height: 36px; }
+}

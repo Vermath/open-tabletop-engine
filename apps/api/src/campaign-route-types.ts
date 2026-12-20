@@ -7,7 +7,7 @@ type Headers = FastifyRequest["headers"];
 /** Session resolution stays with the application. Each registrar accepts only the checks needed by its routes. */
 export interface CampaignRouteDependencies {
   store: StateStore;
-  broadcast(event: EngineEvent): void;
+  broadcast(event: EngineEvent, options?: { refreshFor?: (userId: string) => boolean }): void;
   requireCampaignPermission(
     store: StateStore, reply: FastifyReply, headers: Headers, campaignId: string, permission: PermissionName
   ): true | FastifyReply;
@@ -22,9 +22,12 @@ export type RequireCampaignPermissionForUser = (
   store: StateStore, reply: FastifyReply, headers: Headers, userId: string, campaignId: string, permission: PermissionName
 ) => true | FastifyReply;
 
-/** Campaign records with actor identity and active organization checks. */
-export interface ContentRouteDependencies extends CampaignRouteDependencies {
-  currentUserId: CurrentUserId;
+export interface AuthenticatedCampaignRoutes extends CampaignRouteDependencies {
   requireUser: RequireUser;
+}
+
+/** Campaign records with actor identity and active organization checks. */
+export interface ContentRouteDependencies extends AuthenticatedCampaignRoutes {
+  currentUserId: CurrentUserId;
   requireCampaignActiveOrganization: RequireActiveOrganization;
 }

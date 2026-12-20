@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { draftContains, withPendingSnapshot } from "./pending-snapshot.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
@@ -24,6 +25,70 @@ async function removeMacro(page: Page, name: string) {
     expect(removed.ok(), await removed.text()).toBe(true);
   }
 }
+
+test.describe("variable dice on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+
+  test("a player builds a pool, reviews both variable limits and sends only the chosen roll", async ({ page }, info) => {
+    const name = "Scouting " + randomUUID().slice(0, 6);
+    const template = "{@ask.Focus_dice}d10>={@ask.Goal} + @ask.Bonus";
+    await tableSeat(page, "player");
+    await page.getByRole("button", { name: "Chat · full screen" }).tap();
+    await launch(page);
+    const form = dialog(page);
+    let posts = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/dice/roll")) posts++;
+    });
+    await button(page, "New macro").tap();
+    await form.getByRole("textbox", { name: "Macro name", exact: true }).fill(name);
+    await form.getByText("Variable dice and pools", { exact: true }).tap();
+    const countPrompt = form.getByRole("textbox", { name: "Dice count prompt", exact: true });
+    await countPrompt.fill("Focus dice");
+    await countPrompt.press("Enter");
+    await form.getByRole("textbox", { name: "Target face prompt", exact: true }).fill("Goal");
+    await expect(form).toContainText("{@ask.Focus_dice}d10>={@ask.Goal}");
+    expect(await form.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await button(page, "Replace formula").scrollIntoViewIfNeeded();
+    await capture(page, info, "macro-builder-phone");
+    await button(page, "Replace formula").tap();
+    await button(page, "Add prompt").tap();
+    await expect(form.getByRole("textbox", { name: "Formula", exact: true })).toHaveValue(template);
+    await button(page, "Public").tap();
+    await button(page, "Save macro").tap();
+    await button(page, "Review " + name).tap();
+    const dice = form.getByRole("spinbutton", { name: "Focus dice", exact: true });
+    const goal = form.getByRole("spinbutton", { name: "Goal", exact: true });
+    const submit = button(page, "Roll for everyone");
+    await expect(dice).toHaveValue("");
+    await expect(goal).toHaveValue("");
+    await expect(dice).toHaveAttribute("max", "1000");
+    await expect(goal).toHaveAttribute("max", "10");
+    await expect(submit).toBeDisabled();
+    await dice.fill("0");
+    await goal.fill("8");
+    await expect(submit).toBeDisabled();
+    await dice.fill("5");
+    await goal.fill("11");
+    await expect(submit).toBeDisabled();
+    await goal.fill("8");
+    await form.getByRole("spinbutton", { name: "Bonus", exact: true }).fill("-1");
+    await expect(form).toContainText("5d10>=8-1");
+    await capture(page, info, "macro-pool-review-phone");
+    expect(posts).toBe(0);
+    const result = rolled(page);
+    await submit.tap();
+    const response = await result;
+    expect(response.ok(), await response.text()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      formula: "5d10>=8-1", visibility: "public", expectedUserId: "usr_demo_player",
+      macro: { template, inputs: [{ name: "Focus_dice", value: 5 }, { name: "Goal", value: 8 }, { name: "Bonus", value: -1 }] },
+    });
+    await expect(form).toBeHidden();
+    expect(posts).toBe(1);
+    expect(response.request().postData()).not.toContain(name);
+  });
+});
 
 test("a GM builds a shared macro and a phone player reviews their current sheet before rolling", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000);
@@ -62,10 +127,12 @@ test("a GM builds a shared macro and a phone player reviews their current sheet 
     await button(page, "Add prompt").click();
     await expect(dialog(page).getByRole("textbox", { name: "Formula", exact: true })).toHaveValue("1d20 + @attributes.strength + @ask.bonus");
     await capture(page, info, "macro-editor");
-    const saving = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/dice-macros"));
-    await button(page, "Save macro").click();
-    const saved = await saving;
-    expect(saved.ok(), await saved.text()).toBe(true);
+    const stored = () => draftContains(page, "macro", name);
+    expect(await stored()).toBe(true);
+    const saved = await withPendingSnapshot(page, campaign + "/dice-macros", () => button(page, "Save macro").click(), async () => {
+      await expect.poll(stored).toBe(false);
+      await expect(button(page, "Close dice macros")).toBeDisabled();
+    });
     const entry = await saved.json();
     await expect(button(page, "Review " + name)).toBeVisible();
     await capture(page, info, "macro-library");

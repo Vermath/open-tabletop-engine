@@ -13,7 +13,7 @@ import { sceneTemplate, type LibraryPlan } from "./library-copy-plan.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { validatedTable } from "./rollable-tables.js";
 
-const prefixes = { scene: "scn", journal: "jnl", handout: "hnd", table: "tbl", deck: "deck" } as const;
+const prefixes = { scene: "scn", journal: "jnl", handout: "hnd", encounter: "enc", table: "tbl", deck: "deck" } as const;
 
 /** Never inherit storage keys, embedded metadata, stale scan results, signed
  * URLs or a destination file's existing audience. Each file is independent. */
@@ -47,7 +47,7 @@ function makeCopies(before: EngineState, plan: LibraryPlan, assets: Map<string, 
     ...before, campaigns: before.campaigns.map((row) => row.id === campaignId ? campaign : row),
     assets: [...before.assets, ...assets.values()], scenes: [...before.scenes], journals: [...before.journals],
     handouts: [...before.handouts], cardDecks: [...before.cardDecks], rollableTables: [...before.rollableTables],
-    auditLogs: [...before.auditLogs],
+    encounters: [...before.encounters], auditLogs: [...before.auditLogs],
   };
   const ids = new Map(entries.map(({ item }) => {
     const key = libraryKey(item);
@@ -60,12 +60,16 @@ function makeCopies(before: EngineState, plan: LibraryPlan, assets: Map<string, 
     visibility: "gm_only" as const, createdBy: userId, updatedBy: userId, tags: ["library-copy"],
     visibleToUserIds: [], visibleToActorIds: [],
   });
-  for (const { item, source, name } of entries) {
+  for (const { item, source, name, encounter } of entries) {
     const id = ids.get(libraryKey(item))!;
     const base = { id, campaignId, createdAt: at, updatedAt: at };
     created.push({ id, kind: item.kind, name });
     switch (source.kind) {
       case "image": break;
+      case "encounter":
+        if (!encounter) throw new LibraryCopyError(409, "The encounter plan changed. Review again.");
+        next.encounters.push({ ...base, ...encounter.template, name });
+        break;
       case "scene": {
         const { row } = source;
         const template = sceneTemplate(row);

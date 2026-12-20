@@ -32,7 +32,10 @@ describe("exact dice probabilities", () => {
   it.each([
     "4d6dl1", "4d6dh1", "3d4kh2", "4d4kl2", "4d4kh2r2", "3d4dl1r3", "3d4dh1r1", "-3d4kh2+8",
     "2d4kh + d3 - 1", "2d4klr2", "3d4-2d3+1", "d6r1-2d4r2", "1d6r6!", "d2r1", "1d2r2",
-    "2d3kh0+4", "2d3kl9-1", "2d3dh10", "4d3dl0", "/gmroll ADV + 3", "dis - 7", "/r d%", "-8"
+    "2d3kh0+4", "2d3kl9-1", "2d3dh10", "4d3dl0", "/gmroll ADV + 3", "dis - 7", "/r d%", "-8",
+    "4dF", "3dfkh2", "3dFdl1-2dF+2", "-2dFkl1", "4d6>=5", "3d6≤2", "4d4kh2>=3", "4d4kl2>=3",
+    "3d4dl1<=2", "4d4dh2<=2", "3d4r1>=2", "3d4r2>=2", "d6r6!>=6", "2d4dh9<=2", "-3d6≥4+2d4<=1+1",
+    "2d3<=3-2d4>=1", "3d3kh0>=2", "2dF+2d4r4<=2"
   ])("agrees with all completed combinations of %s", (formula) => {
     const values = exhaustive(formula);
     const actual = probabilityDistribution(formula);

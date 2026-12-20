@@ -230,6 +230,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/ai/policy") || path.includes("/ai/privacy/")) return { excluded: "ai_campaign_governance" };
   if (path.includes("/ai/generate-map-asset")) return { tools: ["generate_map_asset"] };
   if (path.includes("/ai/generate-token-asset")) return { tools: ["generate_token_asset"] };
+  if (path === "/api/v1/campaigns/{campaignId}/plugins/manage") return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/plugins" || path.includes("/campaigns/{campaignId}/plugins")) return method === "GET" ? { tools: ["read_plugins"] } : { excluded: "plugin_install_config_or_execution" };
   if (path.includes("/plugins/registry/sync") || path.includes("/plugins/install")) return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/systems/install") return { excluded: "system_install_config" };
@@ -12034,6 +12035,9 @@ describe("api", () => {
     store.state.aiToolCalls.push(authMatrixToolCall);
     store.state.aiMemory.push(authMatrixMemory);
     store.state.pluginStorage.push(authMatrixPluginStorage);
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      campaignId: "camp_demo", subjectType: "plugin" as const, subjectId: "stale-matrix-plugin", permissions: [],
+    }));
     store.state.scimGroups.push(createTimestamped("scimg", {
       id: "grp_auth_matrix",
       displayName: "Auth Matrix Group",
@@ -12249,6 +12253,7 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/scenes/scn_auth_matrix_ai_edits/ai-edits/apply-to-target", headers: { "idempotency-key": "auth-matrix-ai-edit-apply" }, payload: { expectedUpdatedAt: authMatrixAiEditScene.updatedAt, expectedTargetUpdatedAt: scene.updatedAt, expectedSourceTokenUpdatedAt: {}, expectedTargetTokenUpdatedAt: {} } },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/tokens" },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/tokens", payload: { name: "No Auth Token" } },
+      { method: "POST", url: "/api/v1/scenes/scn_vault_entry/tokens/art", headers: { "idempotency-key": "auth-art" }, payload: { imageAssetId: authMatrixAsset.id, layer: "map", width: 20, height: 20, positions: [{ x: 32, y: 32 }] } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/tokens/move", headers: { "idempotency-key": "auth-matrix-token-move-batch" }, payload: { expectedSceneUpdatedAt: "2020-01-01T00:00:00.000Z", changes: [{ tokenId: "tok_valen", x: 100, y: 100, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" }] } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/compendium-monster-placements", headers: { "idempotency-key": "auth-placement" }, payload: { entryId: "srd-monster:goblin-boss", x: 50, y: 50, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/compendium-monster-placements/not-placed/history", headers: { "idempotency-key": "auth-placement-history" }, payload: { direction: "undo", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
@@ -12419,6 +12424,11 @@ describe("api", () => {
         payload: { campaignId: "camp_demo", expectedRegistryRevision: `sha256:${"0".repeat(64)}` }
       },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/manage" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/plugins/stale-matrix-plugin/manage", headers: { "idempotency-key": "auth-matrix-plugin-management" }, payload: {
+        action: "uninstall", confirmPluginId: "stale-matrix-plugin", expectedUserId: "usr_demo_gm", keepRecovery: false,
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", expectedRevision: "a".repeat(64),
+      } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/install", headers: { "idempotency-key": "auth-matrix-plugin-install" }, payload: { permissions: ["chat.write"], expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/storage" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/storage/count" },
@@ -12725,6 +12735,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", "actor rules validation requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet", "actor sheet requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export", "character files require private actor access"],
+      ["GET /api/v1/campaigns/{campaignId}/plugins/manage", "plugin management requires plugin install"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage", "plugin storage requires plugin configure"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}", "plugin storage requires plugin configure"]
     ]);
@@ -13384,6 +13395,13 @@ describe("api", () => {
               }
             : route;
         const currentRevisionRoute = withCurrentMutationRevision(requestRoute);
+        if (key === "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage") {
+          const response = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/manage", headers: { "x-user-id": "usr_demo_gm" } });
+          expect(response.statusCode).toBe(200);
+          const review = response.json<import("@open-tabletop/core").CampaignPluginReview>();
+          const stale = review.items.find((item) => item.pluginId === "stale-matrix-plugin")!;
+          currentRevisionRoute.payload = { ...(currentRevisionRoute.payload as object), expectedUpdatedAt: review.campaignUpdatedAt, expectedRevision: stale.revision };
+        }
         if (key === "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/binding") currentRevisionRoute.payload = { ...(currentRevisionRoute.payload as object), expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt };
         const response = await app.inject({
           ...currentRevisionRoute,
@@ -32784,6 +32802,18 @@ registerCommand("/state", (input) => {
     }
 
     const settleRealtime = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
+    // Import preserves campaign seats without granting access to the destination workspace.
+    const organizationId = store.state.campaigns.find((campaign) => campaign.id === "camp_beta_ember_vault")!.organizationId!;
+    expect(organizationId).toBeTruthy();
+    const inactiveWhisper = await app.inject({
+      method: "POST", url: "/api/v1/chat/messages", headers: authHeaders,
+      payload: { campaignId: "camp_beta_ember_vault", body: "Pending seat", type: "whisper", recipientUserIds: ["usr_beta_player_2"] }
+    });
+    expect(inactiveWhisper.statusCode).toBe(400);
+    expect(inactiveWhisper.body).toContain("active campaign members");
+    for (const userId of ["usr_beta_player_2", "usr_beta_player_3"]) {
+      store.state.organizationMembers.push(createTimestamped("orgmem", { organizationId, userId, role: "member" as const }));
+    }
     const primaryClients = await Promise.all([openClient("usr_demo_gm"), openClient("usr_demo_player"), openClient("usr_beta_player_2"), openClient("usr_beta_player_3")]);
     const duplicatePlayer = await openClient("usr_beta_player_2");
     const clients = [...primaryClients, duplicatePlayer];

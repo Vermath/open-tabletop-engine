@@ -87,11 +87,15 @@ test("scene switching retries when a realtime token edit supersedes the pending 
     await expect(piece).toBeVisible();
     const calibrate = page.getByRole("button", { name: "Calibrate grid", exact: true });
     await expect(calibrate).toBeVisible();
+    const weather = page.getByRole("button", { name: "Scene weather and motion", exact: true });
+    await expect(weather).toBeEnabled();
     const priorPosition = await piece.evaluate((element) => (element as HTMLElement).style.left);
     await target.click();
     await started;
     // Keep scene tabs available but prevent actions on the outgoing map.
     await expect(page.locator(".prep-primary-actions")).toHaveAttribute("inert", "");
+    await expect(weather).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Zoom battle map in" })).toBeEnabled();
     // Inert buttons stay mounted. Check browser focus and pointer hit
     // testing directly while the original scene remains visible.
     const outgoing = page.locator(".prep-primary-actions button").filter({ hasText: "Calibrate grid" });
@@ -106,9 +110,20 @@ test("scene switching retries when a realtime token edit supersedes the pending 
     if (!token) throw new Error("The vault is missing Valen's seeded token");
     await gmApi(page, "PATCH", "/api/v1/tokens/tok_valen", { x: token.x + 25, expectedUpdatedAt: token.updatedAt });
     await expect.poll(() => piece.evaluate((element) => (element as HTMLElement).style.left)).not.toBe(priorPosition);
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("combobox", { name: "Command palette search" });
+    const results = page.getByRole("listbox", { name: "Command results" });
+    await search.fill("weather");
+    await expect(results).not.toContainText("Scene weather and motion");
     release();
     await expect(page.getByRole("group", { name: scene.name + " interactive battle map" })).toBeVisible();
     expect(requests()).toBeGreaterThanOrEqual(2);
+    await expect(weather).toBeEnabled();
+    await expect(results.getByRole("option").first()).toContainText("Scene weather and motion");
+    await search.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Scene weather and motion", exact: true });
+    await expect(dialog).toContainText(scene.name);
+    await dialog.getByRole("button", { name: "Close scene weather" }).click();
     await calibrate.click();
     await expect(page.locator(".grid-calibration-panel")).toBeVisible();
   } finally {

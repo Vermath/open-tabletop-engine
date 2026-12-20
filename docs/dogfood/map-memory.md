@@ -4,7 +4,7 @@ A scout walks down a dim hall and turns a corner. The hall stays on the scout’
 
 ## Set up a scene
 
-1. Give each player control of a token, turn on its vision and set a useful range. On a [dynamic map](../api/universal-vtt.md), place lights, attach a [carried lantern](carried-light.md) or give the character a suitable sense.
+1. Give each player control of a token, turn on its vision and set a useful range. On a [dynamic map](../api/universal-vtt.md), choose [daylight](living-maps.md#change-the-time-of-day), place lights, attach a [carried lantern](carried-light.md) or give the character a suitable sense.
 2. In **Map tools → More → Fog and vision → Map memory**, choose **Each player** for independent maps or **Party map** to share discoveries among players who can access that floor. Save the setting. New scenes start with memory **Off**.
 3. Use **Preview player view** to check a starting position. A preview, camera pan or hover leaves discovery history untouched.
 4. Move an owned piece. The host records what that piece could see at the start and end of the confirmed move. A [planned move](movement-planner.md) uses the same two endpoints. Undo restores position while the things already seen stay on the map.
@@ -15,7 +15,7 @@ A scout walks down a dim hall and turns a corner. The hall stays on the scout’
 
 ## Read the map
 
-**My map** or **Party map** shows the approximate percentage of this floor recorded so far. Click it to hide or show remembered ground on this device. Static backgrounds appear muted. Blank boards and video maps use hatching. At walls and narrow openings, the map leaves partially visible cells dark.
+**My map** or **Party map** shows the approximate percentage of this floor recorded so far. Click it to hide or show remembered ground on this device. The browser remembers this choice for your seat until the GM resets the map. The host stores the discoveries. Rejoining from another device uses your current map and sight permissions. Static backgrounds appear muted. Blank boards and video maps use hatching. At walls and narrow openings, the map leaves partially visible cells dark.
 
 Even with a shared map, each seat keeps its own live sight. Only live sight can reveal another creature, trigger an entry message, offer a [stair or portal](scene-levels.md) or authorize a planned route. A shared table display receives no player's discoveries.
 

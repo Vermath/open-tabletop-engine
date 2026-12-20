@@ -1,3 +1,5 @@
+import { findGroupForScimGroupRoleMapping, scimGroupRoleMappingMatchesGroup } from "./scim-group-match.js";
+import { normalizeDisplayName, normalizeEmail, isDisabledUser } from "./user-profile.js";
 import { protocolJson } from "./stable-json.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -804,16 +806,6 @@ function removeScimGroupRoleMappingMemberships(store: StateStore, mappingId: str
   return before - store.state.members.length;
 }
 
-function findGroupForScimGroupRoleMapping(store: StateStore, mapping: Pick<ScimGroupRoleMapping, "groupId" | "groupExternalId" | "groupDisplayName">): ScimGroup | undefined {
-  return store.state.scimGroups.find((group) => scimGroupRoleMappingMatchesGroup(mapping, group));
-}
-
-function scimGroupRoleMappingMatchesGroup(mapping: Pick<ScimGroupRoleMapping, "groupId" | "groupExternalId" | "groupDisplayName">, group: ScimGroup): boolean {
-  if (mapping.groupId && mapping.groupId === group.id) return true;
-  if (mapping.groupExternalId && mapping.groupExternalId === group.externalId) return true;
-  return Boolean(mapping.groupDisplayName && mapping.groupDisplayName.toLowerCase() === group.displayName.toLowerCase());
-}
-
 function combineScimGroupRoleSyncResults(results: ScimGroupRoleSyncResult[]): ScimGroupRoleSyncResult {
   return results.reduce<ScimGroupRoleSyncResult>((total, item) => ({
     matchedGroups: total.matchedGroups + item.matchedGroups,
@@ -1042,20 +1034,6 @@ function regularError(reply: FastifyReply, status: number, message: string): Fas
 function publicUser(user: User): Omit<User, "passwordHash" | "mfa" | "scim"> {
   const { passwordHash: _passwordHash, mfa: _mfa, scim: _scim, ...safeUser } = user;
   return safeUser;
-}
-
-function isDisabledUser(user: User): boolean {
-  return Boolean(user.disabledAt);
-}
-
-function normalizeEmail(value: unknown): string | undefined {
-  const email = typeof value === "string" ? value.trim().toLowerCase() : undefined;
-  return email && email.includes("@") && email.length <= 254 ? email : undefined;
-}
-
-function normalizeDisplayName(value: unknown): string | undefined {
-  const displayName = typeof value === "string" ? value.trim() : undefined;
-  return displayName && displayName.length <= 80 ? displayName : undefined;
 }
 
 function normalizeText(value: unknown): string | undefined {

@@ -4,7 +4,7 @@ import type {
 } from "@open-tabletop/api-contracts";
 
 export const kindNames: Record<LibraryCopyKind, string> = {
-  scene: "Scene", handout: "Handout", journal: "Journal", image: "Image", table: "Table", deck: "Deck",
+  scene: "Scene", handout: "Handout", journal: "Journal", encounter: "Encounter", image: "Image", table: "Table", deck: "Deck",
 };
 export const kinds = libraryCopyKinds;
 export const itemKey = ({ kind, id }: LibraryReference) => kind + ":" + id;
@@ -31,7 +31,29 @@ export function selectionInfo(items: LibraryItem[], choices: Choice[]) {
       related.set(key, entry);
     }
   }
-  return { chosen, bytes, omitted, linked: [...related.values()] };
+  const group = linkedGroup(choices, byId, bytes);
+  return { chosen, bytes, omitted, linked: [...related.values()], group };
+}
+
+/** Traverse outgoing, visible links only. Never pick a partial group on overflow,
+ * reverse a folder link, or count shared art and journal cycles twice. */
+function linkedGroup(choices: Choice[], byId: Map<string, LibraryItem>, bytes: number) {
+  const visited = new Set(choices.map(({ item }) => itemKey(item)));
+  const result = [...choices];
+  for (const { item } of result) {
+    for (const dependency of item.dependencies) {
+      const key = itemKey(dependency);
+      const target = byId.get(key);
+      if (!target || visited.has(key)) continue;
+      visited.add(key);
+      bytes += target.image?.sizeBytes ?? 0;
+      if (visited.size > selectionLimit || bytes > byteLimit) {
+        return { problem: "All links together exceed the 40 item or 48 MiB limit. Choose links individually." };
+      }
+      result.push({ item: target });
+    }
+  }
+  return { result, extra: result.slice(choices.length) };
 }
 
 export function toggleChoice(choices: Choice[], item: LibraryItem): Choice[] {

@@ -1,5 +1,6 @@
 import { clampScenePoint, sceneGridSize, type MapAsset, type Scene } from "@open-tabletop/core";
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { previewDoorWalls } from "../door-preview.js";
 import { LightPreview, MapBackdrop, SightPreview } from "./background.js";
 import { Drawing, Grips, Guide, type Grip } from "./drawing.js";
 import { draw, fitPortal, identify, remove, update, type Change, type Feature, type Geometry, type Selection, type Tool } from "./edit.js";
@@ -15,6 +16,7 @@ interface Props {
   tool: Tool;
   zoom: number;
   anchor?: Point;
+  probe?: Point;
   onAnchor(point?: Point): void;
   onChange(change: Change): boolean;
   onSelect(selection?: Selection): void;
@@ -36,7 +38,9 @@ export function GeometryStage(props: Props) {
   const description = useId();
   const [unit, setUnit] = useState(scene.width / 820);
   const [cursor, setCursor] = useState<Point>();
-  const [sight, setSight] = useState<Point>();
+  const [manualSight, setSight] = useState<Point>();
+  const sight = tool === "select" ? props.probe : manualSight;
+  const preview = useMemo(() => tool === "sight" ? previewDoorWalls(geometry) : geometry, [geometry, tool]);
   const [moving, setMoving] = useState<Feature>();
   const [from, setFrom] = useState<Point>();
   const light = tool === "light" || tool === "darkness";
@@ -222,15 +226,15 @@ export function GeometryStage(props: Props) {
           "--latch": 4 * unit + "px",
         } as CSSProperties}>
           <MapBackdrop scene={scene} asset={asset} grid={settings.grid} />
-          {settings.illuminate && <LightPreview scene={scene} geometry={geometry} />}
-          {sight && <SightPreview scene={scene} geometry={geometry} source={sight} />}
+          {settings.illuminate && <LightPreview scene={scene} geometry={preview} />}
+          {sight && <SightPreview scene={scene} geometry={preview} source={sight} />}
           <svg className="geometry-surface" ref={drawing} viewBox={`0 0 ${scene.width} ${scene.height}`} data-mode={tool}
             role="application" aria-label="Map drawing surface" aria-describedby={description} tabIndex={0}
             onFocus={() => { if (!cursor && tool !== "select") setCursor({ x: scene.width / 2, y: scene.height / 2 }); }}
             onKeyDown={key} onPointerDown={begin} onPointerMove={hover} onPointerUp={finish}
             onLostPointerCapture={cancel} onPointerCancel={cancel}
             onContextMenu={(event) => { event.preventDefault(); cancel(); onEnd(); }}>
-            <Drawing geometry={geometry} selected={feature} unit={unit} />
+            <Drawing geometry={preview} selected={tool === "sight" ? undefined : feature} unit={unit} />
             {tool === "select" && (moving ?? feature) && <Grips feature={(moving ?? feature)!} unit={unit} />}
             <Guide tool={tool} anchor={anchor ?? from} cursor={tool === "select" ? undefined : cursor} moving={moving} unit={unit} sight={sight} />
           </svg>

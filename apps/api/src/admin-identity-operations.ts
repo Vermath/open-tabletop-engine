@@ -1,3 +1,6 @@
+import { normalizeDisplayName, normalizeEmail, isDisabledUser, publicUser } from "./user-profile.js";
+import { indexSessionUsers } from "./admin-user-summary.js";
+import { passwordResetTtlMs, passwordResetUrl } from "./auth-links.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   createTimestamped,
@@ -5,7 +8,6 @@ import {
   type EmailOutboxMessage,
   type PasswordResetToken,
   type User,
-  type UserPreferences,
   type UserSession,
 } from "@open-tabletop/core";
 import {
@@ -230,7 +232,7 @@ export function adminSessionRiskReport(store: StateStore, staleDays: number, now
   const staleMs = staleDays * 24 * 60 * 60 * 1000;
   const sessions: Array<{
     session: ReturnType<typeof publicSession>;
-    user: ReturnType<typeof publicIdentityUser> | { id: string; displayName: string };
+    user: ReturnType<typeof publicUser> | { id: string; displayName: string };
     reasons: AdminSessionRiskReason[];
     lastSeenAgeDays?: number;
     expiresInMs: number;
@@ -245,8 +247,9 @@ export function adminSessionRiskReport(store: StateStore, staleDays: number, now
     riskSessionCount: 0,
   };
 
+  const users = indexSessionUsers(store.state.users);
   for (const session of store.state.sessions) {
-    const user = store.state.users.find((candidate) => candidate.id === session.userId);
+    const user = users.get(session.userId);
     const expiresAt = Date.parse(session.expiresAt);
     const lastSeenAt = Date.parse(session.lastSeenAt);
     const expired = !Number.isFinite(expiresAt) || expiresAt <= nowMs;
@@ -274,7 +277,7 @@ export function adminSessionRiskReport(store: StateStore, staleDays: number, now
     if (reasons.length === 0) continue;
     sessions.push({
       session: publicSession(session),
-      user: user ? publicIdentityUser(user) : { id: session.userId, displayName: "Unknown user" },
+      user: user ? publicUser(user) : { id: session.userId, displayName: "Unknown user" },
       reasons,
       lastSeenAgeDays: lastSeenAgeMs === undefined ? undefined : Math.max(0, Math.floor(lastSeenAgeMs / (24 * 60 * 60 * 1000))),
       expiresInMs: Number.isFinite(expiresAt) ? expiresAt - nowMs : 0,
@@ -434,82 +437,8 @@ function compareRevisionTargets(left: { id: string; updatedAt: string }, right: 
   return left.id.localeCompare(right.id) || left.updatedAt.localeCompare(right.updatedAt);
 }
 
-function publicIdentityUser(user: User) {
-  const { passwordHash: _passwordHash, mfa, scim: _scim, ...safeUser } = user;
-  return {
-    ...safeUser,
-    preferences: { ...defaultUserPreferences(), ...user.preferences },
-    ...(mfa ? {
-      mfa: {
-        totpEnabled: Boolean(mfa.totpSecret && mfa.totpEnabledAt),
-        totpPending: Boolean(mfa.totpSecret && mfa.totpPendingAt && !mfa.totpEnabledAt),
-        recoveryCodeCount: mfa.recoveryCodeHashes?.length ?? 0,
-        enabledAt: mfa.totpEnabledAt,
-        lastVerifiedAt: mfa.lastVerifiedAt,
-      },
-    } : {}),
-  };
-}
-
-function defaultUserPreferences(): UserPreferences {
-  return { theme: "midnight", dice3dEnabled: true, reducedMotion: false, chatNotifications: "mentions" };
-}
-
-function normalizeEmail(value: unknown): string | undefined {
-  const email = typeof value === "string" ? value.trim().toLowerCase() : undefined;
-  if (!email || !email.includes("@") || email.length > 254) return undefined;
-  return email;
-}
-
-function normalizeDisplayName(value: unknown): string | undefined {
-  const displayName = typeof value === "string" ? value.trim() : undefined;
-  return displayName && displayName.length <= 80 ? displayName : undefined;
-}
-
-function isDisabledUser(user: User): boolean {
-  return Boolean(user.disabledAt);
-}
-
 function hashOpaqueToken(token: string): string {
   return `sha256:${createHash("sha256").update(token).digest("hex")}`;
-}
-
-function passwordResetTtlMs(): number {
-  const value = Number(process.env.OTTE_PASSWORD_RESET_TTL_MINUTES);
-  const minutes = Number.isFinite(value) ? Math.max(5, Math.min(24 * 60, value)) : 60;
-  return minutes * 60 * 1000;
-}
-
-function passwordResetUrl(token: string, requestedReturnTo: string | undefined): string | undefined {
-  const configured = process.env.OTTE_PASSWORD_RESET_URL?.trim();
-  const returnTo = configured || sanitizeReturnTo(requestedReturnTo) || (process.env.OTTE_WEB_ORIGIN ? `${process.env.OTTE_WEB_ORIGIN.replace(/\/+$/, "")}/reset-password` : undefined);
-  if (!returnTo) return undefined;
-  try {
-    const url = new URL(returnTo);
-    url.searchParams.set("token", token);
-    return url.toString();
-  } catch {
-    return undefined;
-  }
-}
-
-function sanitizeReturnTo(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    const allowedOrigins = new Set([
-      process.env.OTTE_WEB_ORIGIN,
-      ...(process.env.OTTE_OIDC_ALLOWED_RETURN_ORIGINS?.split(",") ?? []),
-    ].map((origin) => origin?.trim().replace(/\/+$/, "")).filter((origin): origin is string => Boolean(origin)));
-    if (isLocalhostUrl(url) || allowedOrigins.has(url.origin)) return url.toString();
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function isLocalhostUrl(url: URL): boolean {
-  return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
 }
 
 function emailWebhookConfigured(options: EmailDeliveryOptions): boolean {

@@ -56,9 +56,15 @@ export function LibraryReview({ preview, choices, destination, confirm, confirme
             <div><strong>{entry.name}</strong><small>{kindNames[item.kind]} · {item.summary}</small></div>
           </div>
           {entry.name !== item.name && <p>Renamed from “{item.name}”</p>}
-          {entry.details && <p className="library-verbatim">{entry.details}</p>}
+          {entry.encounter ? <div className="library-roster">
+            <strong>{entry.encounter.difficulty
+              ? entry.encounter.difficulty + " · " + entry.encounter.partySize + (entry.encounter.partySize === 1 ? " local character" : " local characters")
+              : "Choose a party in Encounter Builder"}</strong>
+            <div>{entry.encounter.roster.map(({ count, name }, index) => <span key={index}>{count} × {name}</span>)}</div>
+            <details><summary>Saved summary</summary><p className="library-verbatim">{entry.details}</p></details>
+          </div> : entry.details && <p className="library-verbatim">{entry.details}</p>}
           {item.image && <PreviewImage item={item} />}
-          {entry.linked > 0 && <p>Keeping {item.dependencies.flatMap((link) => choiceNames.get(itemKey(link)) ?? []).join(", ")}</p>}
+          {entry.linked > 0 && <p>{entry.encounter ? "Separate map copies · " : "Keeping "}{item.dependencies.flatMap((link) => choiceNames.get(itemKey(link)) ?? []).join(", ")}</p>}
           {entry.omitted > 0 && <p className="library-warning">{entry.omitted} unchecked {entry.omitted === 1 ? "link" : "links"} omitted</p>}
           {item.omissions.map((warning) => <p className="library-warning" key={warning}>{warning}</p>)}
         </article>;
@@ -68,6 +74,7 @@ export function LibraryReview({ preview, choices, destination, confirm, confirme
       <h3><LockKeyhole size={16} aria-hidden="true" /> Private copies</h3>
       <p>Maps start inactive and fully covered by fog. Pins, notes, handouts, tables and freshly shuffled decks start GM only.</p>
       <p>Actors, tokens, conversations, permissions, invitations, private hands and histories stay behind.</p>
+      {preview.items.some(({ encounter }) => encounter) && <p>Encounter plans bring only their names and threat rosters. Difficulty uses this table’s characters. Pick a party and place monsters separately after copying.</p>}
       {preview.imageBytes > 0 && <p>Images enter the Prep library for map editors. {formatStorageBytes(preview.imageBytes)} of original images will be re-encoded with new previews.</p>}
       <div className="library-notices">
         <small>One additional GM-only journal</small>
@@ -82,13 +89,16 @@ export function LibraryReview({ preview, choices, destination, confirm, confirme
   </div>;
 }
 
-export function LibraryReceipt({ receipt, destination }: { receipt: LibraryCopyReceipt; destination: string }) {
+export function LibraryReceipt({ receipt, destination, openEncounter }: { receipt: LibraryCopyReceipt; destination: string; openEncounter?(id: string): void }) {
   return <div className="library-scroll library-receipt">
     <h3><Check size={19} aria-hidden="true" /> Copied to {destination}</h3>
     <p>Private copies are ready. Find the credits in Journal. The active table is unchanged.</p>
+    {receipt.created.some((entry) => entry.kind === "encounter") && <p>Reopen plans from Combat → Plan encounter. Select a map before placing monsters.</p>}
     {receipt.storedBytes > 0 && <p>New images and previews use {formatStorageBytes(receipt.storedBytes)}.</p>}
     {receipt.created.map((entry) => <div className="library-heading" key={itemKey(entry)}>
       <ItemIcon kind={entry.kind} /><div><strong>{entry.name}</strong><small>{kindNames[entry.kind]}</small></div>
+      {entry.kind === "encounter" && openEncounter && <button type="button" className="ghost-button"
+        aria-label={"Open encounter · " + entry.name} onClick={() => openEncounter(entry.id)}>Open encounter</button>}
     </div>)}
   </div>;
 }

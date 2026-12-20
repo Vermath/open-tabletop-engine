@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { AssetStorageRef, MapAsset } from "@open-tabletop/core";
+import { makeArchive, type AssetStorageRef, type MapAsset } from "@open-tabletop/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
@@ -27,6 +27,70 @@ afterEach(() => {
 });
 
 describe("paired storage backup", () => {
+  it("restores the private map bytes needed to undo an archive import, then retires them after rollback", async () => {
+    const root = temporaryRoot();
+    const uploadDir = join(root, "maps");
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const assetStorage = new LocalAssetStorage(uploadDir);
+    const before = Buffer.from("original map");
+    const after = Buffer.from("imported map");
+    const asset = mapAsset(before, "camp_demo");
+    asset.storage = await assetStorage.put(asset, before);
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+    const app = await buildApp({ store, assetStorage, uploadDir });
+    const capture = () => createPairedBackup({
+      store, assetStorage, uploadDir, coordinator: { runExclusive: async (operation) => operation() }
+    }, () => {});
+    const headers = (key: string) => ({ "x-user-id": "usr_demo_gm", "idempotency-key": key });
+    const revision = () => store.state.campaigns.find((campaign) => campaign.id === asset.campaignId)!.updatedAt;
+    try {
+      const archive = makeArchive(store.state, asset.campaignId);
+      archive.data.assets = [mapAsset(after, asset.campaignId)];
+      archive.files = [{
+        assetId: asset.id, name: asset.name, mimeType: asset.mimeType, sizeBytes: after.length,
+        checksum: checksum(after), encoding: "base64", data: after.toString("base64")
+      }];
+      archive.manifest.assetFileCount = 1;
+      const imported = await app.inject({
+        method: "POST", url: "/api/v1/import/campaign", headers: headers("map-import"),
+        payload: { archive, mode: "upsert", scope: "all", expectedUpdatedAt: revision() }
+      });
+      expect(imported.statusCode, imported.body).toBe(200);
+      const operationId = imported.json().operation.id;
+      const inverse = store.state.campaignArchiveImportOperations.find((entry) => entry.id === operationId)!.assetSteps[0]!.inverseAsset!;
+      const rollback = async (key: string) => {
+        const response = await app.inject({
+          method: "POST", url: `/api/v1/campaigns/${asset.campaignId}/archive-import-operations/${operationId}/rollback`,
+          headers: headers(key), payload: { expectedUpdatedAt: revision(), confirmOperationId: operationId }
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json()).toMatchObject({ rolledBackAssetFiles: 1, conflicts: [] });
+        expect(await assetStorage.read(asset)).toEqual(before);
+        expect(await assetStorage.read(inverse)).toBeUndefined();
+      };
+      const { backup, snapshot } = await capture();
+      await rollback("map-rollback");
+      expect((await capture()).snapshot).toMatchObject({ assetCount: 1, storedObjectCount: 1 });
+
+      const restored = await restorePairedBackup(store, assetStorage, {
+        uploadDir, adminUserId: "usr_demo_gm", backupFileName: backup.fileName,
+        target: snapshot, expectedStateRevision: store.storageOperations().restoreStateRevision
+      });
+      expect(restored).toMatchObject({ status: "passed" });
+      expect(await assetStorage.read(asset)).toEqual(after);
+      expect(await assetStorage.read(inverse)).toEqual(before);
+      expect(snapshot).toMatchObject({ assetCount: 2, storedObjectCount: 2 });
+      expect(JSON.stringify(makeArchive(store.state, asset.campaignId))).not.toContain(inverse.id);
+      expect(store.state.assets.map((entry) => entry.id)).toEqual([asset.id]);
+      await rollback("map-rollback-post-restore");
+    } finally {
+      await app.close();
+      store.close();
+    }
+  });
+
   it("keeps a published recovery pair usable after the request audit flush fails", async () => {
     const root = temporaryRoot();
     const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });

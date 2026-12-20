@@ -105,8 +105,10 @@ describe("blank canvas demo", () => {
     expect(appSource).toContain("applyBlankCanvasDemoProposal");
     expect(appSource).toContain("setStatelessDemoApiMode(true)");
     expect(appSource).toContain('resetWorkspaceNavigation("prep", "content")');
-    expect(appSource).toContain("createBlankCanvasDemoAsset({");
-    expect(appSource).toContain('if (setAsBackground) await setSceneBackgroundFromAsset(asset); else setStatus("Demo asset added")');
+    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    expect(assets).toContain("createBlankCanvasDemoAsset({");
+    expect(assets).toContain("if (blankCanvasDemoOpen) return { asset: await prepareLocalAsset(");
+    expect(assets).toContain("if (setAsBackground && selected) await setSceneBackgroundFromAsset(asset)");
     expect(appSource).toContain("suppressedStatus: blankCanvasDemoNotice })");
     expect(readFileSync(resolve(__dirname, "status-toasts.ts"), "utf8")).toContain("if (text === suppressedStatus) return;");
     expect(appSource).not.toContain("!blankCanvasDemoOpen && aiAgentOpen");
@@ -117,7 +119,7 @@ describe("blank canvas demo", () => {
 
   it("separates demos, invite entry, and account recovery into clear paths", () => {
     expect(sessionEntrySource).toContain("Explore without setup");
-    expect(sessionEntrySource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^\n]+startDemoGmSession\(\)[^\n]+>\s*<Users [^>]+> Explore demo/);
+    expect(sessionEntrySource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^\n]+startDemoSession\(\)[^\n]+>\s*<Users [^>]+> Explore demo/);
     expect(sessionEntrySource).toContain("Account help");
     expect(sessionEntrySource).toContain("Forgot password?");
     expect(sessionEntrySource).toContain("Back to sign in");

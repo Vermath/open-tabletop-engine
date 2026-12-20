@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { emptyState, normalizeEngineState, seedState, type EngineState } from "@open-tabletop/core";
 import { assertDeclarativeSystemState, assertDeclarativeSystemStateCandidate, DeclarativeSystemStateError } from "./declarative-system-state.js";
@@ -16,6 +16,21 @@ export interface StateStore {
 
 export interface StoreSeedOptions {
   seedDemo?: boolean;
+}
+
+// Only the first app opening an untouched seed may install the bundled art.
+// An imported or reopened campaign can have the same IDs and timestamps.
+// A save before the app starts also makes this an existing campaign.
+const freshDemoStates = new WeakSet<EngineState>();
+
+export function createDemoState(): EngineState {
+  const state = seedState();
+  freshDemoStates.add(state);
+  return state;
+}
+
+export function claimFreshDemoState(state: EngineState): boolean {
+  return freshDemoStates.delete(state);
 }
 
 export function demoSeedEnabled(options: StoreSeedOptions = {}): boolean {
@@ -99,6 +114,7 @@ export class FileStateStore implements StateStore {
   }
 
   save(): void {
+    freshDemoStates.delete(this.state);
     this.writer.save();
   }
 
@@ -137,7 +153,7 @@ export class FileStateStore implements StateStore {
 
   private load(): EngineState {
     if (!existsSync(this.filePath)) {
-      const seeded = demoSeedEnabled(this.options) ? seedState() : emptyState();
+      const seeded = demoSeedEnabled(this.options) ? createDemoState() : emptyState();
       assertDeclarativeSystemState(seeded);
       writeStateFile(this.filePath, JSON.stringify(seeded, null, 2));
       return seeded;
@@ -152,13 +168,15 @@ export class MemoryStateStore implements StateStore {
   private acceptedState: EngineState;
   private dirty = false;
 
-  constructor(state: EngineState = seedState()) {
-    this.state = normalizeEngineState(state);
+  constructor(state?: EngineState) {
+    this.state = normalizeEngineState(state ?? seedState());
+    if (state === undefined) freshDemoStates.add(this.state);
     assertDeclarativeSystemState(this.state);
     this.acceptedState = structuredClone(this.state);
   }
 
   save(): void {
+    freshDemoStates.delete(this.state);
     this.dirty = true;
   }
 
@@ -193,7 +211,11 @@ function writeStateFile(filePath: string, contents: string): void {
   let fileDescriptor: number | undefined;
 
   try {
-    fileDescriptor = openSync(tempPath, "wx");
+    // An atomic rename installs the temporary file's permissions. Keep the
+    // replacement private from creation and honor stricter owner permissions.
+    const current = statSync(filePath, { throwIfNoEntry: false });
+    const mode = current && current.uid === process.geteuid?.() ? current.mode & 0o600 : 0o600;
+    fileDescriptor = openSync(tempPath, "wx", mode);
     writeFileSync(fileDescriptor, contents, "utf8");
     fsyncSync(fileDescriptor);
     closeSync(fileDescriptor);

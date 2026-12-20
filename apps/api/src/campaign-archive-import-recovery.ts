@@ -18,6 +18,8 @@ import type { AssetStorage } from "./asset-storage.js";
 import type { StateStore } from "./store.js";
 import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, DeclarativeSystemStateError } from "./declarative-system-state.js";
 import { advanceImportedDeclarativeBindingRevisions } from "./declarative-system-host.js";
+import { groupBy } from "./collection-counts.js";
+import { nextRevisionTimestamp } from "./revision-timestamp.js";
 
 export interface CampaignArchiveImportOperationSummary {
   id: string;
@@ -56,6 +58,7 @@ export interface CampaignArchiveImportRollbackResult {
 
 type RecordDecision = {
   step: CampaignArchiveImportRecordInverseStep;
+  current?: unknown;
   outcome: "apply" | "satisfied" | "conflict";
   reason?: CampaignArchiveImportRollbackConflict["reason"];
 };
@@ -111,7 +114,6 @@ export async function prepareCampaignArchiveImportAssetSteps(
           createdAt: at,
           updatedAt: at,
         };
-        inverseAsset.storage = await assetStorage.put(inverseAsset, previousBody, { operationId });
       }
       steps.push({
         assetId: incoming.id,
@@ -120,6 +122,9 @@ export async function prepareCampaignArchiveImportAssetSteps(
         expectedChecksum: file.checksum,
         ...(inverseAsset ? { inverseAsset } : {}),
       });
+      // A provider may durably store the object before rejecting the write.
+      // Register its cleanup target before attempting the upload.
+      if (previousBody && inverseAsset) inverseAsset.storage = await assetStorage.put(inverseAsset, previousBody, { operationId });
     }
     return steps;
   } catch (error) {
@@ -169,18 +174,18 @@ export function createCampaignArchiveImportOperation(input: {
 }): CampaignArchiveImportOperation {
   const at = nowIso();
   const recordSteps: CampaignArchiveImportRecordInverseStep[] = [];
+  const before = recordReader(input.stateBefore);
+  const after = recordReader(input.stateAfter);
   for (const collection of Object.keys(input.archive.data) as Array<keyof EngineState>) {
     if (collection === "campaignArchiveImportOperations") continue;
     const incoming = input.archive.data[collection] as Array<{ id: string }>;
     if (incoming.length === 0) continue;
-    const before = input.stateBefore[collection] as Array<{ id: string }>;
-    const after = input.stateAfter[collection] as Array<{ id: string }>;
     for (const record of incoming) {
-      const previous = before.find((candidate) => candidate.id === record.id);
-      const current = after.find((candidate) => candidate.id === record.id);
+      const previous = before(collection, record.id);
+      const current = after(collection, record.id);
       if (!current || sameRecord(collection, previous, current)) continue;
       recordSteps.push({
-        collection: collection as CampaignArchiveImportRecordInverseStep["collection"],
+        collection,
         id: record.id,
         action: previous ? "restore" : "delete",
         ...(previous ? { before: structuredClone(previous) } : {}),
@@ -191,7 +196,7 @@ export function createCampaignArchiveImportOperation(input: {
   const campaignIds = [...new Set(input.campaignIds)];
   const finalizedAssetSteps = input.assetSteps.map((step) => ({
     ...step,
-    targetAsset: structuredClone(input.stateAfter.assets.find((asset) => asset.id === step.assetId) ?? step.targetAsset),
+    targetAsset: structuredClone(after("assets", step.assetId) ?? step.targetAsset),
   }));
   return {
     id: input.id,
@@ -202,7 +207,7 @@ export function createCampaignArchiveImportOperation(input: {
     scope: input.scope,
     collections: [...input.collections],
     campaignRevisions: Object.fromEntries(campaignIds.flatMap((campaignId) => {
-      const campaign = input.stateAfter.campaigns.find((candidate) => candidate.id === campaignId);
+      const campaign = after("campaigns", campaignId);
       return campaign ? [[campaignId, campaign.updatedAt]] : [];
     })),
     recordSteps,
@@ -263,16 +268,16 @@ export async function rollbackCampaignArchiveImportOperation(input: {
   const appliedAt = nowIso();
   const nextState = stateForCampaignArchiveImportRollback(stateBeforeRollback, operation, plan, appliedAt, input.userId);
   const assetWrites = plan.assets.filter((decision) => decision.outcome === "apply");
-  const appliedAssetWrites: AssetDecision[] = [];
+  const attemptedAssetWrites: AssetDecision[] = [];
   try {
     for (const decision of assetWrites) {
+      attemptedAssetWrites.push(decision);
       if (decision.step.action === "restore") {
         if (!decision.inverseBody) throw new Error(`Archive import inverse bytes are missing for ${decision.step.assetId}`);
         await input.assetStorage.put(decision.step.targetAsset, decision.inverseBody, { operationId: operation.id });
       } else {
         await input.assetStorage.delete(decision.step.targetAsset);
       }
-      appliedAssetWrites.push(decision);
     }
     input.store.replace(nextState);
     input.store.flush?.();
@@ -288,7 +293,7 @@ export async function rollbackCampaignArchiveImportOperation(input: {
       input.store.state = stateBeforeRollback;
       failures.push(rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError)));
     }
-    for (const decision of [...appliedAssetWrites].reverse()) {
+    for (const decision of attemptedAssetWrites.reverse()) {
       try {
         if (decision.currentBody) await input.assetStorage.put(decision.step.targetAsset, decision.currentBody, { operationId: operation.id });
         else await input.assetStorage.delete(decision.step.targetAsset);
@@ -317,50 +322,58 @@ export class CampaignArchiveImportRecoveryError extends Error {
   }
 }
 
+async function planAssetRollback(
+  storage: AssetStorage,
+  step: CampaignArchiveImportAssetInverseStep,
+  record: RecordDecision | undefined,
+): Promise<AssetDecision> {
+  if (record?.outcome === "conflict") return { step, outcome: "conflict", reason: "record_changed" };
+  const currentBody = await storage.read(step.targetAsset);
+  if (step.action === "delete" && !currentBody) return { step, outcome: "satisfied" };
+  const currentChecksum = currentBody && checksum(currentBody);
+  const inverse = step.inverseAsset;
+  if (step.action === "restore" && inverse && currentBody?.length === inverse.sizeBytes && currentChecksum === inverse.checksum) {
+    return { step, outcome: "satisfied" };
+  }
+  if (currentBody && currentChecksum === step.expectedChecksum) {
+    if (step.action === "delete") return { step, outcome: "apply", currentBody };
+    // Check the original copy independently. A damaged backup must not
+    // overwrite the valid live file or leave a stale metadata checksum.
+    const inverseBody = inverse && await storage.read(inverse);
+    if (inverse && inverseBody && inverseBody.length === inverse.sizeBytes && checksum(inverseBody) === inverse.checksum) {
+      return { step, outcome: "apply", currentBody, inverseBody };
+    }
+  }
+  if (record) {
+    record.outcome = "conflict";
+    record.reason = "asset_bytes_changed";
+  }
+  return { step, outcome: "conflict", reason: "asset_bytes_changed" };
+}
+
 async function campaignArchiveImportRollbackPlan(
   state: EngineState,
   assetStorage: AssetStorage,
   operation: CampaignArchiveImportOperation,
 ): Promise<RollbackPlan> {
+  const read = recordReader(state);
   const records: RecordDecision[] = operation.recordSteps.filter((step) => !step.rolledBackAt).map((step) => {
-    const current = recordById(state, step.collection, step.id);
+    const current = read(step.collection, step.id);
     if (step.action === "delete" && current === undefined) return { step, outcome: "satisfied" };
     if (step.action === "restore" && sameRecord(step.collection, current, step.before)) return { step, outcome: "satisfied" };
-    if (sameRecord(step.collection, current, step.after)) return { step, outcome: "apply" };
+    if (sameRecord(step.collection, current, step.after)) return { step, current, outcome: "apply" };
     return { step, outcome: "conflict", reason: "record_changed" };
   });
 
   const assets: AssetDecision[] = [];
-  for (const step of operation.assetSteps.filter((candidate) => !candidate.rolledBackAt)) {
-    const recordDecision = records.find((decision) => decision.step.collection === "assets" && decision.step.id === step.assetId);
-    const currentBody = await assetStorage.read(step.targetAsset);
-    const currentChecksum = currentBody ? checksum(currentBody) : undefined;
-    const inverseBody = step.inverseAsset ? await assetStorage.read(step.inverseAsset) : undefined;
-    let outcome: AssetDecision["outcome"];
-    let reason: AssetDecision["reason"];
-    if (recordDecision?.outcome === "conflict") {
-      outcome = "conflict";
-      reason = "record_changed";
-    } else if (step.action === "delete" && currentBody === undefined) {
-      outcome = "satisfied";
-    } else if (step.action === "restore" && inverseBody && currentChecksum === checksum(inverseBody)) {
-      outcome = "satisfied";
-    } else if (currentChecksum === step.expectedChecksum) {
-      outcome = "apply";
-    } else {
-      outcome = "conflict";
-      reason = "asset_bytes_changed";
-      if (recordDecision) {
-        recordDecision.outcome = "conflict";
-        recordDecision.reason = reason;
-      }
-    }
-    assets.push({ step, outcome, reason, currentBody, inverseBody });
+  const assetRecords = new Map(records.filter(({ step }) => step.collection === "assets").map((record) => [record.step.id, record]));
+  for (const step of operation.assetSteps) {
+    if (!step.rolledBackAt) assets.push(await planAssetRollback(assetStorage, step, assetRecords.get(step.assetId)));
   }
 
   addReferenceConflicts(state, records);
   for (const decision of assets) {
-    const recordDecision = records.find((candidate) => candidate.step.collection === "assets" && candidate.step.id === decision.step.assetId);
+    const recordDecision = assetRecords.get(decision.step.assetId);
     if (recordDecision?.outcome === "conflict" && decision.outcome !== "conflict") {
       decision.outcome = "conflict";
       decision.reason = recordDecision.reason ?? "record_changed";
@@ -380,31 +393,12 @@ function stateForCampaignArchiveImportRollback(
   appliedAt: string,
   userId: string,
 ): EngineState {
-  const next = { ...state } as EngineState;
-  const touched = new Set<keyof EngineState>(["campaignArchiveImportOperations", "auditLogs", "campaigns"]);
-  for (const decision of plan.records) if (decision.outcome === "apply") touched.add(decision.step.collection);
-  for (const collection of touched) {
-    // Campaign revisions are bumped below. Clone those records as well as the
-    // array so a failed persistence attempt cannot mutate the live snapshot.
-    Reflect.set(next, collection, collection === "campaigns" ? structuredClone(state.campaigns) : [...(state[collection] as unknown[])]);
-  }
-
-  for (const decision of plan.records) {
-    if (decision.outcome !== "apply") continue;
-    const collection = next[decision.step.collection] as Array<{ id: string }>;
-    const index = collection.findIndex((record) => record.id === decision.step.id);
-    if (decision.step.action === "delete") {
-      if (index >= 0) collection.splice(index, 1);
-    } else if (decision.step.before !== undefined) {
-      const restored = structuredClone(decision.step.before) as { id: string };
-      if (decision.step.collection === "cardDecks" && index >= 0) {
-        // A restored hand needs a new revision so stale actions cannot consume it twice.
-        Object.assign(restored, { updatedAt: nextRevisionTimestamp(next.cardDecks[index]!.updatedAt) });
-      }
-      if (index >= 0) collection[index] = restored;
-      else collection.push(restored);
-    }
-  }
+  const next = stateWithRecordDecisions(state, plan.records, "commit");
+  // These collections receive new entries and revision bumps below. Detach
+  // them even if no inverse record directly touched the collection.
+  next.campaigns = structuredClone(next.campaigns);
+  next.campaignArchiveImportOperations = [...next.campaignArchiveImportOperations];
+  next.auditLogs = [...next.auditLogs];
 
   const operationIndex = next.campaignArchiveImportOperations.findIndex((candidate) => candidate.id === operation.id);
   const nextOperation = structuredClone(operation);
@@ -450,11 +444,7 @@ function stateForCampaignArchiveImportRollback(
 }
 
 function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]): void {
-  const activeDeletes = new Map(
-    decisions
-      .filter((decision) => decision.outcome === "apply" && decision.step.action === "delete")
-      .map((decision) => [`${String(decision.step.collection)}:${decision.step.id}`, decision]),
-  );
+  const deletions = decisions.filter(({ step, outcome }) => outcome === "apply" && step.action === "delete");
   const campaignRuleRestores = new Map(decisions.filter((decision) => {
     if (decision.step.collection !== "campaigns" || decision.step.action !== "restore") return false;
     const current = state.campaigns.find((campaign) => campaign.id === decision.step.id);
@@ -462,17 +452,12 @@ function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]):
     return restored && (current?.defaultSystemId !== restored.defaultSystemId
       || !isDeepStrictEqual(current?.systemBindings ?? [], restored.systemBindings ?? []));
   }).map((decision) => [decision.step.id, decision]));
+  if (!deletions.length && !campaignRuleRestores.size) return;
   let changed = true;
   while (changed) {
-    changed = false;
-    const candidate = stateWithRecordDecisions(state, decisions, activeDeletes);
-    for (const [key, decision] of [...activeDeletes]) {
-      if (!stateReferencesId(candidate, decision.step.id)) continue;
-      activeDeletes.delete(key);
-      decision.outcome = "conflict";
-      decision.reason = "reference_conflict";
-      changed = true;
-    }
+    const candidate = stateWithRecordDecisions(state, decisions, "preview");
+    changed = protectReferencedRows(candidate, deletions);
+    if (!campaignRuleRestores.size) return;
     if (changed) continue;
     for (const [campaignId, decision] of campaignRuleRestores) {
       if (decision.outcome !== "apply") continue;
@@ -497,10 +482,12 @@ function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]):
       }
     }
     if (changed) continue;
+    if (![...campaignRuleRestores.values()].some((decision) => decision.outcome === "conflict")) return;
+    const read = recordReader(candidate);
     for (const decision of decisions) {
       const collection = decision.step.collection;
       if (decision.outcome !== "apply" || decision.step.action !== "restore" || (collection !== "actors" && collection !== "items")) continue;
-      const restored = candidate[collection].find((record) => record.id === decision.step.id);
+      const restored = read(collection, decision.step.id);
       if (!restored || campaignRuleRestores.get(restored.campaignId)?.outcome !== "conflict") continue;
       try {
         // A blocked campaign restore retains the current pin. Old actor/item
@@ -516,45 +503,77 @@ function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]):
   }
 }
 
-function stateWithRecordDecisions(state: EngineState, decisions: RecordDecision[], activeDeletes: Map<string, RecordDecision>): EngineState {
-  const candidate = { ...state } as EngineState;
-  const touched = new Set<keyof EngineState>();
-  for (const decision of decisions) if (decision.outcome === "apply") touched.add(decision.step.collection);
-  for (const collection of touched) Reflect.set(candidate, collection, [...(state[collection] as unknown[])]);
-  for (const decision of decisions) {
-    if (decision.outcome !== "apply") continue;
-    const collection = candidate[decision.step.collection] as Array<{ id: string }>;
-    const index = collection.findIndex((record) => record.id === decision.step.id);
-    if (decision.step.action === "delete") {
-      if (activeDeletes.has(`${String(decision.step.collection)}:${decision.step.id}`) && index >= 0) collection.splice(index, 1);
-    } else if (decision.step.before !== undefined) {
-      const restored = structuredClone(decision.step.before) as { id: string };
-      if (index >= 0) collection[index] = restored;
-      else collection.push(restored);
-    }
-  }
-  return candidate;
+type ImportCollection = CampaignArchiveImportRecordInverseStep["collection"];
+type ImportRow = { id: string; updatedAt: string };
+
+function collectionIndex(state: EngineState, collection: ImportCollection): Map<string, ImportRow> {
+  const rows = state[collection] as ImportRow[];
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
-function stateReferencesId(state: EngineState, id: string): boolean {
+/** Only visit collections touched by this import. Each is indexed once. */
+function recordReader(state: EngineState) {
+  const indexes = new Map<ImportCollection, Map<string, ImportRow>>();
+  return <C extends ImportCollection>(collection: C, id: string): EngineState[C][number] | undefined => {
+    let index = indexes.get(collection);
+    if (!index) {
+      index = collectionIndex(state, collection);
+      indexes.set(collection, index);
+    }
+    return index.get(id) as EngineState[C][number] | undefined;
+  };
+}
+
+/** Both validation and commit must see the same surviving rows in the same
+ * order. Map.set replaces an existing row in place and appends missing ones. */
+function stateWithRecordDecisions(state: EngineState, decisions: RecordDecision[], mode: "preview" | "commit"): EngineState {
+  const next = { ...state };
+  const applicable = decisions.filter((decision) => decision.outcome === "apply");
+  for (const [collection, changes] of groupBy(applicable, ({ step }) => step.collection)) {
+    const rows = collectionIndex(state, collection);
+    for (const { step } of changes) {
+      if (step.action === "delete") {
+        rows.delete(step.id);
+      } else if (step.before !== undefined) {
+        const restored = structuredClone(step.before) as ImportRow;
+        // A restored hand needs a new revision so stale actions cannot consume it twice.
+        const current = rows.get(step.id);
+        if (mode === "commit" && collection === "cardDecks" && current) restored.updatedAt = nextRevisionTimestamp(current.updatedAt);
+        rows.set(step.id, restored);
+      }
+    }
+    Reflect.set(next, collection, [...rows.values()]);
+  }
+  return next;
+}
+
+function protectReferencedRows(state: EngineState, deletions: RecordDecision[]): boolean {
+  const pending = groupBy(deletions.filter(({ outcome }) => outcome === "apply"), ({ step }) => step.id);
+  if (!pending.size) return false;
+  const retained = new Set<string>();
+  function collect(value: unknown, key?: string): void {
+    if (typeof value === "string") {
+      if (key !== "id" && pending.has(value)) retained.add(value);
+    } else if (Array.isArray(value)) {
+      for (const child of value) collect(child);
+    } else if (value && typeof value === "object") {
+      for (const [name, child] of Object.entries(value)) collect(child, name);
+    }
+  }
   for (const collection of Object.keys(state) as Array<keyof EngineState>) {
-    if (operationalReferenceCollections.has(collection)) continue;
-    for (const record of state[collection] as unknown[]) {
-      if (referencesId(record, id)) return true;
+    if (!operationalReferenceCollections.has(collection)) collect(state[collection]);
+  }
+  // A blocked deletion may reference another imported row. Set iteration
+  // visits newly added IDs once, including chains and cycles, without
+  // repeatedly searching the whole campaign for each possible deletion.
+  for (const id of retained) {
+    for (const decision of pending.get(id)!) {
+      decision.outcome = "conflict";
+      decision.reason = "reference_conflict";
+      if (!operationalReferenceCollections.has(decision.step.collection)) collect(decision.current);
     }
   }
-  return false;
-}
-
-function referencesId(value: unknown, id: string, key?: string): boolean {
-  if (typeof value === "string") return key !== "id" && value === id;
-  if (Array.isArray(value)) return value.some((item) => referencesId(item, id));
-  if (!value || typeof value !== "object") return false;
-  return Object.entries(value as Record<string, unknown>).some(([childKey, child]) => referencesId(child, id, childKey));
-}
-
-function recordById(state: EngineState, collection: CampaignArchiveImportRecordInverseStep["collection"], id: string): unknown {
-  return (state[collection] as Array<{ id: string }>).find((record) => record.id === id);
+  return retained.size > 0;
 }
 
 function sameRecord(collection: keyof EngineState, left: unknown, right: unknown): boolean {
@@ -574,7 +593,6 @@ function jsonComparable(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
-      .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, child]) => [key, jsonComparable(child)]),
   );
 }
@@ -585,10 +603,4 @@ function uniqueConflicts(conflicts: CampaignArchiveImportRollbackConflict[]): Ca
 
 function checksum(body: Buffer): string {
   return `sha256:${createHash("sha256").update(body).digest("hex")}`;
-}
-
-function nextRevisionTimestamp(current: string): string {
-  const now = Date.now();
-  const previous = Date.parse(current);
-  return new Date(Number.isFinite(previous) ? Math.max(now, previous + 1) : now).toISOString();
 }

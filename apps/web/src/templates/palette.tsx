@@ -1,6 +1,7 @@
 import type { Scene, SceneTemplateShape } from "@open-tabletop/core";
 import { Flame, Snowflake, Zap } from "lucide-react";
-import { blankTemplate, examples, hasUnmodeledMixedDamageType, type TemplateBrush } from "./aim.js";
+import { titleCaseLabel } from "../sheet-format.js";
+import { blankTemplate, examples, hasUnmodeledMixedDamageType, templateSaveAbilities, type TemplateBrush } from "./aim.js";
 import "./template.css";
 
 const tools = [
@@ -42,12 +43,7 @@ export function TemplatePalette({ scene, brush, change }: {
       </label>
       <label>Save<select aria-label="Template save ability" value={brush.ability} onChange={(event) => update({ ability: event.target.value })}>
         <option value="none">No save</option>
-        <option value="strength">Strength</option>
-        <option value="dexterity">Dexterity</option>
-        <option value="constitution">Constitution</option>
-        <option value="intelligence">Intelligence</option>
-        <option value="wisdom">Wisdom</option>
-        <option value="charisma">Charisma</option>
+        {templateSaveAbilities.map((ability) => <option key={ability} value={ability}>{titleCaseLabel(ability)}</option>)}
       </select></label>
       <label>Save DC<input aria-label="Template save DC" type="number" min={1} max={40} value={brush.dc} placeholder="Optional" onChange={(e) => update({ dc: e.target.value })} /></label>
       <label>Damage<input aria-label="Template damage formula" value={brush.formula} placeholder="e.g. 3d6" maxLength={48} onChange={(e) => update({ formula: e.target.value })} /></label>

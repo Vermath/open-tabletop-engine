@@ -1,3 +1,5 @@
+import { HandoutAssetGallery } from "./handout-asset-gallery.js";
+export { HandoutAssetGallery } from "./handout-asset-gallery.js";
 import { PresentToPlayers } from "./presentation.js";
 import { writePinDrag } from "./scene-pin-drag.js";
 import { EmptyState } from "./workspace-states.js";
@@ -5,10 +7,10 @@ import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
 import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiPatch, apiPost, assetBlobUrl, assetThumbnailUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
+import { apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
-import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
-import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { localDraftKey } from "./local-draft-storage.js";
+import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
@@ -123,7 +125,7 @@ export function storedHandoutDraft(value: unknown): HandoutDraft | undefined {
   if (draft.id !== undefined && typeof draft.id !== "string") return undefined;
   if (draft.expectedUpdatedAt !== undefined && typeof draft.expectedUpdatedAt !== "string") return undefined;
   if (typeof draft.worldId !== "string" || typeof draft.title !== "string" || typeof draft.body !== "string" || typeof draft.tags !== "string") return undefined;
-  if (!["public", "gm_only", "specific_players", "specific_characters"].includes(String(draft.visibility))) return undefined;
+  if (typeof draft.visibility !== "string" || !["public", "gm_only", "specific_players", "specific_characters"].includes(draft.visibility)) return undefined;
   if (!Array.isArray(draft.visibleToUserIds) || !draft.visibleToUserIds.every((id) => typeof id === "string")) return undefined;
   if (!Array.isArray(draft.visibleToActorIds) || !draft.visibleToActorIds.every((id) => typeof id === "string")) return undefined;
   if (!Array.isArray(draft.assetIds) || !draft.assetIds.every((id) => typeof id === "string")) return undefined;
@@ -426,52 +428,31 @@ export function HandoutEditor(props: {
   onSave(input: HandoutDraft): Promise<boolean>;
   onCancel(): void;
 }) {
-  const draftStorageKey = localDraftKey("handout", props.campaignId, props.currentUserId, props.item?.id ?? "new");
-  const initialDraft = handoutDraftFromItem(props.item);
-  const [recoveredDraft] = useState(() => props.canManage ? storedHandoutDraft(readLocalDraft<unknown>(draftStorageKey)) : undefined);
-  const [draft, setDraft] = useState<HandoutDraft>(() => recoveredDraft
-    ? { ...recoveredDraft, id: props.item?.id }
-    : initialDraft);
-  const [draftTouched, setDraftTouched] = useState(Boolean(recoveredDraft));
-  const [draftPersistence, setDraftPersistence] = useState<DraftPersistenceStatus>(recoveredDraft ? "saved" : "idle");
+  const member = props.canManage && (!props.item || props.item.campaignId === props.campaignId)
+    ? loreSeat(props.members, props.campaignId, props.currentUserId,
+    props.item ? "handout.update" : "handout.create") : undefined;
+  const initial = handoutDraftFromItem(props.item);
+  const editor = useLoreDraft({
+    member, subject: "Handout", recordId: props.item?.id ?? "new", initial, busy: props.busy,
+    legacyKey: localDraftKey("handout", props.campaignId, props.currentUserId, props.item?.id ?? "new"),
+    read(value) {
+      const draft = storedHandoutDraft(value);
+      return draft?.id === props.item?.id ? draft : undefined;
+    },
+  });
+  const draft = props.canManage ? editor.draft : initial;
   const stale = Boolean(props.item && props.item.updatedAt !== draft.expectedUpdatedAt);
-  useEffect(() => {
-    if (draftTouched || !props.item || props.item.updatedAt === draft.expectedUpdatedAt) return;
-    setDraft(handoutDraftFromItem(props.item));
-  }, [draftTouched, draft.expectedUpdatedAt, props.item]);
-  useEffect(() => {
-    if (draftTouched && props.canManage) setDraftPersistence(draftPersistenceStatus(writeLocalDraft(draftStorageKey, draft)));
-  }, [draft, draftStorageKey, draftTouched, props.canManage]);
   const canSaveTargets = draft.visibility !== "specific_players" || draft.visibleToUserIds.length > 0;
   const canSaveCharacters = draft.visibility !== "specific_characters" || draft.visibleToActorIds.length > 0;
   const readCount = props.item?.readByUserIds.length ?? 0;
   const linkedAssets = props.assets.filter((asset) => draft.assetIds.includes(asset.id));
-  const updateDraft = (update: (current: HandoutDraft) => HandoutDraft) => {
-    if (props.busy) return;
-    setDraftTouched(true);
-    setDraft(update);
-  };
+  const updateDraft = editor.update;
   const saveDraft = async () => {
-    if (props.busy || stale || !props.canManage) return;
-    const saved = await clearHandoutDraftAfterConfirmedSave(
-      draft,
-      props.onSave,
-      () => removeLocalDraft(draftStorageKey)
-    );
-    if (!saved) return;
-    setDraftTouched(false);
-    setDraftPersistence("idle");
-  };
-  const reloadDraft = () => {
-    if (props.busy) return;
-    removeLocalDraft(draftStorageKey);
-    setDraft(handoutDraftFromItem(props.item));
-    setDraftTouched(false);
-    setDraftPersistence("idle");
+    if (props.busy || stale || !props.canManage || !canSaveTargets || !canSaveCharacters || !draft.title.trim()) return;
+    await clearHandoutDraftAfterConfirmedSave(draft, props.onSave, editor.reset);
   };
   const discardDraft = () => {
-    removeLocalDraft(draftStorageKey);
-    setDraftPersistence("idle");
+    editor.reset();
     props.onCancel();
   };
 
@@ -481,10 +462,10 @@ export function HandoutEditor(props: {
         <strong>{props.item ? "Handout details" : "New handout"}</strong>
         {props.item && <span><Eye size={13} /> Read by {formatNumber(readCount)}</span>}
       </div>
-      {props.canManage && <DraftPersistenceNotice subject="Handout" status={draftPersistence} />}
-      {stale && draftTouched && props.item && (
+      {props.canManage && editor.notice}
+      {stale && editor.touched && props.item && (
         <div className="lore-load-state error editor-conflict" role="alert">
-          <span>This handout changed elsewhere. Your draft is preserved; review the latest saved content before saving.</span>
+          <span>This handout changed elsewhere. Review the latest version before discarding your edits.</span>
           <details>
             <summary>Review latest saved handout</summary>
             <p><strong>{props.item.title}</strong></p>
@@ -496,7 +477,7 @@ export function HandoutEditor(props: {
             <p>Tags: {props.item.tags.join(", ") || "None"}</p>
             <p>Assets: {props.assets.filter((asset) => props.item?.assetIds.includes(asset.id)).map((asset) => asset.name).join(", ") || "None"}</p>
           </details>
-          <button className="ghost-button small" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft and load latest</button>
+          <button className="ghost-button small" type="button" disabled={props.busy} onClick={editor.reset}>Discard draft and load latest</button>
         </div>
       )}
       <label>
@@ -583,27 +564,9 @@ export function HandoutEditor(props: {
         <div className="button-row wrap">
           <button className="primary-button" type="submit" disabled={props.busy || stale || !draft.title.trim() || !canSaveTargets || !canSaveCharacters}><Save size={14} /> {props.item ? "Save handout" : "Share handout"}</button>
           <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><Check size={14} /> Close and keep draft</button>
-          {draftTouched && <button className="ghost-button" type="button" disabled={props.busy} onClick={discardDraft}><Trash2 size={14} /> Discard draft</button>}
+          {editor.touched && <button className="ghost-button" type="button" disabled={props.busy} onClick={discardDraft}><Trash2 size={14} /> Discard draft</button>}
         </div>
       )}
     </form>
-  );
-}
-
-export function HandoutAssetGallery({ assets }: { assets: MapAsset[] }) {
-  if (assets.length === 0) return null;
-  return (
-    <section className="handout-asset-gallery" aria-label="Linked handout media">
-      {assets.map((asset) => asset.mimeType.startsWith("image/") ? (
-        <figure key={asset.id}>
-          <a href={assetBlobUrl(asset)} target="_blank" rel="noreferrer">
-            <img src={assetThumbnailUrl(asset)} alt={asset.name} loading="lazy" />
-          </a>
-          <figcaption>{asset.name}</figcaption>
-        </figure>
-      ) : (
-        <a className="handout-asset-link" key={asset.id} href={assetBlobUrl(asset)} target="_blank" rel="noreferrer"><FileText size={15} /> {asset.name}</a>
-      ))}
-    </section>
   );
 }

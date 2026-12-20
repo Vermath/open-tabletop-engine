@@ -1,4 +1,4 @@
-import type { Campaign } from "@open-tabletop/core";
+import type { Campaign, Item } from "@open-tabletop/core";
 import type { FastifyReply } from "fastify";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest } from "./route-errors.js";
@@ -7,7 +7,7 @@ import type { StateStore } from "./store.js";
 
 type RevisionResourceType =
   | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session"
-  | "card_deck" | "character_transfer" | "combat" | "content_import" | "item" | "journal" | "organization"
+  | "card_deck" | "character_transfer" | "combat" | "content_import" | "encounter" | "fog_preset" | "item" | "journal" | "organization"
   | "organization_member" | "plugin_storage" | "rollable_table" | "scene" | "token" | "user" | "world_record" | "world_relation";
 
 interface CurrentRevision {
@@ -50,4 +50,34 @@ export function advanceCampaignAggregateRevision(store: StateStore, campaignId: 
   const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
   if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
   return campaign;
+}
+
+/** Compare all current revisions, including items added or removed since the preview. */
+export function ownedItemRevisionMismatch(
+  items: readonly Item[],
+  expected: Record<string, string>
+): { id: string; name: string; updatedAt?: string } | undefined {
+  const currentIds = new Set<string>();
+  for (const item of items) {
+    currentIds.add(item.id);
+    if (expected[item.id] !== item.updatedAt) return { id: item.id, name: item.name, updatedAt: item.updatedAt };
+  }
+  const removedId = Object.keys(expected).find((id) => !currentIds.has(id));
+  return removedId ? { id: removedId, name: "An attached item" } : undefined;
+}
+
+/** An action can cover a subset of campaign records. Missing or newer references invalidate it. */
+export function matchesCampaignRevisions(
+  records: readonly { id: string; campaignId: string; updatedAt: string }[],
+  campaignId: string,
+  expected: Readonly<Record<string, string>>
+): boolean {
+  const pending = new Set(Object.keys(expected));
+  if (!pending.size) return true;
+  for (const record of records) {
+    if (record.campaignId !== campaignId || !pending.delete(record.id)) continue;
+    if (record.updatedAt !== expected[record.id]) return false;
+    if (!pending.size) return true;
+  }
+  return false;
 }

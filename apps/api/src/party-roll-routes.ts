@@ -6,6 +6,7 @@ import {
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { rollFormulaWithFairness } from "./fair-dice.js";
+import { partyRollCommand, partyRollFingerprint } from "./party-roll-command.js";
 import type { StateStore } from "./store.js";
 
 type Headers = FastifyRequest["headers"];
@@ -22,37 +23,53 @@ function permitted(store: StateStore, userId: string, campaignId: string, permis
   return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
 }
 
-function memberRole(store: StateStore, userId: string, campaignId: string) {
-  return store.state.members.find((member) => member.userId === userId && member.campaignId === campaignId)?.role;
+function seat(store: StateStore, userId: string, campaignId: string) {
+  return store.state.members.find((member) => member.userId === userId && member.campaignId === campaignId);
 }
 
 function managesRequests(store: StateStore, userId: string, campaignId: string): boolean {
-  const role = memberRole(store, userId, campaignId);
+  const role = seat(store, userId, campaignId)?.role;
   return (role === "owner" || role === "gm" || role === "assistant_gm") && permitted(store, userId, campaignId, "combat.manage");
 }
 
 function eligibleCharacter(store: StateStore, actor: Actor): actor is Actor & { ownerUserId: string } {
   const owner = actor.ownerUserId;
   return actor.type === "character" && Boolean(owner && store.state.users.some((user) => user.id === owner && !user.disabledAt)
-    && memberRole(store, owner, actor.campaignId) === "player"
+    && seat(store, owner, actor.campaignId)?.role === "player"
     && permitted(store, owner, actor.campaignId, "actor.read") && permitted(store, owner, actor.campaignId, "dice.roll"));
 }
 
-function currentPlayerCharacter(store: StateStore, campaignId: string, row: PartyRollRecipient, userId: string): Actor | undefined {
-  if (row.userId !== userId) return undefined;
+function recipientIdentity(store: StateStore, actor: Actor) {
+  const member = seat(store, actor.ownerUserId!, actor.campaignId)!;
+  const playerName = store.state.users.find((user) => user.id === member.userId)!.displayName;
+  const recipientVersion = hashParts([actor.campaignId, actor.id, actor.name, member.userId, member.id, member.createdAt, playerName]);
+  return { memberId: member.id, playerName, recipientVersion };
+}
+
+function currentPlayerCharacter(store: StateStore, campaignId: string, row: StoredPartyRollRequest["recipients"][number], userId: string): Actor | undefined {
+  if (row.userId !== userId || (row.memberId && seat(store, userId, campaignId)?.id !== row.memberId)) return undefined;
   return store.state.actors.find((actor) => actor.id === row.actorId && actor.campaignId === campaignId
     && actor.ownerUserId === userId && eligibleCharacter(store, actor));
 }
 
 export function partyRollForUser(store: StateStore, userId: string, stored: StoredPartyRollRequest): PartyRollRequest | undefined {
-  const { creation: _creation, ...request } = stored;
-  if (managesRequests(store, userId, request.campaignId)) return {
-    ...request,
-    recipients: request.recipients.map((row) => row.result || currentPlayerCharacter(store, request.campaignId, row, row.userId)
-      ? row : { ...row, unavailable: true }),
+  const { id, campaignId, rollId, label, instruction, challenge, closedAt, createdAt, updatedAt } = stored;
+  const manager = managesRequests(store, userId, campaignId);
+  const recipients: PartyRollRecipient[] = [];
+  for (const row of stored.recipients) {
+    const active = currentPlayerCharacter(store, campaignId, row, manager ? row.userId : userId);
+    if (!manager && !active) continue;
+    recipients.push({
+      actorId: row.actorId, actorName: row.actorName, userId: row.userId,
+      ...(row.result ? { result: row.result } : !active ? { unavailable: true as const } : {}),
+    });
+  }
+  if (!recipients.length) return;
+  return {
+    id, campaignId, rollId, label, createdAt, updatedAt, recipients,
+    ...(instruction && { instruction }), ...(closedAt && { closedAt }),
+    ...(challenge && (manager || challenge.audience === "recipients") ? { challenge } : {}),
   };
-  const recipients = request.recipients.filter((row) => currentPlayerCharacter(store, request.campaignId, row, userId));
-  return recipients.length ? { ...request, recipients } : undefined;
 }
 
 export function partyRollChangedEvent(request: PartyRollRequest): EngineEvent {
@@ -100,39 +117,56 @@ export function registerPartyRollRoutes(app: FastifyInstance, dependencies: Part
     if (allowed !== true) return allowed;
     return store.state.actors.filter((actor) => actor.campaignId === campaignId && eligibleCharacter(store, actor)).flatMap((actor): PartyRollChoice[] => {
       const rolls = sheetChecks(dependencies, actor).map(({ id, label }) => ({ id, label }));
-      return rolls.length ? [{ actorId: actor.id, actorName: actor.name, rolls }] : [];
+      const { playerName, recipientVersion } = recipientIdentity(store, actor);
+      return rolls.length ? [{ actorId: actor.id, actorName: actor.name, playerName, recipientVersion, rolls }] : [];
     });
   });
 
-  app.post<{ Params: { campaignId: string }; Body: { rollId?: unknown; actorIds?: unknown } }>("/api/v1/campaigns/:campaignId/party-roll-requests", async (request, reply) => {
+  app.post<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/party-roll-requests", async (request, reply) => {
     const { campaignId } = request.params;
     const allowed = requireManager(reply, request.headers, campaignId);
     if (allowed !== true) return allowed;
     const key = request.headers["idempotency-key"];
     if (typeof key !== "string" || !key.trim() || key.length > 160) return reply.code(400).send({ error: "bad_request", message: "Supply an Idempotency-Key of 1–160 characters" });
-    const { rollId, actorIds } = request.body ?? {};
-    if (typeof rollId !== "string" || !Array.isArray(actorIds) || !actorIds.length || actorIds.length > 100
-      || actorIds.some((id) => typeof id !== "string") || new Set(actorIds).size !== actorIds.length) {
-      return reply.code(400).send({ error: "bad_request", message: "Choose a check and 1–100 distinct characters" });
-    }
+    const command = partyRollCommand(request.body);
+    if (!command) return reply.code(400).send({ error: "bad_request", message: "Choose a check for 1–100 characters with valid instructions and difficulty, or close a current request" });
     const scopedKeyHash = hashParts([campaignId, currentUserId(request.headers), key.trim()]);
-    const inputHash = hashParts([rollId, [...actorIds].sort()]);
-    const prior = store.state.partyRollRequests.find((entry) => entry.campaignId === campaignId && entry.creation?.scopedKeyHash === scopedKeyHash);
+    const inputHash = hashParts(partyRollFingerprint(command));
+    const prior = store.state.partyRollRequests.find((entry) => entry.campaignId === campaignId
+      && (entry.creation?.scopedKeyHash === scopedKeyHash || entry.closure?.scopedKeyHash === scopedKeyHash));
     if (prior) {
-      if (prior.creation?.inputHash !== inputHash) return reply.code(409).send({ error: "conflict", message: "This Idempotency-Key already identifies a different party roll request" });
-      return reply.code(201).header("Idempotency-Replayed", "true").send({ id: prior.id });
+      const identity = "action" in command ? prior.closure : prior.creation;
+      if (identity?.scopedKeyHash !== scopedKeyHash || identity.inputHash !== inputHash) return reply.code(409).send({ error: "conflict", message: "This Idempotency-Key already identifies a different party roll request" });
+      return reply.code("action" in command ? 200 : 201).header("Idempotency-Replayed", "true").send({ id: prior.id });
     }
-    const recipients: PartyRollRecipient[] = [];
+    if ("action" in command) {
+      const entry = store.state.partyRollRequests.find((row) => row.campaignId === campaignId && row.id === command.requestId);
+      if (!entry) return reply.code(404).send({ error: "not_found", message: "Roll request unavailable" });
+      if (entry.closedAt || entry.updatedAt !== command.expectedUpdatedAt) return reply.code(409).send({ error: "conflict", message: "This request changed. Review the latest results before closing." });
+      entry.closedAt = entry.updatedAt = dependencies.nextRevisionTimestamp(entry.updatedAt);
+      entry.closure = { scopedKeyHash, inputHash };
+      changed(entry);
+      return { id: entry.id };
+    }
+    const { rollId, actorIds, instruction, challenge, expectedRecipients } = command;
+    const recipients: StoredPartyRollRequest["recipients"] = [];
     let label = "";
     for (const id of actorIds) {
       const actor = store.state.actors.find((candidate) => candidate.id === id && candidate.campaignId === campaignId);
       if (!actor || !eligibleCharacter(store, actor)) return reply.code(400).send({ error: "bad_request", message: "Choose current player-owned characters in this campaign" });
+      const { memberId, recipientVersion } = recipientIdentity(store, actor);
+      if (expectedRecipients && !expectedRecipients.some((row) => row.actorId === id && row.recipientVersion === recipientVersion)) {
+        return reply.code(409).send({ error: "conflict", message: "A selected character or player changed. Refresh the roster and review who will receive this check." });
+      }
       const roll = sheetChecks(dependencies, actor).find((candidate) => candidate.id === rollId);
       if (!roll) return reply.code(400).send({ error: "bad_request", message: `This check is unavailable for ${actor.name}` });
       label = roll.label;
-      recipients.push({ actorId: actor.id, actorName: actor.name, userId: actor.ownerUserId });
+      recipients.push({ actorId: actor.id, actorName: actor.name, userId: actor.ownerUserId, memberId });
     }
-    const entry = createTimestamped("partyroll", { campaignId, rollId, label, recipients, creation: { scopedKeyHash, inputHash } });
+    const entry = createTimestamped("partyroll", {
+      campaignId, rollId, label, recipients, creation: { scopedKeyHash, inputHash },
+      ...(instruction && { instruction }), ...(challenge && { challenge }),
+    });
     store.state.partyRollRequests.push(entry);
     changed(entry);
     return reply.code(201).send({ id: entry.id });
@@ -148,6 +182,7 @@ export function registerPartyRollRoutes(app: FastifyInstance, dependencies: Part
     const actor = row && currentPlayerCharacter(store, campaignId, row, userId);
     if (!entry || !row || !actor) return reply.code(404).send({ error: "not_found", message: "Roll request unavailable" });
     if (row.result) return { id: row.result.id };
+    if (entry.closedAt) return reply.code(409).send({ error: "conflict", message: "This roll request is closed" });
     const definition = sheetChecks(dependencies, actor).find((roll) => roll.id === entry.rollId);
     if (!definition) return reply.code(409).send({ error: "conflict", message: "This character no longer has the requested check" });
     const { rolled, fairness } = rollFormulaWithFairness(definition.formula);

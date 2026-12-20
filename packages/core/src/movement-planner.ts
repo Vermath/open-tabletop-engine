@@ -101,9 +101,10 @@ function tokenLattice(scene: Scene, token: Pick<Token, "width" | "height">): Mov
  * used to infer the presence of hidden pieces. */
 export function movementRange(
   scene: Scene,
-  token: Pick<Token, "x" | "y" | "width" | "height">,
-  settings: Pick<TokenMovementPlan, "budget" | "dash" | "via">,
+  token: Pick<Token, "x" | "y" | "width" | "height"> & Partial<Pick<Token, "id" | "disposition">>,
+  settings: Pick<TokenMovementPlan, "budget" | "dash" | "via" | "avoidReactions">,
   vision?: MovementVision,
+  combatTokens?: readonly Token[],
 ): MovementRange {
   const { budget, dash, via } = settings;
   const allowance = budget * (dash ? 2 : 1);
@@ -124,6 +125,11 @@ export function movementRange(
   if (!Number.isFinite(budget) || budget < 0.01 || budget > maxMovementBudget(scene)) return empty("Set a valid movement budget.");
   if (via.length > MAX_MOVEMENT_STOPS) return empty("Remove a waypoint to continue.");
   if (!inside(start) || token.width <= 0 || token.height <= 0) return empty("Place the entire token on the map to plan a move.");
+  let opponents: Token[] | undefined;
+  if (settings.avoidReactions) {
+    if (free || !combatTokens || !token.id || !token.disposition) return empty("Avoiding reactions requires a current combat grid.");
+    opponents = movementOpponents(scene, { id: token.id, disposition: token.disposition }, combatTokens);
+  }
   const geometry = movementGeometry(scene, token, vision);
   function extend(previous: SearchNode, center: VisionPoint, cell: GridCell): SearchNode | undefined {
     if (previous.depth >= MAX_MOVEMENT_POINTS || !inside(center)) return;
@@ -156,11 +162,20 @@ export function movementRange(
       if (current.cost + EPSILON >= allowance) continue;
       const steps = neighbors(grid, current.cell);
       if (current === origin && offCenter) steps.push(current.cell);
+      // Leaving a threatened cell can provoke. Entering one, or moving
+      // within the same foe's reach, is allowed. Count this search against
+      // the same work limit as walls, terrain and visibility.
+      if (opponents) geometry.spend(opponents.length);
+      const adjacent = opponents?.filter((foe) => movementAdjacent(scene, current.center, foe));
       for (const cell of steps) {
         const nextKey = cellKey(cell);
         if (reached.has(nextKey)) continue;
         const previous = discovered.get(nextKey);
         const center = gridCellCenter(grid, cell);
+        if (adjacent?.length) {
+          geometry.spend(adjacent.length);
+          if (adjacent.some((foe) => !movementAdjacent(scene, center, foe))) continue;
+        }
         let next = extend(current, center, cell);
         // On a clear gridless map, straight-line motion need not zigzag
         // through lattice samples. Prefer the direct leg whenever affordable.
@@ -233,19 +248,25 @@ export function movementAdjacent(scene: MovementGrid, center: VisionPoint, candi
   return Math.max(Math.abs(center.x - other.x), Math.abs(center.y - other.y)) <= scene.gridSize * 1.5;
 }
 
-/** Only caller-visible enemies can generate a prompt. The table decides
- * whether a reaction is available, and whether to spend it. */
+/** Pass only the tokens visible to the current seat. */
+export function movementOpponents(scene: Scene, mover: Pick<Token, "id" | "disposition">, visible: readonly Token[]): Token[] {
+  if (mover.disposition === "neutral" || scene.gridType === "gridless") return [];
+  return visible.filter((token) => token.id !== mover.id && token.sceneId === scene.id && (token.layer ?? "player") === "player" &&
+    token.disposition !== "neutral" && token.disposition !== mover.disposition);
+}
+
+/** Return the endpoint index of the first step that leaves reach. */
+export function firstReactionExit(scene: Scene, points: VisionPoint[], foe: Token): number | undefined {
+  if (points.length < 2) return;
+  let adjacent = movementAdjacent(scene, points[0]!, foe);
+  for (let i = 1; i < points.length; i++) {
+    const next = movementAdjacent(scene, points[i]!, foe);
+    if (adjacent && !next) return i;
+    adjacent = next;
+  }
+}
+
+/** The table decides whether a reaction is available and whether to spend it. */
 export function movementReactions(scene: Scene, mover: Token, points: VisionPoint[], visible: readonly Token[]): Token[] {
-  if (mover.disposition === "neutral" || scene.gridType === "gridless" || points.length < 2) return [];
-  return visible.filter((token) => {
-    if (token.id === mover.id || token.sceneId !== scene.id || (token.layer && token.layer !== "player") ||
-      token.disposition === "neutral" || token.disposition === mover.disposition) return false;
-    let adjacent = movementAdjacent(scene, points[0]!, token);
-    for (const point of points.slice(1)) {
-      const next = movementAdjacent(scene, point, token);
-      if (adjacent && !next) return true;
-      adjacent = next;
-    }
-    return false;
-  });
+  return movementOpponents(scene, mover, visible).filter((token) => firstReactionExit(scene, points, token) !== undefined);
 }

@@ -1,5 +1,5 @@
 import type { Actor, ContentImportBatch, DiceRoll, FogHistoryEntry, VisionPoint, VisionPointSample } from "@open-tabletop/core";
-import { probabilityRange } from "@open-tabletop/dice-engine";
+import { probabilityRange, scoreKeptDice } from "@open-tabletop/dice-engine";
 import type { AdminJob } from "./api.js";
 
 const numberFormatter = new Intl.NumberFormat();
@@ -111,9 +111,10 @@ export function jobStatusClass(status: AdminJob["status"]): string {
 export function formatRollTermName(term: DiceRoll["terms"][number], index: number): string {
   if (term.type === "die") {
     const count = term.count ?? Math.max(1, term.results?.length ?? 1);
-    const suffix = term.sides === 100 ? "%" : (term.sides ?? "?");
+    const suffix = term.fate ? "F" : term.sides === 100 ? "%" : (term.sides ?? "?");
     const sign = term.sign === -1 ? "-" : "";
-    return `${sign}${count}d${suffix}`;
+    const target = term.success ? (term.success.comparison === "atLeast" ? " ≥ " : " ≤ ") + term.success.target : "";
+    return `${sign}${count}d${suffix}${target}`;
   }
   if (term.type === "modifier") {
     return `Modifier ${formatSignedActionNumber(term.value ?? 0)}`;
@@ -130,8 +131,7 @@ function formatSignedActionNumber(value: number): string {
 export function rollTermTotal(term: DiceRoll["terms"][number]): number | undefined {
   if (term.type === "die") {
     const values = term.kept ?? term.results;
-    const total = values?.reduce((sum, value) => sum + value, 0);
-    return total && term.sign === -1 ? -total : total;
+    return values && scoreKeptDice(values, term.success, term.sign);
   }
   return typeof term.value === "number" ? term.value : undefined;
 }
@@ -139,9 +139,12 @@ export function rollTermTotal(term: DiceRoll["terms"][number]): number | undefin
 
 export function formatRollTermDetail(term: DiceRoll["terms"][number]): string {
   if (term.type === "die") {
+    const faces = (values: number[]) => term.fate ? values.map((face) => face === 1 ? "+1" : String(face)).join(", ") : values.join(", ");
+    const wins = term.success && scoreKeptDice(term.kept ?? term.results ?? [], term.success);
     const parts = [
-      term.results && term.results.length > 0 ? `rolled ${term.results.join(", ")}` : "no results",
-      term.kept ? `kept ${term.kept.join(", ") || "none"}` : undefined,
+      wins !== undefined ? `${wins} ${wins === 1 ? "success" : "successes"}` : undefined,
+      term.results && term.results.length > 0 ? `rolled ${faces(term.results)}` : "no results",
+      term.kept && ((!term.success && !term.fate) || term.keep || term.drop) ? `kept ${faces(term.kept) || "none"}` : undefined,
       term.drop && term.dropCount !== undefined ? `dropped ${term.dropCount} ${term.drop}` : undefined,
       term.rerolled && term.rerolled.length > 0 ? `rerolled ${term.rerolled.join(", ")}` : undefined,
       term.exploded && term.exploded.length > 0 ? `exploded ${term.exploded.join(", ")}` : undefined

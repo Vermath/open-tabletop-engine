@@ -1,4 +1,5 @@
-import { campaignMemberUserIds, canCampaign, canReadChatMessage, canReadDiceRoll } from "./campaign-record-access.js";
+import { canCampaign, canReadChatMessage, canReadDiceRoll } from "./campaign-record-access.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
@@ -6,7 +7,10 @@ import { type ListPaginationQuery, normalizeListPagination, paginateList } from 
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { apiContractPolicy } from "@open-tabletop/api-contracts";
-import { createEvent, createTimestamped, nowIso, type ChatMessage, type MessageType } from "@open-tabletop/core";
+import { allowsChatReply, createTimestamped, isMacroInvite, nowIso, validMacroInvitation, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
+import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
+import { makeTableRoll, saveTableMessage } from "./table-roll.js";
+import { validateMacroTemplate } from "./dice-macro-roll.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { countBy } from "./collection-counts.js";
@@ -19,7 +23,7 @@ interface ChatRoutes extends CampaignRouteDependencies {
 }
 
 export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoutes) {
-  const { store, broadcast, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
+  const { store, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
   const messagesFor = (userId: string, campaignId: string) =>
     store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message));
 
@@ -78,12 +82,40 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!Array.isArray(recipientUserIds)) return recipientUserIds;
     const rollLink = normalizeChatRollLink(store, body.campaignId, userId, body.rollId, visibility, recipientUserIds, reply);
     if (!rollLink.ok) return rollLink.reply;
-    const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, reply);
+    const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, visibility, recipientUserIds, reply);
     if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
-    const message = createTimestamped("msg", { campaignId: body.campaignId, sceneId: body.sceneId, userId, type: body.type ?? (visibility === "whisper" ? "whisper" : "plain"), body: body.body, visibility, recipientUserIds, rollId: rollLink.rollId, replyToMessageId }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: message.userId, targetId: message.id, payload: message }));
+    let roll: DiceRoll | undefined;
+    let text: Pick<ChatMessage, "body" | "inlineRollAt"> = { body: body.body };
+    const type = body.type ?? (visibility === "whisper" ? "whisper" : "plain");
+    if (body.inlineRoll) {
+      const canRoll = requireCampaignPermission(store, reply, request.headers, body.campaignId, "dice.roll");
+      if (canRoll !== true) return canRoll;
+      try {
+        const expression = parseInlineRoll(body.body);
+        roll = makeTableRoll({ campaignId: body.campaignId, userId, formula: expression.formula, label: "Inline roll", visibility });
+        text = renderInlineRoll(expression, roll.total);
+        if (!isChatText(text.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
+      } catch (error) {
+        return badRequest(reply, error instanceof Error ? error.message : "Invalid inline dice formula.");
+      }
+    }
+    const message = createTimestamped("msg", {
+      campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
+      rollId: roll?.id ?? rollLink.rollId, replyToMessageId, macroInvite: body.macroInvite,
+    }) satisfies ChatMessage;
+    const invite = body.macroInvite;
+    if (invite) {
+      if (!validMacroInvitation(message)) return badRequest(reply, "Use a short public prompt without commands or inline rolls.");
+      for (const permission of ["campaign.update", "dice.roll", "chat.read"] as const) {
+        if (!canCampaign(store, userId, body.campaignId, permission)) return forbidden(reply, "Missing permission: " + permission);
+      }
+      const macro = store.state.diceMacros.find((item) => item.campaignId === body.campaignId && item.id === invite.macroId);
+      if (macro?.visibility !== "public") return notFound(reply, "Public campaign macro unavailable.");
+      if (macro.updatedAt !== invite.expectedMacroUpdatedAt) return conflict(reply, "The macro changed. Review the current version before inviting players.");
+      try { validateMacroTemplate(macro.formula, macro.visibility); }
+      catch { return badRequest(reply, "Review the public macro formula before sharing it."); }
+    }
+    saveTableMessage(dependencies, message, roll);
     return message;
   });
 
@@ -97,6 +129,8 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
     if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
     if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
+    if (message.inlineRollAt !== undefined) return badRequest(reply, "Inline roll results cannot be edited");
+    if (message.macroInvite) return badRequest(reply, "Macro invitations cannot be edited");
     if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
     if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
     const before = messageAuditSummary(message);
@@ -160,6 +194,8 @@ interface ChatMessageCreateBody {
   visibility?: ChatMessage["visibility"];
   recipientUserIds?: string[];
   rollId?: string;
+  inlineRoll?: boolean;
+  macroInvite?: ChatMessage["macroInvite"];
   replyToMessageId?: unknown;
 }
 
@@ -212,6 +248,21 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
     const rollId = input.rollId.trim();
     if (rollId) body.rollId = rollId;
   }
+  if (input.inlineRoll !== undefined) {
+    if (typeof input.inlineRoll !== "boolean") return { ok: false, reply: badRequest(reply, "inlineRoll must be a boolean") };
+    if (input.inlineRoll && (body.rollId || (body.type && !["plain", "emote", "ooc", "whisper", "gm"].includes(body.type)))) {
+      return { ok: false, reply: badRequest(reply, "Use an inline roll in a new text message without a linked roll.") };
+    }
+    body.inlineRoll = input.inlineRoll;
+  }
+  if (input.macroInvite !== undefined) {
+    if (!isMacroInvite(input.macroInvite) || !body.expectedUserId || body.visibility !== "public" || body.inlineRoll ||
+      body.recipientUserIds?.length || (body.type !== undefined && body.type !== "plain") ||
+      input.rollId !== undefined || input.sceneId !== undefined || input.replyToMessageId !== undefined) {
+      return { ok: false, reply: badRequest(reply, "Confirm the account and public macro revision in a new public invitation.") };
+    }
+    body.macroInvite = input.macroInvite;
+  }
   body.replyToMessageId = input.replyToMessageId;
   return { ok: true, body };
 }
@@ -233,9 +284,9 @@ function normalizeChatRecipients(store: StateStore, campaignId: string, userId: 
   const recipients = (recipientUserIds ?? []).map((id) => id.trim()).filter((id) => id && id !== userId);
   const uniqueRecipientIds = [...new Set(recipients)];
   if (uniqueRecipientIds.length === 0) return badRequest(reply, "Whisper messages require at least one recipient");
-  const memberUserIds = campaignMemberUserIds(store, campaignId);
-  const invalidRecipient = uniqueRecipientIds.find((recipientId) => !memberUserIds.has(recipientId));
-  if (invalidRecipient) return badRequest(reply, "Whisper recipients must be campaign members");
+  if (uniqueRecipientIds.some((id) => !activeCampaignSeat(store.state, campaignId, id) || !canCampaign(store, id, campaignId, "chat.read"))) {
+    return badRequest(reply, "Whisper recipients must be active campaign members with chat access");
+  }
   return uniqueRecipientIds;
 }
 
@@ -257,14 +308,22 @@ function normalizeChatRollLink(store: StateStore, campaignId: string, userId: st
   return { ok: true, rollId: roll.id };
 }
 
-function normalizeChatReplyToMessageId(store: StateStore, campaignId: string, userId: string, value: unknown, reply: FastifyReply): string | undefined | FastifyReply {
+function normalizeChatReplyToMessageId(
+  store: StateStore, campaignId: string, userId: string, value: unknown,
+  visibility: ChatMessage["visibility"], recipientUserIds: string[], reply: FastifyReply,
+): string | undefined | FastifyReply {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value !== "string") return badRequest(reply, "Reply target must be a chat message id");
   const messageId = value.trim();
   if (!messageId) return undefined;
   const parent = store.state.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
   if (!parent) return badRequest(reply, "Reply target message not found");
-  if (!canReadChatMessage(store, userId, parent)) return forbidden(reply, "Reply target message is not visible to this user");
+  if (!canCampaign(store, userId, campaignId, "chat.read") || !canReadChatMessage(store, userId, parent)) {
+    return forbidden(reply, "Reply target message is not visible to this user");
+  }
+  if (!allowsChatReply(parent, visibility, recipientUserIds)) {
+    return forbidden(reply, "A private reply cannot add readers. Start a separate message to change the audience.");
+  }
   return parent.id;
 }
 

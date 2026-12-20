@@ -6,6 +6,7 @@ import type { TableRuleContext } from "./table-rules-state.js";
 interface Attempt {
   command: TableRuleCommand;
   key: string;
+  onConfirmed?: () => void;
 }
 
 export interface RuleResponse {
@@ -96,6 +97,7 @@ export function useTableRules(
       if (signal.aborted || getSessionTransportEpoch() !== epoch) return;
       setUncertain(undefined);
       setReceipt({ source, result });
+      attempt.onConfirmed?.();
       committed(attempt.command, result);
       refreshTable();
     } catch (cause) {
@@ -120,11 +122,12 @@ export function useTableRules(
     board, busy: busy || !!uncertain, error, revoked,
     retry: uncertain && (() => void submit(uncertain)),
     dismiss: () => { setUncertain(undefined); setError(""); },
-    send(action: TableRuleAction) {
+    send(action: TableRuleAction, onConfirmed?: () => void) {
       if (uncertain) return;
       void submit({
         command: { ...action, expectedUserId: userId, expectedUpdatedAt: board.updatedAt },
         key: crypto.randomUUID(),
+        onConfirmed,
       });
     },
   };

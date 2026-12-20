@@ -1,7 +1,7 @@
 import { diceChance, type DiceComparison, type DiceDistribution } from "@open-tabletop/dice-engine";
 import { ChartColumn, ChevronLeft, ChevronRight, Columns2, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { compareChances, d20Choices, formulaExamples, fraction, histogram, meanLabel, meetsGoal, percent, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
+import { compareChances, d20Choices, diceScoringHint, formulaExamples, fraction, histogram, meanLabel, meetsGoal, percent, poolExamples, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
 import "./dice-odds.css";
 
 type Lane = "A" | "B";
@@ -20,6 +20,7 @@ function FormulaEditor({ lane, formula, error, setFormula }: {
   lane: Lane; formula: string; error?: string; setFormula(value: string): void;
 }) {
   const choices = d20Choices(formula);
+  const hint = error ? undefined : diceScoringHint(formula);
   const examples = choices
     ? [{ label: "Normal", value: choices.normal }, { label: "Advantage", value: choices.advantage }, { label: "Disadvantage", value: choices.disadvantage }]
     : formulaExamples(formula);
@@ -28,15 +29,16 @@ function FormulaEditor({ lane, formula, error, setFormula }: {
       <label>
         <span>Formula {lane}</span>
         <input aria-label={`Formula ${lane}`} value={formula} placeholder="1d20+5" spellCheck={false} autoComplete="off"
-          aria-invalid={Boolean(error)} aria-describedby={error ? `odds-problem-${lane}` : undefined}
+          aria-invalid={Boolean(error)} aria-describedby={error ? `odds-problem-${lane}` : hint ? `odds-hint-${lane}` : undefined}
           onChange={(event) => setFormula(event.target.value)} />
       </label>
       <div className="odds-variants" role="group" aria-label={`Formula ${lane} options`}>
-        {examples.map(({ label, value }) => <button key={label} type="button" title={value}
+        {[...examples, ...poolExamples(formula)].map(({ label, value }) => <button key={label} type="button" title={value}
           aria-pressed={choices ? label.toLowerCase() === choices.mode : formula === value}
           onClick={() => setFormula(value)}>{label}</button>)}
       </div>
       {error && <p role="status" className="odds-problem" id={`odds-problem-${lane}`}>{error}</p>}
+      {hint && <p className="odds-hint" id={`odds-hint-${lane}`}>{hint}</p>}
     </section>
   );
 }

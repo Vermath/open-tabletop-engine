@@ -1,3 +1,4 @@
+import { createTimestamped, type DndCharacterReviewEntry, type DndCharacterReviewListResponse } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 
 import { buildApp } from "./fixtures/legacy-build-app.js";
@@ -33,6 +34,56 @@ function guidedFighterPayload() {
 }
 
 describe("D&D character review API", () => {
+  it("checks every owned item revision and returns the same assessment as the review queue", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const actor = createTimestamped("act", {
+        campaignId, systemId: "dnd-5e-srd", ownerUserId: "usr_demo_player", type: "character",
+        name: "Reviewer", data: {}, permissions: {},
+      });
+      const item = createTimestamped("itm", {
+        campaignId, systemId: actor.systemId, actorId: actor.id, type: "equipment", name: "Backpack", data: {},
+      });
+      store.state.actors.push(actor);
+      store.state.items.push(item, { ...item, campaignId: "camp_other", id: "foreign-item" });
+      const queuedEntry = async () => {
+        const queue = await app.inject({ method: "GET", url: reviewRoute, headers: playerHeaders });
+        expect(queue.statusCode, queue.body).toBe(200);
+        return queue.json<DndCharacterReviewListResponse>().entries.find((entry) => entry.actor.id === actor.id)!;
+      };
+      const initial = await queuedEntry();
+      expect(initial.expectedItemUpdatedAt).toEqual({ [item.id]: item.updatedAt });
+      const submit = (key: string, expectedItemUpdatedAt: Record<string, string>) => app.inject({
+        method: "POST",
+        url: `${reviewRoute}/${actor.id}/submit`,
+        headers: { ...playerHeaders, "idempotency-key": key },
+        payload: { expectedActorUpdatedAt: initial.expectedActorUpdatedAt, expectedItemUpdatedAt },
+      });
+      for (const [reason, revisions, mismatch] of [
+        ["added", {}, item.id],
+        ["changed", { [item.id]: "2000-01-01T00:00:00.000Z" }, item.id],
+        ["removed", { ...initial.expectedItemUpdatedAt, removed: item.updatedAt }, "removed"],
+      ] as const) {
+        const stale = await submit(`review-stale-${reason}`, revisions);
+        expect(stale.statusCode, stale.body).toBe(409);
+        expect(stale.json()).toMatchObject({ code: "stale_write", resourceType: "item", resourceId: mismatch });
+      }
+      expect(await queuedEntry()).toEqual(initial);
+      const submitted = await submit("review-current", initial.expectedItemUpdatedAt);
+      expect(submitted.statusCode, submitted.body).toBe(200);
+      const entry = submitted.json<DndCharacterReviewEntry>();
+      expect(entry).toEqual(await queuedEntry());
+      expect(entry.currentFingerprint).toBe(initial.currentFingerprint);
+      expect(entry.currentValidation).toEqual(initial.currentValidation);
+      expect(store.state.auditLogs.filter((log) => log.targetId === actor.id).map((log) => log.action)).toEqual([
+        "actor.characterReviewSubmitted",
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("keeps legacy campaigns optional, supports player submission and DM decisions, and gates stale characters only when configured", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
@@ -81,6 +132,8 @@ describe("D&D character review API", () => {
       });
       expect(approved.statusCode).toBe(200);
       expect(approved.json()).toMatchObject({ effectiveStatus: "approved", review: { decision: { status: "approved", overrideValidation: false } } });
+      const approvedQueue = await app.inject({ method: "GET", url: reviewRoute, headers: gmHeaders });
+      expect(approvedQueue.json<DndCharacterReviewListResponse>().entries.find((entry) => entry.actor.id === actorId)).toEqual(approved.json());
 
       const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
       const required = await app.inject({

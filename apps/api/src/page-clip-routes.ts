@@ -50,9 +50,13 @@ export function registerPageClipRoutes(app: FastifyInstance, dependencies: Image
       if (revision !== true) return revision;
       const title = input.title.trim();
       if (!title || /[\u0000-\u001f\u007f]/.test(title)) return badRequest(reply, "Enter a one-line title for the clipping.");
+      const { width, height } = input;
+      const cell = input.destination === "scene" ? input.squareGridSize : undefined;
+      if (cell !== undefined && (width % cell || height % cell || Math.max(width, height) > cell * pageClipLimits.cellsPerSide)) {
+        return badRequest(reply, "Fit the clipping to whole squares, up to 200 on each side.");
+      }
       const body = readPageClipPng(input);
       if (!body) return badRequest(reply, "Use a flattened PNG matching the preview dimensions, up to 8 MiB and 8 megapixels.");
-      const { width, height } = input;
       const { before, upload, rollback } = beginImageImport(dependencies, request);
       try {
         const { asset } = await prepareUploadedAsset({
@@ -70,7 +74,7 @@ export function registerPageClipRoutes(app: FastifyInstance, dependencies: Image
         } : {
           destination: "scene", asset, campaignUpdatedAt,
           scene: createTimestamped("scn", {
-            campaignId, name: title, width, height, gridType: "gridless", gridSize: 70, active: false, visibilityMode: "fog",
+            campaignId, name: title, width, height, gridType: cell ? "square" : "gridless", gridSize: cell ?? 70, active: false, visibilityMode: "fog",
             sortOrder: before.scenes.reduce((max, scene) => scene.campaignId === campaignId ? Math.max(max, scene.sortOrder) : max, 0) + 1,
             backgroundAssetId: asset.id, fog: [], walls: [], lights: [], annotations: [],
             metadata: { gridOverlayVisible: false, mapCalibrationComplete: true },

@@ -18,8 +18,8 @@ async function loginDemoGm(page: Page): Promise<void> {
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, apiBaseUrl);
   await page.goto("/");
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 }
 
 async function openPeople(page: Page): Promise<Locator> {
@@ -48,8 +48,8 @@ test("owner changes an invited member role and removal revokes that live session
   await playerPage.getByRole("textbox", { name: "Display name" }).fill(displayName);
   await playerPage.getByLabel("Join password").fill("correct horse");
   await playerPage.getByRole("button", { name: "Accept Invite" }).click();
-  await expect(playerPage.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(playerPage);
+  await expect(playerPage.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await page.reload();
   people = await openPeople(page);

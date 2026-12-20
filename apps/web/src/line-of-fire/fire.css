@@ -1,0 +1,99 @@
+.fire-dialog {
+  width: min(980px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-l);
+  color: var(--paper);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+}
+.fire-dialog::backdrop { background: color-mix(in srgb, var(--ink) 74%, transparent); }
+.fire-dialog > header, .fire-key, .fire-choices {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fire-dialog > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-3);
+}
+.fire-dialog > header > svg { flex: none; color: var(--accent-strong); }
+.fire-dialog > header > div { flex: 1; min-width: 0; }
+.fire-dialog > header > div p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fire-dialog :is(p, h2) { margin: 0; }
+.fire-dialog :is(label, p), .fire-key {
+  color: var(--muted);
+  font-size: var(--type-small);
+  line-height: 1.5;
+}
+.fire-dialog :is(label, p, strong) { overflow-wrap: anywhere; }
+.fire-dialog :is(button, select) { min-height: 44px; }
+.fire-dialog .icon-button { min-width: 44px; }
+.fire-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(236px, 30%);
+  gap: var(--space-4);
+  padding: var(--space-3);
+}
+.fire-map, .fire-inspector, .fire-summary, .fire-inspector label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.fire-inspector { align-content: start; gap: var(--space-3); }
+.fire-inspector label { gap: var(--space-1); }
+.fire-inspector select { width: 100%; min-width: 0; color: var(--paper); }
+.fire-summary, .fire-manual {
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+}
+.fire-summary strong, .fire-manual strong { color: var(--accent-strong); }
+.fire-map { grid-template-rows: auto 1fr auto; }
+.fire-choices, .fire-key { flex-wrap: wrap; }
+.fire-choices button { flex: 1; padding-inline: var(--space-2); font-size: var(--type-small); }
+.fire-choices [aria-pressed="true"] {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.fire-key span:first-child { color: var(--green); }
+.fire-key span:nth-child(2) { color: var(--red); }
+.fire-key span:last-child { margin-left: auto; }
+.fire-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+}
+.fire-stage :is(line, rect, circle, path) { vector-effect: non-scaling-stroke; }
+.fire-wall { stroke: var(--paper); stroke-width: 3; stroke-linecap: round; }
+.fire-wall[data-kind="door"], .fire-wall[data-kind="window"] { stroke: var(--accent-strong); }
+.fire-wall[data-blocks="false"] { stroke-dasharray: 3 5; opacity: .5; }
+.fire-person { cursor: pointer; fill: var(--surface-1); stroke: var(--paper); stroke-width: 1.5; }
+.fire-person[data-chosen="true"], .fire-person:hover { stroke: var(--accent-strong); stroke-width: 3; }
+.fire-outline, .fire-source, .fire-path { pointer-events: none; }
+.fire-outline { stroke: var(--accent-strong); fill: none; stroke-width: 2; stroke-dasharray: 6 4; }
+.fire-source { stroke: var(--accent-strong); stroke-width: 2; fill: var(--surface-0); }
+.fire-path { color: var(--green); }
+.fire-path[data-ray="blocked"] { color: var(--red); }
+.fire-path line { stroke: currentColor; stroke-width: 2; }
+.fire-path .fire-behind { stroke-dasharray: 4 4; opacity: .75; }
+.fire-path :is(rect, circle) { fill: currentColor; stroke: var(--surface-0); stroke-width: 1; }
+@media (max-width: 720px) {
+  .fire-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .fire-map { grid-template-rows: auto min(270px, 34dvh) auto; }
+  .fire-stage { min-height: 0; }
+  .fire-choices { gap: var(--space-1); }
+  .fire-choices button { padding-inline: var(--space-1); }
+  .fire-choices svg { display: none; }
+}

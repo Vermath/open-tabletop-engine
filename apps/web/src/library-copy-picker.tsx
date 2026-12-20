@@ -1,13 +1,13 @@
 import type { LibraryCatalog, LibraryCopyKind, LibraryItem } from "@open-tabletop/api-contracts";
 import { libraryCopyLimits } from "@open-tabletop/api-contracts/library-copy";
-import { BookOpen, ChevronLeft, ChevronRight, Dices, FileText, GalleryHorizontalEnd, Image, Map, Search, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Dices, FileText, GalleryHorizontalEnd, Image, Link2, Map, Search, Swords, X } from "lucide-react";
 import { useState } from "react";
 import {
   byteLimit, itemKey, kindNames, kinds, selectionLimit, toggleChoice, type Choice, type selectionInfo,
 } from "./library-copy-selection.js";
 import { formatStorageBytes } from "./sheet-format.js";
 
-const icons = { scene: Map, handout: FileText, journal: BookOpen, image: Image, table: Dices, deck: GalleryHorizontalEnd };
+const icons = { scene: Map, handout: FileText, journal: BookOpen, encounter: Swords, image: Image, table: Dices, deck: GalleryHorizontalEnd };
 export function ItemIcon({ kind }: { kind: LibraryCopyKind }) {
   const Icon = icons[kind];
   return <span className="library-icon" data-kind={kind}><Icon size={17} aria-hidden="true" /></span>;
@@ -29,6 +29,9 @@ export function LibraryPicker({ catalog, choices, choose, credit, setCredit, inf
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
   const [page, setPage] = useState(0);
+  const [added, setAdded] = useState<{ before: Choice[]; after: Choice[] }>();
+  const { group } = info;
+  const otherUnavailable = catalog.unavailable - (catalog.unavailableEncounters ?? 0);
   const term = query.trim().toLowerCase();
   const matches = catalog.items.filter((item) => (!kind || item.kind === kind) && (!term || item.name.toLowerCase().includes(term)));
   const lastPage = Math.max(0, Math.ceil(matches.length / pageSize) - 1);
@@ -73,7 +76,8 @@ export function LibraryPicker({ catalog, choices, choose, credit, setCredit, inf
               {!!item.dependencies.length && <small>{item.dependencies.length} linked</small>}
             </label>)}
           {!matches.length && <p>{catalog.items.length ? "Try a different name or type." : "This campaign has no items available to copy."}</p>}
-          {catalog.unavailable > 0 && <p>{catalog.unavailable} unavailable. Images need a clean, managed PNG, JPEG or WebP file. Maps and definitions must meet current limits.</p>}
+          {!!catalog.unavailableEncounters && <p>Skipped {catalog.unavailableEncounters} encounter {catalog.unavailableEncounters === 1 ? "plan" : "plans"}. A saved roster must match the destination system and its current threat catalog.</p>}
+          {otherUnavailable > 0 && <p>{otherUnavailable} unavailable. Images need a clean, managed PNG, JPEG or WebP file. Maps and definitions must meet current limits.</p>}
         </div>
       </section>
       <section className="library-cart" aria-label="Selected copies">
@@ -83,8 +87,21 @@ export function LibraryPicker({ catalog, choices, choose, credit, setCredit, inf
         </div>
         <div className="library-scroll">
           {!choices.length && <div className="library-empty">
-            <p>Choose an item to see its direct links. Add each image, folder or linked record you want to keep.</p>
+            <p>Choose an item to see its links. Add related material together or select just the records you need.</p>
             <p>New copies get independent names and private settings. The source stays intact.</p>
+          </div>}
+          {added?.after === choices && <div className="library-row library-group">
+            <small role="status">Added {choices.length - added.before.length} linked {choices.length - added.before.length === 1 ? "item" : "items"}</small>
+            <button type="button" className="ghost-button" onClick={() => choose(added.before)}>Undo linked items</button>
+          </div>}
+          {group.problem && <p className="library-group">{group.problem}</p>}
+          {group.extra && group.extra.length > 0 && <div className="library-group">
+            <button type="button" className="ghost-button" onClick={() => {
+              setAdded({ before: choices, after: group.result });
+              choose(group.result);
+            }}><Link2 size={15} aria-hidden="true" /> Add linked items ({group.extra.length})</button>
+            <small>Includes nested links and map suggestions</small>
+            <small>{group.extra.map(({ item }) => item.name).join(" · ")}</small>
           </div>}
           {choices.map(({ item, name }, index) => <div key={itemKey(item)} className="library-name">
             <ItemIcon kind={item.kind} />
@@ -94,7 +111,7 @@ export function LibraryPicker({ catalog, choices, choose, credit, setCredit, inf
           </div>)}
           {info.linked.length > 0 && <div className="library-dependencies">
             <strong>Linked items</strong>
-            <p>Only checked targets will be connected. Shared images are copied once.</p>
+            <p>Only checked links are kept. Encounter maps are optional, separate copies. Shared images are copied once.</p>
             {info.linked.map(({ item, relations }) => <label key={itemKey(item)} className="library-item">
               {checkbox(item, true)}
               <span><strong>{item.name}</strong><small>{kindNames[item.kind]} · {relations.join(", ")}</small></span>

@@ -6,12 +6,18 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
+export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
+import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
+export type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview, CampaignPluginInstallation } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
+export type { AmbientLayer, MapAmbience, SceneMixLayer, SceneSoundZone, ZoneSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+export type { PartyRollChallenge, PartyRollChoice, PartyRollClose, PartyRollCreate, PartyRollRequest } from "@open-tabletop/api-contracts";
 import type {
   Actor,
   ActorCalculationExplanation,
@@ -31,6 +37,8 @@ import type {
   CampaignSession,
   PartyRollRequest,
   PartyRollChoice,
+  PartyRollCreate,
+  PartyRollClose,
   TableRules,
   TableRuleCommand,
   TableTools,
@@ -166,6 +174,11 @@ import type {
   Token,
   TokenLamp,
   TokenLampControl,
+  TokenFace,
+  TokenFaceCommand,
+  TokenFaceSet,
+  BoardArtInput,
+  BoardArtResult,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -384,6 +397,7 @@ export interface CampaignArchiveImportResult {
   importScope?: "all" | "assets_only" | "selected_collections";
   importCollections?: string[];
   importWarnings?: string[];
+  review?: CampaignArchiveReview;
   operation?: CampaignArchiveImportOperationSummary;
 }
 
@@ -519,6 +533,8 @@ export type TokenPatchInput = Partial<
   lamp?: TokenLamp | null;
   /** An authorized owner may switch or aim their existing light. */
   lampControl?: TokenLampControl;
+  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
+  faceChange?: TokenFaceCommand;
 };
 
 export interface CampaignSnapshotMember extends CampaignMember {
@@ -677,6 +693,8 @@ export interface SystemEncounterPlanResult {
 }
 
 export interface CampaignSnapshotBundled {
+  /** Same-origin clients can read session media directly from the table's blob routes. */
+  mediaDelivery?: "session" | "signed";
   assetStorage?: Record<string, unknown>;
   audioTracks?: AudioTrack[];
   plugins?: PluginCampaignInfo[];
@@ -708,6 +726,7 @@ export interface CampaignSnapshot {
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
   tableRules?: TableRules;
+  tokenFaceSets?: TokenFaceSet[];
   tableTools?: TableTools;
   campaignSessions: CampaignSession[];
   worlds: World[];
@@ -755,7 +774,7 @@ export interface SceneDelegationListResult {
   delegations: SceneDelegation[];
 }
 
-export interface CampaignArchiveImportOptions {
+export interface CampaignArchiveImportOptions extends CampaignArchiveReviewOptions {
   mode?: "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run";
   scope?: "all" | "assets_only" | "selected_collections";
   collections?: string[];
@@ -1065,7 +1084,7 @@ export interface CampaignSystemBindingResult {
   binding: SystemManifestIdentity;
 }
 
-export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined }) | DeclarativeActorSheet;
+export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined; actorUpdatedAt?: string }) | DeclarativeActorSheet;
 
 export interface DeclarativeActionResult {
   roll: DiceRoll;
@@ -2096,6 +2115,10 @@ export interface SystemActorRollInput {
   spellSlotLevel?: number;
   resourceAmount?: number;
   useFreeResource?: boolean;
+  /** Use Ritual Adept for an eligible Wizard spellbook spell. */
+  ritualCast?: boolean;
+  /** Cast at the Warlock's fixed Pact Magic level. */
+  usePactSlot?: boolean;
   effectChoice?: string;
   saveOutcomes?: Record<string, "success" | "failure">;
   weaponMastery?: Dnd5eSrdWeaponMasteryUseInput;
@@ -2166,7 +2189,11 @@ export interface SystemActorRollResult {
   chat?: ChatMessage;
   chatMessages?: ChatMessage[];
   quickRoll?: Record<string, unknown>;
-  usage?: Record<string, unknown>;
+  usage?: Record<string, unknown> & {
+    slotLevel?: number;
+    slotPool?: "spellSlots" | "pactSlots";
+    ritualCast?: boolean;
+  };
   effect?: Record<string, unknown>;
   effects?: Array<Record<string, unknown>>;
   resolution?: Record<string, unknown>;
@@ -3103,8 +3130,12 @@ export class OpenTabletopClient {
     return this.post(routes.tableTools(campaignId), command, { "Idempotency-Key": idempotencyKey });
   }
 
-  async requestPartyRoll(campaignId: string, input: { rollId: string; actorIds: string[] }, idempotencyKey: string): Promise<{ id: string }> {
+  async requestPartyRoll(campaignId: string, input: PartyRollCreate, idempotencyKey: string): Promise<{ id: string }> {
     return this.post(routes.partyRollRequests(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async closePartyRoll(campaignId: string, requestId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ id: string }> {
+    return this.post(routes.partyRollRequests(campaignId), { action: "close", requestId, expectedUpdatedAt } satisfies PartyRollClose, { "Idempotency-Key": idempotencyKey });
   }
 
   async answerPartyRoll(campaignId: string, requestId: string, actorId: string): Promise<{ id: string }> {
@@ -3435,9 +3466,10 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "backgroundAssetId"> & {
+    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "daylight" | "backgroundAssetId"> & {
       worldId?: string | null;
       weather?: Scene["weather"] | null;
+      daylight?: Scene["daylight"] | null;
       backgroundAssetId?: string | null;
       mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
       foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };
@@ -3570,6 +3602,7 @@ export class OpenTabletopClient {
     input: {
       presetId: string;
       mode?: "append" | "replace";
+      expectedPresetUpdatedAt?: string;
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
@@ -3828,12 +3861,17 @@ export class OpenTabletopClient {
 
   async createToken(
     sceneId: string,
-    input: Partial<Token> & { expectedUpdatedAt: string },
+    input: Partial<Token> & { expectedUpdatedAt: string; tokenFaces?: TokenFace[] },
     idempotencyKey: string,
   ): Promise<Token> {
     return this.post(routes.tokens(sceneId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  /** Places one to six copies of the same image in a single guarded operation. */
+  async placeBoardArt(sceneId: string, input: BoardArtInput, idempotencyKey: string): Promise<BoardArtResult> {
+    return this.post(routes.boardArt(sceneId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   /** Moves every token atomically after the server preflights all revisions and permissions. */
@@ -4099,6 +4137,8 @@ export class OpenTabletopClient {
       type?: ChatMessage["type"];
       visibility?: ChatMessage["visibility"];
       recipientUserIds?: string[];
+      inlineRoll?: boolean;
+      macroInvite?: ChatMessage["macroInvite"];
       replyToMessageId?: string;
     },
     idempotencyKey: string,
@@ -4879,6 +4919,20 @@ export class OpenTabletopClient {
     return this.get(
       campaignId ? routes.campaignPlugins(campaignId) : routes.plugins,
     );
+  }
+
+  async campaignPluginReview(campaignId: string): Promise<CampaignPluginReview> {
+    return this.get(routes.campaignPluginReview(campaignId));
+  }
+
+  /** Uninstall, restore or discard the reviewed campaign installation. Server packages stay intact. */
+  async manageCampaignPlugin(
+    campaignId: string,
+    pluginId: string,
+    command: CampaignPluginCommand,
+    idempotencyKey: string,
+  ): Promise<CampaignPluginReceipt> {
+    return this.post(routes.manageCampaignPlugin(campaignId, pluginId), command, { "Idempotency-Key": idempotencyKey });
   }
 
   async installPlugin(
@@ -6442,6 +6496,9 @@ export class OpenTabletopClient {
       options.scope !== undefined ||
       options.collections !== undefined ||
       options.regenerateIds !== undefined ||
+      options.copyName !== undefined ||
+      options.reviewFor !== undefined ||
+      options.expectedReviewFingerprint !== undefined ||
       options.expectedUpdatedAt !== undefined;
     return this.post(
       routes.importCampaign,
@@ -6462,6 +6519,9 @@ export class OpenTabletopClient {
       query.set("collections", options.collections.join(","));
     if (options.regenerateIds !== undefined)
       query.set("regenerateIds", String(options.regenerateIds));
+    if (options.copyName !== undefined) query.set("copyName", options.copyName);
+    if (options.reviewFor !== undefined) query.set("reviewFor", options.reviewFor);
+    if (options.expectedReviewFingerprint !== undefined) query.set("expectedReviewFingerprint", options.expectedReviewFingerprint);
     if (options.expectedUpdatedAt)
       query.set("expectedUpdatedAt", options.expectedUpdatedAt);
     const suffix = query.size > 0 ? `?${query.toString()}` : "";

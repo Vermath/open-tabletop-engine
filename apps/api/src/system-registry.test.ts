@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { SystemManifestData } from "@open-tabletop/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
+import { findRegisteredSystem, installedSystems, registeredSystems } from "./registries.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -30,6 +31,39 @@ afterEach(() => {
 });
 
 describe("durable rules-system registry", () => {
+  it("selects the first valid installation for each unbundled id and isolates callers from durable state", () => {
+    const first = manifest();
+    const second = manifest({ version: "2.0.0" });
+    const registry = {
+      systemInstallations: [
+        manifest({ id: "generic-fantasy", version: "8.0.0" }),
+        manifest({ version: "invalid" }),
+        first,
+        manifest({ id: "retired", compatibleCore: "<0.1.0" }),
+        second,
+        manifest({ id: "constructor" }),
+      ].map((manifest, index) => ({
+        id: "sys-" + index, manifest, installedByUserId: "usr_demo_gm", authorizedByCampaignId: "camp_demo",
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", source: "api" as const,
+      })),
+    };
+    const systems = registeredSystems(registry);
+    expect(systems).toEqual([...installedSystems, first, manifest({ id: "constructor" })]);
+    for (const system of systems) expect(findRegisteredSystem(registry, system.id)).toEqual(system);
+    expect(findRegisteredSystem(registry, "retired")).toBeUndefined();
+    expect(findRegisteredSystem(registry, "missing")).toBeUndefined();
+
+    systems.find((system) => system.id === first.id)!.capabilities.length = 0;
+    findRegisteredSystem(registry, first.id)!.name = "Edited transiently";
+    expect(first).toEqual(manifest());
+    first.version = "invalid";
+    expect(findRegisteredSystem(registry, first.id)).toEqual(second);
+    expect(registeredSystems(registry).find((system) => system.id === first.id)).toEqual(second);
+    registry.systemInstallations.length = 0;
+    expect(findRegisteredSystem(registry, first.id)).toBeUndefined();
+    expect(registeredSystems(registry)).toEqual(installedSystems);
+  });
+
   it("requires campaign and server-admin authority, validates manifests, rejects conflicts, activates, audits, and reports unsupported runtime capabilities", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

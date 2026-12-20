@@ -223,4 +223,60 @@ describe("D&D spell preparation API", () => {
       await app.close();
     }
   });
+
+  it("requires current private sheet access for delegated preparation and both saved responses", async () => {
+    const store = new MemoryStateStore();
+    const { actor, alarm, burningHands } = addWizard(store);
+    const player = "usr_demo_player";
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      subjectType: "user" as const, subjectId: player, campaignId: actor.campaignId, permissions: ["actor.update"]
+    }));
+    const app = await buildApp({ store });
+    const current = () => store.state.actors.find((candidate) => candidate.id === actor.id)!;
+    const route = `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}/spell-preparation`;
+    const reviewed = revisions(actor, [alarm, burningHands]);
+    const preview = (expected = reviewed) => app.inject({
+      method: "POST",
+      url: `${route}/preview`,
+      headers: { "x-user-id": player, "idempotency-key": "shared-preparation" },
+      payload: { ...expected, selectedSpellIds: [burningHands.id], timing: "long-rest" }
+    });
+    const apply = () => app.inject({
+      method: "POST",
+      url: `${route}/apply`,
+      headers: { "x-user-id": player, "idempotency-key": "shared-preparation-apply" },
+      payload: { ...reviewed, preparedPreviewKey: "shared-preparation" }
+    });
+    const denied = (response: { statusCode: number; body: string }) => {
+      expect(response.statusCode).toBe(403);
+      expect(response.body).toContain("actor.readPrivate");
+      expect(response.body).not.toContain(alarm.id);
+      expect(response.body).not.toContain(burningHands.name);
+    };
+    try {
+      denied(await preview({ ...reviewed, expectedItemUpdatedAt: {} }));
+      current().ownerUserId = player;
+      const plan = await preview();
+      expect(plan.statusCode, plan.body).toBe(200);
+      expect(plan.json().changes).toHaveLength(2);
+      expect((await preview()).headers["idempotency-replayed"]).toBe("true");
+
+      current().ownerUserId = "usr_demo_gm";
+      denied(await preview());
+      denied(await apply());
+      expect(current().updatedAt).toBe(reviewed.expectedActorUpdatedAt);
+      expect(store.state.auditLogs.some((entry) => entry.action === "system.actor.spellPreparationApplied")).toBe(false);
+
+      current().permissions[player] = ["actor.readPrivate"];
+      const changed = await apply();
+      expect(changed.statusCode, changed.body).toBe(200);
+      expect(changed.json().items).toHaveLength(2);
+      expect((await apply()).headers["idempotency-replayed"]).toBe("true");
+      delete current().permissions[player];
+      denied(await apply());
+      expect(store.state.auditLogs.filter((entry) => entry.action === "system.actor.spellPreparationApplied")).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
 });

@@ -26,6 +26,48 @@ const catalog: LibraryCatalog = {
 };
 
 describe("library selection", () => {
+  it("offers nested encounter, map and art dependencies exactly once and never picks a partial over-limit group", () => {
+    const encounter: LibraryItem = {
+      kind: "encounter", id: "ambush", name: "Bridge ambush", updatedAt, summary: "2 threats", omissions: [],
+      dependencies: [{ kind: "scene", id: "map", relation: "encounter map" }],
+    };
+    const journal: LibraryItem = {
+      kind: "journal", id: "prep", name: "Prep", updatedAt, summary: "A note", omissions: [],
+      dependencies: [{ kind: "encounter", id: "ambush", relation: "journal link" }],
+    };
+    const withCycle = { ...map, dependencies: [...map.dependencies, { kind: "journal" as const, id: "prep", relation: "pin" as const }] };
+    const choices = [{ item: journal, name: "Rewritten" }];
+    const records = [encounter, journal, image, withCycle, note];
+    const info = selectionInfo(records, choices);
+    expect(info.group.extra?.map(({ item }) => item.id)).toEqual(["ambush", "map", "art", "clue"]);
+    expect(info.group.result?.[0]).toBe(choices[0]);
+    expect(choices).toHaveLength(1);
+    const full = selectionInfo(records, info.group.result!);
+    expect(full.group.extra).toEqual([]);
+    expect(full.bytes).toBe(1524);
+    const blocked = selectionInfo(records.concat({ ...image, image: { ...image.image!, sizeBytes: 99_000_000 } }), choices);
+    expect(blocked.group.problem).toContain("48 MiB");
+    expect(blocked.group.result).toBeUndefined();
+    const tooMany = Array.from({ length: selectionLimit - 1 }, (_, index) => ({ item: { ...journal, id: "journal" + index } }));
+    expect(selectionInfo(records, tooMany).group.result).toBeUndefined();
+  });
+
+  it("shows the local rating, exact roster and independent map choice for an encounter", () => {
+    const item: LibraryItem = { ...map, kind: "encounter", id: "ambush", name: "Ambush", summary: "3 threats", omissions: [],
+      dependencies: [{ kind: "scene", id: "map", relation: "encounter map" }] };
+    const preview: LibraryCopyPreview = {
+      fingerprint: "b".repeat(64), credits: { title: "Credits", body: "Original" }, imageBytes: 0,
+      items: [{ id: item.id, name: item.name, kind: item.kind, details: "Encounter summary", linked: 1, omitted: 0,
+        encounter: { roster: [{ name: "Animated Armor", count: 3 }], partySize: 5, difficulty: "easy" } },
+      { id: map.id, name: map.name, kind: map.kind, details: "", linked: 0, omitted: 1 }],
+    };
+    const markup = renderToStaticMarkup(<LibraryReview preview={preview} choices={[{ item }, { item: map }]} destination="South"
+      confirmed={false} confirm={vi.fn()} locked={false} />);
+    for (const text of ["easy · 5 local characters", "3 × Animated Armor", "Separate map copies · Night crossing", "Encounter summary"]) {
+      expect(markup).toContain(text);
+    }
+  });
+
   it("keeps direct links opt-in and charges shared image bytes once", () => {
     const sceneOnly = toggleChoice([], map);
     expect(sceneOnly.map((row) => row.item)).toEqual([map]);

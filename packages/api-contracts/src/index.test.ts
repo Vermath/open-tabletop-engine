@@ -509,7 +509,12 @@ describe("api contracts", () => {
       properties: {
         route: { type: "array", minItems: 2, maxItems: 256, items: { $ref: "#/components/schemas/VisionPoint" } },
         via: { type: "array", maxItems: 6 },
+        avoidReactions: { type: "boolean" },
         reviewedReactions: { type: "array", maxItems: 100 },
+        group: { additionalProperties: false, properties: {
+          mode: { enum: ["formation", "single-file"] },
+          followers: { type: "array", minItems: 1, maxItems: 5 },
+        } },
       },
     });
     expect(openApiSpec.components.schemas.TokenMoveBatchRequest).toMatchObject({
@@ -1253,6 +1258,7 @@ describe("api contracts", () => {
       type: "array",
       items: { $ref: "#/components/schemas/CampaignPresence" },
     });
+    expect(bundled.properties.mediaDelivery.enum).toEqual(["session", "signed"]);
     expect(snapshot.properties.bundled).toEqual({
       $ref: "#/components/schemas/CampaignSnapshotBundled",
     });

@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DiceMacro, DiceRoll } from "@open-tabletop/core";
+import type { ChatMessage, DiceMacro, DiceRoll } from "@open-tabletop/core";
 import { parseDiceMacro } from "@open-tabletop/dice-engine";
 import { apiDelete, apiPatch, apiPost, baseUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { DeferredPanel, LazyDiceMacroPanel } from "./deferred-panels.js";
+import { tableDraftKey } from "./table-device.js";
 import {
-  currentPersonalMacro, findMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro,
+  currentPersonalMacro, findMacro, invitedMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro, publicCampaignMacro,
   prepareMacroRoll, readPersonalMacros, updatePersonalMacros, type MacroControls, type MacroEntry,
   type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
@@ -35,7 +36,7 @@ export function useDiceMacros(options: MacroOptions) {
   const seat = useMemo(() => enabled ? macroSeat(snapshot, campaignId, userId, epoch) : undefined,
     [campaignId, userId, epoch, enabled, snapshot.membershipScope, snapshot.session, snapshot.members, snapshot.actors, snapshot.diceMacros]);
   const key = personalMacroKey(baseUrl, campaignId, userId);
-  const identity = seat ? JSON.stringify([key, epoch, seat.canManage]) : "";
+  const identity = seat ? JSON.stringify([key, epoch, seat.member.id, seat.member.createdAt, seat.member.role, seat.canManage, seat.canInvite, seat.canRespond]) : "";
   const [version, setVersion] = useState(0);
   const [launch, setLaunch] = useState<Launch>();
   const [pending, setPending] = useState("");
@@ -72,7 +73,7 @@ export function useDiceMacros(options: MacroOptions) {
     }
   }
 
-  async function saveCurrentDiceFormula(update: MacroUpdate) {
+  async function saveCurrentDiceFormula(update: MacroUpdate, onAccepted?: () => void) {
     const { fields, source, scope } = update;
     if (source && source.scope !== scope) throw new Error("Reopen this macro to make changes.");
     const payload = fields && normalizeMacro(fields);
@@ -85,6 +86,7 @@ export function useDiceMacros(options: MacroOptions) {
           throw error;
         }
         setVersion((value) => value + 1);
+        onAccepted?.();
         return;
       }
       if (!seat?.canManage || (!payload && !source)) throw new Error("This macro cannot be changed.");
@@ -99,7 +101,30 @@ export function useDiceMacros(options: MacroOptions) {
         else await apiDelete<DiceMacro>(path + "?expectedUpdatedAt=" + encodeURIComponent(source.updatedAt), config);
         options.completeAppendMutation(attemptScope, attempt);
       }, async () => {
+        if (committed.current.identity !== identity || getSessionTransportEpoch() !== epoch) return;
+        onAccepted?.();
         await options.refresh().catch(() => options.setStatus("Macro saved. Reconnect to refresh the library."));
+      });
+    });
+  }
+
+  async function inviteTable(entry: MacroEntry, prompt: string) {
+    const current = findMacro(entries, entry);
+    if (!seat?.canInvite || !publicCampaignMacro(current) || current.updatedAt !== entry.updatedAt) {
+      throw new Error("Reopen the current public macro before inviting the table.");
+    }
+    const scope = "dice-macro:invite";
+    const payload = {
+      campaignId, expectedUserId: userId, body: prompt, visibility: "public" as const,
+      macroInvite: { macroId: current.id, expectedMacroUpdatedAt: current.updatedAt },
+    };
+    await submit(async () => {
+      const attempt = options.beginAppendMutation(scope, payload);
+      await options.runWorkspaceBoundAction(async ({ controller }) => {
+        await apiPost<ChatMessage>("/api/v1/chat/messages", payload, { signal: controller.signal, idempotencyKey: attempt.idempotencyKey });
+        options.completeAppendMutation(scope, attempt);
+      }, async () => {
+        await options.refresh().catch(() => options.setStatus("Invitation posted. Reconnect to refresh chat."));
       });
     });
   }
@@ -133,6 +158,10 @@ export function useDiceMacros(options: MacroOptions) {
       privateOnly: privateOnly || privateMacro(entry) });
   }
 
+  function invitation(messageId: string) {
+    return snapshot.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
+  }
+
   async function run(entry: MacroEntry, privateOnly = false) {
     assertCurrent();
     const latest = entry.scope === "device" ? currentPersonalMacro(key, entry) : findMacro(entries, entry);
@@ -142,8 +171,13 @@ export function useDiceMacros(options: MacroOptions) {
     await sendRoll(prepareMacroRoll(campaignId, latest, macroVisibility(latest, privateOnly ? "gm_only" : diceVisibility)));
   }
 
-  const events: MacroControls = {
-    entries, run, review,
+  const events: MacroControls & { identity: string } = {
+    identity, entries, run, review,
+    reviewInvitation(messageId) {
+      const entry = seat?.canRespond && invitedMacro(campaignId, invitation(messageId), entries);
+      if (!entry) return options.setStatus("This invitation is no longer available.");
+      show({ kind: "review", source: macroReference(entry), visibility: macroVisibility(entry, diceVisibility), inviteMessageId: messageId });
+    },
     open: () => show({ kind: "library" }),
     create: () => show({
       kind: "edit", scope: "device", draft: {
@@ -164,8 +198,9 @@ export function useDiceMacros(options: MacroOptions) {
     create: () => committed.current.create(),
     run: (...args) => committed.current.run(...args),
     review: (...args) => committed.current.review(...args),
+    reviewInvitation: seat?.canRespond ? (messageId) => committed.current.reviewInvitation?.(messageId) : undefined,
     reviewFormula: (...args) => committed.current.reviewFormula(...args),
-  } : undefined, [identity, entries]);
+  } : undefined, [identity, entries, seat?.canRespond]);
 
   return {
     controls,
@@ -186,6 +221,9 @@ export function useDiceMacros(options: MacroOptions) {
     },
     panel: launch?.identity === identity && seat ? <DeferredPanel label="dice macros">
       <LazyDiceMacroPanel key={identity} start={launch.screen} campaignId={campaignId} actors={seat.actors}
+        draftKey={tableDraftKey("macro", seat.member)}
+        onInvite={seat.canInvite ? inviteTable : undefined}
+        invitation={launch.screen.kind === "review" && launch.screen.inviteMessageId ? invitation(launch.screen.inviteMessageId) : undefined}
         hotbarPrefix={hotbarStoragePrefix(baseUrl, userId, campaignId)}
         selectedActorId={options.selectedActorId} entries={entries} canManage={seat.canManage}
         diceFormula={diceFormula} diceVisibility={diceVisibility} busy={pending === identity}

@@ -420,12 +420,16 @@ registerCommand("/move", async (_input, context) => {
     }
   });
 
-  it("preserves an optional movement plan for authoritative route checking", async () => {
+  it.each([false, true])("preserves an optional movement plan for authoritative route checking (group %s)", async (party) => {
     const root = mkdtempSync(join(tmpdir(), "otte-plugin-runtime-"));
     const movementPlan = { budget: 30, dash: false, via: [], cost: 5, route: [{ x: 25, y: 25 }, { x: 75, y: 25 }] };
     try {
-      const input = { expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z", movementPlan,
+      const group = { leaderTokenId: "tok_valen", mode: "single-file", followers: [
+        { tokenId: "tok_companion", route: [{ x: 25, y: 75 }, { x: 25, y: 25 }], cost: 5 },
+      ] };
+      const input = { expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z", movementPlan: party ? { ...movementPlan, group, avoidReactions: true } : movementPlan,
         changes: [{ tokenId: "tok_valen", x: 50, y: 0, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" }] };
+      if (party) input.changes.push({ tokenId: "tok_companion", x: 0, y: 0, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" });
       writePluginPackage(root, "planned-move-plugin", `
         registerCommand("/move", async (_input, context) => {
           const receipt = await context.moveTokens("scn_vault_entry", ${JSON.stringify(input)});

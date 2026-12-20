@@ -25,7 +25,7 @@ export function d20Choices(formula: string) {
   const { prefix, body } = splitCommand(formula);
   let first;
   try { [first] = parseFormula(formula); } catch { return; }
-  if (first?.type !== "die" || first.sides !== 20 || first.sign === -1 || first.explode || first.reroll) return;
+  if (first?.type !== "die" || first.sides !== 20 || first.success || first.sign === -1 || first.explode || first.reroll) return;
   const plain = first.count === 1 && !first.keep && !first.drop;
   const pair = first.count === 2 && (first.keepCount === 1 || first.dropCount === 1);
   if (!plain && !pair) return;
@@ -43,10 +43,36 @@ export function formulaExamples(formula: string) {
   ];
 }
 
+export function poolExamples(formula: string) {
+  const { prefix } = splitCommand(formula);
+  return [
+    { label: "Pool", value: prefix + "6d10>=8" },
+    { label: "Fate", value: prefix + "4dF" },
+  ];
+}
+
+export function diceScoringHint(formula: string): string | undefined {
+  let terms;
+  try { terms = parseFormula(formula); } catch { return; }
+  const first = terms[0];
+  if (first?.type === "die" && first.success && terms.length === 1) {
+    const direction = first.success.comparison === "atLeast" ? "or higher" : "or lower";
+    return `Each kept face of ${first.success.target} ${direction} counts as one success. Set the target to the number needed.`;
+  }
+  if (terms.some((term) => term.type === "die" && term.success)) return "Count matching kept dice before applying other dice and modifiers.";
+  if (terms.some((term) => term.type === "die" && term.fate)) return "Each Fate die has an equal chance of −1, 0 or +1.";
+}
+
 export function suggestedComparison(formula: string): string {
   const choices = d20Choices(formula);
   if (choices) return choices.mode === "normal" ? choices.advantage : choices.normal;
   const { prefix, body } = splitCommand(formula);
+  const pool = body.match(/^(\d*)d(\d+|%)((?:>=|<=|≥|≤)\d+)$/i);
+  if (pool) {
+    const size = Number(pool[1] || 1);
+    return prefix + (size >= 128 ? size - 1 : size + 1) + "d" + pool[2] + pool[3];
+  }
+  if (/^\d*df$/i.test(body)) return prefix + body + "+1";
   return prefix + (body.toLowerCase() === "2d6" ? "1d12" : "2d6");
 }
 

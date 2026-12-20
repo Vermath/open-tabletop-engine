@@ -22,5 +22,7 @@ describe("Heroic Inspiration sheet affordance", () => {
     ]);
     expect(choices([{ type: "die", count: 2, sides: 20, results: [3, 14], kept: [3], keep: "lowest", keepCount: 1 }])).toHaveLength(2);
     expect(choices([{ type: "die", count: 3, sides: 20, results: [1, 2, 3], kept: [3] }])).toEqual([]);
+    expect(choices([{ type: "die", count: 1, sides: 20, results: [20], kept: [20], success: { comparison: "atLeast", target: 12 } }])).toEqual([]);
+    expect(choices([{ type: "die", count: 2, sides: 20, results: [8, 8], kept: [8], keep: "highest", keepCount: 1 }]).map((item) => item.kept)).toEqual([true, false]);
   });
 });

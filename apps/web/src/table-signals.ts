@@ -1,13 +1,14 @@
 import { parseTableSignal, type LiveTableSignal, type MapEffect, type TableSignal } from "@open-tabletop/core";
+import { cameraLink } from "./map-camera.js";
 import { tableStorageKey } from "./table-path.js";
 
-export interface Aim { sceneId: string; effect: MapEffect }
+export interface Aim { sceneId: string; effect: MapEffect | "spotlight" }
 type Subscriber = (event: LiveTableSignal | null) => void;
 type Sender = (signal: TableSignal) => boolean;
 
 // The transport and subscribers live for one signed-in table. Nothing is
 // buffered across reconnects, scene switches or a change of viewer.
-export function createTableSignals(campaignId: string, userId: string, status: (message: string) => void) {
+export function createTableSignals(campaignId: string, userId: string, status: (message: string) => void, apiBase = "") {
   const muteKey = tableStorageKey("otte:quiet-effects:" + userId);
   let muted = false;
   try { muted = localStorage.getItem(muteKey) === "yes"; } catch { /* session only */ }
@@ -23,6 +24,8 @@ export function createTableSignals(campaignId: string, userId: string, status: (
     for (const subscriber of listeners) subscriber(event);
   }
   return {
+    userId,
+    camera: cameraLink(apiBase, campaignId, userId),
     connect(sender: Sender) {
       send = sender;
       update({ connected: true });

@@ -153,8 +153,10 @@ test("hex calibration, drag, and the sixth movement key share one lattice", asyn
       await calibration.getByRole("spinbutton", { name: label }).fill(value);
     }
     await expect(calibration.getByRole("status")).toContainText("47.5 px");
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/scenes/" + scene.id));
     await calibration.getByRole("button", { name: "Apply Pointy-top hex" }).click();
-    await expect(calibration).toBeHidden();
+    expect((await saved).ok()).toBe(true);
+    await expect(calibration).toBeHidden({ timeout: 15_000 });
     const calibrated = await read(scene.id);
     expect(calibrated).toMatchObject({ gridType: "hex-pointy", gridSize: 47.5 });
     expect(calibrated.gridOrigin?.x).toBeCloseTo(40 - 47.5 / 2);

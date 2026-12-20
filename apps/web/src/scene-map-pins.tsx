@@ -1,7 +1,8 @@
 import type { JournalEntry, MapAsset, Scene, SceneMapPin, VisionPoint } from "@open-tabletop/core";
 import { MapPin } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { HandoutAssetGallery, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { HandoutAssetGallery } from "./handout-asset-gallery.js";
+import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import type { Snapshot } from "./api.js";
 import { PresentToPlayers } from "./presentation.js";

@@ -1,0 +1,240 @@
+import type { Actor, Item } from "@open-tabletop/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { dnd5eSrdCompendiumEntry, dnd5eSrdSheet } from "../../../packages/system-sdk/src/index.js";
+import { actionPreviewContinuationTickets, createActionPreviewFingerprint } from "./action-preview-state.js";
+import { actorActionRequest, unspentRollRequiresPreparation } from "./actor-action-review.js";
+import { ActorActionCost } from "./actor-action-cost.js";
+import { actorActionResourcePlan, type ActorResourcePlan } from "./actor-action-resources.js";
+import { actorActionDiceFormula, actorActionOptions, actorCoreStatistics, actorSheetItems } from "./actor-sheet-data.js";
+import { actionRollDisplay, sourcedD20Description } from "./actor-roll-mode.js";
+import { CoreStatisticsSection } from "./actor-panel.js";
+
+const timestamp = "2026-07-17T10:00:00.000Z";
+const record = { campaignId: "campaign", systemId: "dnd-5e-srd", createdAt: timestamp, updatedAt: timestamp };
+const actor: Actor = {
+  ...record, id: "owner", type: "character", name: "Sora", permissions: {},
+  data: {
+    class: "Cleric", level: 3, attributes: { strength: 10, dexterity: 12, constitution: 14, intelligence: 12, wisdom: 16, charisma: 10 },
+    spellSlots: { level1: { current: 0, max: 4 }, level2: { current: 2, max: 2 } },
+    resources: { layOnHands: { current: 9, max: 15 }, gnomeSpeakWithAnimals: { current: 2, max: 2 } }
+  }
+};
+function spell(id: string, data: Record<string, unknown> = {}): Item {
+  const entry = dnd5eSrdCompendiumEntry(id)!;
+  return { ...record, actorId: actor.id, type: "spell", name: entry.name, id, data: { ...entry.data, prepared: true, ...data } };
+}
+const healing = spell("healing-word");
+const action = "spell-healing-word-healing";
+const cast = (value?: string, consume = true) => actorActionResourcePlan(actor, [healing], action, consume, value);
+const render = (plan: ActorResourcePlan, consume = true) =>
+  renderToStaticMarkup(<ActorActionCost plan={plan} consume={consume} disabled={false} onChange={vi.fn()} />);
+const base = {
+  campaignId: actor.campaignId, actorId: actor.id, actorUpdatedAt: actor.updatedAt, systemId: actor.systemId, rollId: action,
+  targetActorId: "ally", applyEffect: true, consumeResources: true,
+};
+
+describe("actor sheet casting costs", () => {
+  it("never upgrades an empty pool silently and retains explicit upcasting through preview and prepare", () => {
+    expect(cast().input).toEqual({ spellSlotLevel: 1 });
+    const second = cast("2");
+    expect(second).toMatchObject({ input: { spellSlotLevel: 2 }, control: { kind: "cast", selected: { pool: { current: 2 } } } });
+    expect(render(second)).toContain("Level 1 slot · 0/4 left");
+    expect(render(second)).toContain("Level 2 slot · upcast · 2/2 left");
+    expect(render(second)).toContain("2/2 now · 1 after use");
+    expect(render(cast("2", false), false)).toContain("No points or slots will be spent");
+    expect(cast("9").problem).toContain("changed");
+    expect(cast("9").input).toEqual({});
+    expect(actorActionRequest(action, timestamp, { ...base, ...second.input }, "gm_only")).toMatchObject({
+      rollId: action, spellSlotLevel: 2, consumeResources: true, targetActorId: "ally", visibility: "gm_only"
+    });
+    const keys = [cast().input, second.input, { useFreeResource: true }, { resourceAmount: 1 }, { resourceAmount: 3 }]
+      .map((input) => createActionPreviewFingerprint({ ...base, ...input }));
+    expect(new Set(keys)).toHaveLength(5);
+  });
+
+  it("makes genuine SRD utility casts available from a server roll, retaining their free resource option", () => {
+    const speak = spell("speak-with-animals", { speciesSpellResource: "gnomeSpeakWithAnimals", speciesSpellResourceLabel: "Gnome Speak with Animals" });
+    const rolls = dnd5eSrdSheet(actor, [speak]).quickRolls;
+    const id = "spell-speak-with-animals-effect";
+    const options = actorActionOptions(actor, [speak], rolls);
+    expect(options.filter((option) => option.rollId === id)).toEqual([
+      expect.objectContaining({ label: "Speak with Animals Effect", description: "self · 10 minutes" })
+    ]);
+    const plan = actorActionResourcePlan(actor, [speak], id, true, "feature");
+    expect(plan.input).toEqual({ useFreeResource: true });
+    expect(render(plan)).toContain("Gnome Speak with Animals · no slot · 2/2 left");
+    expect(actorActionRequest(id, timestamp, { consumeResources: true, ...plan.input }, "public")).toMatchObject({ useFreeResource: true });
+    for (const ineligible of [
+      { ...speak, actorId: "other" }, { ...speak, campaignId: "other" },
+      { ...speak, data: { ...speak.data, prepared: false } }, { ...speak, data: { ...speak.data, minimumCharacterLevel: 5 } }
+    ]) expect(actorActionOptions(actor, [ineligible], rolls).some((option) => option.rollId === id)).toBe(false);
+    expect(actorActionOptions(actor, [speak], [{ id, label: "Forged", formula: "0", metadata: { sourceItemType: "spell", sourceItemId: "other" } }])
+      .some((option) => option.rollId === id)).toBe(false);
+    expect(actorActionResourcePlan(actor, [speak], action, true, "feature")).toEqual({ input: {} });
+  });
+
+  it("does not offer upcasting for cantrips, at-will spells, unprepared items or a fixed Pact Magic pool", () => {
+    const mage = { ...actor, data: { ...actor.data, class: "Warlock", spellSlots: { level2: { current: 1, max: 2 } } } };
+    const pact = actorActionResourcePlan(mage, [healing], action, true);
+    expect(pact.input).toEqual({});
+    expect(render(pact)).toContain("Pact Magic · Level 2 · 1/2 left");
+    expect(render(pact)).not.toContain("upcast");
+    expect(render(actorActionResourcePlan(actor, [spell("healing-word", { level: 0 })], action, true))).toContain("Cantrip · no slot");
+    expect(render(actorActionResourcePlan(actor, [spell("healing-word", { atWill: true })], action, true))).toContain("Level 1 · no slot");
+    expect(actorActionResourcePlan(actor, [spell("healing-word", { prepared: false })], action, true).control).toBeUndefined();
+    expect(actorActionResourcePlan({ ...actor, systemId: "generic-fantasy" }, [healing], action, true).control).toBeUndefined();
+  });
+
+  it("offers the exact multiclass Pact Magic level on attack and damage rolls only when the sheet authorizes it", () => {
+    const caster = { ...actor, data: { ...actor.data,
+      classes: [{ className: "Wizard", level: 2 }, { className: "Warlock", level: 3 }],
+      spellSlots: { level1: { current: 2, max: 3 } }, pactSlots: { level2: { current: 1, max: 2 } }
+    } };
+    const orb = spell("chromatic-orb");
+    const rolls = dnd5eSrdSheet(caster, [orb]).quickRolls;
+    for (const suffix of ["attack", "damage"]) {
+      const id = "spell-chromatic-orb-" + suffix;
+      const roll = rolls.find((candidate) => candidate.id === id);
+      expect(roll?.metadata?.pactSlotLevel).toBe(2);
+      const pact = actorActionResourcePlan(caster, [orb], id, true, "pact", undefined, roll);
+      expect(render(pact)).toContain("Pact Magic · Level 2 · 1/2 left");
+      expect(pact.input).toEqual({ usePactSlot: true });
+      expect(actorActionRequest(id, timestamp, { consumeResources: true, ...pact.input }, "public")).toMatchObject({ usePactSlot: true });
+      const stale = actorActionResourcePlan(caster, [orb], id, true, "pact");
+      expect(stale.problem).toContain("changed");
+      expect(stale.input).toEqual({});
+    }
+  });
+
+  it("allows a spellbook ritual without preparing it and keeps a prepared spell's normal casting option", () => {
+    const wizard = { ...actor, data: { ...actor.data, class: "Wizard", spellcasting: { spellbookSpells: ["alarm", "detect-magic"] } } };
+    const book = { inSpellbook: true, spellSources: [{ kind: "class", className: "Wizard" }] };
+    const alarm = spell("alarm", { ...book, prepared: false, compendiumId: "alarm" });
+    const detect = spell("detect-magic", { ...book, compendiumId: "detect-magic" });
+    const items = [alarm, detect];
+    const rolls = dnd5eSrdSheet(wizard, items).quickRolls;
+    const options = actorActionOptions(wizard, items, rolls);
+    const id = "spell-alarm-effect";
+    const preparedId = "spell-detect-magic-effect";
+    expect(options.map((option) => option.rollId)).toContain(id);
+    expect(actorActionOptions(wizard, items).map((option) => option.rollId)).not.toContain(id);
+    const ritual = actorActionResourcePlan(wizard, items, id, true, undefined, undefined, rolls.find((roll) => roll.id === id));
+    expect(ritual.input).toEqual({ ritualCast: true });
+    expect(render(ritual)).toContain("Spellbook ritual · no slot");
+    expect(render(ritual)).not.toContain("<select");
+    const quick = rolls.find((roll) => roll.id === preparedId);
+    expect(actorActionResourcePlan(wizard, items, preparedId, true, undefined, undefined, quick).input).toEqual({ spellSlotLevel: 1 });
+    const selected = actorActionResourcePlan(wizard, items, preparedId, true, "ritual", undefined, quick);
+    expect(selected.input).toEqual({ ritualCast: true });
+    expect(actorActionRequest(id, timestamp, { consumeResources: true, ...selected.input }, "public")).toMatchObject({ ritualCast: true });
+  });
+
+  it("keeps a Wizard spell when its second, High Elf grant unlocks later", () => {
+    const id = "detect-magic";
+    const rollId = "spell-" + id + "-effect";
+    const wizard = { ...actor, data: { ...actor.data, class: "Wizard", level: 1,
+      spellcasting: { spellbookSpells: [id], preparedSpells: [id] } } };
+    const detect = spell(id, {
+      classSpell: true, speciesSpell: true, alwaysPrepared: true, inSpellbook: true, compendiumId: id,
+      spellSources: [{ kind: "class", className: "Wizard", selectedAtLevel: 1 }, { kind: "species", speciesId: "elf" }],
+      speciesSpellResource: "elfLineageLevel3", freeCastResource: "elfLineageLevel3", minimumCharacterLevel: 3
+    });
+    const sheet = dnd5eSrdSheet(wizard, [detect]);
+    const view = actorSheetItems(wizard, [detect], sheet.spells);
+    const quick = sheet.quickRolls.find((roll) => roll.id === rollId);
+    expect(actorActionOptions(wizard, view, sheet.quickRolls).map((option) => option.rollId)).toContain(rollId);
+    const plan = actorActionResourcePlan(wizard, view, rollId, true, undefined, undefined, quick);
+    expect(plan.input).toEqual({ spellSlotLevel: 1 });
+    expect(render(plan)).toContain("Spellbook ritual");
+    expect(render(plan)).not.toContain('value="feature"');
+    const later = { ...wizard, data: { ...wizard.data, level: 3 } };
+    const laterSheet = dnd5eSrdSheet(later, [detect]);
+    const laterView = actorSheetItems(later, [detect], laterSheet.spells);
+    expect(render(actorActionResourcePlan(later, laterView, rollId, true, undefined, undefined, quick))).toContain('value="feature"');
+    expect(detect.data).toMatchObject({ alwaysPrepared: true, minimumCharacterLevel: 3, speciesSpellResource: "elfLineageLevel3" });
+    const newer = { ...detect, updatedAt: "2026-07-17T11:00:00.000Z" };
+    expect(actorSheetItems(wizard, [newer], sheet.spells)[0]).toBe(newer);
+    const unprepared = { ...wizard, data: { ...wizard.data, spellcasting: { spellbookSpells: [id], preparedSpells: [] } } };
+    const book = dnd5eSrdSheet(unprepared, [detect]);
+    expect(actorActionResourcePlan(unprepared, book.spells, rollId, true, undefined, undefined, quick).input).toEqual({ ritualCast: true });
+    const onlyElf = { ...detect, data: { ...detect.data, classSpell: false, spellSources: [{ kind: "species" }] } };
+    expect(dnd5eSrdSheet(wizard, [onlyElf]).quickRolls.some((roll) => roll.id === rollId)).toBe(false);
+  });
+
+  it("uses only the chosen follow-up allowance, binding the committed level even if that slot is now empty", () => {
+    const orb = spell("chromatic-orb");
+    const damageId = "spell-chromatic-orb-damage";
+    const combat = { id: "combat-1", round: 1, turnIndex: 0 };
+    const ledger = { ...combat, actorId: actor.id, tickets: [
+      { continuationId: "first", targetActorIds: ["t"], allowances: [{ rollId: "other", spellSlotLevel: 8 }, { rollId: damageId, spellSlotLevel: 2 }] },
+      { continuationId: "second", targetActorIds: ["t"], allowances: [{ rollId: damageId, spellSlotLevel: 1 }] }
+    ] };
+    const data = { rulesEngine: { actionEconomy: { continuations: { [combat.id]: ledger } } } };
+    const tickets = actionPreviewContinuationTickets(data, actor.id, combat, damageId, ["t"]);
+    expect(tickets.map((ticket) => ticket.spellSlotLevel)).toEqual([2, 1]);
+    const follow = actorActionResourcePlan(actor, [orb], damageId, true, "2", tickets[1]);
+    expect(follow.input).toEqual({ spellSlotLevel: 1 });
+    expect(render(follow)).toContain("Level 1 follow-up · no second slot");
+    expect(render(follow)).not.toContain("<select");
+    expect(actionPreviewContinuationTickets(data, actor.id, combat, damageId, ["other"])).toEqual([]);
+  });
+
+  it("bounds variable healing without silently clamping input", () => {
+    const points = (value?: string) => actorActionResourcePlan(actor, [], "feature-lay-on-hands-healing", true, value);
+    expect(points().input).toEqual({ resourceAmount: 5 });
+    expect(points("7").input).toEqual({ resourceAmount: 7 });
+    expect(render(points("7"))).toContain("9/15 now · 2 after use");
+    expect(actorActionRequest("feature-lay-on-hands-healing", timestamp, { consumeResources: true, ...points("7").input }, "public"))
+      .toMatchObject({ resourceAmount: 7 });
+    for (const invalid of ["", "-1", "0", "2.4", "10", "1e2"]) {
+      expect(points(invalid).input).toEqual({});
+      expect(points(invalid).problem).toContain("1 to 9");
+    }
+    for (const id of ["feature-divine-smite-damage", "feature-hunters-mark-damage", "feature-wild-companion"]) {
+      expect(actorActionResourcePlan(actor, [], id, true, "feature").input).toEqual({ useFreeResource: true });
+    }
+  });
+
+  it("keeps combat and controlled creature actions prepared when resource spending is off", () => {
+    const preview = { resolution: { commitMode: "preview" as const, action: { kind: "action" as const, label: "Cast" } } };
+    expect(unspentRollRequiresPreparation(preview, false)).toBe(false);
+    expect(unspentRollRequiresPreparation(preview, true)).toBe(true);
+    expect(unspentRollRequiresPreparation({ ...preview, controlledCreatureHandoff: {} }, false)).toBe(true);
+    const action = { kind: "free" as const, label: "Damage", metadata: { continuationId: "commit-1" } };
+    expect(unspentRollRequiresPreparation({ resolution: { ...preview.resolution, action } }, true)).toBe(true);
+    expect(unspentRollRequiresPreparation({}, false)).toBe(true);
+  });
+});
+
+describe("server-derived roll modes", () => {
+  it("keeps the true formula and source on actions, including target-specific cancellation", () => {
+    const strike = { rollId: "item-lance-attack", description: "Lance Attack: 1d20+4", label: "Lance Attack" };
+    const quick = { id: strike.rollId, label: strike.label, formula: "2d20kl1+4", metadata: { d20Mode: "disadvantage", disadvantageSources: ["Poisoned"] } };
+    const display = actionRollDisplay(strike, quick);
+    expect(display.description).toContain("2d20kl1+4 · Disadvantage from Poisoned");
+    expect(actorActionDiceFormula(display)).toBe("2d20kl1+4");
+    const target = actionRollDisplay(strike, quick, {
+      rollId: strike.rollId, formula: "1d20+4", d20Mode: "normal", advantageSources: ["Prone"], disadvantageSources: ["Poisoned"]
+    });
+    expect(target.description).toContain("1d20+4 · Advantage from Prone and Disadvantage from Poisoned cancel");
+    expect(actionRollDisplay(strike, { ...quick, id: "another" })).toBe(strike);
+  });
+
+  it("shows sources on initiative, checks, skills and automatic saving throws without mistaking numeric zero for failure", () => {
+    const penalty = { d20Mode: "disadvantage", disadvantageSources: ["Poisoned"], conditionPenalty: -2 };
+    const quickRolls = [
+      { id: "initiative", label: "Initiative", formula: "2d20kl1", metadata: penalty },
+      { id: "ability-dexterity", label: "Dexterity Check", formula: "2d20kl1", metadata: penalty },
+      { id: "skill-stealth", label: "Stealth Check", formula: "2d20kl1+2", metadata: penalty },
+      { id: "save-dexterity", label: "Dexterity Save", formula: "0", metadata: { automaticFailure: true, conditionSources: ["paralyzed"] } }
+    ];
+    const html = renderToStaticMarkup(<CoreStatisticsSection stats={actorCoreStatistics({ quickRolls })} canRoll onRoll={vi.fn()} />);
+    expect(html).toContain("Save · Auto-fail");
+    expect(html).toContain("Post Dexterity saving throw · Automatic failure · paralyzed");
+    expect(html).toContain("Roll Stealth check 2d20kl1+2; Disadvantage from Poisoned · Condition penalty -2");
+    expect(html).toContain("Roll initiative 2d20kl1; Disadvantage from Poisoned");
+    expect(html).toContain("Check · Disadvantage");
+    expect(sourcedD20Description({ formula: "0" })).toBe("");
+  });
+});

@@ -1,6 +1,7 @@
+import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
-import { BookOpen, Boxes, Brain, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BookOpen, Boxes, Brain, ChevronDown, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { isMapBackground } from "./map-media.js";
 import { TabButton } from "./scene-canvas.js";
@@ -19,18 +20,10 @@ export const inspectorPanelNames: Record<InspectorTab, string> = {
 /** Preserves the current editor while small phones show one workspace surface at a time. */
 export function useWorkspacePanelVisibility(guided = false) {
   // The guided adventure also needs its roll and movement controls on the map.
-  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px)";
+  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px), " + shortLandscape;
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [prepScenePreview, setPrepScenePreview] = useState(false);
-  const [shortPhone, setShortPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(shortPhoneWorkspaceQuery).matches);
-
-  useEffect(() => {
-    const query = window.matchMedia(shortPhoneWorkspaceQuery);
-    const update = () => setShortPhone(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, [shortPhoneWorkspaceQuery]);
+  const shortPhone = useMedia(shortPhoneWorkspaceQuery);
 
   const showScene = () => {
     setPrepScenePreview(true);
@@ -92,6 +85,21 @@ interface WorkspaceSceneTabsProps {
   onDeleteScene: (scene: Scene) => void;
 }
 
+function focusAdjacentScene(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const strip = event.currentTarget.closest(".scene-tabs");
+  const buttons = Array.from(strip?.querySelectorAll<HTMLButtonElement>("button.scene-tab") ?? []);
+  const current = buttons.indexOf(event.currentTarget);
+  if (current < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  // Moving focus must never start loading a scene. Enter or Space selects it.
+  const destination = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (current + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[destination]?.focus();
+}
+
 export function WorkspaceSceneTabs({
   visibleScenes, assets, sceneId, selectedPrepSceneIds, accessibleSceneCount,
   canSelectPrepScenes, canQuickCreateScene, canQuickDeleteScenes,
@@ -99,11 +107,35 @@ export function WorkspaceSceneTabs({
 }: WorkspaceSceneTabsProps) {
   const quickCreateSceneIndex = sceneQuickCreateIndex(visibleScenes.length);
   const showTrailingSceneCreateButton = showTrailingSceneCreate(visibleScenes.length);
+  const assetsById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
+  const selectedIds = useMemo(() => new Set(selectedPrepSceneIds), [selectedPrepSceneIds]);
+  const activeButton = useRef<HTMLButtonElement>(null);
+  const activeIndex = visibleScenes.findIndex((scene) => scene.id === sceneId);
+  useLayoutEffect(() => {
+    const button = activeButton.current;
+    const strip = button?.closest<HTMLElement>(".scene-tabs");
+    if (!button || !strip) return;
+    // Only scroll this strip. A deep link must not move the board or the page.
+    const reveal = () => {
+      if (!strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+      const viewport = strip.getBoundingClientRect();
+      const selected = button.getBoundingClientRect();
+      const link = strip.querySelector(".workspace-link")?.getBoundingClientRect();
+      const end = link && link.right - selected.left <= viewport.width ? link.right : selected.right;
+      if (selected.left < viewport.left) strip.scrollLeft += selected.left - viewport.left;
+      else if (end > viewport.right) strip.scrollLeft += end - viewport.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [sceneId, activeIndex, visibleScenes.length, canSelectPrepScenes, canQuickDeleteScenes]);
   return (
-    <div className="scene-tabs">
+    <div className="scene-tabs" role="group" aria-label="Scene navigation">
       {visibleScenes.map((scene, index) => {
-        const backgroundAsset = assets.find((asset) => asset.id === scene.backgroundAssetId && isMapBackground(asset));
-        const sceneSelected = canSelectPrepScenes && selectedPrepSceneIds.includes(scene.id);
+        const backgroundAsset = scene.backgroundAssetId ? assetsById.get(scene.backgroundAssetId) : undefined;
+        const sceneSelected = canSelectPrepScenes && selectedIds.has(scene.id);
         return (
           <Fragment key={scene.id}>
             {canQuickCreateScene && index === quickCreateSceneIndex && (
@@ -121,8 +153,11 @@ export function WorkspaceSceneTabs({
                   onChange={(event) => onToggleSceneSelection(scene.id, event.target.checked)}
                 />
               )}
-              <button className={scene.id === sceneId ? "scene-tab active" : "scene-tab"} onClick={() => onSelectScene(scene.id)} aria-pressed={scene.id === sceneId}>
-                <span className="scene-tab-thumb">{backgroundAsset ? <MapThumbnail asset={backgroundAsset} /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
+              <button className={scene.id === sceneId ? "scene-tab active" : "scene-tab"} type="button"
+                ref={scene.id === sceneId ? activeButton : undefined} aria-pressed={scene.id === sceneId}
+                title={[scene.name, scene.folder].filter(Boolean).join(" · ")}
+                aria-keyshortcuts="ArrowLeft ArrowRight Home End" onKeyDown={focusAdjacentScene} onClick={() => onSelectScene(scene.id)}>
+                <span className="scene-tab-thumb">{backgroundAsset && isMapBackground(backgroundAsset) ? <MapThumbnail asset={backgroundAsset} lazy /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
                 <span>{scene.name}</span>
                 {scene.folder && <small>{scene.folder}</small>}
               </button>
@@ -175,7 +210,7 @@ export function WorkspaceViewControls({
         </button>
       )}
       <button className="ghost-button inspector-toggle" type="button" aria-label={viewAction} title={viewAction} aria-controls={targetsScene ? "scene-workspace" : "workspace-inspector"} aria-expanded={targetsScene ? false : inspectorVisible} aria-describedby={!inspectorVisible && chatUnreadCount > 0 ? "inspector-chat-unread" : undefined} onClick={onToggleInspector}>
-        {targetsScene ? <MapIcon size={15} /> : inspectorVisible ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        {targetsScene ? <MapIcon size={17} /> : inspectorVisible ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
         <span className="inspector-toggle-label">{viewAction}</span>
         {!inspectorVisible && chatUnreadCount > 0 && <>
           <span className="inspector-unread-badge" aria-hidden="true">Chat {formatNumber(chatUnreadCount)}</span>
@@ -299,10 +334,14 @@ export function WorkspaceHeading({
   campaignName, workspaceEyebrow, heading, realtimeUiState,
   sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
 }: WorkspaceHeadingProps) {
+  const sharedTitle = campaignName === heading;
+  const campaign = <span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span>;
   return (
     <div className="workspace-heading">
-      <div className="eyebrow"><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
-      <h1>{heading}</h1>
+      <div className="eyebrow" title={sharedTitle ? workspaceEyebrow : [campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}>
+        {!sharedTitle && <>{campaign}<span aria-hidden="true"> · </span></>}{workspaceEyebrow}
+      </div>
+      <h1 title={heading} aria-label={sharedTitle ? heading : undefined}>{sharedTitle ? campaign : heading}</h1>
       {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
         <span aria-hidden="true" />

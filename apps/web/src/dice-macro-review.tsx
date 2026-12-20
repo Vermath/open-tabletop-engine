@@ -1,5 +1,5 @@
 import type { Actor } from "@open-tabletop/core";
-import { macroInputLabel, macroLimits, macroSheetFields, parseDiceMacro, type MacroD20 } from "@open-tabletop/dice-engine";
+import { macroInputLabel, macroPromptRange, macroSheetFields, parseDiceMacro, type MacroD20 } from "@open-tabletop/dice-engine";
 import { Dices, Eye, LockKeyhole, RefreshCw, UserRound } from "lucide-react";
 import { useState } from "react";
 import { macroVisibility, prepareMacroRoll, privateMacro, type MacroAudience, type MacroRoll, type MacroSource } from "./dice-macro-state.js";
@@ -10,6 +10,7 @@ interface ReviewProps {
   source: MacroSource;
   visibility: MacroAudience;
   privateOnly?: boolean;
+  inviteMessageId?: string;
   actors: Actor[];
   selectedActorId?: string;
   busy: boolean;
@@ -43,17 +44,19 @@ export function DiceMacroReview(props: ReviewProps) {
   const [answers, setAnswers] = useState<Map<string, string>>(new Map());
   const [mode, setMode] = useState<MacroD20>();
   const actor = actors.find((item) => item.id === selection?.id);
-  let plan;
+  let plan: ReturnType<typeof parseDiceMacro>;
   try { plan = parseDiceMacro(source.formula); }
   catch (error) { return <p role="alert">{errorMessage(error)} Edit the macro before rolling.</p>; }
   const stale = !!plan.fields.length && !!selection && actor?.updatedAt !== selection.updatedAt;
   const fields = actor ? macroSheetFields(actor.data) : [];
+  const prompts = plan.prompts.map((name) => ({ name, ...macroPromptRange(plan, name) }));
   const audience = macroVisibility(source, props.privateOnly ? "gm_only" : visibility);
   let request: MacroRoll | undefined;
   let reason = "";
   try {
     request = prepareMacroRoll(props.campaignId, source, audience, {
-      actor, d20: mode, inputs: plan.prompts.map((name) => ({ name, value: reviewedValue(answers.get(name) ?? "0") })),
+      actor, d20: mode, inviteMessageId: props.inviteMessageId,
+      inputs: prompts.map(({ name, initial }) => ({ name, value: reviewedValue(answers.get(name) ?? initial) })),
     });
   } catch (error) { reason = errorMessage(error); }
   const range = request && safeProbabilityRange(request.formula);
@@ -86,10 +89,11 @@ export function DiceMacroReview(props: ReviewProps) {
         </button>}
       </div>}
     </>}
-    {!!plan.prompts.length && <div className="macro-prompts">
-      {plan.prompts.map((name) => <label key={name}><span>{macroInputLabel(name)}</span>
-        <input type="number" required step={1} min={-macroLimits.input} max={macroLimits.input}
-          value={answers.get(name) ?? "0"} onFocus={(event) => event.currentTarget.select()}
+    {!!prompts.length && <div className="macro-prompts">
+      {prompts.map(({ name, min, max, initial }) => <label key={name}><span>{macroInputLabel(name)}</span>
+        <input type="number" required step={1} min={min} max={max} inputMode={min > 0 ? "numeric" : undefined}
+          placeholder={min > 0 ? `${min} to ${max}` : undefined}
+          value={answers.get(name) ?? initial} onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => { const value = event.target.value; setAnswers((before) => new Map(before).set(name, value)); }} />
       </label>)}
     </div>}

@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@open-tabletop/core";
+import type { CardDeck, CardDeckInput, ChatMessage } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { blankCanvasChatMessage, blankCanvasTableRoll, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
@@ -18,12 +18,14 @@ vi.mock("react", async () => {
       hooks.values[i] = typeof next === "function" ? (next as (value: T) => T)(hooks.values[i] as T) : next;
     }];
   }
-  return { ...await vi.importActual<typeof import("react")>("react"), useState, useRef: (value: unknown) => useState({ current: value })[0] };
+  return { ...await vi.importActual<typeof import("react")>("react"), useState, useRef: (value: unknown) => useState({ current: value })[0],
+    useMemo: (factory: () => unknown) => factory(), useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read() };
 });
 
-function table(local = false) {
+function table(local = false, device = false) {
   const snapshot = createBlankCanvasDemoSnapshot();
   const self = snapshot.members[0]!;
+  if (device) self.permissions = ["chat.read", "chat.write", "dice.roll", "campaign.update"];
   const { campaignId, userId } = self;
   for (const [id, displayName] of [["owl", "Blue Owl"], ["bird", "Blue Bird"]] as const) {
     snapshot.members.push({ ...self, id: "member-" + id, userId: id, user: { id, displayName, email: id + "@example.test" } });
@@ -51,6 +53,7 @@ function table(local = false) {
     requests = useWorkspaceRequests(selection, snapshotRef, async () => snapshotRef.current);
     return useTableChat({
       campaignId, currentUserId: userId, messages: snapshotRef.current.chat, snapshotRef, requests,
+      deviceSeat: device ? self : undefined,
       setSnapshot(update) { snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update; },
       demo: local ? { sceneId, nextId: (prefix) => prefix + (++id) } : undefined,
       diceFormula: " 1d12 ", diceVisibility: "gm_only", macroDesk, outbox: { post }, refreshTable,
@@ -77,6 +80,175 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("remembers only confirmed public numeric table rolls, independently of legacy presets and private actions", async () => {
+    const memory = deviceStorage();
+    memory.set("otte:savedDiceFormulas", JSON.stringify(["9d4+30", "/gmroll 2d8", "d20+@ask.secret"]));
+    const t = table(false, true);
+    const identity = { id: "roll", campaignId: t.campaignId, userId: t.userId };
+    const post = (formula: string, visibility: "public" | "gm_only" = "public") =>
+      t.post.mockResolvedValueOnce(blankCanvasTableRoll(identity, formula, visibility, "Table roll"));
+    expect(t.render().rail.savedDiceFormulas).not.toContain("9d4+30");
+    expect(memory.size).toBe(1);
+    for (const formula of ["5d10>=8", "4dF + 2", "5d10>=8"]) {
+      post(formula);
+      await t.draft("/roll " + formula).onSubmitCommand();
+    }
+    expect(t.render().rail.savedDiceFormulas.slice(0, 2)).toEqual(["5d10>=8", "4dF+2"]);
+    post("2d8+123", "gm_only");
+    await t.draft("/gr 2d8+123").onSubmitCommand();
+    post("3d8+777", "gm_only");
+    await t.render().rollDice("3d8+777");
+    await t.draft("/w owl Secret [[3d4+88]]").onSubmitCommand("inline");
+    await t.draft("/r d8+@ask.secret").onSubmitCommand();
+    await t.draft("/r 8d6+91").onSubmitCommand();
+    const records = [...memory].filter(([key]) => key.includes("otte:preference:dice-formulas:"));
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]![1])).toEqual(["5d10>=8", "4dF+2"]);
+    hooks.values.length = 0;
+    expect(t.render().rail.recentDiceCount).toBe(2);
+    expect(t.render().rail.savedDiceFormulas[0]).toBe("5d10>=8");
+    for (let n = 1; n <= 13; n++) {
+      post(n + "d6");
+      await t.draft("/r " + n + "d6").onSubmitCommand();
+    }
+    expect(t.render().rail.recentDiceCount).toBe(12);
+    expect(t.render().rail.savedDiceFormulas[0]).toBe("13d6");
+    expect(t.render().rail.savedDiceFormulas.filter((item) => item === "2d6")).toHaveLength(1);
+    expect(t.render().rail.savedDiceFormulas).not.toContain("5d10>=8");
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.savedDiceFormulas).not.toContain("13d6");
+    t.selection.current.userId = t.userId;
+    t.snapshot().members[0]!.permissions = [];
+    expect(t.render().rail.recentDiceCount).toBe(0);
+  });
+
+  it("recovers plain drafts for this seat without posting and removes them after a confirmed delivery", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const text = "I open [[1d6]] doors";
+    expect(t.draft(text).chatDraftStatus).toBe("saved");
+    expect(memory.size).toBe(1);
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: text, chatDraftStatus: "restored" });
+    expect(t.post).not.toHaveBeenCalled();
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.command).toBe("");
+    t.selection.current.userId = t.userId;
+    const pending = t.render().rail.onSubmitCommand();
+    t.draft("My next draft");
+    await pending;
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("My next draft");
+    await t.render().rail.onSubmitCommand();
+    expect(memory.size).toBe(0);
+    expect(t.render().rail.command).toBe("");
+  });
+
+  it("never stores private text or restores replies as public after a reload", () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    t.draft("Public");
+    const whisper = t.draft('/w "Blue Owl" Secret');
+    expect(whisper.commandAudience).toEqual({ visibility: "whisper", recipientUserIds: ["owl"] });
+    expect(memory.size).toBe(0);
+    t.draft("Secret");
+    expect(memory.size).toBe(0);
+    t.draft("");
+    t.draft("Public again");
+    expect(memory.size).toBe(1);
+    t.draft("/gm Private");
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    t.render().rail.onReplyToMessage(t.first);
+    expect(t.draft("Reply secret").replyAudience).toMatchObject({ visibility: "whisper" });
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    t.draft("Public");
+    t.snapshot().members[0]!.permissions = [];
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.tableDraftKey).toBeUndefined();
+    expect(t.render().rail.deckDraftKey).toBeUndefined();
+    hooks.values.length = 0;
+    const demo = table(true, true);
+    demo.draft("Demo");
+    expect([...memory.values()].join()).not.toContain("Demo");
+  });
+
+  it("sends bracketed prose literally unless the author confirms an inline roll with the previewed audience", async () => {
+    const t = table();
+    const text = "I light [[2d6+1]] lanterns.";
+    const draft = t.draft(text);
+    expect(draft.inlinePreview).toEqual({ formula: "2d6+1", audience: { visibility: "public", recipientUserIds: [] } });
+    await draft.onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ body: text, visibility: "public" });
+    expect(t.post.mock.calls[0]![0].data).not.toHaveProperty("inlineRoll");
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const reply = t.draft("/me " + text, t.first);
+    const audience = { visibility: "whisper", recipientUserIds: ["owl"] };
+    expect(reply.inlinePreview).toEqual({ formula: "2d6+1", audience });
+    const pending = reply.onSubmitCommand("inline");
+    t.draft("My next reply");
+    await pending;
+    expect(t.post.mock.calls[1]![0]).toEqual({ kind: "chat", data: {
+      campaignId: t.campaignId, type: "emote", body: text, ...audience, inlineRoll: true, replyToMessageId: t.first.id,
+    } });
+    expect(t.render().rail).toMatchObject({ command: "My next reply", replyTarget: t.first });
+    t.render().resetComposer();
+    await t.draft("/gm " + text).onSubmitCommand("inline");
+    expect(t.post.mock.calls[2]![0].data).toMatchObject({ body: text, inlineRoll: true, visibility: "gm_only" });
+    await t.draft('/w "Blue Owl" ' + text).onSubmitCommand("inline");
+    expect(t.post.mock.calls[3]![0].data).toMatchObject({ body: text, inlineRoll: true, ...audience });
+  });
+
+  it("refuses a malformed or ambiguous inline request without switching to another action", async () => {
+    const t = table();
+    for (const text of ["[[d20]] [[d6]]", "/w Blue [[d6]]", "/r [[1d20]]", "/macro [[1d20]]", "plain text"]) {
+      await t.draft(text).onSubmitCommand("inline");
+      expect(t.render().rail.command).toBe(text);
+    }
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    expect(t.reveal).not.toHaveBeenCalled();
+  });
+
+  it("resolves a local inline message and its result in the same demo update", async () => {
+    const t = table(true);
+    await t.draft("/gm [[d6]] shadows", t.first).onSubmitCommand("inline");
+    const message = t.snapshot().chat.at(-1)!;
+    const roll = t.snapshot().rolls.at(-1)!;
+    expect(message).toMatchObject({ inlineRollAt: 0, body: roll.total + " shadows", rollId: roll.id, type: "gm",
+      visibility: "gm_only", replyToMessageId: t.first.id });
+    expect(roll).toMatchObject({ formula: "d6", label: "Inline roll", visibility: "gm_only" });
+    expect(roll).not.toHaveProperty("fairness");
+    expect(message).not.toHaveProperty("inlineRoll");
+    expect(t.reveal).toHaveBeenCalledOnce();
+    await expect(t.render().rail.onEditMessage(message, "9 shadows")).rejects.toThrow("cannot be edited");
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
+  it("starts unsent GM and emote drafts without replacing a pending message or reply", () => {
+    const t = table();
+    const frame = vi.fn();
+    vi.stubGlobal("window", { requestAnimationFrame: frame });
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("/gm ");
+    expect(frame).toHaveBeenCalledOnce();
+    t.draft("A note for the group");
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("A note for the group");
+    t.draft("", t.first);
+    t.render().beginChatDraft("emote");
+    expect(t.render().rail).toMatchObject({ command: "", replyTarget: t.first });
+    t.render().resetComposer();
+    t.render().beginChatDraft("emote");
+    expect(t.render().rail.command).toBe("/me ");
+    expect(frame).toHaveBeenCalledTimes(2);
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
   it("sends tray and slash rolls through the outbox with separate retry scopes and clear-on-success drafts", async () => {
     const t = table();
     const roll = blankCanvasTableRoll({ id: "roll", campaignId: t.campaignId, userId: t.userId }, "1d20", "public", "Table roll");
@@ -124,6 +296,65 @@ describe("table chat actions", () => {
     await t.render().rail.onSubmitCommand();
     expect(t.render().rail).toMatchObject({ command: "", replyTarget: undefined });
     expect(t.refreshTable).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("keeps private replies with the original seats by ID, including drafts changed during an offline send", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId, "bird"] });
+    const group = t.draft("First draft", t.first);
+    const audience = { visibility: "whisper", recipientUserIds: ["bird", "owl"] };
+    expect(group.replyAudience).toEqual(audience);
+    const pending = group.onSubmitCommand();
+    t.draft("A new secret");
+    await pending;
+    expect(t.post.mock.calls[0]![0]).toEqual({
+      kind: "chat", data: { campaignId: t.campaignId, ...audience, type: "whisper", body: "First draft", replyToMessageId: t.first.id },
+    });
+    t.render().rail.onReplyToMessage(t.second);
+    expect(t.render().rail).toMatchObject({ command: "A new secret", replyTarget: t.first, replyAudience: audience });
+    const direct = t.draft('/w "Blue Owl" A quieter reply');
+    expect(direct.replyAudience).toEqual({ ...audience, recipientUserIds: ["owl"] });
+    await direct.onSubmitCommand();
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ ...audience, recipientUserIds: ["owl"], body: "A quieter reply" });
+    expect(t.render().rail.replyTarget).toBeUndefined();
+    Object.assign(t.second, { visibility: "whisper", recipientUserIds: ["bird"] });
+    await t.draft("/me nods", t.second).onSubmitCommand();
+    expect(t.post.mock.calls[2]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["bird"], type: "emote" });
+  });
+
+  it("addresses another author's GM note directly and keeps one's own notes in the GM channel", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "gm_only" });
+    Object.assign(t.second, { visibility: "gm_only" });
+    await t.draft("I can help.", t.first).onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ type: "whisper", visibility: "whisper", recipientUserIds: ["owl"] });
+    await t.draft("/gm Check the door first", t.first).onSubmitCommand();
+    await t.draft("My own note", t.second).onSubmitCommand();
+    for (const [action] of t.post.mock.calls.slice(1)) expect(action.data).toMatchObject({ visibility: "gm_only", recipientUserIds: [] });
+  });
+
+  it("blocks broader audiences, lost recipients, unthreaded rolls and vanished parents without erasing text", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    for (const command of ["/gm A secret", "/w bird A secret", "/r 1d6", "/gmroll 1d6", "/macro Secret"]) {
+      const action = t.draft(command, t.first);
+      expect(action.replyAudience).toMatchObject({ error: expect.any(String) });
+      await action.onSubmitCommand();
+      expect(t.render().rail.command).toBe(command);
+    }
+    t.snapshot().members.find((member) => member.user.id === "owl")!.active = false;
+    await t.draft("A secret").onSubmitCommand();
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining("chat access"));
+    t.snapshot().chat = [t.second];
+    const blocked = t.render().rail;
+    expect(blocked.replyTarget).toBeUndefined();
+    expect(blocked.replyAudience).toMatchObject({ error: expect.stringContaining("unavailable") });
+    await blocked.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    expect(t.render().rail.command).toBe("A secret");
+    blocked.onClearReply();
+    expect(t.render().rail.replyAudience).toBeUndefined();
   });
 
   it("preserves reviewed macros, their audience and drafts typed after the review opened", async () => {
@@ -230,15 +461,31 @@ describe("table chat actions", () => {
     const apiPost = vi.spyOn(api, "apiPost").mockResolvedValueOnce(draw);
     await rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
     expect(t.snapshot().chat.at(-1)).toBe(draw);
-    const deck = { id: "deck", name: "Court", campaignId: t.campaignId, viewerUserId: t.userId, visibility: "gm_only", updatedAt: "1" };
+    const input: CardDeckInput = {
+      name: "Court", visibility: "gm_only", allowPlayerDraw: false, back: "indigo", contents: { kind: "standard", jokers: false }
+    };
+    const deck: CardDeck = {
+      ...input, id: "deck", campaignId: t.campaignId, viewerUserId: t.userId, kind: input.contents.kind,
+      size: 52, drawCount: 52, hand: [], handCounts: [], table: [], discard: [], createdAt: "1", updatedAt: "1"
+    };
     apiPost.mockResolvedValueOnce(deck);
     const applied = vi.fn();
-    await rail.onCardDeckMutation({ kind: "create", input: {
-      name: "Court", visibility: "gm_only", allowPlayerDraw: false, back: "indigo", contents: { kind: "standard", jokers: false }
-    } }, applied);
+    await rail.onCardDeckMutation({ kind: "create", input }, applied);
     expect(applied).toHaveBeenCalledExactlyOnceWith("deck");
     expect(t.snapshot().cardDecks).toEqual([deck]);
     expect(t.invalidate).toHaveBeenCalledTimes(2);
     expect(t.post).not.toHaveBeenCalled();
   });
 });
+
+function deviceStorage() {
+  const memory = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => memory.set(key, value),
+    removeItem: (key: string) => memory.delete(key),
+  };
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("window", { crypto: globalThis.crypto, localStorage });
+  return memory;
+}

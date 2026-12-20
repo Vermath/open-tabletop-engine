@@ -21,6 +21,7 @@ export type ProfileUpdateInput = {
   user: User;
   displayName: string;
   preferences: UserPreferences;
+  sync?: boolean;
   idempotencyKey: string;
 };
 
@@ -52,11 +53,12 @@ export function updateUserProfile(input: ProfileUpdateInput): Promise<{ user: Us
   return apiPatch<{ user: User }>("/api/v1/auth/profile", {
     expectedUpdatedAt: input.user.updatedAt,
     displayName: input.displayName.trim(),
-    preferences: input.preferences
+    ...(input.sync === false ? {} : { preferences: input.preferences })
   }, { idempotencyKey: input.idempotencyKey });
 }
 
-export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpdateInput): Promise<void> }) {
+export function ProfilePreferences(props: { user: User; localDemo?: boolean; sync: boolean; onSave(input: ProfileUpdateInput): Promise<string> }) {
+  const [sync, setSync] = useState(props.sync);
   const [displayName, setDisplayName] = useState(props.user.displayName);
   const [preferences, setPreferences] = useState<UserPreferences>(() => resolvedUserPreferences(props.user));
   const [busy, setBusy] = useState(false);
@@ -65,15 +67,17 @@ export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpd
   const attemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | undefined>(undefined);
 
   useEffect(() => {
+    setSync(props.sync);
     setDisplayName(props.user.displayName);
     setPreferences(resolvedUserPreferences(props.user));
     setError("");
-    setSuccess("");
+    // The server revision can arrive after the save resolves. Keep its
+    // confirmation until the next edit or the form changes accounts.
     attemptRef.current = undefined;
-  }, [props.user.id, props.user.updatedAt]);
+  }, [props.user.id, props.user.updatedAt, props.sync]);
 
   async function save() {
-    const fingerprint = JSON.stringify({ userUpdatedAt: props.user.updatedAt, displayName: displayName.trim(), preferences });
+    const fingerprint = JSON.stringify({ userUpdatedAt: props.user.updatedAt, displayName: displayName.trim(), preferences, sync });
     if (attemptRef.current?.fingerprint !== fingerprint) {
       attemptRef.current = { fingerprint, idempotencyKey: `profile-preferences:${props.user.id}:${globalThis.crypto.randomUUID()}` };
     }
@@ -81,9 +85,9 @@ export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpd
     setError("");
     setSuccess("");
     try {
-      await props.onSave({ user: props.user, displayName, preferences, idempotencyKey: attemptRef.current.idempotencyKey });
+      const saved = await props.onSave({ user: props.user, displayName, preferences, sync, idempotencyKey: attemptRef.current.idempotencyKey });
       attemptRef.current = undefined;
-      setSuccess("Profile and play preferences saved across devices.");
+      setSuccess(saved);
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -92,12 +96,23 @@ export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpd
   }
 
   return (
-    <form className="account-box profile-preferences" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className="account-box profile-preferences" onChange={() => setSuccess("")}
+      onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="operator-heading">
         <div><div className="section-title">Profile &amp; preferences</div><h2>Personal play setup</h2></div>
         <UserCog size={17} aria-hidden="true" />
       </div>
+      {props.localDemo && <p className="account-summary">These settings last until you leave the demo or refresh this tab.</p>}
       <label><span>Display name</span><input aria-label="Profile display name" autoComplete="name" value={displayName} disabled={busy} onChange={(event) => { setDisplayName(event.target.value); setSuccess(""); }} /></label>
+      {!props.localDemo && <>
+        <label className="inline-check">
+          <input type="checkbox" checked={sync} disabled={busy} onChange={(event) => setSync(event.target.checked)} />
+          Sync play preferences across devices
+        </label>
+        <p className="account-summary">{sync
+          ? "Save these settings to your account. Devices with their own settings keep them."
+          : "Your display name is shared. The settings below stay in this browser for this account."}</p>
+      </>}
       <label><span>Theme</span><select aria-label="Persisted interface theme" value={preferences.theme} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as UserPreferences["theme"] }))}><option value="midnight">Midnight</option><option value="ember">Ember</option></select></label>
       <label className="inline-check"><input type="checkbox" checked={preferences.dice3dEnabled} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, dice3dEnabled: event.target.checked }))} /><span>Show 3D dice</span></label>
       <label className="inline-check"><input type="checkbox" checked={preferences.reducedMotion} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, reducedMotion: event.target.checked }))} /><span>Reduce interface motion on every device</span></label>

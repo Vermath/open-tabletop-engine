@@ -95,25 +95,38 @@ describe("structured consequence review", () => {
     expect(html).toContain('aria-label="Consequence review decision"');
     expect(html).toContain("<span>Structured consequence review</span>");
     expect(html).toContain("Final confirmation - step 2 of 2");
-    expect(html).toContain("Nothing has been committed yet.");
+    expect(html).toContain('role="status"><strong>Nothing has been committed yet.');
     expect(html).not.toContain("onMouseDown");
   });
 
   it("keeps a disclosed manual follow-up reviewable without blocking exact prepared state", () => {
     const review = actorActionConsequenceReview("Ari", {
+      rolls: [{ label: "Lights", formula: "0", total: 0 }],
       resolution: {
         commitMode: "preview",
         actorUpdates: [{ actorId: "actor-ari", reason: "Start concentration" }],
         manualResolutionRequired: { reason: "Place and move the spell's lights at the table.", supportStatus: "manual" },
+        warnings: ["Place and move the spell's lights at the table.", "Mind the time limit.", "Mind the time limit."]
       },
     });
     const html = renderToStaticMarkup(<ConsequenceReviewDialog request={review} onConfirm={() => undefined} onCancel={() => undefined} />);
 
     expect(review.boundary?.status).toBe("manual");
     expect(review.blockingIssues).toBeUndefined();
-    expect(html).toContain("Place and move the spell&#x27;s lights at the table.");
+    expect(html.match(/Place and move the spell&#x27;s lights at the table\./g)).toHaveLength(1);
+    expect(html.match(/Mind the time limit\./g)).toHaveLength(1);
+    expect(html).toContain("No dice required");
     expect(html).not.toContain("Resolve before commit");
     expect(html).not.toContain("disabled");
+  });
+
+  it("distinguishes fixed quantities from computed zeroes", () => {
+    const review = actorActionConsequenceReview("Ari", {
+      rolls: [{ label: "Healing", formula: "3", total: 3 }, { label: "Damage", formula: "1d4-1", total: 0 }],
+      resolution: { commitMode: "preview", action: { label: "Wand", kind: "bonusAction" } }
+    });
+    expect(review.sections[0]?.items[1]?.value).toBe("Bonus Action");
+    expect(review.sections[1]?.items.map((item) => item.value)).toEqual(["3 (fixed)", "1d4-1 = 0"]);
   });
 
   it("distinguishes applied and manual Weapon Mastery outcomes without implying geometry", () => {
@@ -176,8 +189,39 @@ describe("structured consequence review", () => {
 
     expect(html).toContain('aria-labelledby="consequence-review-title"');
     expect(html).toContain("D&amp;D 5e SRD typed-damage resolver");
+    expect(html.match(/D&amp;D 5e SRD typed-damage resolver/g)).toHaveLength(1);
+    expect(html).toContain("HP 30 → 9");
+    expect(html).toContain("HP 12 → 0");
+    expect(html).toContain("Apply damage to 2 characters");
+    expect(html).toContain('<details class="operator-section"><summary>Exact changes · 2</summary>');
     expect(html).toContain("Goblin one /hp/current");
     expect(html).toContain("Goblin two /hp/current");
     expect(html).not.toContain("{&quot;");
+  });
+
+  it("keeps the base roll, save, resistance and final HP visible before expanding the changed fields", () => {
+    const review = typedDamageConsequenceReview({
+      label: "Dexterity save damage", damageType: "fire", amount: 21, roll: { formula: "4d6", total: 21 },
+      saves: new Map([["one", { damage: 10, outcomeLabel: "Saved Dexterity 15 vs DC 14" }]]),
+      prepared: { status: "ready", blockers: [], batch: { targets: [{
+        actorId: "one", actorName: "Scout", preview: {
+          changes: [
+            { path: "/hp/current", operation: "replace", before: 10, after: 8 },
+            { path: "/temporaryHitPoints/current", operation: "replace", before: 3, after: 0 },
+            { path: "/deathSaves", operation: "add", after: { successes: 0, failures: 0 } }
+          ],
+          details: {
+            amount: 10, damageType: "fire",
+            effects: [{ type: "damage", targetActorId: "one", resistance: ["fire"], amount: 5 }]
+          }
+        }
+      }] } }
+    });
+    expect(review.sections[0]).toMatchObject({
+      label: "Base damage · 4d6 = 21 fire",
+      items: [{ label: "Scout", value: "HP 10 → 8", detail: "Saved Dexterity 15 vs DC 14 · 10 fire → 5 (resistance) · Temporary HP 3 → 0" }]
+    });
+    expect(review.sections[1]?.collapsed).toBe(true);
+    expect(review.sections[1]?.items.at(-1)?.value).toBe("Added 0 passed, 0 failed");
   });
 });

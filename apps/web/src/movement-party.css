@@ -1,0 +1,52 @@
+.movement-party, .movement-party-pieces { display: grid; gap: var(--space-1); min-width: 0; }
+.movement-party-mode, .movement-party-member, .movement-party-member button {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+.movement-party-mode { flex-wrap: wrap; }
+.movement-party-mode button { flex: 1 1 auto; }
+.movement-plan select.movement-add-member {
+  color: var(--teal);
+  background-color: var(--surface-0);
+  width: auto;
+  min-width: 0;
+  max-width: 8rem;
+  font-size: var(--type-small);
+  padding-block: var(--space-1);
+}
+.movement-party-pieces { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.movement-party-member {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--teal);
+}
+.movement-party-member:first-child { color: var(--brass); }
+.movement-party-member[data-blocked="true"] { color: var(--red); border-color: var(--red); }
+.movement-party-member > button:first-child {
+  flex: 1;
+  background: transparent;
+  color: var(--paper);
+  border: 0;
+  min-height: 28px;
+  padding: var(--space-1);
+  line-height: 1.2;
+  font-size: var(--type-small);
+}
+.movement-party-member > button:first-child:disabled { opacity: 1; }
+.movement-party-member > button:first-child:enabled:hover { cursor: pointer; background: var(--surface-2); }
+.movement-party-member span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.movement-party-member strong { margin-left: auto; white-space: nowrap; }
+.movement-party-member > button:first-child :is(b, strong) { color: var(--teal); }
+.movement-party-member:first-child > button:first-child :is(b, strong) { color: var(--brass); }
+.movement-party-member[data-blocked="true"] > button:first-child :is(b, strong) { color: var(--red); }
+@media (any-pointer: coarse) {
+  .movement-plan select.movement-add-member, .movement-party-member > button:first-child { min-height: 44px; }
+}
+@container movement-plan (width < 22rem) {
+  .movement-party-mode > button > svg { display: none; }
+  .movement-party-pieces { grid-template-columns: 1fr 1fr; }
+  .movement-party-mode .movement-add-member { max-width: 6.5rem; }
+}

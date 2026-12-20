@@ -1,11 +1,13 @@
 import { scenePathDistances, segmentIntersectionParameter } from "./tactical.js";
 import type { Scene, SceneForegroundTile, Token, VisionPoint, VisionSnapshot, Wall } from "./types.js";
-import { isPointVisibleInSceneVision } from "./vision.js";
+import { segmentRows } from "./segment-rows.js";
+import { sampleVisibility } from "./vision-sampling.js";
 
 type Footprint = Pick<Token, "width" | "height">;
 export type MovementVision = Pick<VisionSnapshot, "fogActive" | "polygons" | "foreground">;
 
 export function wallBlocksMovement(wall: Wall): boolean {
+  if (wall.concealed) return true;
   if (wall.blocksMovement === false || (wall.kind === "terrain" && !wall.blocksMovement)) return false;
   return !((wall.kind === "door" || wall.kind === "window") && wall.open && !wall.locked);
 }
@@ -75,24 +77,43 @@ function segmentBounds(a: VisionPoint, b: VisionPoint) {
 
 function sightCheck(
   scene: Pick<Scene, "visibilityMode">, vision: MovementVision | undefined,
-  roofs: readonly SceneForegroundTile[], spend: (work: number) => void,
+  roofs: readonly SceneForegroundTile[], spend: (work: number) => void, repeated = false,
 ) {
+  // Short sketches and shared paths use direct tests. Build the index only
+  // for a movement search, with a separate cap on temporary storage.
+  let slots = repeated ? 65_536 : 0;
   const sight = (vision?.polygons ?? []).filter((polygon) =>
-    scene.visibilityMode === "dynamic" || polygon.source !== "light" || polygon.lightingEffect === "darkness").map(bounds);
+    scene.visibilityMode === "dynamic" || polygon.source !== "light" || polygon.lightingEffect === "darkness").map((polygon) => {
+    const box = bounds(polygon);
+    const { points } = polygon;
+    if (points.length > slots || points.length < 32) return { ...box, edges: undefined };
+    slots -= points.length;
+    // Keep a whole pixel around the segment for vision's half-pixel
+    // boundary test and endpoint tolerance in segmentIntersectionParameter.
+    const edges = segmentRows(points.map((_, i) => i), (i) => [points[i]!.y, points[(i + 1) % points.length]!.y], 1);
+    return { ...box, edges };
+  });
+  if (!roofs.length && (!vision || (!vision.fogActive && !sight.length && scene.visibilityMode !== "dynamic"))) return () => true;
   return (a: VisionPoint, b: VisionPoint): boolean => {
     spend(roofs.length + sight.length);
     if (roofs.some((roof) => underRoof(a, b, roof))) return false;
     if (vision && (vision.fogActive || sight.length || scene.visibilityMode === "dynamic")) {
-      const polygons = sight.filter(segmentBounds(a, b)).map((box) => box.polygon);
+      const selected = sight.filter(segmentBounds(a, b));
+      const polygons = selected.map((box) => box.polygon);
+      const candidates = repeated ? selected.map((box) => box.edges?.(a.y, b.y)) : undefined;
       const options = { visibilityMode: scene.visibilityMode, fogActive: vision.fogActive, polygons };
-      const vertices = polygons.reduce((sum, polygon) => sum + polygon.points.length, 0);
+      const vertices = polygons.reduce((sum, polygon, i) => sum + (candidates?.[i]?.length ?? polygon.points.length), 0);
       spend(vertices * 3);
-      if (!isPointVisibleInSceneVision(b, options)) return false;
+      if (!sampleVisibility(b, options, candidates)) return false;
       // Polygon crossings partition the entire segment into intervals with
       // fixed sight. Endpoint sampling alone would skip thin strips of fog.
       const cuts = [0, 1];
-      for (const { points } of polygons) {
-        for (let index = 0; index < points.length; index++) {
+      for (let i = 0; i < polygons.length; i++) {
+        const { points } = polygons[i]!;
+        const edges = candidates?.[i];
+        const count = edges?.length ?? points.length;
+        for (let position = 0; position < count; position++) {
+          const index = edges ? edges[position]! : position;
           const t = segmentIntersectionParameter(a, b, points[index]!, points[(index + 1) % points.length]!);
           if (t !== undefined && t > 0 && t < 1) cuts.push(t);
         }
@@ -102,7 +123,7 @@ function sightCheck(
         if (cuts[index] === cuts[index - 1]) continue;
         const t = (cuts[index]! + cuts[index - 1]!) / 2;
         spend(vertices);
-        if (!isPointVisibleInSceneVision({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, options)) return false;
+        if (!sampleVisibility({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, options, candidates)) return false;
       }
     }
     return true;
@@ -130,6 +151,8 @@ export function isPathVisibleInSceneVision(
 export function movementGeometry(scene: Scene, token: Footprint, vision?: MovementVision) {
   const walls = scene.walls.filter(wallBlocksMovement);
   const terrain = (scene.difficultTerrain ?? []).map(bounds);
+  const wallRows = segmentRows(walls, (wall) => [wall.y1, wall.y2], token.height / 2);
+  const terrainRows = segmentRows(terrain, (box) => [box.top, box.bottom], 0.5);
   const roofs = vision ? (scene.foregroundTiles ?? []).filter((tile) => tile.audience === "players" &&
     tile.kind !== "cue" && !tile.lifted && !vision.foreground?.raisedTileIds.includes(tile.id)) : [];
   const units = scene.gridType === "gridless" ? {} : scene;
@@ -139,18 +162,30 @@ export function movementGeometry(scene: Scene, token: Footprint, vision?: Moveme
     if ((remaining -= work) < 0) throw new MovementComplexityLimit();
   }
 
-  const visible = sightCheck(scene, vision, roofs, spend);
+  const visible = sightCheck(scene, vision, roofs, spend, true);
   function step(a: VisionPoint, b: VisionPoint) {
-    spend(1 + walls.length + terrain.length);
-    if (walls.some((wall) => movementHitsWall(a, b, token, wall)) || !visible(a, b)) return;
-    const regions = terrain.filter(segmentBounds(a, b)).map((box) => box.polygon);
-    const edges = regions.reduce((sum, region) => sum + region.points.length, 0);
-    // In the worst case, every edge splits the segment and each sub-segment
-    // must be checked against every polygon, including overlapping terrain.
-    spend(edges * (edges + 2));
+    const barriers = wallRows?.(a.y, b.y) ?? walls;
+    const patches = terrainRows?.(a.y, b.y) ?? terrain;
+    spend(1 + barriers.length + patches.length);
+    if (barriers.length) {
+      const left = Math.min(a.x, b.x) - token.width / 2;
+      const right = Math.max(a.x, b.x) + token.width / 2;
+      for (const wall of barriers) {
+        if ((wall.x1 < left && wall.x2 < left) || (wall.x1 > right && wall.x2 > right)) continue;
+        if (movementHitsWall(a, b, token, wall)) return;
+      }
+    }
+    if (!visible(a, b)) return;
+    const regions = patches.length ? patches.filter(segmentBounds(a, b)).map((box) => box.polygon) : [];
+    if (regions.length) {
+      const edges = regions.reduce((sum, region) => sum + region.points.length, 0);
+      // In the worst case, every edge splits the segment and each sub-segment
+      // must be checked against every polygon, including overlapping terrain.
+      spend(edges * (edges + 2));
+    }
     const { normalDistance, difficultTerrainDistance } = scenePathDistances([a, b], regions, units);
     return { normalDistance, difficultTerrainDistance, cost: normalDistance + 2 * difficultTerrainDistance };
   }
 
-  return { step, beginPreview() { remaining = 1_000_000; } };
+  return { step, spend, beginPreview() { remaining = 1_000_000; } };
 }

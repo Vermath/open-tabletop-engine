@@ -2,7 +2,7 @@ import type { JournalCanonStatus, JournalEntry, Visibility } from "@open-tableto
 import { useMemo } from "react";
 import { apiPost, type Snapshot } from "./api.js";
 import { upsertNewestPrependedRealtimeRecord } from "./realtime-snapshot-delta.js";
-import { deleteJournalEntry, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
+import { deleteJournalEntry, journalDraftPayload, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-commands.js";
 import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { sessionRecapJournalPayload } from "./session-recap.js";
 import type { WorkspaceRequestIdentity } from "./workspace-bound-action.js";
@@ -17,7 +17,7 @@ interface JournalOptions extends SnapshotUpdates {
 }
 
 export function useJournalActions(options: JournalOptions) {
-  const { snapshot, handouts, snapshotRef, setSnapshot, requests, invalidateInFlightRefreshes, setStatus } = options;
+  const { snapshot, handouts, setSnapshot, requests, invalidateInFlightRefreshes, setStatus } = options;
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent } = requests;
   const journalLinkTargets = useMemo<JournalLinkTargetOption[]>(() => [
     ...snapshot.actors.map((actor) => ({ type: "actor" as const, id: actor.id, label: actor.name })),
@@ -43,22 +43,10 @@ export function useJournalActions(options: JournalOptions) {
 
   async function createJournal(options: JournalCreateOptions) {
     const request = currentWorkspaceRequestIdentity();
-    const title = options.title.trim();
-    const actorOwnerUserIds = options.visibleToActorIds
-      .map((actorId) => snapshotRef.current.actors.find((actor) => actor.id === actorId)?.ownerUserId)
-      .filter((userId): userId is string => Boolean(userId));
-    const visibleToUserIds = [...new Set([...options.visibleToUserIds, ...actorOwnerUserIds])];
-    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`, {
-      kind: options.kind,
-      parentId: options.parentId,
-      title: title || "New Journal Entry",
-      body: options.body.trim(),
-      visibility: options.visibility,
-      visibleToUserIds,
-      visibleToActorIds: options.visibleToActorIds,
-      tags: options.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-      links: options.links,
-    }, { idempotencyKey: options.idempotencyKey });
+    // Resolve character ownership on the server every time the entry is read.
+    const payload = journalDraftPayload(options);
+    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`,
+      { ...payload, title: payload.title || "New Journal Entry" }, { idempotencyKey: options.idempotencyKey });
     confirmJournal(request, journal, "Journal entry created");
   }
 

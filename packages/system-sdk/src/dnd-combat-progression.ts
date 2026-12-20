@@ -347,7 +347,7 @@ export function dnd5eSrdDeathSaveEligibility(actor: Pick<Actor, "type" | "name">
 export function dnd5eSrdNaturalD20FromRollTerms(terms: ReadonlyArray<unknown>): number | undefined {
   for (const term of terms) {
     const record = recordValue(term);
-    if (record.type !== "die" || record.sides !== 20) continue;
+    if (record.type !== "die" || record.sides !== 20 || record.success || record.fate) continue;
     // Older records may omit kept. An explicit empty array means every die was dropped.
     const kept = record.kept ?? record.results;
     return Array.isArray(kept) && kept.length === 1 && typeof kept[0] === "number" ? kept[0] : undefined;

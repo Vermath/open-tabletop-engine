@@ -26,6 +26,78 @@ async function harness() {
 }
 
 describe("reviewed table macro rolls", () => {
+  it("rechecks variable dice against the current sheet and bounded answers before drawing a seed", async () => {
+    const { app, store, actor, create, roll } = await harness();
+    try {
+      const saved = await create("Keep watch", "{@attributes.strength}d10>={@ask.goal}+{@ask.more}dF");
+      const review = (goal = 8, more = 3): DiceMacroReview => ({
+        macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt, actorId: actor.id, expectedActorUpdatedAt: actor.updatedAt,
+        visibility: "public", inputs: [{ name: "goal", value: goal }, { name: "more", value: more }],
+      });
+      const before = store.state.rolls.length;
+      const formula = "2d10>=8+3dF";
+      for (const bad of [review(0), review(11), review(8, 0), review(8, 1001)]) {
+        expect((await roll(player, formula, bad)).statusCode).toBe(400);
+      }
+      expect((await roll(player, "3d10>=8+3dF", review())).statusCode).toBe(409);
+      expect((await roll(player, formula, review(7))).statusCode).toBe(409);
+      expect((await roll(player, formula, { ...review(), expectedActorUpdatedAt: "2025-01-01T00:00:00.000Z" })).statusCode).toBe(409);
+      expect(store.state.rolls).toHaveLength(before);
+      const key = randomUUID();
+      const submit = () => roll(player, formula, review(), {}, key);
+      const response = await submit();
+      expect(response.statusCode, response.body).toBe(200);
+      expect((await submit()).json()).toEqual(response.json());
+      expect(store.state.rolls).toHaveLength(before + 1);
+      const record = store.state.rolls.at(-1)!;
+      expect(record.terms[0]).toMatchObject({ count: 2, sides: 10, success: { comparison: "atLeast", target: 8 } });
+      expect(record.terms[1]).toMatchObject({ count: 3, fate: true });
+      expect(JSON.stringify(record)).not.toMatch(/@|act_valen|goal|more|strength/);
+      const replay = await app.inject({ method: "GET", url: path + "/rolls/" + record.id + "/verify", headers: headers(player) });
+      expect(replay.json()).toMatchObject({ verified: true, recomputed: { total: record.total } });
+      actor.ownerUserId = gm;
+      expect((await roll(player, formula, review())).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("resolves pool macros and signed inline rolls with one verifiable record per attempt", async () => {
+    const { app, store, create, roll } = await harness();
+    try {
+      const saved = await create("Count lanterns", "6d10>=8+@ask.bonus");
+      const review: DiceMacroReview = {
+        macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt, visibility: "public", inputs: [{ name: "bonus", value: 1 }],
+      };
+      const before = store.state.rolls.length;
+      const key = randomUUID();
+      const formula = "6d10>=8+1";
+      const submit = () => roll(player, formula, review, {}, key);
+      const response = await submit();
+      expect(response.statusCode, response.body).toBe(200);
+      const pool = store.state.rolls.at(-1)!;
+      expect(pool.terms[0]?.success).toEqual({ comparison: "atLeast", target: 8 });
+      expect(pool.total).toBe(1 + pool.terms[0]!.kept!.filter((face) => face >= 8).length);
+      expect((await submit()).json()).toEqual(response.json());
+      expect((await roll(player, "6d10>=7+1", review)).statusCode).toBe(409);
+      expect((await roll(player, "6d10>8")).statusCode).toBe(400);
+      const inline = await app.inject({ method: "POST", url: "/api/v1/chat/messages", headers: headers(gm),
+        payload: { campaignId, inlineRoll: true, body: "My fate [[4dF+2]]" } });
+      expect(inline.statusCode, inline.body).toBe(200);
+      const fate = store.state.rolls.at(-1)!;
+      expect(fate.terms[0]).toMatchObject({ fate: true, count: 4, sides: 3 });
+      expect(fate.terms[0]?.kept?.every((face) => [-1, 0, 1].includes(face))).toBe(true);
+      expect(inline.json()).toMatchObject({ body: "My fate " + fate.total, rollId: fate.id });
+      for (const record of [pool, fate]) {
+        const replay = await app.inject({ method: "GET", url: path + "/rolls/" + record.id + "/verify", headers: headers(player) });
+        expect(replay.json()).toMatchObject({ verified: true, recomputed: { total: record.total } });
+      }
+      expect(store.state.rolls).toHaveLength(before + 2);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("checks partial edits against the saved macro without publishing a private formula", async () => {
     const { app, store, create } = await harness();
     try {

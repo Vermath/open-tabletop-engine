@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { button, capture, spread } from "./map-drawing.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
@@ -99,6 +100,61 @@ test("a local painted-map trace finds openings and lamps, adds reviewed features
   expect(await read()).toMatchObject({ walls: latest.walls, lights: latest.lights, metadata: latest.metadata, gridOrigin: latest.gridOrigin });
 });
 
+test("a newer wall draft blocks refinement without losing the reviewed trace in another tab", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1420, height: 920 });
+  const { initial, read, open, dialog, launch } = await prep(page, request, scene, "apps/api/demo-art/ember-vault.webp", {
+    width: 2800, height: 2100, gridSize: 100, metadata: { mapCalibrationComplete: true },
+  });
+  const copy = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("otte:draft:map-geometry:"))?.[1]);
+  const refine = button(dialog, "Refine in Walls & lights");
+  const selected = dialog.locator('.trace-proposal[data-kind="wall"]');
+  await open();
+  await dialog.getByRole("checkbox", { name: "Lights", exact: true }).uncheck();
+  const count = await selected.count();
+  expect(count).toBeGreaterThan(5);
+  expect(await copy()).toBeUndefined();
+
+  const second = await page.context().newPage();
+  try {
+    await second.setViewportSize({ width: 1420, height: 920 });
+    await second.goto(page.url());
+    await expectEmberTable(second);
+    await button(second, "Prep").click();
+    await second.locator(".scene-tab").filter({ hasText: scene.name }).click();
+    if (await button(second, "Show scene").isVisible()) await button(second, "Show scene").click();
+    const other = second.getByRole("dialog", { name: "Walls and lights" });
+    await button(second, "Walls & lights").click();
+    await button(other, "Light").click();
+    await other.getByRole("application", { name: "Map drawing surface" }).press("Enter");
+    await button(other, "Close walls and lights").click();
+    await button(other, "Keep draft").click();
+    const protectedCopy = await copy();
+    expect(protectedCopy).toContain("light_");
+    await refine.click();
+    await expect(dialog).toContainText("Walls & lights draft already exists");
+    await expect(selected).toHaveCount(count);
+    expect(await copy()).toBe(protectedCopy);
+    await button(second, "Walls & lights").click();
+    await expect(other.locator("[data-light]")).toHaveCount(1);
+    await button(other, "Close walls and lights").click();
+    await button(other, "Discard changes").click();
+  } finally { await second.close(); }
+  await refine.click();
+  const editor = page.getByRole("dialog", { name: "Walls and lights" });
+  await expect(editor.locator("[data-wall]")).toHaveCount(count, { timeout: 20_000 });
+  await expect(editor.locator("[data-light]")).toHaveCount(0);
+  const selectedOnly = await copy();
+  expect(selectedOnly).toContain("wall_");
+  expect(selectedOnly).not.toMatch(/score|candidate|include|prepared|pixels/);
+  await button(editor, "Undo map edit").click();
+  await expect(editor.locator("[data-wall]")).toHaveCount(0);
+  await button(editor, "Close walls and lights").click();
+  await expect(launch).toBeFocused();
+  expect(await copy()).toBeUndefined();
+  expect((await read()).updatedAt).toBe(initial.updatedAt);
+});
+
 test("a printed grid yields editable calibration points and no spurious walls, with phone-friendly manual refinement", async ({ page, request, activeTestScene }) => {
   test.setTimeout(100_000);
   await page.setViewportSize({ width: 1344, height: 882 });
@@ -146,14 +202,111 @@ test("a printed grid yields editable calibration points and no spurious walls, w
   await dialog.getByRole("spinbutton", { name: "Light Y" }).fill("150");
   await dialog.getByRole("spinbutton", { name: "Light Y" }).press("Enter");
   expect((await read()).updatedAt).toBe(calibrated.updatedAt);
-  await apply.click();
+  await button(dialog, "Refine in Walls & lights").click();
   await expect(dialog).toBeHidden();
+  const editor = page.getByRole("dialog", { name: "Walls and lights" });
+  await expect(editor.getByLabel("Light Y")).toHaveValue("150", { timeout: 20_000 });
+  await editor.getByRole("combobox", { name: "Glow", exact: true }).selectOption("pulse");
+  expect((await read()).updatedAt).toBe(calibrated.updatedAt);
+  await button(editor, "Save map edits").click();
+  await expect(editor).toBeHidden({ timeout: 15_000 });
   const result = await read();
   expect(result).toMatchObject({
     width: 1020, height: 760, gridOrigin: calibrated.gridOrigin, gridSize: calibrated.gridSize,
     walls: [{ kind: "wall" }, { kind: "door", open: false }, { kind: "wall" }],
-    lights: [{ x: 510, y: 150 }],
+    lights: [{ x: 510, y: 150, animation: "pulse" }],
   });
   expect(result.walls[0]!.x2).toBe(result.walls[1]!.x1);
   expect(result.walls[2]!.x1).toBe(result.walls[1]!.x2);
+});
+
+test("dragging a three-cell block previews the new lattice and precise keyboard adjustment before approval", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { read, initial } = await prep(page, request, activeTestScene, "tests/e2e/fixtures/offset-grid.png", {
+    width: 1020, height: 760, gridSize: 50,
+  });
+  await button(page, "Calibrate grid").click();
+  const panel = page.locator(".grid-calibration-panel");
+  const surface = page.locator(".grid-alignment-surface");
+  const preview = surface.locator(".grid-swatch");
+  const numeric = (name: string) => panel.getByRole("spinbutton", { name, exact: true });
+  await button(panel, "Block").click();
+  await button(panel, "Minimize grid calibration").click();
+  const bounds = (await surface.boundingBox())!;
+  const move = (x: number, y: number) => page.mouse.move(bounds.x + x * bounds.width / 1020, bounds.y + y * bounds.height / 760, { steps: 4 });
+  await move(545.5, 207);
+  await page.mouse.down();
+  await move(688, 349.5);
+  await expect(preview).toHaveAttribute("data-grid", "square");
+  await page.mouse.up();
+  expect(Math.abs(Number(await preview.locator("pattern").getAttribute("width")) - 47.5)).toBeLessThan(1);
+  await button(panel, "Expand grid calibration").click();
+  const secondX = numeric("Second calibration point X");
+  const x = Number(await secondX.inputValue());
+  await button(surface, "Second grid anchor").press("Shift+ArrowRight");
+  await expect.poll(async () => Number(await secondX.inputValue())).toBeCloseTo(x + .1, 2);
+  await capture(page, info, "grid-block");
+  await panel.getByRole("checkbox", { name: "Preview grid on map" }).uncheck();
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator(".scene-board .grid-lines")).toHaveCount(0);
+
+  await panel.getByRole("combobox", { name: "Calibration grid shape" }).selectOption("hex-flat");
+  await button(panel, "Spacing").click();
+  await numeric("Calibration cell size").fill("47.5");
+  await numeric("First calibration point X").fill("270");
+  await numeric("First calibration point Y").fill("208");
+  await panel.getByRole("checkbox", { name: "Show grid during play" }).uncheck();
+  await expect(preview).toHaveAttribute("data-grid", "hex-flat");
+  await capture(page, info, "grid-flat-top");
+  expect((await read()).updatedAt).toBe(initial.updatedAt);
+  await button(panel, "Apply Flat-top hex").click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator(".scene-board .grid-lines")).toHaveCount(0);
+  const after = await read();
+  expect(after).toMatchObject({
+    width: 1020, height: 760, gridSize: 47.5, gridType: "hex-flat", backgroundAssetId: initial.backgroundAssetId,
+    metadata: { gridOverlayVisible: false, mapCalibrationComplete: true },
+  });
+  expect(after.gridOrigin?.x).toBeCloseTo(270 - 47.5 / Math.sqrt(3), 5);
+  expect(after.gridOrigin?.y).toBeCloseTo(184.25, 5);
+});
+
+test.describe("touch grid alignment", () => {
+  test.use({ hasTouch: true });
+
+  test("entering the second anchor first, pinching and cancelling a phone measurement never change the map", async ({ page, request, activeTestScene }, info) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const { read, initial } = await prep(page, request, activeTestScene, "tests/e2e/fixtures/offset-grid.png", {
+      width: 1020, height: 760, gridSize: 50,
+    });
+    await button(page, "Calibrate grid").tap();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const panel = page.locator(".grid-calibration-panel");
+    const surface = page.locator(".grid-alignment-surface");
+    const show = button(page, "Show scene");
+    if (await show.isVisible()) await show.tap();
+    await panel.getByRole("spinbutton", { name: "Second calibration point X" }).fill("47.5");
+    await expect(surface.locator("[data-grid-point]")).toHaveCount(2);
+    expect(await panel.locator(".grid-calibration-fields").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await capture(page, info, "grid-phone-panel");
+    await button(panel, "Clear points").tap();
+    await button(panel, "Minimize grid calibration").tap();
+    const zoom = page.getByRole("group", { name: "Battle map zoom controls" });
+    await button(zoom, "Zoom battle map out").tap({ trial: true });
+    await zoom.getByRole("button", { name: /Reset battle map zoom/ }).tap({ trial: true });
+    await button(zoom, "Zoom battle map in").tap({ trial: true });
+    const bounds = (await surface.boundingBox())!;
+    const x = bounds.x + bounds.width * .4, y = bounds.y + bounds.height * .5;
+    await spread(page, x, y);
+    await expect(page.locator(".map-zoom-value")).toHaveText("300%");
+    await expect(surface.locator("[data-grid-point]")).toHaveCount(0);
+    await page.touchscreen.tap(x, y);
+    await expect(surface.locator("[data-grid-point]")).toHaveCount(1);
+    await capture(page, info, "grid-phone-anchor");
+    await button(panel, "Close grid calibration").tap();
+    await expect(surface).toBeHidden();
+    expect((await read()).updatedAt).toBe(initial.updatedAt);
+  });
 });

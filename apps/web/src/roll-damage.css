@@ -1,0 +1,51 @@
+.modal-dialog.roll-damage-dialog {
+  width: min(500px, 100%);
+  max-height: min(90svh, 850px);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.roll-damage-dialog header,
+.roll-damage-receipt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.roll-damage-dialog header {
+  justify-content: space-between;
+}
+.roll-damage-dialog h2 {
+  margin: 2px 0 0;
+  font-size: var(--type-heading, 1.25rem);
+}
+.roll-damage-dialog header button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.roll-damage-receipt {
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  color: var(--accent-strong);
+  font-size: var(--type-small);
+}
+.roll-damage-receipt svg { flex: none; }
+.roll-damage-receipt strong {
+  margin-inline-start: auto;
+  color: var(--paper);
+  font: 600 1rem var(--font-mono, monospace);
+  text-align: end;
+}
+.roll-damage-dialog .typed-damage input[readonly] {
+  color: var(--muted);
+  background: var(--surface-0);
+  font-weight: 700;
+}
+@media (pointer: coarse) {
+  .chat-roll-verification .ghost-button.small[aria-haspopup="dialog"] { min-height: 44px; }
+}

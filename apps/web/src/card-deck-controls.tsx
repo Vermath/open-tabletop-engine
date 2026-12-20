@@ -1,8 +1,9 @@
 import type { CardDeck, CardDeckAction } from "@open-tabletop/core";
-import { ArrowDownToLine, Eye, Layers, RotateCcw, Send, Shuffle, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, Eye, Layers, RotateCcw, Send, Shuffle, X } from "lucide-react";
 import { useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { CardArt } from "./card-deck-art.js";
+import { OfferTrade } from "./card-deck-trade.js";
 
 export type CardSelection = {
   place: "hand" | "table" | "discard";
@@ -14,11 +15,15 @@ type Seat = { id: string; name: string; player: boolean };
 type Controls = { deck: CardDeck; seats: Seat[]; act: CardAction; busy: boolean; close(): void };
 
 export function playingSeats(deck: CardDeck, members: CampaignMemberInfo[]): Seat[] {
-  return members.filter(({ active, campaignId, permissions }) =>
+  const seats = members.filter(({ active, campaignId, permissions }) =>
     active && campaignId === deck.campaignId && permissions.includes("campaign.read") &&
     permissions.includes("dice.roll") && permissions.includes("chat.write") &&
     (permissions.includes("campaign.update") || (deck.visibility === "public" && permissions.includes("chat.read")))
   ).map(({ user, role }) => ({ id: user.id, name: user.displayName, player: role === "player" }));
+  const names = new Map<string, number>();
+  for (const { name } of seats) names.set(name, (names.get(name) ?? 0) + 1);
+  for (const seat of seats) if (names.get(seat.name)! > 1) seat.name += " (" + seat.id + ")";
+  return seats;
 }
 
 export function CountPicker({ label, count, setCount }: { label: string; count: number; setCount(value: number): void }) {
@@ -89,12 +94,19 @@ export function CardControls({ deck, seats, selection, busy, act, close, canMana
   canPlay: boolean;
 }) {
   const [recipient, select] = useState("");
+  const [offering, offer] = useState<string>();
   const { place, id: cardId } = selection;
   const card = deck[place].find((item) => item.id === cardId);
   if (!card || (place === "hand" && !canPlay)) return null;
   const own = "userId" in card && card.userId === deck.viewerUserId;
   const options = seats.filter((seat) => seat.id !== deck.viewerUserId);
-  const chosen = options.some((seat) => seat.id === recipient) ? recipient : "";
+  const partner = options.find((seat) => seat.id === recipient);
+  const chosen = partner?.id ?? "";
+  const committed = deck.trades?.some((trade) => trade.yourCardId === cardId);
+  const tradeable = !committed && !deck.trades?.some((trade) => trade.role === "sender" || trade.partnerUserId === chosen)
+    && deck.handCounts.some((row) => row.userId === chosen && row.count > 0);
+  if (offering) return <OfferTrade deck={deck} act={act} busy={busy} cardId={cardId} partner={partner}
+    revision={offering} close={close} back={() => offer(undefined)} />;
   const face = card.face;
   const label = place === "hand" ? "Your hand" : place === "table" ? "On the table" : "Discard pile";
   async function play(action: CardDeckAction) {
@@ -110,6 +122,7 @@ export function CardControls({ deck, seats, selection, busy, act, close, canMana
       </div>
       {face && "text" in face && face.text && <p className="deck-description">{face.text}</p>}
       {place === "hand" && <>
+        {committed && <p className="deck-description">Playing, passing or discarding this card closes its trade.</p>}
         <div className="deck-line">
           <button type="button" className="primary-button" disabled={busy} onClick={() => play({ type: "play", cardId, faceDown: false })}><Eye size={15} /> Play face up</button>
           <button type="button" className="ghost-button" disabled={busy} onClick={() => play({ type: "play", cardId, faceDown: true })}><Layers size={15} /> Play face down</button>
@@ -121,6 +134,8 @@ export function CardControls({ deck, seats, selection, busy, act, close, canMana
             {options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
           <button type="button" className="ghost-button" disabled={busy || !chosen} onClick={() => play({ type: "give", cardId, userId: chosen })}><Send size={14} /> Pass privately</button>
+          {tradeable && <button type="button" className="ghost-button" disabled={busy}
+            onClick={() => offer(deck.updatedAt)}><ArrowLeftRight size={14} aria-hidden="true" /> Offer trade</button>}
         </div>}
       </>}
       {place === "table" && canPlay && (own || canManage) && <div className="deck-line">

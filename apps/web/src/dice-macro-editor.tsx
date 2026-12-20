@@ -1,46 +1,48 @@
 import type { Actor } from "@open-tabletop/core";
-import { macroLimits, macroSheetFields, parseDiceMacro } from "@open-tabletop/dice-engine";
+import { macroLimits, macroPromptName, macroSheetFields, parseDiceMacro } from "@open-tabletop/dice-engine";
 import { Check, HardDrive, Plus, Trash2, Users } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { DiceMacroBuilder } from "./dice-macro-builder.js";
 import { MacroAudienceControl } from "./dice-macro-review.js";
-import { normalizeMacro, type MacroFields, type MacroScreen, type MacroUpdate } from "./dice-macro-state.js";
+import { normalizeMacro, type MacroDraft, type MacroFields, type MacroScreen, type MacroUpdate } from "./dice-macro-state.js";
 import { errorMessage } from "./sheet-format.js";
 
 interface EditProps {
   screen: Extract<MacroScreen, { kind: "edit" }>;
+  edits?: MacroDraft;
   actors: Actor[];
   selectedActorId?: string;
   canManage: boolean;
   busy: boolean;
   onSave(update: MacroUpdate): void;
-  onChange(draft: MacroFields): void;
+  onChange(draft: MacroDraft): void;
 }
 
-export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, busy, onSave, onChange }: EditProps) {
+export function DiceMacroEditor({ screen, edits, actors, selectedActorId, canManage, busy, onSave, onChange }: EditProps) {
   const { source, draft } = screen;
-  const [fields, setFields] = useState(draft);
-  const [scope, setScope] = useState(screen.scope);
+  const formulaInput = useRef<HTMLTextAreaElement>(null);
+  const { scope, ...fields } = edits ?? { ...draft, scope: screen.scope };
   const [actorId, setActorId] = useState(() => actors.find((item) => item.id === selectedActorId)?.id ?? actors[0]?.id ?? "");
   const [prompt, setPrompt] = useState("Bonus");
   const [remove, setRemove] = useState(false);
   const [share, setShare] = useState(false);
   const actor = actors.find((row) => row.id === actorId);
   const available = actor ? macroSheetFields(actor.data) : [];
-  const promptId = prompt.trim().replace(/\s+/g, "_");
-  const validPrompt = /^[a-z][a-z0-9_]{0,31}$/i.test(promptId) && !["prototype", "constructor"].includes(promptId);
+  const promptId = macroPromptName(prompt);
   const gmCommand = /^\/gmroll\s/i.test(fields.formula.trim());
   const visibility = gmCommand ? "gm_only" : fields.visibility;
   const publishing = !!source && scope === "campaign" && draft.visibility === "gm_only" && visibility === "public";
-  function change(values: Partial<MacroFields>) {
-    const next = { ...fields, ...values };
-    setFields(next);
+  function change(values: Partial<MacroDraft>) {
+    const next = { ...fields, scope, ...values };
+    if (/^\/gmroll\s/i.test(next.formula.trim())) next.visibility = "gm_only";
     setShare(false);
     setRemove(false);
     onChange(next);
   }
-  function insert(path: string) {
+  function insert(term: string, replace = false) {
     const current = fields.formula.trim();
-    change({ formula: current + (current && !/[+-]$/.test(current) ? " + " : "") + "@" + path });
+    const prefix = replace ? (gmCommand ? "/gmroll " : "") : current + (current && !/[+-]$/.test(current) ? " + " : "");
+    change({ formula: prefix + term });
   }
   let validation = "";
   let summary = "";
@@ -61,17 +63,17 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
         onChange={(event) => change({ name: event.target.value })} />
     </label>
     {!source && canManage && <div className="macro-segment" role="group" aria-label="Save to">
-      <button type="button" aria-pressed={scope === "device"} onClick={() => { setScope("device"); change({}); }}>
+      <button type="button" aria-pressed={scope === "device"} onClick={() => change({ scope: "device" })}>
         <HardDrive size={15} aria-hidden="true" /> This device
       </button>
       <button type="button" aria-pressed={scope === "campaign"} onClick={() => {
-        if (scope !== "campaign") { setScope("campaign"); change({ visibility: "gm_only" }); }
+        if (scope !== "campaign") change({ scope: "campaign", visibility: "gm_only" });
       }}>
         <Users size={15} aria-hidden="true" /> Campaign
       </button>
     </div>}
     <label><span>Formula</span>
-      <textarea required rows={2} spellCheck={false} maxLength={macroLimits.length} value={fields.formula}
+      <textarea ref={formulaInput} required rows={2} spellCheck={false} maxLength={macroLimits.length} value={fields.formula}
         placeholder="1d20 + @attributes.strength + @ask.bonus" onChange={(event) => change({ formula: event.target.value })} />
     </label>
     <small role="status" className={validation ? "macro-invalid" : undefined}>{validation || summary}</small>
@@ -85,7 +87,7 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
             </select>
           </label>
           <label><span>Add sheet field</span>
-            <select value="" disabled={!available.length} onChange={(event) => { if (event.target.value) insert(event.target.value); }}>
+            <select value="" disabled={!available.length} onChange={(event) => { if (event.target.value) insert("@" + event.target.value); }}>
               <option value="">{available.length ? "Choose a field…" : "No fields"}</option>
               {available.map((field) => <option key={field.path} value={field.path}>
                 {field.label} ({field.value > 0 ? "+" : ""}{field.value})
@@ -102,15 +104,19 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                if (validPrompt) insert("ask." + promptId);
+                if (promptId) insert("@ask." + promptId);
               }
             }} />
         </label>
-        <button type="button" className="ghost-button" disabled={!validPrompt} onClick={() => insert("ask." + promptId)}>
+        <button type="button" className="ghost-button" disabled={!promptId} onClick={() => insert("@ask." + promptId)}>
           <Plus size={14} aria-hidden="true" /> Add prompt
         </button>
       </div>
-      <small>{validPrompt ? "Prompts accept positive or negative whole numbers." : "Start with a letter. Use letters, numbers, spaces or underscores."}</small>
+      <small>{promptId ? "Bonus prompts accept positive or negative whole numbers." : "Start with a letter. Use letters, numbers, spaces or underscores."}</small>
+      <DiceMacroBuilder fields={available} apply={(term, replace) => {
+        insert(term, replace);
+        formulaInput.current?.focus();
+      }} />
     </section>
     <MacroAudienceControl value={visibility} locked={gmCommand} onChange={(value) => change({ visibility: value })} />
     <p>{scope === "device" ? "Saved for this account and campaign in this browser. "

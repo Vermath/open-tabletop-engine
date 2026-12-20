@@ -6,6 +6,7 @@ it("keeps door actions on revisioned wall PATCH and exposes access settings on o
   const schema = openApiSpec.components.schemas;
   for (const type of [schema.Wall, schema.WallInput]) expect(type.properties).toMatchObject({
     playerAccess: { enum: ["gm", "ask", "operate"] },
+    concealed: { type: "boolean" },
   });
   expect(schema.WallInput.properties).not.toHaveProperty("interaction");
   const edit = openApiSpec.paths["/api/v1/scenes/{sceneId}/walls/{wallId}"]!.patch!;
@@ -29,12 +30,15 @@ it("keeps door actions on revisioned wall PATCH and exposes access settings on o
   const expectedUpdatedAt = "2026-07-17T12:00:00.000Z";
   const ask: DoorInteraction = { action: "ask", tokenId: "scout", open: true, expectedTokenUpdatedAt: expectedUpdatedAt };
   const approve: DoorInteraction = { action: "approve", requestId: "knock", unlock: true };
-  await client.updateWall("upper", "oak", { expectedUpdatedAt, playerAccess: "ask" }, "setup");
+  const secret = { expectedUpdatedAt, kind: "door" as const, x1: 40, x2: 110, y1: 20, y2: 20, concealed: true };
+  await client.createWall("upper", secret, "place");
+  await client.updateWall("upper", "oak", { expectedUpdatedAt, playerAccess: "ask", concealed: false }, "setup");
   await client.updateWall("upper", "oak", { expectedUpdatedAt, interaction: ask }, "ask");
   await client.updateWall("upper", "oak", { expectedUpdatedAt, interaction: approve }, "yes");
   const url = "https://api.test/api/v1/scenes/upper/walls/oak";
   expect(calls).toEqual([
-    { url, method: "PATCH", key: "setup", body: { expectedUpdatedAt, playerAccess: "ask" } },
+    { url: "https://api.test/api/v1/scenes/upper/walls", method: "POST", key: "place", body: secret },
+    { url, method: "PATCH", key: "setup", body: { expectedUpdatedAt, playerAccess: "ask", concealed: false } },
     { url, method: "PATCH", key: "ask", body: { expectedUpdatedAt, interaction: ask } },
     { url, method: "PATCH", key: "yes", body: { expectedUpdatedAt, interaction: approve } },
   ]);

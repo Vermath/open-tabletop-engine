@@ -1,19 +1,14 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
 
-async function expectDemoCampaign(page: Page): Promise<void> {
-  const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(currentCampaign).toBeVisible();
-  await expect(currentCampaign).toHaveText("The Ember Vault");
-}
-
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expectDemoCampaign(page);
+  await expectEmberTable(page);
 }
 
 async function openInspectorPanel(page: Page, panelName: "Actors" | "Compendium"): Promise<Locator> {
@@ -245,7 +240,7 @@ test("T33 completes summon, command, dismiss, transform, and revert journeys", a
   await createSystemCharacter(page, { templateId: "rogue", name: targetName });
   await createActorFeature(page, sourceActor.id, `E2E Ember Command ${suffix}`);
   await page.reload();
-  await expectDemoCampaign(page);
+  await expectEmberTable(page);
 
   const compendiumTab = await openInspectorPanel(page, "Compendium");
   const controlled = compendiumTab.locator("section.controlled-creatures-panel");

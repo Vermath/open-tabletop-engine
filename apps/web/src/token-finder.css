@@ -1,0 +1,99 @@
+.scene-canvas-tools > .token-finder-launch[data-compact="false"] { display: none; }
+.token-finder {
+  width: min(28rem, calc(100vw - 24px));
+  max-height: min(40rem, calc(100dvh - 24px));
+  gap: var(--space-2);
+  margin: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  color: var(--paper);
+  box-shadow: var(--shadow-3);
+  font-size: var(--type-body);
+  overscroll-behavior: contain;
+}
+.token-finder[open] { display: flex; flex-direction: column; }
+.token-finder::backdrop { background: color-mix(in srgb, var(--ink) 62%, transparent); }
+.token-finder :is(header, label, li) { display: flex; align-items: center; gap: var(--space-2); }
+.token-finder h2 { margin: 0; font: 640 var(--type-heading) var(--font-display); }
+.token-finder header svg, .token-finder li > svg { color: var(--accent-strong); flex-shrink: 0; }
+.token-finder p { color: var(--muted); line-height: 1.4; margin: 0; }
+.token-finder input { width: 100%; font-size: var(--type-title); }
+.token-finder button, .token-finder input { min-height: 44px; touch-action: manipulation; }
+.token-finder .icon-button { margin-left: auto; min-width: 44px; }
+.token-finder ul {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  display: grid;
+  gap: var(--space-2);
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 4rem;
+}
+.token-finder .token-finder-focus {
+  min-width: 0;
+  flex: 1;
+  justify-content: start;
+  text-align: start;
+  padding: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.token-finder-focus > span + span { display: grid; min-width: 0; gap: 2px; }
+.token-finder-focus small { font-size: var(--type-small); color: var(--muted); }
+.token-finder [data-selected="true"] .token-finder-focus {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.token-finder .token-finder-plan { color: var(--accent-strong); min-width: 4rem; }
+.token-finder-position {
+  position: relative;
+  margin: 0 var(--space-1);
+  flex: 0 0 30px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+}
+.token-finder-position i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 2px var(--surface-1);
+  border-radius: 50%;
+}
+
+@media (any-pointer: coarse) {
+  .scene-canvas-tools > .token-finder-launch[data-compact="false"] { display: inline-flex; }
+  .scene-canvas-tools:has(> .token-finder-launch) { flex-wrap: wrap; max-width: calc(100% - 24px); }
+  .map-layer-dock .map-zoom-control > .tool,
+  .map-layer-dock .map-selection-status > .tool { min-height: 44px; min-width: 44px; }
+  .map-layer-dock .map-atmosphere-button, .map-layer-dock .map-layer-dock-toggle { min-height: 44px; min-width: 44px; }
+  .map-play-surface > .scene-canvas-tools > .ghost-button { min-height: 44px; min-width: 44px; }
+  .scene-board .annotation-drag-handle::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+  }
+  /* Expand the corner hit area only when there is room to grip the body. */
+  @container board-piece (width >= 48px) {
+    .token-resize-corner::before { content: ""; position: absolute; inset: -10px; }
+  }
+}
+@media (any-pointer: coarse) and (min-width: 901px) and (max-width: 1250px) {
+  .map-play-surface > .scene-canvas-tools:has(> .ghost-button):not(:has(.foreground-placement-bar)) {
+    grid-template-columns: repeat(2, 44px);
+  }
+}
+@media (any-pointer: coarse) and (min-width: 901px) and (min-height: 700px) {
+  .table-area > .toolbar { width: 108px; }
+  .toolbar > .toolbar-group { grid-template-columns: repeat(2, 44px); }
+  .table-area .toolbar .tool { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .table-area .toolbar > .tool-more > summary { min-height: 44px; }
+  .table-area .toolbar .tool-more-panel { left: 110px; }
+}

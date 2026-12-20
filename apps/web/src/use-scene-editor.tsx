@@ -2,14 +2,15 @@ import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { MapAsset, PermissionName, Scene, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Check, ChevronLeft, ChevronRight, Eye, FileText, Plus, RotateCcw, UserX } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
+import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
 import { sceneDeleteConfirmationMatches } from "./scene-tabs.js";
 import { MapThumbnail } from "./animated-map.js";
 import { createPreparedSceneMap, newPreparedSceneMapPayload, reviewSceneMapPreparation, type useSceneMapPreparation } from "./scene-map-preparation.js";
 import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
 import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
-import { sceneGridOverlayVisible } from "./scene-canvas.js";
+import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, storedSceneEdits, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { SceneBackgroundOptions, SceneSizePresets } from "./scene-manager-fields.js";
@@ -20,6 +21,7 @@ import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use
 
 interface SceneEditorOptions {
   selectedScene?: Scene;
+  editingSeat?: CampaignMemberInfo;
   campaignId: string;
   sceneId: string;
   orderedScenes: Scene[];
@@ -27,7 +29,7 @@ interface SceneEditorOptions {
   snapshotRef: SnapshotUpdates["snapshotRef"];
   requests: Pick<WorkspaceRequests, "beginAppendMutation" | "completeAppendMutation" | "runWorkspaceBoundAction" | "runSharedMutation">;
   refresh: RefreshWorkspace;
-  library: Pick<SceneLibrary, "removeFromSelection" | "runSceneDuplication" | "sceneDuplicationBusy">;
+  library: Pick<SceneLibrary, "removeFromSelection" | "runSceneDuplication" | "sceneDuplicationBusy" | "selectCreatedScene">;
   blankCanvasDemoOpen: boolean;
   sceneMapPreparation: Pick<ReturnType<typeof useSceneMapPreparation>, "review">;
   createDemoScene(input: DemoSceneInput): Scene;
@@ -46,21 +48,6 @@ interface SceneEditorView {
   campaignMapAssets: MapAsset[];
   annotationExpiryNow: number;
   reportError(error: unknown): void;
-}
-
-function sceneDraft(scene?: Scene) {
-  return {
-    name: scene?.name ?? "",
-    folder: scene?.folder ?? "",
-    width: scene?.width ?? 1200,
-    height: scene?.height ?? 800,
-    gridType: normalizeSceneGridType(scene?.gridType),
-    gridSize: scene?.gridSize ?? 50,
-    visibilityMode: normalizeSceneVisibilityMode(scene?.visibilityMode),
-    active: scene?.active ?? false,
-    backgroundAssetId: scene?.backgroundAssetId ?? "",
-    gridOverlayVisible: scene ? sceneGridOverlayVisible(scene) : true
-  };
 }
 
 function sceneFormValue(form: HTMLFormElement | undefined, name: string, fallback: string): string {
@@ -84,33 +71,30 @@ export function useSceneEditor(options: SceneEditorOptions) {
   } = options;
   const { beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction, runSharedMutation } = requests;
   const { sceneDuplicationBusy, runSceneDuplication, removeFromSelection } = library;
-  const [draft, setDraft] = useState(() => sceneDraft(selectedScene));
-  const [sceneEditDirty, setSceneEditDirty] = useState(false);
+  const draftKey = blankCanvasDemoOpen ? undefined : settingsDraftKey(selectedScene, options.editingSeat);
+  const [stored, setChanges, device] = useDeviceDraft<SceneSettingsDraft | null>(draftKey, null,
+    (value): value is SceneSettingsDraft => validSettingsDraft(value, selectedScene?.id), storedSceneEdits);
+  const pending = stored && stored.sceneId === selectedScene?.id ? stored : null;
+  const sceneEditDirty = !!pending;
+  const draft = { ...sceneSettings(selectedScene), ...pending?.changes };
+  const changed = selectedScene && pending ? changedSceneSettings(selectedScene, pending) : [];
   const [sceneDuplicateName, setSceneDuplicateName] = useState("");
   const [sceneDeleteConfirm, setSceneDeleteConfirm] = useState("");
 
   function updateDraft(changes: Partial<typeof draft>) {
-    setSceneEditDirty(true);
-    setDraft((current) => ({ ...current, ...changes }));
+    if (selectedScene) setChanges((current) => editSettings(selectedScene, changes, current));
   }
 
-  function restoreDraft(scene: Scene) {
-    setDraft(sceneDraft(scene));
-    setSceneDuplicateName(`${scene.name} Copy`);
-  }
-
-  // Hydrate clean fields before the browser can deliver another edit.
   useLayoutEffect(() => {
-    if (!selectedScene) return;
-    if (sceneEditDirty) return;
-    restoreDraft(selectedScene);
+    if (!selectedScene || sceneEditDirty) return;
+    setSceneDuplicateName(`${selectedScene.name} Copy`);
     if (selectedScene.gridType === "gridless") onGridless();
-  }, [sceneEditDirty, selectedScene?.id, selectedScene?.name, selectedScene?.folder, selectedScene?.width, selectedScene?.height, selectedScene?.gridType, selectedScene?.gridSize, selectedScene?.visibilityMode, selectedScene?.active, selectedScene?.backgroundAssetId, selectedScene?.metadata]);
+  }, [sceneEditDirty, selectedScene?.id, selectedScene?.name, selectedScene?.gridType]);
 
   useEffect(() => {
-    setSceneEditDirty(false);
     setSceneDeleteConfirm("");
-  }, [selectedScene?.id]);
+    if (!draftKey && stored && stored.sceneId !== selectedScene?.id) device.reset(null);
+  }, [selectedScene?.id, draftKey]);
 
   function applySceneEditSizePreset(preset: SceneSizePreset): void {
     const gridSize = normalizeSceneGridSize(draft.gridSize, selectedScene?.gridSize ?? 50);
@@ -120,6 +104,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
 
   async function saveSceneSettings(form?: HTMLFormElement) {
     if (!selectedScene) return;
+    if (changed.length) throw new Error("Review the newer scene settings before saving.");
     const targetScene = selectedScene;
     const draftName = sceneFormValue(form, "sceneEditName", draft.name);
     const draftFolder = sceneFormValue(form, "sceneEditFolder", draft.folder);
@@ -185,9 +170,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
           return;
         }
         applySceneToSnapshot(scene);
-        setSceneEditDirty(false);
+        device.reset(null);
         setSceneId(scene.id);
-        restoreDraft(scene);
         if (sceneMapConfigurationChanged(targetScene, mapConfiguration)) finishSceneBackgroundChange(scene, snapshotRef.current.assets.find((asset) => asset.id === scene.backgroundAssetId)?.name ?? "Scene map", { navigateToPrep: false }); else setStatus(`${scene.name} updated`);
         await refresh(request.campaignId, scene.id, { syncStatus: false });
       }
@@ -196,8 +180,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
 
   function discardSceneEdits() {
     if (!selectedScene) return;
-    setDraft(sceneDraft(selectedScene));
-    setSceneEditDirty(false);
+    device.reset(null);
     setStatus("Unsaved scene changes discarded");
   }
 
@@ -221,7 +204,6 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:activate:${selectedScene.id}`, selectedScene.updatedAt, payload) }), campaignId, selectedScene.id);
     applySceneToSnapshot(scene);
     setSceneId(scene.id);
-    setDraft((current) => ({ ...current, active: true }));
     setStatus(`${scene.name} activated`);
     await refresh(campaignId, scene.id);
   }
@@ -253,7 +235,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
       );
       const scene = result.scenes[0];
       if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
-      setSceneId(scene.id);
+      if (!library.selectCreatedScene({ ...scene, campaignUpdatedAt: result.campaign?.updatedAt })) return;
       setSceneDuplicateName(`${scene.name} Copy`);
       setStatus(`${scene.name} duplicated with its scene graph`);
       await refresh(campaignId, scene.id);
@@ -266,10 +248,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const nextScene = accessibleScenes.find((scene) => scene.id !== targetScene.id);
     const nextSceneId = deletingSelectedScene ? nextScene?.id ?? "" : previousSceneId;
     setSceneDeleteConfirm("");
-    if (deletingSelectedScene) setSceneEditDirty(false);
     removeFromSelection(targetScene.id);
     setSceneId(nextSceneId);
-    if (deletingSelectedScene && nextScene) restoreDraft(nextScene);
     try {
       await runSharedMutation(() => apiDelete<Scene>(`/api/v1/scenes/${targetScene.id}?expectedUpdatedAt=${encodeURIComponent(targetScene.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`scene:delete:${targetScene.id}`, targetScene.updatedAt, {}) }), campaignId, targetScene.id);
       await refresh(campaignId, nextSceneId, { syncStatus: false });
@@ -297,6 +277,13 @@ export function useSceneEditor(options: SceneEditorOptions) {
     return (
       <SceneSettingsForm sceneName={selectedScene.name} onSave={saveSceneSettings} onError={reportError}>
         <div className="section-title">Scene Manager</div>
+        {draftKey && <DeviceDraftNotice status={device.status} />}
+        {changed.length > 0 && pending && <div role="alert" className="panel-stack">
+          <p>Scene settings changed elsewhere ({changed.join(", ")}). The fields below show your edits on the latest scene.</p>
+          <button type="button" className="ghost-button" onClick={() => setChanges(editSettings(selectedScene, pending.changes))}>
+            Keep my edits on the latest scene
+          </button>
+        </div>}
         <div className="scene-background-preview">
           {selectedMapAsset ? <MapThumbnail asset={selectedMapAsset} /> : <FileText size={24} />}
           <div>
@@ -380,7 +367,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
         </label>
         <SceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
         <div className="button-row">
-          <button className="ghost-button" type="submit" disabled={!draft.name.trim()}>
+          <button className="ghost-button" type="submit" disabled={!draft.name.trim() || changed.length > 0}>
             <Check size={16} /> Save
           </button>
           <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>

@@ -1,4 +1,5 @@
 import {
+  ChartColumn, CircleDashed, CloudRain, Download, HardDrive, Monitor, NotebookPen, ScanLine, SlidersHorizontal, Spade, Table, Waypoints,
   BookOpen, Boxes, Brain, BrickWall, Castle, Clock, Dices, Eye, FileText, Focus, Globe2, Headphones,
   Keyboard, Map as MapIcon, MessageSquare, Music, Phone, Pin, RefreshCw, ScrollText, Search,
   Settings2, Sparkles, Swords, Upload, UserPlus, Users, X, type LucideIcon,
@@ -31,6 +32,9 @@ const toolIcons: Record<string, LucideIcon> = {
   journal: ScrollText, sessions: Clock, worlds: Globe2, memory: Brain, content: Upload, plugins: Boxes,
   dungeon: Castle, geometry: BrickWall, "map-memory": Eye, "create-actor": UserPlus, "import-actor": Upload,
   "import-map": MapIcon, soundboard: Music, listening: Headphones, call: Phone, focus: Focus, shortcuts: Keyboard,
+  "my-notes": NotebookPen, "device-storage": HardDrive, "party-rolls": Dices, "table-display": Monitor,
+  "sheet-actions": Swords, "sheet-export": Download, hotbar: SlidersHorizontal, auras: CircleDashed,
+  weather: CloudRain, "photo-map": ScanLine, "trace-map": Waypoints, cards: Spade, tables: Table, odds: ChartColumn,
 };
 const sectionIcons: Record<string, LucideIcon> = {
   Campaigns: Globe2, Dice: Dices, Scenes: MapIcon, Journal: ScrollText, Actors: Users, Workspace: Boxes, Actions: Settings2,
@@ -97,7 +101,7 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
             ref={inputRef} role="combobox" autoComplete="off" spellCheck={false} aria-autocomplete="list"
             aria-label="Command palette search" aria-controls={listId} aria-expanded="true"
             aria-activedescendant={results.length ? optionId(active) : undefined}
-            placeholder={pinMode ? "Choose tools to pin…" : props.rollAudience ? "Find tools, places, people or roll 2d6…" : "Find tools, places or people…"}
+            placeholder={pinMode ? "Choose tools to pin…" : props.rollAudience ? "Find a tool, name or roll…" : "Find a tool or name…"}
             value={query} onChange={(event) => reset(event.target.value)} onKeyDown={onKeyDown}
           />
           <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close command palette" title="Close (Esc)"><X size={16} /></button>
@@ -148,8 +152,15 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
         </div>
         <footer className="command-palette-footer">
           <span role="status">{results.length ? `${active + 1} of ${results.length}` : "No matching commands"}</span>
-          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-          <span><kbd>Enter</kbd> {pinMode ? pins.includes(results[active]?.id ?? "") ? "unpin" : "pin" : "run"}</span>
+          {results.length ? <>
+            <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+            <span><kbd>Enter</kbd> {pinMode ? pins.includes(results[active]?.id ?? "") ? "unpin" : "pin"
+              : results[active]?.formula ? "roll" : results[active]?.section === "Tools" ? "open" : "run"}</span>
+          </> : <button className="ghost-button small" type="button" onClick={() => {
+            if (section) setSection("");
+            else reset();
+            inputRef.current?.focus();
+          }}>{section ? "Clear filter" : "Clear search"}</button>}
         </footer>
       </div>
     </div>
@@ -163,9 +174,11 @@ export function DiceCastOverlay(props: { casts: DiceCastPlan[] }) {
         <div className={["dice-cast", cast.settleMs === 0 && "dice-cast-static", cast.highlight && `dice-cast-${cast.highlight}`].filter(Boolean).join(" ")} key={cast.rollId}>
           <div className="dice-cast-dice">
             {cast.dice.map((die) => {
-              const shape = dieShapeName(die.sides);
+              const shape = dieShapeName(die.fate ? 6 : die.sides);
               const points = dieShapePoints(shape);
-              const face = die.value >= die.sides ? "crit" : die.value === 1 ? "fumble" : "plain";
+              const face = die.fate ? "plain" : die.success !== undefined ? (die.success ? "crit" : "plain")
+                : die.value >= die.sides ? "crit" : die.value === 1 ? "fumble" : "plain";
+              const value = die.fate ? (die.value < 0 ? "−" : die.value > 0 ? "+" : "0") : die.value;
               const style = {
                 "--cast-delay": `${die.delayMs}ms`,
                 "--cast-spin-x": `${die.spinXTurns}turn`,
@@ -180,7 +193,7 @@ export function DiceCastOverlay(props: { casts: DiceCastPlan[] }) {
                   <svg viewBox="0 0 48 48" aria-hidden="true">
                     {points ? <polygon className="dice-cast-face" points={points} /> : <rect className="dice-cast-face" x="5" y="5" width="38" height="38" rx="8" />}
                   </svg>
-                  <strong>{die.value}</strong>
+                  <strong>{value}</strong>
                 </span>
               );
             })}

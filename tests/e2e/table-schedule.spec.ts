@@ -15,7 +15,7 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
   };
   const label = "Ember Vault game night";
   const secret = "The archmage’s secret pact";
-  const note = "Do not reveal the false gate";
+  const note = "Do not reveal the false gate " + Date.now();
   const year = new Date().getUTCFullYear() + 3;
   const sundays = (month: number, which: number) => (7 - new Date(Date.UTC(year, month, 1)).getUTCDay()) % 7 + 1 + 7 * (which - 1);
   const day = (month: number, which: number) => new Date(Date.UTC(year, month, sundays(month, which))).toISOString().slice(0, 10);
@@ -31,6 +31,14 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     const draft = desk.getByRole("form", { name: "Plan campaign session" });
     await draft.getByRole("textbox", { name: "Session title" }).fill(secret);
     await draft.getByRole("textbox", { name: "Session notes" }).fill(note);
+    await expect(draft).toContainText("Draft saved on this device");
+    await page.reload();
+    await desk.getByRole("button", { name: "Plan session", exact: true }).click();
+    await expect(draft.getByRole("textbox", { name: "Session notes" })).toHaveValue(note);
+    await expect(draft).toContainText("Draft restored from this device");
+    const pending = await page.request.get(tableApi + "/campaigns/camp_demo/sessions");
+    expect(pending.ok()).toBe(true);
+    expect(await pending.text()).not.toContain(note);
     await draft.getByRole("button", { name: "Save", exact: true }).click();
     const saved = desk.getByRole("form", { name: "Edit session " + secret });
     await saved.getByRole("button", { name: "Plan with the table" }).click();
@@ -47,6 +55,11 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     await option(2).fill(day(10, 2) + "T16:00");
     await expect(share).toBeDisabled();
     await planner.getByRole("radio", { name: /Second/ }).check();
+    await planner.getByRole("button", { name: "Close session dates" }).click();
+    await saved.getByRole("button", { name: "Plan with the table" }).click();
+    await expect(planner).toContainText("Draft restored from this device");
+    await expect(planner.getByRole("radio", { name: /Second/ })).toBeChecked();
+    await expect(planner.getByLabel("Public name")).toHaveValue(label);
     await capture(page, "date-composer.png");
     await share.click();
 
@@ -65,6 +78,13 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     const answer = (index: number, choice: string) => dates.getByRole("group", { name: "Option " + index })
       .getByRole("button", { name: choice, exact: true }).click();
     await answer(1, "Yes");
+    await player.reload();
+    await expect(launcher).toHaveText("Dates?");
+    await launcher.click();
+    await expect(dates).toContainText("Draft restored from this device");
+    await expect(dates.getByRole("group", { name: "Option 1" }).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dates.getByRole("button", { name: "Save availability" })).toBeDisabled();
+    await expect(planner).not.toContainText("Best turnout");
     await answer(2, "Maybe");
     await dates.getByRole("button", { name: "Save availability" }).click();
     await expect(dates.getByRole("status")).toContainText("Availability saved");

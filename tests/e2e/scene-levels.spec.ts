@@ -55,9 +55,28 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     const move = (x: number, y: number) => page.mouse.move(rect.x + rect.width * x / first.width, rect.y + rect.height * y / first.height);
     await move(220, 140);
     await page.mouse.down();
+    const drafts = () => page.evaluate(() => Object.entries(localStorage)
+      .filter(([key]) => key.includes("otte:draft:passage:")).map(([, entry]) => entry));
+    const beforeRelease = await drafts();
     await move(500, 400);
+    expect(await drafts()).toEqual(beforeRelease);
     await page.mouse.up();
+    const saved = await drafts();
+    expect(saved).toHaveLength(1);
+    expect(saved).not.toEqual(beforeRelease);
+    expect(saved[0]).toContain("Spiral stair");
+    expect(saved[0]).not.toMatch(/Scout|Cellar|tokens|walls|backgroundAssetId|activate|travel|action/);
+    expect((await floor(first.id)).levels?.links ?? []).toEqual([]);
+    await openTable(page, first.name);
+    await levels.click();
+    await expect(editor.getByRole("button", { name: "Save passage" })).toHaveCount(0);
+    await editor.getByRole("button", { name: "Resume passage" }).click();
+    await expect(editor.getByRole("combobox", { name: "Other floor" })).toHaveValue(cellar.id);
+    await expect(editor.getByLabel("Entrance label")).toHaveValue("Spiral stair");
+    await expect(editor.getByLabel("Landing label")).toHaveValue("Back upstairs");
+    await expect(editor.getByLabel("Allow players to cross")).toBeChecked();
     await editor.getByRole("button", { name: "Save passage" }).click();
+    await expect.poll(drafts).toHaveLength(0);
     await editor.getByRole("button", { name: "View " + cellar.name }).click();
     await expect(board(page, cellar)).toBeVisible();
     expect((await floor(first.id)).active).toBe(true);
@@ -86,6 +105,7 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     await levels.click();
     await editor.getByRole("button", { name: "Move party" }).click();
     await expect(editor.getByLabel("Switch the active table")).toBeChecked();
+    expect(await drafts()).toHaveLength(0);
     await editor.getByRole("button", { name: "Move 1 character" }).click();
     await expect(otherMap.locator(tokenSelector)).toBeVisible();
     await expect(board(page, cellar).locator(tokenSelector)).toBeVisible();

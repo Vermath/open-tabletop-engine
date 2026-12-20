@@ -1,5 +1,5 @@
 import { countBy } from "./collection-counts.js";
-import { hasSystemRuntimeCapability, compendiumEntriesForSystem } from "./system-catalog.js";
+import { hasSystemRuntimeCapability, compendiumEntriesForSystem, compendiumEntryForSystem } from "./system-catalog.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { stableJson, cloneRecord } from "./stable-json.js";
 import type {
@@ -13,7 +13,6 @@ import type {
 } from "@open-tabletop/core";
 import {
   DND_5E_SRD_SYSTEM_ID,
-  dnd5eSrdCompendiumEntry,
   DND_CUSTOM_CONTENT_KINDS,
   type GenericFantasyCompendiumEntry,
 } from "@open-tabletop/system-sdk";
@@ -79,30 +78,24 @@ export function cloneCompendiumProvenance(provenance: CompendiumProvenance): Com
   return { ...provenance, license: { ...provenance.license } };
 }
 
-function campaignHomebrewCompendiumEntries(
-  store: StateStore,
+function campaignHomebrewEntry(
+  item: Item,
   campaignId: string,
   systemId: string,
-): CompendiumCatalogEntry[] {
-  return store.state.items.flatMap((item) => {
-    if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return [];
-    const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
-    if (!provenance || provenance.sourceKind !== "user") return [];
-    const data = cloneRecord(item.data);
-    delete data.compendiumProvenance;
-    const summary =
-      normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type} with user-supplied provenance.`;
-    return [
-      {
-        id: `campaign-item:${item.id}`,
-        type: item.type,
-        name: item.name,
-        summary,
-        data,
-        provenance: cloneCompendiumProvenance(provenance),
-      },
-    ];
-  });
+): CompendiumCatalogEntry | undefined {
+  if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return undefined;
+  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
+  if (provenance?.sourceKind !== "user") return undefined;
+  const data = cloneRecord(item.data);
+  delete data.compendiumProvenance;
+  return {
+    id: `campaign-item:${item.id}`,
+    type: item.type,
+    name: item.name,
+    summary: normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type} with user-supplied provenance.`,
+    data,
+    provenance,
+  };
 }
 
 export function isDndCustomContentItem(item: Item, campaignId: string): boolean {
@@ -169,35 +162,39 @@ export function campaignCompendiumEntries(
   systemId: string,
   includeCampaignHomebrew = false,
 ): CompendiumCatalogEntry[] {
-  const bundled = hasSystemRuntimeCapability(systemId, "compendium")
-    ? compendiumEntriesForSystem(systemId)
+  const entries = hasSystemRuntimeCapability(systemId, "compendium")
+    ? compendiumEntriesForSystem(systemId).map(cloneCatalogEntry)
     : [];
-  const homebrew = includeCampaignHomebrew
-    ? campaignHomebrewCompendiumEntries(store, campaignId, systemId)
-    : [];
-  return [...bundled, ...homebrew]
-    .map(cloneCatalogEntry)
-    .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+  if (includeCampaignHomebrew) {
+    for (const item of store.state.items) {
+      const entry = campaignHomebrewEntry(item, campaignId, systemId);
+      if (entry) entries.push(entry);
+    }
+  }
+  return entries.sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 }
 
 export function filteredCampaignCompendiumEntries(
   entries: CompendiumCatalogEntry[],
   query: { q?: string; type?: string; types?: string },
-): CompendiumCatalogEntry[] {
-  const search = query.q?.trim().toLocaleLowerCase().slice(0, 160) ?? "";
-  const requestedTypes = new Set(
+) {
+  const q = query.q?.trim() ?? "";
+  const search = q.toLocaleLowerCase().slice(0, 160);
+  const types = [...new Set(
     [query.type, query.types]
       .flatMap((value) => value?.split(",") ?? [])
-      .map((value) => value.trim().toLocaleLowerCase())
+      .map((value) => value.trim())
       .filter(Boolean),
-  );
-  return entries.filter((entry) => {
+  )];
+  const requestedTypes = new Set(types.map((type) => type.toLocaleLowerCase()));
+  const filtered = entries.filter((entry) => {
     if (requestedTypes.size > 0 && !requestedTypes.has(entry.type.toLocaleLowerCase())) return false;
     if (!search) return true;
     return `${entry.name} ${entry.summary} ${entry.type} ${entry.provenance.sourceName}`
       .toLocaleLowerCase()
       .includes(search);
   });
+  return { entries: filtered, filters: { q, types } };
 }
 
 export function compendiumProvenanceSummary(
@@ -247,20 +244,21 @@ export function campaignCompendiumEntry(
   entryId: string,
   includeCampaignHomebrew = false,
 ): CompendiumCatalogEntry | undefined {
-  // User-supplied entries live under campaign-item:. A canonical spell grant
-  // should not rebuild and sort the entire catalog for each prepared spell.
-  if (
-    systemId === DND_5E_SRD_SYSTEM_ID &&
-    typeof entryId === "string" &&
-    !entryId.startsWith("campaign-item:")
-  ) {
-    if (!hasSystemRuntimeCapability(systemId, "compendium")) return undefined;
-    const entry = dnd5eSrdCompendiumEntry(entryId);
-    return entry && cloneCatalogEntry(entry);
+  // Requests for a single spell or item never need the full sorted catalog.
+  if (typeof entryId !== "string") return undefined;
+  if (entryId.startsWith("campaign-item:")) {
+    if (!includeCampaignHomebrew) return undefined;
+    const itemId = entryId.slice("campaign-item:".length);
+    for (const item of store.state.items) {
+      if (item.id !== itemId) continue;
+      const entry = campaignHomebrewEntry(item, campaignId, systemId);
+      if (entry) return entry;
+    }
+    return undefined;
   }
-  return campaignCompendiumEntries(store, campaignId, systemId, includeCampaignHomebrew).find(
-    (entry) => entry.id === entryId,
-  );
+  if (!hasSystemRuntimeCapability(systemId, "compendium")) return undefined;
+  const entry = compendiumEntryForSystem(systemId, entryId);
+  return entry && cloneCatalogEntry(entry);
 }
 
 export function isGenericFantasyCompendiumCatalogEntry(
@@ -275,35 +273,40 @@ export function compendiumConflictChoice(value: unknown): CompendiumConflictChoi
     : undefined;
 }
 
-export function actorCompendiumItem(store: StateStore, actor: Actor, entryId: string): Item | undefined {
-  return actorItems(store, actor).find((item) => item.data.compendiumId === entryId);
-}
-
-export function compendiumItemConflict(
-  item: Item,
+/** Attachments can replace an existing entry. Only matching purchased versions can stack. */
+export function currentCompendiumEntry(
+  store: StateStore,
+  actor: Actor,
   entry: CompendiumCatalogEntry,
-  choices: CompendiumConflictChoice[],
-): CompendiumConflict {
-  const existingProvenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  const existingVersion = existingProvenance?.contentVersion;
-  return {
-    kind: existingVersion === entry.provenance.contentVersion ? "exact_duplicate" : "version_conflict",
+  operation: "attach" | "purchase",
+): { existingItem?: Item; entryConflict?: CompendiumConflict } {
+  const condition = operation === "attach" && entry.type === "condition";
+  const existingItem = condition ? undefined : actorItems(store, actor).find((item) => item.data.compendiumId === entry.id);
+  if (!existingItem && !(condition && actorHasCompendiumCondition(actor, entry.id))) return {};
+  const provenance = existingItem
+    ? compendiumProvenanceFromValue(existingItem.data.compendiumProvenance, existingItem.systemId)
+    : actorConditionProvenance(actor, entry.id);
+  const existingVersion = provenance?.contentVersion;
+  const exact = existingVersion === entry.provenance.contentVersion;
+  const entryConflict: CompendiumConflict = {
+    kind: exact ? "exact_duplicate" : "version_conflict",
     entryId: entry.id,
     requestedVersion: entry.provenance.contentVersion,
     ...(existingVersion ? { existingVersion } : {}),
-    existingItemId: item.id,
-    choices,
+    ...(existingItem ? { existingItemId: existingItem.id } : {}),
+    choices: ["keep_existing", operation === "purchase" && exact ? "merge_existing" : "replace_existing"],
   };
+  return { existingItem, entryConflict };
 }
 
-export function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
+function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
   if (!Array.isArray(actor.data.conditions)) return false;
   return actor.data.conditions.some(
     (condition) => condition === conditionId || (isRecord(condition) && condition.id === conditionId),
   );
 }
 
-export function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
+function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
   const records = isRecord(actor.data.compendiumConditionProvenance)
     ? actor.data.compendiumConditionProvenance
     : {};

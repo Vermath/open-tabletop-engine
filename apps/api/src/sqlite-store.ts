@@ -1,4 +1,5 @@
 import { stableJson } from "./stable-json.js";
+import { SqliteRecordChanges } from "./sqlite-record-changes.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -21,12 +22,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   emptyState,
   normalizeEngineState,
-  seedState,
   type EngineState,
   type MapAsset,
 } from "@open-tabletop/core";
 import {
   CoalescedStateWriter,
+  claimFreshDemoState,
+  createDemoState,
   demoSeedEnabled,
   type StateStore,
   type StoreSeedOptions,
@@ -57,69 +59,12 @@ const { DatabaseSync } = require("node:sqlite") as {
   DatabaseSync: new (location: string) => SqliteDatabase;
 };
 
-const stateCollections = [
-  "users",
-  "sessions",
-  "identities",
-  "oauthStates",
-  "passwordResetTokens",
-  "emailOutbox",
-  "scimGroups",
-  "scimGroupRoleMappings",
-  "organizations",
-  "organizationMembers",
-  "invites",
-  "campaigns",
-  "members",
-  "worlds",
-  "worldRecords",
-  "worldRelations",
-  "scenes",
-  "assets",
-  "tokens",
-  "actors",
-  "calculationOverrides",
-  "characterTransfers",
-  "items",
-  "dndRulesMutations",
-  "pendingAdvancements",
-  "journals",
-  "handouts",
-  "chat",
-  "rolls",
-  "partyRollRequests",
-  "tableRules",
-  "tableTools",
-  "sceneMemories",
-  "doorRequests",
-  "tableClocks",
-  "diceMacros",
-  "rollableTables",
-  "cardDecks",
-  "audioTracks",
-  "encounters",
-  "campaignSessions",
-  "combats",
-  "compendia",
-  "proposals",
-  "aiThreads",
-  "aiEvaluations",
-  "aiMemory",
-  "aiToolCalls",
-  "auditLogs",
-  "permissionGrants",
-  "systemInstallations",
-  "pluginStorage",
-  "pluginReviews",
-  "contentImports",
-  "fogPresets",
-  "campaignWebhooks",
-  "campaignWebhookDeliveries",
-  "idempotencyRecords",
-  "jobs",
-] as const satisfies ReadonlyArray<keyof EngineState>;
-
-type StateCollection = (typeof stateCollections)[number];
+type StateCollection = keyof EngineState;
+// File and memory stores already persist the complete EngineState. Derive the
+// SQLite collection list from the same exhaustive schema, including server-only
+// recovery rows that must never travel in a campaign archive.
+const stateCollections = Object.keys(emptyState()) as StateCollection[];
+const knownStateCollections = new Set<string>(stateCollections);
 const expectedMigrationVersions = [1, 2];
 const requiredEngineRecordIndexes = [
   "idx_engine_records_campaign",
@@ -136,16 +81,10 @@ interface StoredEngineRecordRow {
   data: string;
 }
 
-interface DesiredEngineRecord {
-  key: string;
-  collection: StateCollection;
-  id: string;
-  campaignId: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-  data: string;
-  source: IdentifiedRecord;
-  tracker: RecordMutationTracker;
+interface PendingEngineRecords {
+  records: Map<string, PersistedEngineRecord>;
+  writes: { record: PersistedEngineRecord; insert: boolean }[];
+  deleted: PersistedEngineRecord[];
 }
 
 interface PersistedEngineRecord {
@@ -156,22 +95,6 @@ interface PersistedEngineRecord {
   updatedAt: string | null;
   data: string;
   source?: IdentifiedRecord;
-}
-
-interface RecordMutationTracker {
-  readonly root: IdentifiedRecord;
-  dirty: boolean;
-}
-
-interface TrackedAccessor {
-  readonly get?: () => unknown;
-  readonly set?: (value: unknown) => void;
-}
-
-interface TrackedObjectMetadata {
-  readonly listeners: Set<RecordMutationTracker>;
-  readonly accessors: Map<string, TrackedAccessor>;
-  arrayLength?: number;
 }
 
 interface CountRow {
@@ -252,6 +175,8 @@ export interface SqliteBackupOptions {
   assetProvider?: AssetSnapshotProvider;
   assetSnapshot?: AssetSnapshotIdentity;
   requireAssetSnapshot?: boolean;
+  /** Hold the selected restore target during the pre-restore rollback capture. */
+  restoreTargetFileName?: string;
 }
 
 export interface SqliteRestoreDrillOptions {
@@ -415,11 +340,7 @@ export class SqliteStateStore implements StateStore {
   private stateValue: EngineState = emptyState();
   private readonly writer: CoalescedStateWriter;
   private persistedRecords = new Map<string, PersistedEngineRecord>();
-  private readonly trackerByRoot = new WeakMap<object, RecordMutationTracker>();
-  private readonly trackedObjects = new WeakMap<
-    object,
-    TrackedObjectMetadata
-  >();
+  private readonly changes = new SqliteRecordChanges();
   private closed = false;
 
   get state(): EngineState {
@@ -440,6 +361,12 @@ export class SqliteStateStore implements StateStore {
   ) {
     mkdirSync(dirname(filePath), { recursive: true });
     recoverInterruptedRestore(filePath);
+    // Create new filesystem databases privately before SQLite opens the main
+    // file and derives permissions for its WAL. Leave existing files, temporary
+    // databases and SQLite URI open modes to the caller.
+    if (filePath && filePath !== ":memory:" && !filePath.startsWith("file:") && !existsSync(filePath)) {
+      closeSync(openSync(filePath, "wx", 0o600));
+    }
     this.db = new DatabaseSync(filePath);
     try {
       this.migrate();
@@ -449,14 +376,15 @@ export class SqliteStateStore implements StateStore {
       throw error;
     }
     this.writer = new CoalescedStateWriter(() => this.flushNow());
-    if (this.isEmpty() && demoSeedEnabled(this.options)) {
-      this.state = seedState();
-      this.save();
+    if (this.persistedRecords.size === 0 && demoSeedEnabled(this.options)) {
+      this.state = createDemoState();
+      this.writer.save();
       this.flush();
     }
   }
 
   save(): void {
+    claimFreshDemoState(this.state);
     this.writer.save();
   }
 
@@ -483,38 +411,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   private flushNow(): void {
-    let desiredRecords: DesiredEngineRecord[];
+    let pending: PendingEngineRecords;
     try {
-      desiredRecords = this.recordsForState();
-    } catch (error) {
-      if (error instanceof DeclarativeSystemStateError) this.restoreDurableState();
-      throw error;
-    }
-    const desiredByKey = new Map<string, DesiredEngineRecord>();
-    const declarativeChanges: DeclarativeStateRecordChange[] = [];
-    for (const record of desiredRecords) {
-      const key = record.key;
-      if (desiredByKey.has(key)) {
-        throw new Error(
-          `Duplicate engine record key: ${record.collection}/${record.id}`,
-        );
-      }
-      desiredByKey.set(key, record);
-      const existing = this.persistedRecords.get(key);
-      if (isDeclarativeStateCollection(record.collection) && (existing?.data !== record.data || record.tracker.dirty)) {
-        declarativeChanges.push({ collection: record.collection, id: record.id, ...(existing ? { beforeJson: existing.data } : {}), afterJson: record.data });
-      }
-    }
-    const deletedRecords: PersistedEngineRecord[] = [];
-    for (const [key, record] of this.persistedRecords) {
-      if (desiredByKey.has(key)) continue;
-      deletedRecords.push(record);
-      if (isDeclarativeStateCollection(record.collection)) declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
-    }
-    try {
-      // Existing persistence bytes identify changes. Validation detaches only
-      // selected rows, retaining raw fields that JSON serialization could omit.
-      assertDeclarativeSystemStateCommit(this.state, declarativeChanges);
+      pending = this.pendingRecords();
     } catch (error) {
       if (error instanceof DeclarativeSystemStateError) this.restoreDurableState();
       throw error;
@@ -535,11 +434,11 @@ export class SqliteStateStore implements StateStore {
         where collection = ? and id = ?
       `);
 
-      for (const record of deletedRecords) deleteRecord.run(record.collection, record.id);
+      for (const record of pending.deleted) deleteRecord.run(record.collection, record.id);
 
-      for (const record of desiredRecords) {
-        const existing = this.persistedRecords.get(record.key);
-        if (!existing) {
+      for (const write of pending.writes) {
+        const { record } = write;
+        if (write.insert) {
           insert.run(
             record.collection,
             record.id,
@@ -548,15 +447,7 @@ export class SqliteStateStore implements StateStore {
             record.updatedAt,
             record.data,
           );
-          continue;
-        }
-
-        if (
-          existing.campaignId !== record.campaignId ||
-          existing.createdAt !== record.createdAt ||
-          existing.updatedAt !== record.updatedAt ||
-          existing.data !== record.data
-        ) {
+        } else {
           update.run(
             record.campaignId,
             record.createdAt,
@@ -569,25 +460,12 @@ export class SqliteStateStore implements StateStore {
       }
 
       this.db.exec("COMMIT");
-      this.persistedRecords = new Map(
-        desiredRecords.map((record) => [
-          record.key,
-          {
-            collection: record.collection,
-            id: record.id,
-            campaignId: record.campaignId,
-            createdAt: record.createdAt,
-            updatedAt: record.updatedAt,
-            data: record.data,
-            source: record.source,
-          },
-        ]),
-      );
-      for (const record of desiredRecords) record.tracker.dirty = false;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+    this.persistedRecords = pending.records;
+    this.changes.committed();
   }
 
   replace(state: EngineState, options: { flush?: boolean } = {}): void {
@@ -693,63 +571,90 @@ export class SqliteStateStore implements StateStore {
     assertAssetSnapshotOptions(options);
     const backupDir = this.backupDir();
     mkdirSync(backupDir, { recursive: true });
-    const createdAt = new Date().toISOString();
-    const fileName = `opentabletop-${createdAt.replace(/[:.]/g, "-")}.sqlite`;
-    const targetPath = join(backupDir, fileName);
-    copyFileSync(this.filePath, targetPath);
-    const stats = statSync(targetPath);
-    const recoveryPoint: SqliteRecoveryPointManifest = {
-      kind: "open-tabletop-recovery-point",
-      version: 1,
-      createdAt,
-      database: {
-        fileName,
-        sizeBytes: stats.size,
-        checksumAlgorithm: "sha256",
-        checksum: sha256File(targetPath),
-      },
-      assetInventory: assetMetadataInventory(
-        this.state,
-        options.assetProvider ?? configuredAssetProvider(),
-      ),
-      ...(options.assetSnapshot
-        ? { assetSnapshot: options.assetSnapshot }
-        : {}),
-    };
-    const envelope: SqliteRecoveryManifestEnvelope = {
-      schemaVersion: 1,
-      checksumAlgorithm: "sha256",
-      manifestChecksum: sha256Text(JSON.stringify(recoveryPoint)),
-      recoveryPoint,
-    };
-    const manifestPath = this.recoveryManifestPath(fileName);
-    const temporaryManifestPath = `${manifestPath}.tmp`;
-    try {
-      writeFileSync(
-        temporaryManifestPath,
-        `${JSON.stringify(envelope, null, 2)}\n`,
-        "utf8",
-      );
-      renameSync(temporaryManifestPath, manifestPath);
-    } catch (error) {
-      rmSync(temporaryManifestPath, { force: true });
-      rmSync(targetPath, { force: true });
-      throw error;
-    }
-    const prunedFileNames = this.pruneBackups();
-    const recoverySummary = recoveryPointSummary(fileName, {
-      status: "present",
-      envelope,
-    });
+    // Keep managed names sortable without overwriting a previous recovery point
+    // if two captures share the same clock tick.
+    let timestamp = Date.now();
+    let createdAt: string;
+    let fileName: string;
+    do {
+      createdAt = new Date(timestamp++).toISOString();
+      fileName = `opentabletop-${createdAt.replace(/[:.]/g, "-")}.sqlite`;
+    } while (
+      existsSync(join(backupDir, fileName)) ||
+      existsSync(this.recoveryManifestPath(fileName))
+    );
+    const envelope = this.publishBackup(fileName, createdAt, options);
+    const prunedFileNames = this.pruneBackups(fileName, options.restoreTargetFileName);
     return {
       status: "created",
       fileName,
-      sizeBytes: stats.size,
+      sizeBytes: envelope.recoveryPoint.database.sizeBytes,
       createdAt,
-      recoveryPoint: recoverySummary,
+      recoveryPoint: recoveryPointSummary(fileName, { status: "present", envelope }),
       ...(options.reason ? { reason: options.reason.slice(0, 160) } : {}),
       ...(prunedFileNames.length > 0 ? { prunedFileNames } : {}),
     };
+  }
+
+  private publishBackup(
+    fileName: string,
+    createdAt: string,
+    options: SqliteBackupOptions,
+  ): SqliteRecoveryManifestEnvelope {
+    const backupDir = this.backupDir();
+    const targetPath = join(backupDir, fileName);
+    const manifestPath = this.recoveryManifestPath(fileName);
+    const nonce = randomBytes(8).toString("hex");
+    const stagedPath = `${targetPath}.${nonce}.tmp`;
+    const stagedManifest = `${manifestPath}.${nonce}.tmp`;
+    // Create the empty SQLite destination with the same owner-only mode as
+    // managed asset snapshots. It also contains private sessions and journals.
+    closeSync(openSync(stagedPath, "wx", 0o600));
+    try {
+      // A raw copy of the live file misses transactions still in the WAL.
+      // VACUUM INTO produces a consistent, standalone SQLite database.
+      this.db.prepare("VACUUM main INTO ?").run(stagedPath);
+      fsyncFile(stagedPath);
+      const recoveryPoint: SqliteRecoveryPointManifest = {
+        kind: "open-tabletop-recovery-point",
+        version: 1,
+        createdAt,
+        database: {
+          fileName,
+          sizeBytes: statSync(stagedPath).size,
+          checksumAlgorithm: "sha256",
+          checksum: sha256File(stagedPath),
+        },
+        assetInventory: assetMetadataInventory(
+          this.state,
+          options.assetProvider ?? configuredAssetProvider(),
+        ),
+        ...(options.assetSnapshot ? { assetSnapshot: options.assetSnapshot } : {}),
+      };
+      const envelope: SqliteRecoveryManifestEnvelope = {
+        schemaVersion: 1,
+        checksumAlgorithm: "sha256",
+        manifestChecksum: sha256Text(JSON.stringify(recoveryPoint)),
+        recoveryPoint,
+      };
+      writeFileSync(
+        stagedManifest,
+        `${JSON.stringify(envelope, null, 2)}\n`,
+        { encoding: "utf8", flag: "wx", mode: 0o600 },
+      );
+      fsyncFile(stagedManifest);
+      // The database name makes the pair visible to the backup inventory.
+      renameSync(stagedManifest, manifestPath);
+      fsyncDirectory(backupDir);
+      renameSync(stagedPath, targetPath);
+      fsyncDirectory(backupDir);
+      return envelope;
+    } catch (error) {
+      rmSync(stagedPath, { force: true });
+      rmSync(stagedManifest, { force: true });
+      if (!existsSync(targetPath)) rmSync(manifestPath, { force: true });
+      throw error;
+    }
   }
 
   /** Root for SQLite backups and application-managed paired asset snapshots. */
@@ -1109,12 +1014,15 @@ export class SqliteStateStore implements StateStore {
 
   private load(): EngineState {
     const state = emptyState();
+    // Writes insert new records in collection order and UPDATE existing rows
+    // in place. Reading in that same sequence preserves chat history and the
+    // actual last roll when several checks share a timestamp and random IDs.
     const rows = this.db
       .prepare(
         `
       select collection, id, campaign_id, created_at, updated_at, data
       from engine_records
-      order by collection, id
+      order by rowid
     `,
       )
       .all() as StoredEngineRecordRow[];
@@ -1141,250 +1049,97 @@ export class SqliteStateStore implements StateStore {
     return normalizedState;
   }
 
-  private isEmpty(): boolean {
-    return stateCollections.every(
-      (collection) => this.state[collection].length === 0,
-    );
-  }
-
-  private campaignIdForRecord(
-    collection: StateCollection,
-    record: IdentifiedRecord,
-  ): string | null {
-    if (record.campaignId) return record.campaignId;
-    if (collection === "tokens" && record.sceneId) {
-      return (
-        this.state.scenes.find((scene) => scene.id === record.sceneId)
-          ?.campaignId ?? null
-      );
+  private pendingRecords(): PendingEngineRecords {
+    const records = new Map<string, PersistedEngineRecord>();
+    const writes: PendingEngineRecords["writes"] = [];
+    const deleted: PersistedEngineRecord[] = [];
+    const declarativeChanges: DeclarativeStateRecordChange[] = [];
+    // Recompute inherited campaign IDs even for clean children. Moving or
+    // deleting a parent can change their SQL index without changing their JSON.
+    const sceneCampaigns = new Map<string, string>();
+    const threadCampaigns = new Map<string, string>();
+    for (const scene of this.state.scenes) {
+      if (scene) sceneCampaigns.set(scene.id, scene.campaignId);
     }
-    if (collection === "aiToolCalls" && record.threadId) {
-      const thread = this.state.aiThreads.find(
-        (item) => item.id === record.threadId,
-      );
-      return thread?.campaignId ?? null;
+    for (const thread of this.state.aiThreads) {
+      if (thread) threadCampaigns.set(thread.id, thread.campaignId);
     }
-    return null;
-  }
 
-  private recordsForState(): DesiredEngineRecord[] {
-    const records: DesiredEngineRecord[] = [];
     for (const collection of stateCollections) {
-      for (const record of this.state[collection] as IdentifiedRecord[]) {
-        if (!record || typeof record !== "object") {
+      for (const source of this.state[collection] as IdentifiedRecord[]) {
+        if (!source || typeof source !== "object") {
           throw new Error(`State record is not an object: ${collection}`);
         }
-        const id = stateRecordId(collection, record);
+        const id = stateRecordId(collection, source);
         const key = engineRecordKey(collection, id);
-        const persisted = this.persistedRecords.get(key);
-        const tracker = this.trackerForRecord(
-          record,
-          persisted?.source !== record,
-        );
-        this.reconcileTrackedValue(record, tracker, true);
-        let data: string;
-        try {
-          data = !persisted || persisted.source !== record || tracker.dirty ? JSON.stringify(record) : persisted.data;
-        } catch (error) {
-          if (isDeclarativeStateCollection(collection)) throw new DeclarativeSystemStateError([{ collection, recordId: id, path: [], code: "record_json", message: "Candidate record must contain serializable JSON values." }]);
-          throw error;
+        if (records.has(key)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+
+        const previous = this.persistedRecords.get(key);
+        const dirty = this.changes.changed(source) || previous?.source !== source;
+        const data = !previous || dirty ? recordJson(collection, id, source) : previous.data;
+        if (dirty && isDeclarativeStateCollection(collection)) {
+          declarativeChanges.push({
+            collection,
+            id,
+            ...(previous ? { beforeJson: previous.data } : {}),
+            afterJson: data,
+          });
         }
-        records.push({
-          key,
-          collection,
-          id,
-          campaignId: this.campaignIdForRecord(collection, record),
-          createdAt: record.createdAt ?? null,
-          updatedAt: record.updatedAt ?? null,
-          data,
-          source: record,
-          tracker,
-        });
+
+        let campaignId = source.campaignId || null;
+        if (!campaignId && collection === "tokens" && source.sceneId) {
+          campaignId = sceneCampaigns.get(source.sceneId) ?? null;
+        } else if (!campaignId && collection === "aiToolCalls" && source.threadId) {
+          campaignId = threadCampaigns.get(source.threadId) ?? null;
+        }
+        const createdAt = source.createdAt ?? null;
+        const updatedAt = source.updatedAt ?? null;
+        const unchanged = previous &&
+          previous.data === data &&
+          previous.campaignId === campaignId &&
+          previous.createdAt === createdAt &&
+          previous.updatedAt === updatedAt;
+        // A byte-identical replacement still becomes the tracked object for
+        // the next flush. Only a database change belongs in the write list.
+        if (unchanged && previous.source === source) {
+          records.set(key, previous);
+          continue;
+        }
+        const record = { collection, id, campaignId, createdAt, updatedAt, data, source };
+        records.set(key, record);
+        if (!unchanged) writes.push({ record, insert: !previous });
       }
     }
-    return records;
+    for (const [key, record] of this.persistedRecords) {
+      // A newer engine may have written an unfamiliar collection. Its absence
+      // from the in-memory schema does not represent a user deletion.
+      if (records.has(key) || !isStateCollection(record.collection)) continue;
+      deleted.push(record);
+      if (isDeclarativeStateCollection(record.collection)) {
+        declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
+      }
+    }
+    // Keep raw fields that JSON may omit available for validation.
+    assertDeclarativeSystemStateCommit(this.state, declarativeChanges);
+    return { records, writes, deleted };
   }
 
   private initializeRecordTracking(state: EngineState): void {
     for (const collection of stateCollections) {
       for (const record of state[collection] as IdentifiedRecord[]) {
         if (!record || typeof record !== "object") continue;
-        const tracker = this.trackerForRecord(record, false);
+        this.changes.changed(record);
         const key = engineRecordKey(
           collection,
           stateRecordId(collection, record),
         );
         const persisted = this.persistedRecords.get(key);
-        if (!persisted) {
-          tracker.dirty = true;
-          continue;
-        }
-        persisted.source = record;
-        tracker.dirty = JSON.stringify(record) !== persisted.data;
+        // Normalization may have supplied defaults missing from the database.
+        // Only byte-equivalent rows may reuse their serialized data on save.
+        if (persisted && JSON.stringify(record) === persisted.data) persisted.source = record;
       }
     }
-  }
-
-  private trackerForRecord(
-    record: IdentifiedRecord,
-    dirty: boolean,
-  ): RecordMutationTracker {
-    const existing = this.trackerByRoot.get(record);
-    if (existing) {
-      if (dirty) existing.dirty = true;
-      return existing;
-    }
-    const tracker: RecordMutationTracker = { root: record, dirty };
-    this.trackerByRoot.set(record, tracker);
-    this.reconcileTrackedValue(record, tracker, false);
-    return tracker;
-  }
-
-  /**
-   * State records intentionally remain ordinary cloneable objects. Configurable
-   * enumerable fields are wrapped with accessors so direct in-memory edits mark
-   * only their owning record dirty. The reconciliation pass also notices array
-   * length changes and added, deleted, or redefined properties that cannot be
-   * observed at assignment time without exposing Proxy instances to callers.
-   */
-  private reconcileTrackedValue(
-    value: unknown,
-    tracker: RecordMutationTracker,
-    detectChanges: boolean,
-    visited: WeakSet<object> = new WeakSet(),
-  ): void {
-    if (!isTrackableStateValue(value) || visited.has(value)) return;
-    visited.add(value);
-
-    let metadata = this.trackedObjects.get(value);
-    const existingMetadata = Boolean(metadata);
-    if (!metadata) {
-      metadata = {
-        listeners: new Set(),
-        accessors: new Map(),
-        ...(Array.isArray(value) ? { arrayLength: value.length } : {}),
-      };
-      this.trackedObjects.set(value, metadata);
-    }
-    const wasListening = metadata.listeners.has(tracker);
-    metadata.listeners.add(tracker);
-
-    if (
-      detectChanges &&
-      wasListening &&
-      Array.isArray(value) &&
-      metadata.arrayLength !== value.length
-    ) {
-      markTrackedListenersDirty(metadata);
-    }
-    if (Array.isArray(value)) metadata.arrayLength = value.length;
-
-    const keys = Object.keys(value);
-    const keySet = new Set(keys);
-    if (detectChanges && wasListening) {
-      for (const key of metadata.accessors.keys()) {
-        if (!keySet.has(key)) {
-          markTrackedListenersDirty(metadata);
-          metadata.accessors.delete(key);
-        }
-      }
-    }
-
-    for (const key of keys) {
-      let descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor) continue;
-      const trackedAccessor = metadata.accessors.get(key);
-      const stillTracked = Boolean(
-        trackedAccessor &&
-        descriptor.get === trackedAccessor.get &&
-        descriptor.set === trackedAccessor.set,
-      );
-      if (!stillTracked) {
-        // This descriptor read also detects redefinitions; avoid reading every
-        // unchanged property again in the removed-key reconciliation above.
-        if (trackedAccessor) metadata.accessors.delete(key);
-        if (detectChanges && wasListening && existingMetadata) {
-          markTrackedListenersDirty(metadata);
-        }
-        const installed = this.installTrackedAccessor(
-          value,
-          key,
-          descriptor,
-          metadata,
-        );
-        if (installed)
-          descriptor =
-            Object.getOwnPropertyDescriptor(value, key) ?? descriptor;
-      }
-      const nestedValue = descriptor.get
-        ? descriptor.get.call(value)
-        : "value" in descriptor
-          ? descriptor.value
-          : undefined;
-      this.reconcileTrackedValue(nestedValue, tracker, detectChanges, visited);
-    }
-  }
-
-  private installTrackedAccessor(
-    target: object,
-    key: string,
-    descriptor: PropertyDescriptor,
-    metadata: TrackedObjectMetadata,
-  ): boolean {
-    if (!descriptor.configurable) return false;
-
-    if ("value" in descriptor) {
-      let current = descriptor.value;
-      const get = (): unknown => current;
-      const set =
-        descriptor.writable === false
-          ? undefined
-          : (next: unknown): void => {
-              if (Object.is(current, next)) return;
-              current = next;
-              markTrackedListenersDirty(metadata);
-              for (const listener of metadata.listeners) {
-                this.reconcileTrackedValue(next, listener, false);
-              }
-            };
-      Object.defineProperty(target, key, {
-        configurable: true,
-        enumerable: descriptor.enumerable,
-        get,
-        ...(set ? { set } : {}),
-      });
-      metadata.accessors.set(key, { get, set });
-      return true;
-    }
-
-    const originalGet = descriptor.get;
-    const originalSet = descriptor.set;
-    const store = this;
-    const get = originalGet
-      ? function (this: object): unknown {
-          return originalGet.call(this);
-        }
-      : undefined;
-    const set = originalSet
-      ? function (this: object, next: unknown): void {
-          const previous = originalGet?.call(this);
-          originalSet.call(this, next);
-          const current = originalGet?.call(this);
-          if (Object.is(previous, current)) return;
-          markTrackedListenersDirty(metadata);
-          for (const listener of metadata.listeners) {
-            store.reconcileTrackedValue(current, listener, false);
-          }
-        }
-      : undefined;
-    Object.defineProperty(target, key, {
-      configurable: true,
-      enumerable: descriptor.enumerable,
-      ...(get ? { get } : {}),
-      ...(set ? { set } : {}),
-    });
-    metadata.accessors.set(key, { get, set });
-    return true;
+    this.changes.committed();
   }
 
   private backupDir(): string {
@@ -1421,10 +1176,13 @@ export class SqliteStateStore implements StateStore {
     return Math.max(1, Math.min(365, Math.floor(configured)));
   }
 
-  private pruneBackups(): string[] {
-    const expired = this.managedBackupSummaries().slice(
-      this.backupRetentionCount(),
-    );
+  private pruneBackups(created: string, restoreTarget?: string): string[] {
+    // Keep the new pair even if the clock moved backwards. A restore may also
+    // need one temporary extra slot until the next normal retention pass.
+    const expired = this.managedBackupSummaries()
+      .filter((backup) => backup.fileName !== created)
+      .slice(this.backupRetentionCount() - 1)
+      .filter((backup) => backup.fileName !== restoreTarget);
     for (const backup of expired) {
       rmSync(join(this.backupDir(), backup.fileName), { force: true });
       rmSync(this.recoveryManifestPath(backup.fileName), { force: true });
@@ -1500,7 +1258,7 @@ type RecoveryManifestReadResult =
   | { status: "present"; envelope: SqliteRecoveryManifestEnvelope };
 
 function isStateCollection(value: string): value is StateCollection {
-  return (stateCollections as readonly string[]).includes(value);
+  return knownStateCollections.has(value);
 }
 
 function managedBackupFileName(fileName: string): boolean {
@@ -1536,11 +1294,25 @@ function assertAssetSnapshotOptions(options: SqliteBackupOptions): void {
   }
 }
 
+/** Include private object versions that unfinished import rollbacks still need.
+ * These storage references stay out of the campaign asset library and exports. */
+export function recoveryAssets(
+  state: Pick<EngineState, "assets" | "campaignArchiveImportOperations">,
+): MapAsset[] {
+  const assets = [...state.assets];
+  for (const operation of state.campaignArchiveImportOperations) {
+    for (const step of operation.assetSteps) {
+      if (!step.rolledBackAt && step.inverseAsset) assets.push(step.inverseAsset);
+    }
+  }
+  return assets;
+}
+
 export function assetMetadataInventory(
   state: EngineState,
   provider: SqliteAssetMetadataInventory["provider"],
 ): SqliteAssetMetadataInventory {
-  return assetMetadataInventoryForAssets(state.assets, provider);
+  return assetMetadataInventoryForAssets(recoveryAssets(state), provider);
 }
 
 export function assetMetadataInventoryForAssets(
@@ -1925,6 +1697,8 @@ type SqliteRestoreRecoveryFence = Pick<
   | "members"
   | "permissionGrants"
   | "systemInstallations"
+  | "pluginRecoveries"
+  | "pluginStorage"
   | "pluginReviews"
   | "emailOutbox"
   | "campaignWebhooks"
@@ -1955,6 +1729,8 @@ function captureRestoreRecoveryFence(
     members: state.members,
     permissionGrants: state.permissionGrants,
     systemInstallations: state.systemInstallations,
+    pluginRecoveries: state.pluginRecoveries,
+    pluginStorage: state.pluginStorage,
     pluginReviews: state.pluginReviews,
     emailOutbox: state.emailOutbox,
     campaignWebhooks: state.campaignWebhooks,
@@ -2064,9 +1840,30 @@ function reconcileRestoredState(
       });
     }
   }
+  const backupPluginGrants = new Set(state.permissionGrants
+    .filter((grant) => grant.subjectType === "plugin")
+    .map((grant) => JSON.stringify([grant.campaignId, grant.subjectId, grant.id, grant.updatedAt])));
   state.permissionGrants = structuredClone(fence.permissionGrants).filter(
     (grant) => restoredCampaignIds.has(grant.campaignId),
   );
+  // Restore data only for the same installation. A backup must not undo a
+  // removal, resurrect discarded recoveries or overwrite a fresh installation.
+  const scope = (campaignId: string, pluginId: string) => JSON.stringify([campaignId, pluginId]);
+  const sameInstallation = new Set(state.permissionGrants
+    .filter((grant) => grant.subjectType === "plugin" &&
+      backupPluginGrants.has(JSON.stringify([grant.campaignId, grant.subjectId, grant.id, grant.updatedAt])))
+    .map((grant) => scope(grant.campaignId, grant.subjectId)));
+  state.pluginStorage = [
+    ...state.pluginStorage.filter((row) => sameInstallation.has(scope(row.campaignId, row.pluginId))),
+    ...fence.pluginStorage.filter((row) => restoredCampaignIds.has(row.campaignId) &&
+      !sameInstallation.has(scope(row.campaignId, row.pluginId))),
+  ];
+  state.pluginRecoveries = fence.pluginRecoveries.filter((row) =>
+    Date.parse(row.expiresAt) > Date.parse(reconciledAt) && state.campaigns.some((campaign) =>
+      campaign.id === row.campaignId && campaign.createdAt === row.campaignCreatedAt && campaign.organizationId === row.organizationId));
+  state.proposals = state.proposals.filter((row) =>
+    row.createdByType !== "plugin" || !row.sourceId || !["pending", "approved"].includes(row.status) ||
+    sameInstallation.has(scope(row.campaignId, row.sourceId)));
   state.systemInstallations = structuredClone(fence.systemInstallations);
   state.pluginReviews = structuredClone(fence.pluginReviews);
   state.auditLogs = structuredClone(fence.auditLogs);
@@ -2220,6 +2017,7 @@ function appendRestoreIntent(
   writeFileSync(path, `${JSON.stringify(intent)}\n`, {
     encoding: "utf8",
     flag: create ? "wx" : "a",
+    mode: 0o600,
   });
   fsyncFile(path);
   fsyncDirectory(dirname(filePath));
@@ -2499,16 +2297,16 @@ function engineRecordKey(collection: string, id: string): string {
   return JSON.stringify([collection, id]);
 }
 
-function isTrackableStateValue(value: unknown): value is object {
-  if (!value || typeof value !== "object") return false;
-  const prototype = Object.getPrototypeOf(value);
-  return (
-    Array.isArray(value) || prototype === Object.prototype || prototype === null
-  );
-}
-
-function markTrackedListenersDirty(metadata: TrackedObjectMetadata): void {
-  for (const listener of metadata.listeners) listener.dirty = true;
+function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {
+  try {
+    return JSON.stringify(record);
+  } catch (error) {
+    if (!isDeclarativeStateCollection(collection)) throw error;
+    throw new DeclarativeSystemStateError([{
+      collection, recordId: id, path: [], code: "record_json",
+      message: "Candidate record must contain serializable JSON values.",
+    }]);
+  }
 }
 
 function stateRecordId(

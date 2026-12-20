@@ -71,11 +71,19 @@ test("keyboard template review spares chosen figures and keeps a hidden target o
     await review.getByRole("checkbox", { name: "Innkeeper" }).uncheck();
     await expect(review).toContainText("2 of 3 selected");
     await capture(page, info, "template-review");
-    await button(review, "Resolve saves").click();
-    await expect.poll(() => rolls.length).toBe(3);
+    // The third roll only starts resolution. Both targets must be written and
+    // the refreshed table must arrive before the GM can safely resolve again.
+    const [guardUpdate, hiddenUpdate] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/tokens/" + guard.id)),
+      page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/tokens/" + hidden.id)),
+      button(review, "Resolve saves").click()
+    ]);
+    expect(guardUpdate.ok()).toBe(true);
+    expect(hiddenUpdate.ok()).toBe(true);
+    expect(rolls).toHaveLength(3);
     expect(rolls.map(({ label }) => label).sort()).toEqual(["Circle template save damage", "East guard Dexterity save", "Veiled ranger Dexterity save"]);
     expect(rolls.filter((roll) => roll.label.endsWith(" save")).map((roll) => roll.visibility)).toEqual(["gm_only", "gm_only"]);
-    await expect(button(review, "Resolve saves")).toBeEnabled();
+    await expect(button(review, "Resolve saves")).toBeEnabled({ timeout: 15_000 });
     await expect(guest.getByText(/Veiled ranger/)).toHaveCount(0);
     expect((await readToken(spared.id)).conditions ?? []).toHaveLength(0);
     const current = await readToken(guard.id);

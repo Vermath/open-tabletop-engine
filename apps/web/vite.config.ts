@@ -369,7 +369,7 @@ export function bundledClientReadiness(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ mode, command }) => {
   const bundledDev = command === "serve" && process.env.OTTE_BUNDLED_DEV === "true";
   return {
     plugins: [
@@ -385,6 +385,8 @@ export default defineConfig(({ command }) => {
       renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
     },
     define: {
+      // A local sample must never inherit a development or hosted campaign endpoint.
+      ...(mode === "table-sample" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
       "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
     },
     build: {

@@ -6,6 +6,8 @@ import {
   ShieldAlert, Swords, X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import type { CampaignMemberInfo } from "./api.js";
+import { ruleDraftKey } from "./table-rule-device.js";
 import { useTableRules } from "./table-rules-action.js";
 import { TableRuleEditor } from "./table-rules-editor.js";
 import { RuleDecision, TableRulePreview } from "./table-rules-preview.js";
@@ -107,13 +109,14 @@ type View = { kind: "list" | "history" } | { kind: "preview"; id: string } |
 
 interface RulesPanelProps extends TableRuleContext {
   userId: string;
+  seat?: CampaignMemberInfo;
   safetyPause: boolean;
   clocks: RuleSources["clocks"];
   active: boolean;
   reviewRequest?: number;
 }
 
-export function TableRulesPanel({ active, safetyPause, clocks, userId, reviewRequest, ...context }: RulesPanelProps) {
+export function TableRulesPanel({ active, safetyPause, clocks, userId, seat, reviewRequest, ...context }: RulesPanelProps) {
   const [view, setView] = useState<View>({ kind: "list" });
   const workspace = useRef<HTMLDivElement>(null);
   const previousView = useRef(view);
@@ -169,9 +172,11 @@ export function TableRulesPanel({ active, safetyPause, clocks, userId, reviewReq
       <button type="button" className="icon-button" onClick={dismiss} aria-label="Dismiss rule error"><X size={16} aria-hidden="true" /></button>
     </div>}
     {view.kind === "edit" ? <TableRuleEditor initial={view.initial} sources={sources} busy={busy} editing={!!view.id}
+      draftKey={ruleDraftKey(seat, board.campaignId, userId, view.id, view.initial.name)}
+      version={view.version}
       stale={!!view.id && (!selected || ruleEditVersion(selected, board) !== view.version)}
       back={() => selected ? inspect(selected.id) : list()}
-      save={(rule) => send(view.id ? { action: "edit", id: view.id, rule } : { action: "create", rule })} />
+      save={(rule, onConfirmed) => send(view.id ? { action: "edit", id: view.id, rule } : { action: "create", rule }, onConfirmed)} />
       : view.kind === "preview" && selected ? <TableRulePreview key={JSON.stringify([selected.id, selected.preview.key, selected.armed, pending?.id])}
         rule={selected} pending={pending} {...controls} back={list}
         edit={() => setView({ kind: "edit", initial: selected, id: selected.id, version: ruleEditVersion(selected, board) })} />

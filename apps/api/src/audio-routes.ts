@@ -9,6 +9,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { sceneMixUsesTrack } from "./scene-mix.js";
 
 interface AudioRoutes extends CampaignRouteDependencies {
   currentUserId: CurrentUserId;
@@ -60,6 +61,11 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Playing a cue requires an Idempotency-Key header.");
     const userId = currentUserId(store, request.headers)!;
     const command = request.body;
+    const mapSound = command.layers.some((layer) => "sound" in layer && layer.sound === "map");
+    if (mapSound) {
+      const publish = requireCampaignPermission(store, reply, request.headers, campaignId, "token.reveal");
+      if (publish !== true) return publish;
+    }
     const change = command.scene;
     const target = change && store.state.scenes.find((scene) => scene.id === change.sceneId && scene.campaignId === campaignId);
     const active = store.state.scenes.find((scene) => scene.campaignId === campaignId && scene.active);
@@ -77,6 +83,7 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
         expectedUpdatedAt: change.expectedUpdatedAt, current: { id: target.id, updatedAt: target.updatedAt }, label: "Scene",
       });
       if (revision !== true) return revision;
+      if (mapSound && !target.soundZones?.some((zone) => zone.volume > 0)) return badRequest(reply, "Place a sound with nonzero volume on this map first.");
       if (change.weather != null && !isSceneWeather(change.weather)) return badRequest(reply, "Choose a supported weather effect and intensity from 1 to 100.");
     }
     const plan = planAudioCue(command, campaignId, userId, store.state.audioTracks, store.state.assets);
@@ -123,8 +130,16 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
+    if (tableSoundFromUrl(track.url) === "map") {
+      const publish = requireCampaignPermission(store, reply, request.headers, track.campaignId, "token.reveal");
+      if (publish !== true) return publish;
+      if (request.body.playing && !track.playing) return badRequest(reply, "Start map ambience with a scene cue.");
+    }
     if (tableSoundFromUrl(track.url) && ["name", "url", "kind", "loop"].some((key) => key in request.body)) {
       return badRequest(reply, "Built-in sounds have fixed sources and names.");
+    }
+    if (request.body.kind !== undefined && normalizeAudioTrackKind(request.body.kind) !== track.kind && sceneMixUsesTrack(store, track)) {
+      return conflict(reply, "A GM must remove this track from prepared mixes before changing its layer.");
     }
     const source = request.body.url === undefined ? track.url : normalizeAudioTrackUrl(request.body.url);
     if ((request.body.url !== undefined || request.body.playing) &&
@@ -168,6 +183,7 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
+    if (sceneMixUsesTrack(store, track)) return conflict(reply, "A GM must remove this track from prepared mixes before deleting it.");
     store.state.audioTracks = store.state.audioTracks.filter((item) => item.id !== track.id);
     store.save();
     broadcast(createEvent({ campaignId: track.campaignId, type: "audio.deleted", actorUserId: userId, targetId: track.id, payload: track }));

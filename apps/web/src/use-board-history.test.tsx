@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { reviewedChanges } from "./movement-party.js";
+import { tokenFaceState } from "./token-face-state.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync, type BoardSync } from "./use-board-sync.js";
 import { useWorkspaceRequests, type SnapshotUpdates, type WorkspaceRequests } from "./use-workspace-requests.js";
@@ -140,6 +142,38 @@ describe("board history and synchronization", () => {
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 1, redoCount: 0 });
   });
 
+  it("refreshes every adjacent revision by token ID across two group moves, undo twice and redo twice", async () => {
+    const { history, scene, tokens } = tabletop();
+    const revision = (step: number) => new Date(Date.parse(timestamp) + step * 1000).toISOString();
+    const at = (x: number, step: number) => tokens.map((token, index) => ({
+      ...token, x, y: index * 50, updatedAt: revision(step),
+    }));
+    const plan = (x: number, step: number) => reviewedChanges(scene.updatedAt,
+      at(x, step).map((token) => ({
+        token, points: [25, 75].map((offset) => ({ x: x + offset, y: token.y + 25 })), cost: 5, reactions: [],
+      })), "formation", { budget: 30, dash: false, via: [] });
+    const request = (x: number, step: number) => ({
+      expectedSceneUpdatedAt: scene.updatedAt,
+      changes: at(x, step).reverse().map(({ id, x, y, updatedAt }) => ({ tokenId: id, x, y, expectedUpdatedAt: updatedAt })),
+    });
+    const post = vi.spyOn(api, "apiPost");
+    let origin = 0;
+    [50, 100, 50, 0, 50, 100].forEach((x, index) => {
+      const step = index + 1;
+      post.mockResolvedValueOnce({ tokens: at(x, step).reverse(), movedAt: revision(step), undo: request(origin, step) });
+      origin = x;
+    });
+    await history.persistSceneCanvasTokenMove(plan(0, 0));
+    await history.persistSceneCanvasTokenMove(plan(50, 1));
+    await history.undo();
+    await history.undo();
+    expect(post.mock.calls[3]?.[1]).toEqual(request(0, 3));
+    await history.redo();
+    await history.redo();
+    expect(post.mock.calls[5]?.[1]).toEqual({ ...request(100, 5), movementPlan: plan(50, 5)[0]!.review!.movementPlan });
+    expect(history.shortcuts(true)).toMatchObject({ undoCount: 2, redoCount: 0 });
+  });
+
   it("keeps an unconfirmed planned undo off the redo stack and refuses to undo a different action", async () => {
     const { history, scene, tokens } = tabletop();
     const token = tokens[0]!;
@@ -179,5 +213,63 @@ describe("board history and synchronization", () => {
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 49, redoCount: 1 });
     history.pushBoardHistoryAction({ kind: "tokens.create", tokens });
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 50, redoCount: 0 });
+  });
+
+  it("waits for a pending token move and replays the actual rolled image on redo", async () => {
+    const { tokens, history, snapshotRef, applyTokensToSnapshot } = tabletop();
+    const token = tokens[0]!;
+    token.imageAssetId = "sun";
+    const faces = [{ label: "Morning", imageAssetId: "sun" }, { label: "Midnight", imageAssetId: "moon" }];
+    snapshotRef.current.tokenFaceSets = [{ tokenId: token.id, faces }];
+    applyTokensToSnapshot.mockImplementation(([updated]: Token[]) => { snapshotRef.current.tokens = [updated!]; });
+    const moved = { ...token, x: 125, updatedAt: "2026-07-17T12:00:01.000Z" };
+    const rolled = { ...moved, imageAssetId: "moon", updatedAt: "2026-07-17T12:00:02.000Z" };
+    const undone = { ...moved, updatedAt: "2026-07-17T12:00:03.000Z" };
+    const redone = { ...rolled, updatedAt: "2026-07-17T12:00:04.000Z" };
+    let complete!: (value: unknown) => void;
+    vi.spyOn(api, "apiPost").mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValueOnce(rolled).mockResolvedValueOnce(undone).mockResolvedValueOnce(redone);
+    const pending = history.persistSceneCanvasTokenMove([{ token, position: { x: moved.x, y: moved.y } }]);
+    const command = history.changeTokenFace(token, tokenFaceState(token, snapshotRef.current.tokenFaceSets), { action: "roll" });
+    expect(patch).not.toHaveBeenCalled();
+    complete({ tokens: [moved] });
+    await Promise.all([pending, command]);
+    expect(patch.mock.calls[0]?.[1]).toEqual({ faceChange: { action: "roll" }, expectedUpdatedAt: moved.updatedAt });
+    expect(history.shortcuts(true).undoCount).toBe(2);
+    await history.undo();
+    await history.redo();
+    expect(patch.mock.calls[1]?.[1]).toEqual({ faceChange: { action: "set", faces, imageAssetId: "sun" }, expectedUpdatedAt: rolled.updatedAt });
+    expect(patch.mock.calls[2]?.[1]).toEqual({ faceChange: { action: "set", faces, imageAssetId: "moon" }, expectedUpdatedAt: undone.updatedAt });
+    expect(snapshotRef.current.tokens).toEqual([redone]);
+    snapshotRef.current.tokenFaceSets[0]!.faces = [...faces].reverse();
+    await expect(history.undo()).rejects.toThrow("faces changed");
+    expect(patch).toHaveBeenCalledTimes(3);
+    expect(history.shortcuts(true).undoCount).toBe(2);
+  });
+
+  it("keeps private labels detached through paste, delete and restore while preserving sight and light", async () => {
+    const { tokens, history, snapshotRef, scene, sync } = tabletop();
+    const token = tokens[0]!;
+    token.visionCone = { angle: 90, facing: 30 };
+    token.lamp = { lit: true, brightRadius: 10, dimRadius: 30, color: "#aabbcc", angle: 360, facing: 0, animation: "none", ownerControl: true };
+    const faces = [{ label: "Secret", imageAssetId: "a" }, { label: "Hidden", imageAssetId: "b" }];
+    snapshotRef.current.tokenFaceSets = [{ tokenId: token.id, faces }];
+    vi.spyOn(api, "apiGet").mockResolvedValue(scene);
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(token);
+    vi.spyOn(api, "apiDelete").mockResolvedValue(token);
+    await history.copy([token]);
+    await history.paste(scene, true);
+    await sync.flush();
+    const copy = snapshotRef.current.tokens.at(-1)!;
+    expect(copy.id).not.toBe(token.id);
+    expect(JSON.stringify(snapshotRef.current.tokens)).not.toContain("Secret");
+    expect(tokenFaceState(copy, snapshotRef.current.tokenFaceSets).faces).toEqual(faces);
+    await history.deleteTokens([copy]);
+    expect(snapshotRef.current.tokenFaceSets).toHaveLength(1);
+    await history.undo();
+    await sync.flush();
+    expect(tokenFaceState(copy, snapshotRef.current.tokenFaceSets).faces).toEqual(faces);
+    expect(post).toHaveBeenCalledTimes(2);
+    for (const call of post.mock.calls) expect(call[1]).toMatchObject({ id: copy.id, tokenFaces: faces, lamp: token.lamp, visionCone: token.visionCone });
   });
 });

@@ -187,7 +187,9 @@ describe("player recovery and chat completion", () => {
     expect(chatSource).toContain("Select delete again to confirm.");
     expect(chatSource).toContain("Moderation status for message from");
     expect(appSource).toContain("<ChatRail {...chatActions}");
-    expect(tableChatSource).toContain("onReplyToMessage: (message) => updateComposer({ replyId: message.id })");
+    expect(tableChatSource).toContain("onReplyToMessage: (message) =>");
+    expect(tableChatSource).toContain("Finish or clear your private reply first.");
+    expect(tableChatSource).toContain("updateComposer({ replyId: message.id })");
     expect(appSource).toContain('canModerate={hasPermission("chat.moderate")}');
     expect(chatSource).toContain("Send failed:");
     expect(chatSource).toContain("Saving formula...");
@@ -210,9 +212,10 @@ describe("portable scoped exports", () => {
   });
 
   it("reuses one idempotency key and immutable options when retrying an archive import", () => {
-    expect(archivesSource).toContain("archive-import:${window.crypto.randomUUID()}");
-    expect(archivesSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
-    expect(archivesSource).toContain("setFailedArchiveImport({ file, message, attempt })");
-    expect(archivesSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
+    const importer = readFileSync(resolve(__dirname, "use-archive-import.ts"), "utf8");
+    expect(importer).toContain("idempotencyKey: attempt.idempotencyKey");
+    expect(importer).toContain("setFailure({ file, message, attempt })");
+    expect(importer).toContain("run(failure.file, failure.attempt)");
+    expect(importer).toContain("approvedArchiveImport(review, importKey())");
   });
 });

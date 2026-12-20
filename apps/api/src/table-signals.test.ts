@@ -100,6 +100,35 @@ describe("live table signals", () => {
     expect(host.received).toHaveLength(1);
   });
 
+  it("projects only a permitted spotlight to viewers with live sight, without recording a replay", async () => {
+    const host = await seat(gm);
+    const member = await seat(player);
+    const before = JSON.stringify(store.state);
+    const spotlight = { kind: "spotlight", sceneId, at: effect.to, zoom: 2.5 };
+    member.send(spotlight);
+    await expect.poll(() => member.rejected).toEqual(["unavailable"]);
+    expect(host.received).toEqual([]);
+    host.send({ ...spotlight, privateName: "sealed crypt", at: { ...effect.to, hiddenId: "a" } });
+    await expect.poll(() => member.received.length).toBe(1);
+    expect(member.received[0]?.signal).toEqual(spotlight);
+    expect(member.received[0]?.userId).toBe(gm);
+    expect(host.received).toEqual(member.received);
+    expect(JSON.stringify(store.state)).toEqual(before);
+  });
+
+  it("keeps a concealed point off other sockets, and rejects invalid zoom and off-board locations", async () => {
+    const host = await seat(gm);
+    const member = await seat(player);
+    const hidden = { kind: "spotlight", sceneId, at: { x: 10, y: 10 }, zoom: 3 };
+    host.send({ ...hidden, zoom: 7 });
+    host.send({ ...hidden, zoom: .1 });
+    host.send({ ...hidden, at: { x: -1, y: 0 } });
+    await expect.poll(() => host.rejected).toHaveLength(3);
+    host.send(hidden);
+    await expect.poll(() => host.received.length).toBe(1);
+    expect(member.received).toEqual([]);
+  });
+
   it("checks both ends of the ray against the sender's and audience's view", async () => {
     const host = await seat(gm);
     const member = await seat(player);

@@ -142,6 +142,7 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
     }
     saveCampaignRecord(dependencies, userId, entry, {
       action: "journal.update", targetType: "journal", event: "journal.updated",
+      refreshFor: (reader) => canReadJournalEntry(store, reader, before) && !canReadJournalEntry(store, reader, entry),
       before, after: journalAuditSnapshot(entry)
     });
     return journalPayloadForUser(store, userId, entry);
@@ -325,8 +326,8 @@ function normalizeJournalMutation(store: StateStore, userId: string, campaignId:
   }
 
   const nextVisibility = patch.visibility ?? options.current?.visibility ?? "gm_only";
-  const nextVisibleUsers = patch.visibleToUserIds ?? options.current?.visibleToUserIds ?? [];
-  const nextVisibleActors = patch.visibleToActorIds ?? options.current?.visibleToActorIds ?? [];
+  const nextVisibleUsers = patch.visibleToUserIds ?? (options.current?.visibility === "specific_players" ? options.current.visibleToUserIds : []);
+  const nextVisibleActors = patch.visibleToActorIds ?? (options.current?.visibility === "specific_characters" ? options.current.visibleToActorIds : []);
   if (nextVisibility === "specific_players" && nextVisibleUsers.length === 0) return { ok: false, error: "Specific-player journal entries require at least one visible player" };
   if (nextVisibility === "specific_characters" && nextVisibleActors.length === 0) return { ok: false, error: "Specific-character journal entries require at least one visible character" };
   if (nextVisibility !== "specific_players" && (create || "visibility" in rawBody || "visibleToUserIds" in rawBody)) patch.visibleToUserIds = [];

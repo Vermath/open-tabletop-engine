@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { JournalEntry, Scene, UniversalVttImportResult } from "../../packages/core/src/types.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
-const importUrl = campaign + "/scenes/import-universal-vtt";
+const importing = tableRoute(campaign + "/scenes/import-universal-vtt");
 const gm = { "x-user-id": "usr_demo_gm" };
 const player = { "x-user-id": "usr_demo_player" };
 
@@ -33,7 +33,7 @@ test("generate a keyed dungeon, export safe art, recover a lost confirmation and
   const launch = drawer.getByRole("button", { name: "Build dungeon" });
   const dialog = page.getByRole("dialog", { name: "Dungeon builder" });
   let writes = 0;
-  page.on("request", (event) => { if (event.url() === importUrl && event.method() === "POST") writes++; });
+  page.on("request", (event) => { if (importing(event.url()) && event.method() === "POST") writes++; });
   await launch.click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Reroll" }).click();
@@ -76,7 +76,7 @@ test("generate a keyed dungeon, export safe art, recover a lost confirmation and
   expect(writes).toBe(0);
 
   let firstKey = "";
-  await page.route(importUrl, async (route) => {
+  await page.route(importing, async (route) => {
     if (route.request().method() !== "POST" || firstKey) return route.continue();
     firstKey = route.request().headers()["idempotency-key"]!;
     const created = await route.fetch();
@@ -87,7 +87,7 @@ test("generate a keyed dungeon, export safe art, recover a lost confirmation and
   const retry = dialog.getByRole("button", { name: "Retry creation" });
   await expect(retry).toBeEnabled({ timeout: 25_000 });
   await expect(dialog.getByLabel("Dungeon seed")).toBeDisabled();
-  const replayed = page.waitForResponse((r) => r.url() === importUrl && r.request().method() === "POST");
+  const replayed = page.waitForResponse((r) => importing(r.url()) && r.request().method() === "POST");
   await retry.click();
   const response = await replayed;
   expect(response.status(), await response.text()).toBe(201);

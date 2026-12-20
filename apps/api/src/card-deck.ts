@@ -3,6 +3,9 @@ import { apiContractPolicy } from "@open-tabletop/api-contracts";
 import { hasPermission, type CardDeck, type CardDeckAction, type CardDeckContents, type CardFace, type EngineState, type PermissionName, type StoredCardDeck, type StoredCardGame } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
+import { applyCardRound, cardRoundView, isCardRoundAction, privateCardChoice } from "./card-deck-round.js";
+import { applyCardTrade, cardTradeView, isCardTradeAction, pruneCardTrades } from "./card-deck-trade.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 
 const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
 const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
@@ -18,7 +21,7 @@ export function cardFaces(contents: CardDeckContents): CardFace[] {
 }
 
 /** Fisher–Yates. Each suffix is fixed once, using a uniform integer from the remaining prefix. */
-export function shuffleCards(pile: number[], randomBelow: (max: number) => number = randomInt): void {
+export function shuffleCards<T>(pile: T[], randomBelow: (max: number) => number = randomInt): void {
   for (let end = pile.length - 1; end > 0; end--) {
     const pick = randomBelow(end + 1);
     [pile[pick], pile[end]] = [pile[end]!, pile[pick]!];
@@ -42,27 +45,35 @@ export function restoreCardDeck(record: StoredCardDeck, previous?: StoredCardDec
   };
 }
 
-type Seat = { userId: string; canRead: boolean; canManage: boolean; canPlay: boolean };
+type Seat = { userId: string; canRead: boolean; canManage: boolean; canPlay: boolean; membership?: string };
 
 export function cardDeckSeat(state: EngineState, campaignId: string, userId: string): Seat {
   const permitted = (permission: PermissionName) => hasPermission({ campaignId, userId, permission, members: state.members, grants: state.permissionGrants });
-  const active = state.members.some((member) => member.campaignId === campaignId && member.userId === userId)
-    && state.users.some((user) => user.id === userId && !user.disabledAt) && permitted("campaign.read");
+  const member = activeCampaignSeat(state, campaignId, userId)?.member;
+  const active = Boolean(member) && permitted("campaign.read");
   const canManage = active && permitted("campaign.update");
   const canRead = active && (canManage || permitted("chat.read"));
-  return { userId, canRead, canManage, canPlay: canRead && permitted("dice.roll") && permitted("chat.write") };
+  const membership = member && JSON.stringify([member.id, member.role, member.createdAt, member.updatedAt]);
+  return { userId, canRead, canManage, canPlay: canRead && permitted("dice.roll") && permitted("chat.write"), membership };
 }
 
 function visible(deck: StoredCardDeck, seat: Seat): boolean {
   return seat.canRead && (seat.canManage || deck.input.visibility === "public");
 }
 
-export function cardDeckForSeat(deck: StoredCardDeck, seat: Seat): CardDeck | undefined {
+function playingSeat(state: EngineState, deck: StoredCardDeck, userId: string) {
+  const seat = cardDeckSeat(state, deck.campaignId, userId);
+  return seat.canPlay && visible(deck, seat) ? seat.membership : undefined;
+}
+
+export function cardDeckForSeat(state: EngineState, deck: StoredCardDeck, seat: Seat): CardDeck | undefined {
   if (!visible(deck, seat)) return;
   const { id, campaignId, createdAt, updatedAt, game, input } = deck;
   const { name, visibility, allowPlayerDraw, back, contents } = input;
   const faces = cardFaces(contents);
   const cards = seat.canPlay ? game?.hands.find((hand) => hand.userId === seat.userId)?.cards : undefined;
+  const trades = cards?.length && game?.trades?.length
+    ? cardTradeView(game, seat.userId, faces, (partner) => playingSeat(state, deck, partner)) : [];
   const exposed = (card: StoredCardGame["discard"][number]) => card.faceDown ? { id: card.id } : { id: card.id, face: faces[card.position]! };
   return {
     id, campaignId, viewerUserId: seat.userId, createdAt, updatedAt, name, visibility, allowPlayerDraw, back,
@@ -72,12 +83,15 @@ export function cardDeckForSeat(deck: StoredCardDeck, seat: Seat): CardDeck | un
     hand: (cards ?? []).map((card) => ({ id: card.id, face: faces[card.position]! })),
     table: (game?.table ?? []).map((card) => ({ ...exposed(card), userId: card.userId })),
     discard: (game?.discard ?? []).map(exposed),
+    ...(trades.length && { trades }),
+    ...(game?.round && { round: cardRoundView(game.round, faces, cards?.length ? seat.userId : undefined) }),
+    ...(game?.scores?.length && { scores: game.scores }),
   };
 }
 
 export function visibleCardDecks(state: EngineState, campaignId: string, userId: string): CardDeck[] {
   const seat = cardDeckSeat(state, campaignId, userId);
-  return state.cardDecks.filter((deck) => deck.campaignId === campaignId).flatMap((deck) => cardDeckForSeat(deck, seat) ?? []);
+  return state.cardDecks.filter((deck) => deck.campaignId === campaignId).flatMap((deck) => cardDeckForSeat(state, deck, seat) ?? []);
 }
 
 function putInHand(game: StoredCardGame, userId: string, position: number) {
@@ -125,18 +139,28 @@ const missing = (): Transition => ({ ok: false, status: 404, message: "Card unav
 /** Prepare the entire move off to the side. No failed deal or permission check can consume a card. */
 export function applyCardDeckAction(state: EngineState, current: StoredCardDeck, seat: Seat, action: CardDeckAction): Transition {
   if (!visible(current, seat)) return denied("Cannot access this deck");
-  const managerAction = ["edit", "deal", "shuffle", "recall", "revealAll"].includes(action.type);
+  const managerAction = isCardRoundAction(action) ? !privateCardChoice(action) : ["edit", "deal", "shuffle", "recall", "revealAll"].includes(action.type);
   if (managerAction && !seat.canManage) return denied("Only campaign managers can do that");
   if (!managerAction && !seat.canPlay) return denied("Playing cards requires dice and chat permissions");
-  const eligible = (userId: string) => {
-    const recipient = cardDeckSeat(state, current.campaignId, userId);
-    return recipient.canPlay && visible(current, recipient);
-  };
+  const membership = (userId: string) => playingSeat(state, current, userId);
+  const eligible = (userId: string) => Boolean(membership(userId));
 
   const game = current.game ? structuredClone(current.game) : freshCardGame(current.input.contents);
   const deck = { ...current, game, updatedAt: nextRevisionTimestamp(current.updatedAt) };
   const { userId } = seat;
   const faces = cardFaces(deck.input.contents);
+  if (isCardRoundAction(action)) {
+    const result = applyCardRound(game, action, { userId, updatedAt: deck.updatedAt, eligible, faces, shuffle: shuffleCards });
+    if (!result.ok) return result;
+    if (action.type === "round.start") delete game.trades;
+    return { ok: true, deck, shuffled: action.type === "round.reveal",
+      message: result.message ? deck.input.name + " · " + result.message : undefined };
+  }
+  if (game.round) return conflict("Finish the blind round to play or edit this deck.");
+  if (isCardTradeAction(action)) {
+    const result = applyCardTrade(game, action, userId, membership);
+    return result.ok ? { ok: true, deck, shuffled: false } : result;
+  }
   let shuffled = false;
   let message: string | undefined;
   switch (action.type) {
@@ -144,6 +168,9 @@ export function applyCardDeckAction(state: EngineState, current: StoredCardDeck,
       const input = readCardDeckInput(action.input);
       if (!input) return invalid("Use a name and up to 200 cards including copies.");
       const changed = JSON.stringify(deck.input.contents) !== JSON.stringify(input.contents);
+      if ((changed || deck.input.visibility !== input.visibility) && game.scores?.length) {
+        return conflict("Clear scores before changing faces or who can see this deck.");
+      }
       if ((changed || deck.input.visibility !== input.visibility) && game.drawPile.length !== faces.length) {
         return conflict("Recall all cards before changing the faces or who can see this deck.");
       }
@@ -222,5 +249,6 @@ export function applyCardDeckAction(state: EngineState, current: StoredCardDeck,
       break;
     }
   }
+  pruneCardTrades(game, membership);
   return { ok: true, deck, shuffled, message };
 }

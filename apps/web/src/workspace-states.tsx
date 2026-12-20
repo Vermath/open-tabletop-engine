@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { assetBlobUrl, type Snapshot } from "./api.js";
+import { readOfflineNotebook } from "./offline-notebook.js";
 import { readOfflineSheet } from "./offline-sheet.js";
 import { tableMount } from "./table-path.js";
 import "./workspace-states.css";
@@ -20,7 +21,9 @@ export function EmptyState({ icon, text, action }: {
 export function WorkspaceLoading({ status }: { status: string }) {
   const offline = status.startsWith("API offline");
   const unavailable = status.startsWith("Table unavailable.");
-  const canReadSheet = unavailable && !tableMount && !window.otteDesktop && readOfflineSheet();
+  const offlineTools = (unavailable || offline) && !tableMount && !window.otteDesktop;
+  const canReadSheet = offlineTools && readOfflineSheet();
+  const canReadNotes = offlineTools && readOfflineNotebook();
   const failed = unavailable || offline || status.startsWith("Campaign load failed");
   if (failed) return (
     <main className="auth-shell">
@@ -29,7 +32,9 @@ export function WorkspaceLoading({ status }: { status: string }) {
         <div><div className="eyebrow">Connection</div><h1 id="snapshot-loading-title">{unavailable ? "Can’t reach the table" : offline ? "API connection required" : "Campaign load failed"}</h1></div>
         <div className="status reset-status connection-status" role="status" aria-live="polite">{status}</div>
         <button className="ghost-button wide" type="button" onClick={() => window.location.reload()}><RefreshCw size={16} /> Retry campaign load</button>
-        {canReadSheet && <a className="primary-button wide" href="/offline.html">Open saved sheet</a>}
+        {(canReadNotes || canReadSheet) && <a className="primary-button wide" href="/offline.html">
+          {canReadNotes ? canReadSheet ? "Open saved sheet and notes" : "Open offline notes" : "Open saved sheet"}
+        </a>}
       </section>
     </main>
   );

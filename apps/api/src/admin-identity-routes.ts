@@ -1,4 +1,6 @@
-import type { User } from "@open-tabletop/core";
+import type { AdminRouteDependencies } from "./admin-route-types.js";
+import { adminUserSummary, indexSessionUsers } from "./admin-user-summary.js";
+import { publicUser } from "./user-profile.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   AdminIdentityMutationError,
@@ -30,35 +32,19 @@ import {
   type AdminEmailOutboxRetryAllBody,
   type EmailDeliveryOptions,
 } from "./email-outbox.js";
-import type { StateStore } from "./store.js";
 
-export interface AdminIdentityAuditInput {
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
-}
-
-export interface RegisterAdminIdentityRoutesOptions {
-  store: StateStore;
-  requireServerAdmin(reply: FastifyReply, headers: Record<string, string | string[] | undefined>): string | FastifyReply;
-  adminUserInfo(user: User): unknown;
-  publicUser(user: User): unknown;
-  appendAudit(actorUserId: string, input: AdminIdentityAuditInput): void;
-  appendReadAudit(actorUserId: string, input: AdminIdentityAuditInput): void;
+export interface RegisterAdminIdentityRoutesOptions extends AdminRouteDependencies {
   disconnectSession?(sessionId: string): void;
   emailDeliveryOptions?: EmailDeliveryOptions;
 }
 
 export function registerAdminIdentityRoutes(app: FastifyInstance, options: RegisterAdminIdentityRoutesOptions): void {
-  const { store } = options;
-  const admin = (reply: FastifyReply, headers: Record<string, string | string[] | undefined>) => options.requireServerAdmin(reply, headers);
+  const { store, requireServerAdmin: admin } = options;
 
   app.get("/api/v1/admin/users", async (request, reply) => {
     const adminUserId = admin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
-    const users = store.state.users.map(options.adminUserInfo);
+    const users = store.state.users.map(adminUserSummary(store));
     options.appendReadAudit(adminUserId, { action: "admin.users.list", targetType: "user", after: { count: users.length } });
     return users;
   });
@@ -70,13 +56,13 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
     if (typeof adminUserId !== "string") return adminUserId;
     const user = store.state.users.find((candidate) => candidate.id === request.params.userId);
     if (!user) return reply.code(404).send({ error: "not_found", message: "User not found" });
-    const before = options.adminUserInfo(user);
+    const before = adminUserSummary(store)(user);
     try {
       updateAdminUser(store, user, adminUserId, request.body ?? {});
     } catch (error) {
       return sendOperatorError(reply, error);
     }
-    const after = options.adminUserInfo(user);
+    const after = adminUserSummary(store)(user);
     options.appendAudit(adminUserId, { action: "admin.user.update", targetType: "user", targetId: user.id, before, after });
     store.save();
     return after;
@@ -165,9 +151,10 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
     const adminUserId = admin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
     const now = Date.now();
+    const users = indexSessionUsers(store.state.users);
     const sessions = store.state.sessions.filter((session) => Date.parse(session.expiresAt) > now).map((session) => {
-      const user = store.state.users.find((candidate) => candidate.id === session.userId);
-      return { ...publicSession(session), user: user ? options.publicUser(user) : { id: session.userId, displayName: "Unknown user" } };
+      const user = users.get(session.userId);
+      return { ...publicSession(session), user: user ? publicUser(user) : { id: session.userId, displayName: "Unknown user" } };
     });
     options.appendReadAudit(adminUserId, { action: "admin.sessions.list", targetType: "session", after: { count: sessions.length } });
     return sessions;

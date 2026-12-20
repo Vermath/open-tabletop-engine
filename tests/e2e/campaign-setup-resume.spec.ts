@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { expectEmberTable } from "./table-seats.js";
 
 async function openDetails(details: Locator) {
   const summary = details.locator(":scope > summary");
@@ -22,8 +23,11 @@ async function openCampaignDraft(page: Page) {
 }
 
 test("campaign setup survives reload and sign-out without crossing users", async ({ page }) => {
+  // Includes three logins and a cold load of each campaign and account panel.
+  test.setTimeout(90_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
 
   let panel = await openCampaignDraft(page);
   await panel.getByRole("textbox", { name: "Campaign name", exact: true }).fill("T12 Resumable Campaign");
@@ -70,7 +74,52 @@ test("campaign setup survives reload and sign-out without crossing users", async
   await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes("T12 Resumable Campaign")))).toBe(false);
 });
 
-test("a new GM can replay a lost Ember Vault creation response and open the playable board", async ({ page }) => {
+test("a GM can navigate setup on a phone, compare the adventure and return to custom settings", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
+  const form = (await openCampaignDraft(page)).locator("form.campaign-setup-steps");
+  const name = form.getByLabel("Campaign name", { exact: true });
+  await name.fill("At the crossroads");
+  await form.getByLabel("Starting adventure").selectOption("ember-vault");
+  await expect(name).toHaveValue("At the crossroads");
+  await expect(form.getByLabel("Campaign rules system")).toBeDisabled();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(form.getByLabel("Starting adventure")).toHaveValue("ember-vault");
+    await form.getByLabel("Starting adventure").scrollIntoViewIfNeeded();
+    expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("campaign-setup-phone.png") });
+  await form.getByLabel("Starting adventure").selectOption("blank");
+  await form.getByRole("button", { name: "Next: Scene & map" }).press("Enter");
+  await expect(form.getByRole("heading", { name: "Prepare the first scene" })).toBeFocused();
+  const starter = form.getByRole("checkbox", { name: "Include starter content" });
+  await starter.uncheck();
+  await form.getByLabel("Setup initial scene name").fill("Hidden Cave");
+  await form.getByText("Advanced scene and onboarding settings", { exact: true }).click();
+  await form.getByLabel("Setup scene width").fill("1800");
+  await starter.check();
+  await form.getByRole("button", { name: "Next: Invitation" }).press("Enter");
+  await expect(form.getByRole("heading", { name: "Invite the table" })).toBeFocused();
+  await form.getByRole("checkbox", { name: "Create starter invite" }).check();
+  await form.getByLabel("Setup default player permission preset").selectOption("gm");
+  await expect(form.getByRole("status")).toContainText("Anyone signed in with this link can accept the GM invite.");
+  await form.getByRole("button", { name: "Skip for now" }).press("Enter");
+  await expect(form.getByRole("heading", { name: "Review and create" })).toBeFocused();
+  const impact = form.getByLabel("Campaign setup impact");
+  await expect(impact).toContainText("First Session - 1200x800 - grid 50");
+  await expect(impact).toContainText("No starter invite");
+  await expect(impact).not.toContainText("Hidden Cave");
+  expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await form.getByRole("button", { name: "2. Scene & map" }).press("Enter");
+  await starter.uncheck();
+  await expect(form.getByLabel("Setup initial scene name")).toHaveValue("Hidden Cave");
+});
+
+test("a new GM can replay a lost Ember Vault creation response and open the playable board", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
   await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
   await page.getByLabel("Register email").fill(`ember-${Date.now()}@example.test`);
@@ -82,6 +131,13 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await panel.getByLabel("Campaign name", { exact: true }).fill("My Ember Vault");
   await expect(panel.getByLabel("Starting adventure")).toHaveValue("blank");
   await panel.getByLabel("Starting adventure").selectOption("ember-vault");
+  await expect.poll(() => panel.getByLabel("Campaign setup steps").getByRole("button")
+    .evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size)).toBe(1);
+  const campaign = await panel.getByLabel("Campaign name", { exact: true }).boundingBox();
+  const adventure = await panel.getByLabel("Starting adventure").boundingBox();
+  expect(adventure!.x).toBeGreaterThan(campaign!.x + campaign!.width);
+  await expect(panel.getByRole("button", { name: "Next: Scene & map" })).toBeInViewport({ ratio: 1 });
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("campaign-setup-first.png") });
   await panel.getByRole("button", { name: "Next: Scene & map" }).click();
   await expect(panel.getByText(/Vault Entry includes a calibrated map/)).toBeVisible();
   await panel.getByRole("button", { name: "Next: Invitation" }).click();
@@ -121,11 +177,30 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await review.getByRole("spinbutton", { name: "Valen Ash initiative" }).fill("15");
   await review.getByRole("spinbutton", { name: "Mira Vale initiative" }).fill("18");
   await review.getByRole("checkbox", { name: /Server-roll initiative/ }).check();
+  const started = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/campaigns/${committedId}/combats/start`);
   await review.getByRole("button", { name: "Start combat (5)" }).click();
-  await expect(review).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible();
+  expect((await started).ok()).toBe(true);
+  await expect(review).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible({ timeout: 15_000 });
   for (const name of ["Valen Ash", "Mira Vale", "Cinder Sentry", "Ember Scout", "Ash Elemental"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^${name}, initiative`) })).toBeVisible();
   }
   await expect(board.locator(".token-image")).toHaveCount(5);
+  await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Combat", exact: true })).toHaveAttribute("aria-selected", "true");
+  const order = page.getByRole("list", { name: "Initiative order" });
+  const faces = order.locator(".party-avatar img");
+  await expect(faces).toHaveCount(5);
+  await faces.last().scrollIntoViewIfNeeded();
+  await expect.poll(() => faces.evaluateAll((images: HTMLImageElement[]) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("initiative-portraits.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const show = page.getByRole("button", { name: "Show inspector", exact: true });
+  if (await show.isVisible()) await show.click();
+  await expect(order).toBeVisible();
+  await expect.poll(() => order.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(order.locator(".combatant-hp").first()).toHaveCSS("outline-style", "solid");
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("initiative-contrast-phone.png") });
 });

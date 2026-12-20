@@ -10,6 +10,8 @@ Run a tower, a ship or a dungeon as one location with several maps. Each floor i
 4. Name each end. For example, use “Spiral stair” at the entrance and “Back upstairs” at the landing. The labels can describe where to go without revealing a secret room's name.
 5. For a private passage, leave **Allow players to cross** off. Turn it on to let a player decide when to cross with their character. Choose **Save passage**.
 
+Close **Levels** or choose **Back** to pause an edit. Return to **Levels** on the starting floor and choose **Resume passage** or **Discard draft**. This browser keeps one unfinished passage per starting floor for your GM seat. The editor checks both floors again before resuming. Saving or removing the passage clears the draft. A draft never moves the party, picks travellers or changes the active floor.
+
 The **Levels** window lists every connected floor. Select a floor to inspect it privately. The **Live** marker stays on the active floor. Editing either end changes both ends. To remove the last route to an occupied floor, bring the travellers back first.
 
 ## At the table

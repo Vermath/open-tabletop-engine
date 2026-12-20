@@ -89,7 +89,8 @@ describe("keyboard-complete scene canvas", () => {
     expect(canvasSource).toContain("if (calibrationActive) return null;");
     expect(boardTokenSource).toContain('pointerEvents: props.calibrationActive ? "none" : undefined');
     expect(canvasSource).toContain("calibrationActive={calibrationActive}");
-    expect(appSource).toContain("setGridCalibrationOpen(false); setGridCalibrationPoints([]);");
+    expect(appSource).toContain("closeCalibration() { setGridCalibrationOpen(false); }");
+    expect(canvasSource).toContain("calibration.place(keyboardCursor);");
     expect(appSource).toContain("if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null);");
     expect(stylesSource).toContain(".keyboard-board-cursor");
     expect(stylesSource).toContain(".scene-board:focus-visible");

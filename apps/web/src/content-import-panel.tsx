@@ -26,6 +26,8 @@ export function ContentImportPanel(props: {
   assetTags: string;
   setAssetTags(value: string): void;
   assetStatus: string;
+  manualAssetLink?: { name: string; url: string; expiresAt?: string };
+  onDismissAssetLink?(): void;
   failedAssetUpload?: FailedAssetUpload;
   onRetryFailedAssetUpload(): Promise<void>;
   onDismissFailedAssetUpload(): void;
@@ -440,6 +442,16 @@ export function ContentImportPanel(props: {
           }}
         />
         {hasAssetActivityStatus && <div className="admin-status asset-activity-status" role="status" aria-live="polite">{props.assetStatus}</div>}
+        {props.manualAssetLink && <div className="operator-row" role="group" aria-label="Copy asset link">
+          <label className="compact-field">
+            <span>Copy the link for {props.manualAssetLink.name}</span>
+            <input readOnly value={props.manualAssetLink.url} onFocus={(event) => event.currentTarget.select()} />
+          </label>
+          <small>{props.manualAssetLink.expiresAt
+            ? `Anyone with this link can view the file until ${new Date(props.manualAssetLink.expiresAt).toLocaleString()}.`
+            : "This local link works only in this browser session."}</small>
+          <button type="button" className="ghost-button" onClick={props.onDismissAssetLink}>Hide link</button>
+        </div>}
         {props.failedAssetUpload && (
           <div className="operator-row tool-call-row" aria-label="Asset upload recovery">
             <span>{props.failedAssetUpload.file.name} failed: {props.failedAssetUpload.message}</span>

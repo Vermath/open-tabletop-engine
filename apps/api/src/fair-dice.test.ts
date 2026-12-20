@@ -20,6 +20,16 @@ function rollRecord(formula = "2d20kh1+3", serverSeed = "server-seed", clientSee
 }
 
 describe("shared replay-verifiable dice", () => {
+  it.each(["6d10>=8", "4d6kh3r2<=3", "4dF+1", "4dF-2d8>=7"])("verifies the scoring metadata for %s", (formula) => {
+    const record = rollRecord(formula);
+    expect(verifyDiceRollRecord(record)).toMatchObject({ verified: true, recomputed: { total: record.total } });
+    const first = record.terms[0]!;
+    // Changing the rule could leave the same total. The record must still fail replay.
+    if (first.success) first.success.target += 1;
+    else delete first.fate;
+    expect(verifyDiceRollRecord(record)).toMatchObject({ verified: false, reason: "result_mismatch" });
+  });
+
   it("recomputes the exact total, Advantage terms, and kept die", () => {
     const roll = rollRecord();
     expect(roll.terms[0]).toMatchObject({ type: "die", count: 2, sides: 20, keep: "highest", keepCount: 1 });

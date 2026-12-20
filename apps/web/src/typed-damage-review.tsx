@@ -1,6 +1,7 @@
 import { HeartPulse, ShieldCheck, ShieldMinus } from "lucide-react";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { formatNumber, recordValue, titleCaseLabel } from "./sheet-format.js";
+import { damageChangeValue, damageImpact, typedDamagePreviewValue } from "./typed-damage-receipt.js";
 import { concentrationCheck, type DamageCatalog, type DamagePlan, type DamageSaveOutcome } from "./typed-damage-plan.js";
 
 type Target = PreparedTypedDamageResponse["batch"]["targets"][number];
@@ -8,67 +9,20 @@ type ReviewActions = {
   onSave?(target: Target, outcome: DamageSaveOutcome): void;
   canEnd?: boolean;
 };
-type Defense = "normal" | "resistance" | "immunity" | "vulnerability" | "resistance-and-vulnerability";
-interface Component {
-  amount: number;
-  damageType: string;
-  adjustedAmount: number;
-  defense: Defense;
-}
 
-export function resolvedMixedDamageComponents(details: unknown): Component[] {
-  const components = recordValue(details).components;
-  if (!Array.isArray(components)) return [];
-  return components.flatMap((raw) => {
-    const value = recordValue(raw);
-    if (!Number.isInteger(value.amount) || !Number.isInteger(value.adjustedAmount) || typeof value.damageType !== "string") return [];
-    if (!["normal", "resistance", "immunity", "vulnerability", "resistance-and-vulnerability"].includes(String(value.defense))) return [];
-    return [{ amount: value.amount as number, damageType: value.damageType, adjustedAmount: value.adjustedAmount as number, defense: value.defense as Defense }];
-  });
-}
-
-/** The single-hit API reports its adjusted amount and defenses on the effect. */
-export function damageBreakdown(target: Target): Component[] {
-  const details = target.preview.details;
-  const components = resolvedMixedDamageComponents(details);
-  if (components.length || !details || typeof details.amount !== "number" || typeof details.damageType !== "string") return components;
-  const effects = Array.isArray(details.effects) ? details.effects : [];
-  const result = effects.map(recordValue).find((entry) => entry.type === "damage" && entry.targetActorId === target.actorId);
-  if (!result || typeof result.amount !== "number") return [];
-  const applies = (kind: string) => Array.isArray(result[kind]) && result[kind].includes(details.damageType);
-  const defense: Defense = applies("immunity") ? "immunity" : applies("resistance") && applies("vulnerability")
-    ? "resistance-and-vulnerability" : applies("resistance") ? "resistance" : applies("vulnerability") ? "vulnerability" : "normal";
-  return [{ amount: details.amount, damageType: details.damageType, adjustedAmount: result.amount, defense }];
-}
-
-export function typedDamagePreviewValue(value: unknown): string {
-  if (value === undefined) return "not set";
-  if (value === null) return "none";
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "structured value";
-  }
-}
+export { damageBreakdown, resolvedMixedDamageComponents, typedDamagePreviewValue } from "./typed-damage-receipt.js";
 
 /** Summarize only the durable preview. Never infer numbers from mutable local actor data. */
 function DamageResult({ target, label, half, onSave, canEnd }: { target: Target; label: string; half: boolean } & ReviewActions) {
-  const { changes = [], proposedData, details, blockers } = target.preview;
-  const hp = changes.find((entry) => entry.path === "/hp/current");
-  const hpAfter = hp?.after ?? recordValue(proposedData?.hp).current;
-  const temp = changes.find((entry) => /^\/(temporaryHitPoints|temporaryHp|tempHp)(\/current)?$/.test(entry.path));
-  const lifecycle = changes.find((entry) => entry.path === "/lifeState");
-  const lostConcentration = changes.some((entry) => entry.path === "/rulesEngine/concentration" && entry.operation === "remove");
-  const saves = recordValue(proposedData?.deathSaves);
-  const components = damageBreakdown(target);
+  const { changes = [], details, blockers } = target.preview;
+  const { hpLabel, hpAfter, temp, lifecycle, lostConcentration, saves, components } = damageImpact(target);
   const check = concentrationCheck(target);
   const pending = Array.isArray(details?.pendingSaves) ? details.pendingSaves.map(recordValue) : [];
   const total = typeof details?.totalDamage === "number" ? details.totalDamage : components.reduce((sum, part) => sum + part.adjustedAmount, 0);
   return <article className="damage-result" aria-label={label}>
     <div className="damage-split">
       <strong>{label}</strong>
-      {typeof hpAfter === "number" && <b className="damage-hp"><HeartPulse size={14} aria-hidden="true" /> HP {typeof hp?.before === "number" && hp.before !== hpAfter ? hp.before + " → " : ""}{hpAfter}</b>}
+      {hpLabel && <b className="damage-hp"><HeartPulse size={14} aria-hidden="true" /> {hpLabel}</b>}
     </div>
     {half && <small>Half damage before defenses</small>}
     {components.map(({ amount, damageType, adjustedAmount, defense }, index) => (
@@ -78,7 +32,7 @@ function DamageResult({ target, label, half, onSave, canEnd }: { target: Target;
       </div>
     ))}
     {components.length > 1 && <div className="damage-split"><span>After defenses</span><strong>{total}</strong></div>}
-    {temp && <div className="damage-split"><span>Temporary HP</span><strong>{typedDamagePreviewValue(temp.before)} → {typedDamagePreviewValue(temp.after)}</strong></div>}
+    {temp && <div className="damage-split"><span>Temporary HP</span><strong>{damageChangeValue(temp.before)} → {damageChangeValue(temp.after)}</strong></div>}
     {lifecycle && typeof lifecycle.after === "string" && lifecycle.after !== "conscious" && <strong className="damage-warning">{titleCaseLabel(lifecycle.after)}</strong>}
     {hpAfter === 0 && typeof saves.failures === "number" && <strong className="damage-warning">Death saves · {Number(saves.successes ?? 0)} passed · {saves.failures} failed</strong>}
     {lostConcentration && <strong className="damage-warning">Concentration ends</strong>}

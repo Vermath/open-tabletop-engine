@@ -1,17 +1,20 @@
 import { tableSounds } from "@open-tabletop/api-contracts/audio-cue";
 import { tableRuleSounds, type TableRuleDraft, type TableRuleEffects, type TableRuleTrigger } from "@open-tabletop/api-contracts/table-rules";
 import { ArrowLeft, ArrowRight, LockKeyhole, UsersRound } from "lucide-react";
-import { useState } from "react";
+import { validDeviceRuleDraft } from "./table-rule-device.js";
+import { useTableDraft } from "./table-tool-drafts.js";
 import { chooseTrigger, mapTrigger, ruleDraft, ruleProblem, ruleTriggers, type RuleSources } from "./table-rules-state.js";
 
 interface RuleEditorProps {
   initial: TableRuleDraft;
+  draftKey?: string;
+  version?: string;
   sources: RuleSources;
   editing: boolean;
   stale: boolean;
   busy: boolean;
   back(): void;
-  save(rule: TableRuleDraft): void;
+  save(rule: TableRuleDraft, onConfirmed: () => void): void;
 }
 
 function RuleSource({ trigger, sources, change }: {
@@ -68,27 +71,34 @@ function RuleSource({ trigger, sources, change }: {
   </>;
 }
 
-export function TableRuleEditor({ initial, sources, editing, stale, busy, back, save }: RuleEditorProps) {
-  const [draft, setDraft] = useState(() => ruleDraft(initial));
+export function TableRuleEditor({ initial, draftKey, version, sources, editing, stale, busy, back, save }: RuleEditorProps) {
+  const { draft, update, notice, reset } = useTableDraft(draftKey,
+    { ...ruleDraft(initial), sourceVersion: version ?? null }, validDeviceRuleDraft, busy, stale ? back : undefined);
   const { trigger, effects } = draft;
-  const issue = stale ? "This rule changed elsewhere. Go back and review the current version." : ruleProblem(draft, sources);
-  function update(patch: Partial<TableRuleDraft>) {
-    setDraft({ ...draft, ...patch });
-  }
+  const older = draft.sourceVersion !== (version ?? null);
+  const issue = stale ? "This rule changed elsewhere. Go back and review the current version."
+    : older ? "This draft belongs to an earlier version. Copy any edits you need and discard it to load the latest rule."
+    : ruleProblem(draft, sources);
   function effect(patch: Partial<TableRuleEffects>) {
     update({ effects: { ...effects, ...patch } });
   }
   return <form className="table-tools-stack rule-editor" onSubmit={(event) => {
     event.preventDefault();
-    if (!issue && !busy) save(ruleDraft(draft));
+    if (!issue && !busy) save(ruleDraft(draft), reset);
   }}>
     <div className="rule-heading">
-      <button type="button" className="icon-button" aria-label="Cancel rule edit" onClick={back} disabled={busy}>
+      <button type="button" className="icon-button" aria-label="Back from rule editor" onClick={back} disabled={busy}>
         <ArrowLeft size={17} aria-hidden="true" />
       </button>
       <h3 tabIndex={-1}>{editing ? "Edit rule" : "New rule"}</h3>
     </div>
     {editing && <p>Saving disables the old rule and clears its pending decision. Review the new preview before arming it.</p>}
+    {!stale && older && <details>
+      <summary>Review saved rule</summary>
+      <p>{initial.name} · {ruleTriggers[initial.trigger.kind]}</p>
+      {initial.effects.notice && <p>GM reminder — {initial.effects.notice}</p>}
+      {initial.effects.narration && <p>Public chat — {initial.effects.narration}</p>}
+    </details>}
     <label>Rule name
       <input required maxLength={80} value={draft.name} placeholder="The watch arrives" onChange={(event) => update({ name: event.target.value })} />
     </label>
@@ -131,10 +141,11 @@ export function TableRuleEditor({ initial, sources, editing, stale, busy, back, 
         Keep armed after use</label>
     </div>
     <div className="rule-submit">
-      <p aria-live="polite">{issue || "Saves a disabled draft for preview."}</p>
+      <p aria-live="polite">{issue || "Saves a disabled draft for the GMs to preview."}</p>
       <button type="submit" className="primary-button" disabled={!!issue || busy}>
         Save draft <ArrowRight size={16} aria-hidden="true" />
       </button>
     </div>
+    {notice}
   </form>;
 }

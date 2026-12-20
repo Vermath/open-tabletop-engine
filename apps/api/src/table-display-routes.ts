@@ -38,10 +38,10 @@ function observerStore(store: StateStore, scene: Scene, userId: string): StateSt
 // delegation roster, GM rulings, raw fog, generated prompts or private notes.
 function displayScene(scene: Scene): Scene {
   const { id, campaignId, name, width, height, gridType, gridSize, gridOrigin, visibilityMode, backgroundAssetId,
-    weather, walls, lights, annotations, difficultTerrain, mapPins, foregroundTiles, createdAt, updatedAt } = scene;
+    weather, daylight, walls, lights, annotations, difficultTerrain, mapPins, foregroundTiles, createdAt, updatedAt } = scene;
   return {
     id, campaignId, name, width, height, gridType, gridSize, gridOrigin, visibilityMode, backgroundAssetId,
-    weather, walls, lights, mapPins, createdAt, updatedAt, active: true, sortOrder: 0, fog: [],
+    weather, daylight, walls, lights, mapPins, createdAt, updatedAt, active: true, sortOrder: 0, fog: [],
     metadata: { gridOverlayVisible: sceneGridOverlayVisible(scene) },
     difficultTerrain: difficultTerrain?.map(({ id, sceneId, label, points, color, surface, createdAt, updatedAt }) =>
       ({ id, sceneId, label, points, color, surface, createdAt, updatedAt, createdByUserId: "table-display" })),

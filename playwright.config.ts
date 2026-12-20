@@ -8,6 +8,9 @@ const webBaseUrl = `http://127.0.0.1:${webPort}`;
 const reuseExistingServer = process.env.OTTE_E2E_REUSE_SERVER === "true";
 
 export function tabletopTests(builtWeb = false) {
+  // Exercise the standard journeys against the static runtime as well as Vite.
+  // Build the web app first. The normal server proxies the disposable API.
+  const useBuiltClient = builtWeb || process.env.OTTE_TEST_BUILT_WEB === "true";
   return defineConfig({
     testDir: builtWeb ? "./tests/web-build" : "./tests/e2e",
     testIgnore: [
@@ -43,7 +46,7 @@ export function tabletopTests(builtWeb = false) {
           OTTE_WEB_ORIGIN: webBaseUrl,
         },
       },
-      builtWeb ? {
+      useBuiltClient ? {
         command: "pnpm --filter @open-tabletop/web start",
         url: webBaseUrl,
         timeout: 30_000,
