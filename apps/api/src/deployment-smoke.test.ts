@@ -82,7 +82,7 @@ describe("deployment smoke", () => {
     };
     expect(packageJson.packageManager).toBe("pnpm@10.28.0");
     expect(packageJson.scripts["deployment:smoke"]).toBe(
-      "pnpm --filter @open-tabletop/api exec vitest run src/deployment-smoke.test.ts",
+      "turbo run build --filter=@open-tabletop/core... && pnpm --filter @open-tabletop/api exec vitest run src/deployment-smoke.test.ts",
     );
     expect(packageJson.scripts["release:smoke:offline"]).toBe(
       "pnpm release:smoke:checks && pnpm security:audit && pnpm e2e && pnpm release:smoke:runtime && pnpm release:smoke:packages",
