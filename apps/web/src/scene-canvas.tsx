@@ -41,6 +41,7 @@ import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, pinchZ
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat } from "./movement-controls.js";
+import { BoardActions } from "./board-actions.js";
 import { Footprints } from "lucide-react";
 import { useInterfacePresence } from "./interface-presence.js";
 import { preferredMapRenderer, useBoardCanvasLayers } from "./board-canvas-layers.js";
@@ -741,6 +742,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMover = planningEnabled && props.selectedTokenIds.length === 1 && planningSeat(props, selectedViewportToken) ? selectedViewportToken : undefined;
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
+  const actionCount = [memory.button, selectedMover, props.onSavePin, props.onSaveForeground,
+    props.onLevelCommand && props.levelScenes].filter(Boolean).length;
+  const hasBoardPrompt = doors.button || (props.onLevelCommand && vision?.levelOffers?.length);
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
 
   const {
@@ -1639,7 +1643,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && (doors.button || memory.button || selectedMover || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
+    {!props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
       {doors.button}
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
@@ -1651,7 +1655,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {memory.button}
       {selectedMover && <button className="ghost-button movement-launch" type="button" aria-label="Plan move" title={"Plan move for " + selectedMover.name}
         onClick={() => planFor(selectedMover.id)}><Footprints size={16} aria-hidden="true" /><span>Plan move</span></button>}
-    </div>}
+    </BoardActions>}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);
 }
