@@ -203,5 +203,3 @@ export const DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL: Record<number, { easy: nu
   19: { easy: 5500, standard: 10700, hard: 17200 },
   20: { easy: 6400, standard: 13200, hard: 22000 }
 };
-
-export { dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
