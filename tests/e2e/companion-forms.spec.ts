@@ -17,7 +17,7 @@ async function reviewOwl(seat: Page, tokenId: string) {
   const preview = inspector.getByRole("region", { name: "Action resolution preview" });
   await expect(preview).toContainText("Spellbook ritual · no slot");
   await expect(preview.getByRole("checkbox", { name: /Review familiar placement/ })).toBeChecked();
-  await preview.getByRole("button", { name: /Use previewed action now|Continue to final review for previewed action/ }).click();
+  await preview.getByRole("button", { name: "Continue to final review for previewed action" }).click();
   const editor = panel(seat);
   await expect(editor).toContainText("Ritual without a spell slot");
   await editor.getByLabel("Companion form", { exact: true }).selectOption("owl");

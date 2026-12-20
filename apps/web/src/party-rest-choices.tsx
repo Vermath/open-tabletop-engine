@@ -77,14 +77,14 @@ export function RestChoices(props: Props) {
       ? "Include the characters taking a short rest. Only owners choose whether to spend their Hit Dice. You can choose for unowned characters."
       : "Choose in the order you want to roll and send your choices to the GM. Stop at full HP automatically. You can change your reply until review."}</p>
     <ul className="party-rest-list" aria-label="Short rest invitations">
-      {rows.map(({ actor, row, stale, key, include, editKey, draft, dirty }) => <li key={key}>
+      {rows.map(({ actor, row, stale, blocked, key, include, editKey, draft, dirty }) => <li key={key}>
         {actor ? <>
           {table.manager ? <label className="party-rest-pick">
             <input type="checkbox" checked={include} disabled={disabled || !!blocked}
               onChange={event => setSelection(new Map(selection).set(key, event.target.checked))} />
             <RestCharacter actor={actor} />
           </label> : <RestCharacter actor={actor} />}
-          {stale ? <p className="table-danger">Invitation expired. Selecting this character uses the latest sheet without optional spending.</p>
+          {blocked ? <p className="table-danger">{blocked}</p> : stale ? <p className="table-danger">Invitation expired. Selecting this character uses the latest sheet without optional spending.</p>
             : (table.manager || row.choice) && <p>{choiceLabel(row)}</p>}
           {row.canChoose && !stale && include && <PersonalChoices {...props} actor={actor} row={row} draft={draft} dirty={dirty}
             change={value => setEdits(new Map(edits).set(editKey, value))} />}
