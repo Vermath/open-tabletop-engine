@@ -1,6 +1,8 @@
 import { tableSounds } from "@open-tabletop/api-contracts/audio-cue";
 import { tableRuleSounds, type TableRuleDraft, type TableRuleEffects, type TableRuleTrigger } from "@open-tabletop/api-contracts/table-rules";
 import { ArrowLeft, ArrowRight, LockKeyhole, UsersRound } from "lucide-react";
+import { RuleProgramEditor } from "./table-rule-blocks.js";
+import { GameTriggerFields } from "./table-rule-fields.js";
 import { validDeviceRuleDraft } from "./table-rule-device.js";
 import { useTableDraft } from "./table-tool-drafts.js";
 import { chooseTrigger, mapTrigger, ruleDraft, ruleProblem, ruleTriggers, type RuleSources } from "./table-rules-state.js";
@@ -31,7 +33,7 @@ function RuleSource({ trigger, sources, change }: {
     <div className="rule-fields">
       <label>When
         <select value={trigger.kind} onChange={(event) => change(chooseTrigger(event.target.value as TableRuleTrigger["kind"], sources))}>
-          {kinds.map((kind) => <option key={kind} value={kind}>{ruleTriggers[kind]}</option>)}
+          {kinds.filter((kind) => kind !== "game" || !!sources.actors || trigger.kind === "game").map((kind) => <option key={kind} value={kind}>{ruleTriggers[kind]}</option>)}
         </select>
       </label>
       {"sceneId" in trigger && <label>Scene
@@ -51,6 +53,7 @@ function RuleSource({ trigger, sources, change }: {
           onChange={(event) => change({ ...trigger, round: Number(event.target.value) })} />
       </label>}
     </div>
+    {trigger.kind === "game" && <GameTriggerFields value={trigger} sources={sources} change={change} />}
     {trigger.kind === "area" && <label>Foreground area
       <select value={trigger.tileId} onChange={(event) => change({ ...trigger, tileId: event.target.value })}>
         {!areas.some((area) => area.id === trigger.tileId) && <option value="">Choose an area</option>}
@@ -105,6 +108,8 @@ export function TableRuleEditor({ initial, draftKey, version, sources, editing, 
     <RuleSource trigger={trigger} sources={sources} change={(value) => update({
       trigger: value, mode: value.kind === "manual" ? "review" : draft.mode,
     })} />
+    {(sources.actors || effects.game) && <RuleProgramEditor trigger={trigger} sources={sources} game={effects.game}
+      change={(game) => effect({ game })} />}
     <div className="rule-fields">
       <label><span className="rule-audience"><LockKeyhole size={14} aria-hidden="true" />GM reminder</span>
         <textarea rows={2} maxLength={600} placeholder="Optional private note" value={effects.notice ?? ""}

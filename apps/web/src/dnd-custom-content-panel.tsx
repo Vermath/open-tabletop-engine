@@ -1,3 +1,4 @@
+import "./dnd-homebrew.css";
 import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useId, useRef, useState } from "react";
@@ -5,10 +6,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo } from "./api.js";
 import { builderDraftKey, formatList, formatNamed, monsterSizes } from "./dnd-builder-inputs.js";
 import {
-  abilityNames, blankCustomInput, dndCustomContentKinds, featCategories, itemCategories,
-  prepareCustomContent, progressions, schools, stackingRules, storedCustomInput, validCustomInput,
+  abilityNames, blankCustomInput, dndCustomContentKinds, prepareCustomContent, stackingRules, storedCustomInput, validCustomInput,
   type CustomInput, type DndCustomContentDraft, type DndCustomContentIssue, type DndCustomContentKind
 } from "./dnd-custom-content-draft.js";
+import { NumberField, SelectField, TextAreaField, TextField, choices, numberValue, object, text, title } from "./dnd-homebrew-controls.js";
+import { homebrewExample } from "./dnd-homebrew-examples.js";
+import { DndHomebrewFields } from "./dnd-homebrew-fields.js";
+import { DndHomebrewGrant, characterWorkshopAllowed } from "./dnd-homebrew-grant.js";
+import { useHomebrewOrigins } from "./dnd-homebrew-options.js";
+import type { Workshop } from "./dnd-homebrew-assembly.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 
@@ -30,6 +36,7 @@ interface DndCustomContentPanelProps {
   campaignId: string;
   campaignUpdatedAt: string;
   seat?: CampaignMemberInfo;
+  workshop?: Workshop;
   onMutation(result: { item?: Item; deletedItemId?: string; campaignUpdatedAt?: string }): void;
   onStatus(message: string): void;
 }
@@ -52,7 +59,7 @@ export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
   return <CustomContentEditor key={draftKey ?? props.campaignId} {...props} draftKey={draftKey} />;
 }
 
-function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey }: DndCustomContentPanelProps & { draftKey?: string }) {
+function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey, workshop }: DndCustomContentPanelProps & { draftKey?: string }) {
   const headingId = useId();
   const [records, setRecords] = useState<DndCustomContentRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -60,7 +67,8 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const [reloadVersion, setReloadVersion] = useState(0);
   const [baseline, setBaseline] = useState(() => blankCustomInput("monster"));
   const [newDraft, setNewDraft, device] = useDeviceDraft(draftKey, baseline, validCustomInput, storedCustomInput);
-  const [editing, setEditing] = useState<{ itemId: string; input: CustomInput }>();
+  const [editing, setEditing] = useState<{ itemId: string; input: CustomInput; updatedAt: string }>();
+  const [workshopOpen, setWorkshopOpen] = useState(false);
   const [discardTo, setDiscardTo] = useState<DndCustomContentKind>();
   const replacement = discardTo && blankCustomInput(discardTo);
   const [review, setReview] = useState<Review>();
@@ -96,7 +104,11 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const draft = editing?.input ?? newDraft;
   const editingItemId = editing?.itemId;
   const hasNewWork = newDraft !== baseline;
-  const expectedUpdatedAt = editingItemId ? records.find((record) => record.item.id === editingItemId)?.item.updatedAt : campaignUpdatedAt;
+  const example = !editing && !hasNewWork && homebrewExample(draft.kind);
+  const expectedUpdatedAt = editing?.updatedAt ?? campaignUpdatedAt;
+  const canBuild = seat && workshop && characterWorkshopAllowed(seat);
+  const { origin, notice } = useHomebrewOrigins(campaignId, !!seat?.permissions.includes("actor.read") &&
+    ((!!canBuild && workshopOpen) || ["class", "subclass", "feat", "background", "spell"].includes(draft.kind)));
   const preview = review?.input === draft && review.expectedUpdatedAt === expectedUpdatedAt ? review : undefined;
 
   function clearReview(): void {
@@ -122,7 +134,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   function editRecord(record: DndCustomContentRecord): void {
-    setEditing({ itemId: record.item.id, input: record.draft });
+    setEditing({ itemId: record.item.id, input: record.draft, updatedAt: record.item.updatedAt });
     clearReview();
   }
 
@@ -238,10 +250,17 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
         <div>
           <div className="section-title">D&amp;D custom content</div>
           <h3 id={headingId}>Campaign builders</h3>
-          <p>Build private or user-licensed D&amp;D content with typed fields. Preview is required; homebrew is never labeled as official SRD content.</p>
+          <p>Build private or user-licensed D&amp;D content. Preview is required. Homebrew is never labeled as official SRD content.</p>
         </div>
       </div>
 
+      {notice}
+      {canBuild && workshop && seat && <DndHomebrewGrant
+        campaignId={campaignId} campaignUpdatedAt={campaignUpdatedAt} records={records} origin={origin}
+        seat={seat} tools={workshop} ready={loadState === "ready"} onStatus={onStatus}
+        open={workshopOpen} setOpen={setWorkshopOpen}
+        reload={() => { setReloadVersion((version) => version + 1); workshop.refresh(); }}
+      />}
       {loadState === "loading" && <p role="status">Loading campaign custom content…</p>}
       {loadState === "error" && (
         <div className="inline-error" role="alert">
@@ -270,18 +289,6 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
         </div>
       )}
 
-      <DndMonsterVariantPanel
-        campaignId={campaignId}
-        campaignUpdatedAt={campaignUpdatedAt}
-        seat={seat}
-        onCampaignMutation={onMutation}
-        onStatus={onStatus}
-        onVariantCreated={(result) => {
-          const record: DndCustomContentRecord = { item: result.item, entry: result.entry, draft: result.draft, warnings: result.warnings, campaignUpdatedAt: result.campaignUpdatedAt };
-          setRecords((current) => [...current.filter((candidate) => candidate.item.id !== result.item.id), record].sort((left, right) => left.item.name.localeCompare(right.item.name)));
-        }}
-      />
-
       <form className="custom-content-form" onSubmit={(event) => { event.preventDefault(); void validatePreview(); }}>
         {editing ? (
           <div className="row-actions">
@@ -302,10 +309,13 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
             </>}
           </div>
         )}
+        {example && <button type="button" className="ghost-button small" disabled={Boolean(pending)} onClick={() => replaceDraft(example)}>
+          Try example · {example.name}
+        </button>}
         <div className="form-grid two-column">
           <SelectField label="Content type" value={draft.kind} disabled={Boolean(editing || pending)}
             onChange={(value) => hasNewWork ? setDiscardTo(value as DndCustomContentKind) : startNew(value as DndCustomContentKind)}
-            options={dndCustomContentKinds.map((kind) => ({ value: kind, label: title(kind) }))} />
+            options={dndCustomContentKinds.map((kind) => ({ value: kind, label: kind === "species" ? "Species (race)" : title(kind) }))} />
           <TextField label="Name" value={draft.name} onChange={(value) => setCommon("name", value)} required />
           <TextField label="Summary" value={draft.summary} onChange={(value) => setCommon("summary", value)} required />
           <TextField label="Source name" value={draft.sourceName} onChange={(value) => setCommon("sourceName", value)} required />
@@ -327,7 +337,9 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           <button className="ghost-button small" type="button" onClick={() => changeLicenseUrl("")}>Continue without a URL</button>
         </div>}
 
-        <KindFields kind={draft.kind} data={draft.data} setData={setData} />
+        {draft.kind === "monster" || draft.kind === "condition"
+          ? <KindFields kind={draft.kind} data={draft.data} setData={setData} />
+          : <DndHomebrewFields key={editingItemId ?? draft.kind} kind={draft.kind} data={draft.data} records={records} setData={setData} origin={origin} />}
 
         <TextAreaField label="Manual adjudication notes" value={text(draft.data.manualAdjudication)} onChange={(value) => setData("manualAdjudication", value)} rows={3} />
 
@@ -356,13 +368,24 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           </button>
         </div>
       </form>
+
+      <DndMonsterVariantPanel
+        campaignId={campaignId}
+        campaignUpdatedAt={campaignUpdatedAt}
+        seat={seat}
+        onCampaignMutation={onMutation}
+        onStatus={onStatus}
+        onVariantCreated={(result) => {
+          const record: DndCustomContentRecord = { item: result.item, entry: result.entry, draft: result.draft, warnings: result.warnings, campaignUpdatedAt: result.campaignUpdatedAt };
+          setRecords((current) => [...current.filter((candidate) => candidate.item.id !== result.item.id), record].sort((left, right) => left.item.name.localeCompare(right.item.name)));
+        }}
+      />
     </section>
   );
 }
 
 function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data: Record<string, unknown>; setData(key: string, value: unknown): void }) {
   const abilities = object(data.abilities);
-  const components = object(data.components);
   if (kind === "monster") return (
     <fieldset><legend>Monster stat block</legend><div className="form-grid two-column">
       <SelectField label="Size" value={text(data.size)} onChange={(value) => setData("size", value)} options={choices(...monsterSizes)} />
@@ -378,77 +401,6 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
       <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", value)} rows={4} />
       <TextField label="Senses (comma separated)" value={formatList(data.senses)} onChange={(value) => setData("senses", value)} />
       <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", value)} />
-    </div></fieldset>
-  );
-  if (kind === "spell") return (
-    <fieldset><legend>Spell rules</legend><div className="form-grid two-column">
-      <NumberField label="Spell level (0 for cantrip)" value={numberValue(data.level, 0)} onChange={(value) => setData("level", value)} min={0} max={9} />
-      <SelectField label="School" value={text(data.school)} onChange={(value) => setData("school", value)} options={choices(...schools)} />
-      <TextField label="Casting time" value={text(data.castingTime)} onChange={(value) => setData("castingTime", value)} required />
-      <TextField label="Range" value={text(data.range)} onChange={(value) => setData("range", value)} required />
-      <TextField label="Duration" value={text(data.duration)} onChange={(value) => setData("duration", value)} required />
-      <TextField label="Classes (comma separated)" value={formatList(data.classes)} onChange={(value) => setData("classes", value)} />
-      <CheckboxField label="Verbal component" checked={components.verbal === true} onChange={(value) => setData("components", { ...components, verbal: value })} />
-      <CheckboxField label="Somatic component" checked={components.somatic === true} onChange={(value) => setData("components", { ...components, somatic: value })} />
-      <TextField label="Material component" value={text(components.material)} onChange={(value) => setData("components", { ...components, material: value })} />
-      <CheckboxField label="Concentration" checked={data.concentration === true} onChange={(value) => setData("concentration", value)} />
-      <CheckboxField label="Ritual" checked={data.ritual === true} onChange={(value) => setData("ritual", value)} />
-      <TextField label="Damage formula" value={text(data.damageFormula)} onChange={(value) => setData("damageFormula", value)} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={6} required />
-      <TextAreaField label="At higher levels" value={text(data.higherLevels)} onChange={(value) => setData("higherLevels", value)} rows={3} />
-    </div></fieldset>
-  );
-  if (kind === "item") return (
-    <fieldset><legend>Item rules</legend><div className="form-grid two-column">
-      <SelectField label="Category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices(...itemCategories)} />
-      <NumberField label="Cost (gp)" value={numberValue(data.costGp, 0)} onChange={(value) => setData("costGp", value)} min={0} step="0.01" />
-      <NumberField label="Weight (lb)" value={numberValue(data.weightLb, 0)} onChange={(value) => setData("weightLb", value)} min={0} step="0.01" />
-      <TextField label="Properties (comma separated)" value={formatList(data.properties)} onChange={(value) => setData("properties", value)} />
-      <TextField label="Damage formula" value={text(data.damageFormula)} onChange={(value) => setData("damageFormula", value)} />
-      <TextField label="Damage type" value={text(data.damageType)} onChange={(value) => setData("damageType", value)} />
-      <TextField label="Ammunition type" value={text(data.ammunitionType)} onChange={(value) => setData("ammunitionType", value)} />
-      <CheckboxField label="Requires attunement" checked={data.requiresAttunement === true} onChange={(value) => setData("requiresAttunement", value)} />
-      <CheckboxField label="Consumable" checked={data.consumable === true} onChange={(value) => setData("consumable", value)} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
-    </div></fieldset>
-  );
-  if (kind === "feat") return (
-    <fieldset><legend>Feat rules</legend><div className="form-grid two-column">
-      <SelectField label="Feat category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices(...featCategories)} />
-      <CheckboxField label="Repeatable" checked={data.repeatable === true} onChange={(value) => setData("repeatable", value)} />
-      <TextField label="Prerequisites (comma separated)" value={formatList(data.prerequisites)} onChange={(value) => setData("prerequisites", value)} />
-      <TextAreaField label="Benefits (one per line: Name: Description)" value={formatNamed(data.benefits)} onChange={(value) => setData("benefits", value)} rows={4} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
-    </div></fieldset>
-  );
-  if (kind === "species") return (
-    <fieldset><legend>Species rules</legend><div className="form-grid two-column">
-      <TextField label="Creature type" value={text(data.creatureType)} onChange={(value) => setData("creatureType", value)} required />
-      <TextField label="Size options (comma separated)" value={formatList(data.sizeOptions)} onChange={(value) => setData("sizeOptions", value)} />
-      <NumberField label="Walking speed (feet)" value={numberValue(object(data.speed).walk, 30)} onChange={(value) => setData("speed", { ...object(data.speed), walk: value })} min={0} />
-      <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", value)} />
-      <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", value)} rows={5} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
-    </div></fieldset>
-  );
-  if (kind === "background") return (
-    <fieldset><legend>Background rules</legend><div className="form-grid two-column">
-      <TextField label="Ability score options (exactly 3, comma separated)" value={formatList(data.abilityScoreOptions)} onChange={(value) => setData("abilityScoreOptions", value)} />
-      <TextField label="Skill proficiencies (exactly 2, comma separated)" value={formatList(data.skillProficiencies)} onChange={(value) => setData("skillProficiencies", value)} />
-      <TextField label="Origin feat" value={text(data.originFeat)} onChange={(value) => setData("originFeat", value)} required />
-      <TextField label="Tool proficiency" value={text(data.toolProficiency)} onChange={(value) => setData("toolProficiency", value)} />
-      <TextField label="Starting equipment (comma separated)" value={formatList(data.startingEquipment)} onChange={(value) => setData("startingEquipment", value)} />
-      <NumberField label="Starting gp" value={numberValue(data.startingGp, 0)} onChange={(value) => setData("startingGp", value)} min={0} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
-    </div></fieldset>
-  );
-  if (kind === "subclass") return (
-    <fieldset><legend>Subclass rules</legend><div className="form-grid two-column">
-      <TextField label="Parent class" value={text(data.parentClass)} onChange={(value) => setData("parentClass", value)} required />
-      <NumberField label="Subclass selection level" value={numberValue(data.selectionLevel, 3)} onChange={(value) => setData("selectionLevel", value)} min={1} max={20} />
-      <SelectField label="Spellcasting progression" value={text(data.spellcastingProgression)} onChange={(value) => setData("spellcastingProgression", value)} options={choices(...progressions)} />
-      <TextAreaField label="Features (one per line: Level | Name | Description)" value={formatFeatures(data.features)} onChange={(value) => setData("features", value)} rows={6} />
-      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
   );
   return (
@@ -483,54 +435,6 @@ function customContentIssues(error: unknown): DndCustomContentIssue[] {
   return [{ path: "request", code: "request_failed", message: error instanceof Error ? error.message : "Request failed." }];
 }
 
-function object(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 export function isDndMonsterVariantRecord(record: Pick<DndCustomContentRecord, "draft" | "entry">): boolean {
   return record.draft.kind === "monster" && object(record.entry.data).monsterVariant !== undefined;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function numberValue(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function formatFeatures(value: unknown): string {
-  if (typeof value === "string") return value;
-  return Array.isArray(value) ? value.map((item) => {
-    const feature = object(item);
-    return `${numberValue(feature.level, 1)} | ${text(feature.name)} | ${text(feature.description)}`;
-  }).join("\n") : "";
-}
-
-function title(value: string): string {
-  return value.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function choices(...values: string[]): Array<{ value: string; label: string }> {
-  return values.map((value) => ({ value, label: title(value) }));
-}
-
-function TextField({ label, value, onChange, required = false, type = "text" }: { label: string; value: string; onChange(value: string): void; required?: boolean; type?: "text" | "url" }) {
-  return <label className="compact-field"><span>{label}</span><input type={type} value={value} required={required} onChange={(event) => onChange(event.target.value)} /></label>;
-}
-
-function NumberField({ label, value, onChange, min, max, step = "1" }: { label: string; value: number; onChange(value: number): void; min?: number; max?: number; step?: string }) {
-  return <label className="compact-field"><span>{label}</span><input type="number" value={value} min={min} max={max} step={step} onChange={(event) => onChange(Number(event.target.value))} /></label>;
-}
-
-function SelectField({ label, value, onChange, options, disabled }: { label: string; value: string; onChange(value: string): void; options: Array<{ value: string; label: string }>; disabled?: boolean }) {
-  return <label className="compact-field"><span>{label}</span><select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option.value || "none"} value={option.value}>{option.label}</option>)}</select></label>;
-}
-
-function CheckboxField({ label, checked, onChange }: { label: string; checked: boolean; onChange(value: boolean): void }) {
-  return <label className="check-row"><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><span>{label}</span></label>;
-}
-
-function TextAreaField({ label, value, onChange, rows, required = false }: { label: string; value: string; onChange(value: string): void; rows: number; required?: boolean }) {
-  return <label className="compact-field"><span>{label}</span><textarea value={value} rows={rows} required={required} onChange={(event) => onChange(event.target.value)} /></label>;
 }

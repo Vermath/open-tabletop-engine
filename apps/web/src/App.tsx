@@ -589,7 +589,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
   } = useCharacterCreation({
-    campaignId, currentUserId, deviceSeat, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, selectInspectorTab, setStatus
+    campaignId, currentUserId, deviceSeat, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, setStatus
   });
   const {
     compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,
@@ -659,7 +659,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (step === "invitation") { setManageCategory("people"); setWorkspaceMode("manage"); return; }
     if (step === "scene") { setManageCategory("scenes"); setWorkspaceMode("manage"); return; }
     if (step === "encounter") { resetWorkspaceNavigation("prep", "content"); setEncounterBuilderOpen(true); return; }
-    if (step === "character" && hasPermission("actor.create")) setCharacterCreatorOpen(true);
+    if (step === "character" && hasPermission("actor.create")) void openCharacterCreator();
     resetWorkspaceNavigation(step === "play" ? "live" : "prep", "actors");
   }
 
@@ -3919,7 +3919,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel {...lampTools.props}
+            {tab === "actors" && <ActorPanel {...lampTools.props} onCharacterChange={refreshTable} onShowCharacter={selectActor}
               setActionPick={inspectorOpen && !tableFocusMode && !playerPreview.open && !blankCanvasDemoOpen &&
                 !gridAlignment && !annotationTool && !fogBrushMode && activeTokenLayer === "player" &&
                 hasPermission("token.read") && hasPermission("scene.read") ? setActionPick : undefined}
@@ -3982,6 +3982,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     seat={campaignEditor}
                     campaignId={campaignId}
                     campaignUpdatedAt={selectedCampaign.updatedAt}
+                    workshop={{
+                      actors: snapshot.actors, members: snapshot.members,
+                      refresh: () => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) void refresh(campaignId, sceneId, { syncStatus: false }).catch(reportError); },
+                      openActor: selectActor
+                    }}
                     onMutation={({ item, deletedItemId, campaignUpdatedAt }) => {
                       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
                       setSnapshot((current) => ({

@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import type { CharacterImportDialog } from "./character-import-dialog.js";
+import type { CharacterCreatorDialog } from "./character-creator-dialog.js";
+import { abilityRollFormula } from "@open-tabletop/api-contracts/character-scores";
 import { useCharacterCreation } from "./use-character-creation.js";
 import { useWorkspaceRequests, type RefreshWorkspace, type WorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -19,8 +21,13 @@ vi.mock("react", async () => {
 });
 
 let submitImport: ComponentProps<typeof CharacterImportDialog>["onImport"];
+let creator: ComponentProps<typeof CharacterCreatorDialog>;
 vi.mock("./deferred-panels.js", () => ({
   DeferredPanel: ({ children }: { children: ReactNode }) => children,
+  LazyCharacterCreatorDialog(props: ComponentProps<typeof CharacterCreatorDialog>) {
+    creator = props;
+    return null;
+  },
   LazyCharacterImportDialog(props: ComponentProps<typeof CharacterImportDialog>) {
     submitImport = props.onImport;
     return null;
@@ -31,7 +38,8 @@ const template = { id: "fighter", name: "Traveler", systemId: "dnd-5e-srd", acto
 function table() {
   const snapshot = createBlankCanvasDemoSnapshot();
   snapshot.systems = [{ id: template.systemId, name: "D&D", active: true, version: "1" }];
-  const { campaignId, userId } = snapshot.members[0]!;
+  const deviceSeat = { ...snapshot.members[0]!, permissions: [...snapshot.members[0]!.permissions] };
+  const { campaignId, userId } = deviceSeat;
   const selection = { current: { userId, campaignId, sceneId: "first" } };
   const actor = { id: "new", campaignId, name: "Kit" };
   const post = vi.spyOn(api, "apiPost").mockResolvedValue({ actor });
@@ -47,18 +55,58 @@ function table() {
     requests = useWorkspaceRequests(selection, { current: snapshot }, refresh);
     return useCharacterCreation({
       campaignId: selection.current.campaignId, currentUserId: selection.current.userId, snapshot,
-      realtimeSelectionRef: selection, requests, records, refresh, setStatus,
-      selectActor: vi.fn(), selectInspectorTab: vi.fn()
+      deviceSeat, realtimeSelectionRef: selection, requests, records, refresh, setStatus,
+      selectActor: vi.fn()
     });
   }
   const create = render();
-  return { campaignId, userId, actor, post, setStatus, refresh, records, render, create, seat: selection.current,
+  return { campaignId, userId, actor, post, setStatus, refresh, records, render, create, seat: selection.current, deviceSeat,
     abort: () => requests.abortWorkspaceRequests() };
 }
 
 afterEach(() => {
   hooks.values.length = 0;
   vi.restoreAllMocks();
+});
+
+it("only posts a requested roll and reuses a private, seat-bound request until that attempt succeeds", async () => {
+  const { deviceSeat, post, create, render, seat } = table();
+  const { campaignId, userId, id, role, createdAt } = deviceSeat;
+  const dice = Array.from({ length: 6 }, () => [3, 2, 6, 1]);
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  await create.openCharacterCreator();
+  renderToStaticMarkup(render().renderCharacterDialogs());
+  expect(post).not.toHaveBeenCalled();
+  const receipt = { campaignId, userId, id: "roll", visibility: "whisper", formula: abilityRollFormula, terms: dice.map((results) => ({ results })) };
+  const draw = creator.onRollScores!;
+  post.mockRejectedValueOnce(new Error("No connection")).mockResolvedValue(receipt);
+  await expect(draw()).rejects.toThrow("No connection");
+  await expect(draw()).resolves.toEqual({ rollId: "roll", dice });
+  const first = post.mock.calls[0]!;
+  expect(first[0]).toBe("/api/v1/dice/roll");
+  expect(first[1]).toMatchObject({ campaignId, expectedSeat: { id, role, createdAt }, expectedUserId: userId, visibility: "whisper", formula: abilityRollFormula });
+  expect(first[2]?.idempotencyKey).toBeTruthy();
+  expect(post.mock.calls[1]![2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
+  const pending = draw();
+  seat.campaignId = "elsewhere";
+  await expect(pending).rejects.toThrow("Check the roll");
+  expect(post.mock.calls[2]![2]?.idempotencyKey).not.toBe(first[2]?.idempotencyKey);
+  await expect(draw()).rejects.toThrow("seat changed");
+  expect(post).toHaveBeenCalledTimes(3);
+});
+
+it("offers no dice action to a seat without dice.roll, and cancels superseded calculation requests", async () => {
+  const { deviceSeat, post, create, render } = table();
+  deviceSeat.permissions = deviceSeat.permissions.filter((grant) => grant !== "dice.roll");
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  await create.openCharacterCreator();
+  renderToStaticMarkup(render().renderCharacterDialogs());
+  expect(creator.onRollScores).toBeUndefined();
+  const controller = new AbortController();
+  post.mockResolvedValueOnce({ preview: { ok: false, issues: [] } });
+  await creator.onPreview!(template, { creationMode: "level-one-srd" }, controller.signal);
+  expect(post.mock.calls[0]?.[2]?.signal).toBe(controller.signal);
+  expect(post).toHaveBeenCalledTimes(1);
 });
 
 it("retains named confirmations and refreshes the currently viewed scene after both quick creates", async () => {

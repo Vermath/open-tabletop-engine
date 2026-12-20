@@ -11,7 +11,7 @@ import { offlineSheetKey, prepareOfflineSheetRemoval, reconcileOfflineSheet } fr
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
 import { assetFileType } from "./map-media.js";
 import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
-import type { PartyRollRequest, AdminAiThreadSummary, AdminAiToolCallSummary, UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
+import type { AreaSpell, PartyRollRequest, AdminAiThreadSummary, AdminAiToolCallSummary, UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
 
 export type { UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
 
@@ -811,6 +811,7 @@ export interface Snapshot {
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  areaSpells?: AreaSpell[];
   tableRules?: TableRules;
   tokenFaceSets?: Pick<TokenFaceSet, "tokenId" | "faces">[];
   tableTools?: ReceivedTableTools;
@@ -862,6 +863,7 @@ interface CampaignSnapshotPayload {
   cardDecks?: CardDeck[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  areaSpells?: AreaSpell[];
   tableRules?: TableRules;
   tokenFaceSets?: TokenFaceSet[];
   tableTools?: TableTools;
@@ -3757,6 +3759,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
     audioTracks: displayAudioTracks,
     encounters: campaignSnapshot.encounters,
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],
+    areaSpells: campaignSnapshot.areaSpells ?? [],
     tableRules: campaignSnapshot.tableRules,
     tokenFaceSets: campaignSnapshot.tokenFaceSets,
     tableTools,

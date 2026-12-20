@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CharacterCreatorScores } from "./character-creator-scores.js";
+import { initialScoreChoices } from "./character-score-state.js";
 import { describe, expect, it } from "vitest";
 import {
   dnd5eCreatorAbilities,
@@ -40,7 +44,13 @@ describe("character creator standard array", () => {
   it("wires the method discriminator, accessible six-score controls, and final preview into submit", () => {
     expect(source).toContain('input.abilityScoreMethod = "standard-array"');
     expect(source).toContain("input.standardArrayAssignment = { ...standardArrayAssignment }");
-    expect(source).toContain("standard array score`}");
+    const html = renderToStaticMarkup(createElement(CharacterCreatorScores, {
+      templateId: "fighter", method: "standard-array", choices: initialScoreChoices(), increases: {},
+      onChange: () => undefined, onMethod: () => undefined, rolling: false, rollError: ""
+    }));
+    for (const ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+      expect(html).toContain(`aria-label="${ability} standard array score"`);
+    }
     expect(source).toContain('aria-label="Final ability score preview"');
   });
 });

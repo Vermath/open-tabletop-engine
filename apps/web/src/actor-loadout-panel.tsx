@@ -1,10 +1,14 @@
-import type { Actor, Dnd5eSrdSpellPreparationMutationResult, Item } from "@open-tabletop/core";
+import type { Actor, Combat, Dnd5eSrdSpellPreparationMutationResult, Item } from "@open-tabletop/core";
 import { Boxes, Check, Eraser, KeyRound, Plus, WandSparkles } from "lucide-react";
-import type { DragEvent as ReactDragEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, DragEvent as ReactDragEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { itemDisplayLabel, itemEquippedLabel, itemPreparedLabel } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
+import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
+import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
+import { gearDrop, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
+import { GearControls, GearSummary } from "./dnd-gear-controls.js";
 import { DndSpellPreparationPanel } from "./dnd-spell-preparation-panel.js";
 
 import { loadoutFilters, type ActorLoadoutFilter } from "./actor-sheet-preferences.js";
@@ -25,6 +29,7 @@ export interface ActorLoadoutPanelProps {
   actor: Actor;
   actors: Actor[];
   items: Item[];
+  commerce?: { combat?: Combat; canManageCampaign: boolean; canManageCombat: boolean };
   requestedItemId?: string;
   search: string;
   filter: ActorLoadoutFilter;
@@ -34,7 +39,7 @@ export interface ActorLoadoutPanelProps {
   onFilterChange(value: ActorLoadoutFilter): void;
   updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>;
   changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>;
-  assignItemToActor(item: Item, actor: Actor): Promise<void>;
+  assignItemToActor(item: Item, actor: Actor, quantity?: number): Promise<void>;
   onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void;
 }
 
@@ -50,7 +55,7 @@ export function filterActorLoadoutItems(items: Item[], search: string, filter: A
     const matchesFilter =
       filter === "all" ||
       (filter === "equipped" && data.equipped !== false && !isMagic && item.type !== "clue") ||
-      (filter === "consumable" && data.quantity !== undefined) ||
+      (filter === "consumable" && (data.quantity !== undefined || data.consumable === true || dnd5eGearUses(item))) ||
       (filter === "magic" && isMagic);
     if (!matchesFilter) return false;
     if (!normalizedSearch) return true;
@@ -63,10 +68,28 @@ export function actorLoadoutOperationError(label: string, error: unknown): strin
   return `${label} failed: ${errorMessage(error)}`;
 }
 
-export function ActorLoadoutPanel({
-  actor,
+export function ActorLoadoutPanel(props: ActorLoadoutPanelProps) {
+  const { actor, commerce, items } = props;
+  const revision = useMemo(() => commerce ? JSON.stringify(items
+    .filter((item) => (item.actorId === actor.id || !item.actorId) && item.systemId === actor.systemId)
+    .map((item) => [item.id, item.updatedAt])) : "", [actor.id, actor.systemId, items, Boolean(commerce)]);
+  if (!commerce) return <LoadoutItems {...props} />;
+  return <LazyDndInventoryCommercePanel
+    {...commerce}
+    campaignId={actor.campaignId}
+    actor={actor}
+    canUpdateActor={props.canUpdateActor}
+    revision={revision}
+    renderLoadout={(gear) => <LoadoutItems {...props} gear={gear} />}
+  />;
+}
+
+function LoadoutItems({
+  actor: sheetActor,
   actors,
-  items,
+  items: sheetItems,
+  commerce,
+  gear,
   requestedItemId,
   search,
   filter,
@@ -78,7 +101,13 @@ export function ActorLoadoutPanel({
   changeActorAttunement,
   assignItemToActor,
   onSpellPreparationApplied,
-}: ActorLoadoutPanelProps) {
+}: ActorLoadoutPanelProps & { gear?: DndGearContext }) {
+  const actor = gear?.overview.actor ?? sheetActor;
+  const physical = gear?.overview.actorItems;
+  const items = useMemo(() => physical
+    ? [...sheetItems.filter((item) => item.actorId !== actor.id || !dnd5eInventoryItem(item)), ...physical]
+    : sheetItems, [actor.id, physical, sheetItems]);
+  const [dragging, setDragging] = useState<Item>();
   const [assignItemId, setAssignItemId] = useState("");
   const [itemDropActive, setItemDropActive] = useState(false);
   const [operation, setOperation] = useState<LoadoutOperation>();
@@ -86,7 +115,8 @@ export function ActorLoadoutPanel({
   const activeActorIdRef = useRef(actor.id);
   const requestedItemFocusRef = useRef("");
   const assignItemRef = useRef<HTMLSelectElement | null>(null);
-  const mutationPending = operation?.kind === "pending";
+  const mutationPending = operation?.kind === "pending" || Boolean(gear?.busy);
+  const allowLoose = canUpdateActor && (!commerce || canManageActorRules);
 
   useEffect(() => {
     activeActorIdRef.current = actor.id;
@@ -96,17 +126,25 @@ export function ActorLoadoutPanel({
     setCurseBreakReasons({});
   }, [actor.id]);
 
-  const actorItems = items.filter((item) => item.actorId === actor.id);
-  const unassignedItems = items.filter((item) => !item.actorId && item.campaignId === actor.campaignId);
+  const layout = useMemo(() => inventoryLayout(items.filter((item) =>
+    item.actorId === actor.id && item.campaignId === actor.campaignId)), [items, actor.id, actor.campaignId]);
+  const actorItems = layout.ordered;
+  const unassignedItems = items.filter((item) => looseInventoryItem(item, actor));
+  const recipients = actors.filter((target) => target.id !== actor.id && target.campaignId === actor.campaignId &&
+    target.systemId === actor.systemId && (!commerce || canManageActorRules ||
+      (actor.ownerUserId && actor.ownerUserId === target.ownerUserId)));
   const selectedAssignableItem = unassignedItems.find((item) => item.id === assignItemId);
   const inventory = actorItems.filter((item) => item.type !== "spell" && item.type !== "talent" && item.type !== "clue" && item.type !== "ritual");
   const magic = actorItems.filter((item) => item.type === "spell" || item.type === "talent" || item.type === "ritual");
   const filteredActorItems = filterActorLoadoutItems(actorItems, search, filter);
-  const readyableGear = inventory.filter((item) => recordValue(item.data).equipped === false);
+  const readyableGear = inventory.filter((item) => recordValue(item.data).equipped === false &&
+    (!commerce || (dnd5eInventoryItem(item) && dnd5eInventoryMetadata(item).quantity > 0)));
   const preparableMagic = magic.filter((item) => {
     const data = recordValue(item.data);
     return data.prepared === false && data.alwaysPrepared !== true;
   });
+  const attunement = gear?.overview.attunement;
+  const restrictions = new Map(attunement?.restrictions.map((rule) => [rule.itemId, rule.reason]));
   const legacyAttunedItemIds = stringArrayValue(actor.data.attunedItemIds) ?? [];
   const attunedItemIds = new Set(
     legacyAttunedItemIds.length > 0
@@ -154,21 +192,30 @@ export function ActorLoadoutPanel({
     void runOperation(operation.retry.label, operation.retry.action);
   }
 
-  function handleDrop(event: ReactDragEvent<HTMLElement>): void {
+  function handleDrop(event: ReactDragEvent<HTMLElement>, target?: Item): void {
+    if (!hasItemDropData(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDragging(undefined);
     setItemDropActive(false);
     if (!canUpdateActor || mutationPending) return;
-    const itemId = readItemDropData(event.dataTransfer);
-    const item = items.find((candidate) => candidate.id === itemId);
-    if (!item) return;
-    event.preventDefault();
-    void runOperation(`Assign ${item.name}`, () => assignItemToActor(item, actor));
+    const item = readItemDropData(event.dataTransfer, items);
+    if (!item) {
+      setOperation({ kind: "error", message: "The item changed. Drag the current item again." });
+    } else if (item.actorId === actor.id) {
+      const move = gear && gearDrop(layout, item, target);
+      if (gear && move) gear.patch(move.item, move.patch, move.text);
+      else if (target && target.id !== item.id) setOperation({ kind: "error", message: "Choose a compatible container or weapon." });
+    } else if (allowLoose && looseInventoryItem(item, actor)) {
+      void runOperation(`Assign ${item.name}`, () => assignItemToActor(item, actor));
+    }
   }
 
   return (
     <section
       className={`operator-section ${itemDropActive ? "drop-active" : ""}`}
       aria-label="Actor loadout sheet"
-      aria-busy={operation?.kind === "pending"}
+      aria-busy={mutationPending}
       onDragEnter={(event) => {
         if (!canUpdateActor || mutationPending || !hasItemDropData(event.dataTransfer)) return;
         event.preventDefault();
@@ -177,7 +224,7 @@ export function ActorLoadoutPanel({
       onDragOver={(event) => {
         if (!canUpdateActor || mutationPending || !hasItemDropData(event.dataTransfer)) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
+        event.dataTransfer.dropEffect = "move";
       }}
       onDragLeave={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
@@ -189,6 +236,7 @@ export function ActorLoadoutPanel({
         <div className="section-title">Loadout</div>
         <strong>{formatNumber(actorItems.length)} items</strong>
       </div>
+      {gear && <GearSummary gear={gear} />}
       {operation && (
         <div className="import-status" role={operation.kind === "error" ? "alert" : "status"} aria-live={operation.kind === "error" ? "assertive" : "polite"}>
           <strong>{operation.kind === "error" ? "Loadout update failed" : "Loadout update"}</strong>
@@ -213,7 +261,7 @@ export function ActorLoadoutPanel({
           <button
             className="ghost-button"
             type="button"
-            disabled={!selectedAssignableItem || !canUpdateActor || mutationPending}
+            disabled={!selectedAssignableItem || !allowLoose || mutationPending}
             onClick={() => {
               if (!selectedAssignableItem) return;
               void runOperation(`Assign ${selectedAssignableItem.name}`, async () => {
@@ -233,10 +281,10 @@ export function ActorLoadoutPanel({
               className="loose-item-chip"
               key={item.id}
               type="button"
-              draggable={canUpdateActor && !mutationPending}
+              draggable={allowLoose && !mutationPending}
               aria-label={`Drag ${item.name} to actor loadout`}
-              title={canUpdateActor ? "Drag item onto the loadout sheet" : "Requires actor.update"}
-              disabled={!canUpdateActor || mutationPending}
+              title={allowLoose ? "Drag item onto the loadout sheet" : "Requires actor.update"}
+              disabled={!allowLoose || mutationPending}
               onDragStart={(event) => writeItemDropData(event.dataTransfer, item)}
             >
               <Boxes size={14} />
@@ -295,19 +343,38 @@ export function ActorLoadoutPanel({
           onApplied={onSpellPreparationApplied}
         />
       )}
+      {gear && canUpdateActor && (
+        <div className={`gear-drop-root ${dragging && gearDrop(layout, dragging) ? "gear-drop-target" : ""}`}
+          onDrop={(event) => handleDrop(event)}>Drop a packed item here to carry it directly</div>
+      )}
       {actorItems.length === 0 ? (
         <div className="empty-state compact">No inventory, spells, talents, clues, or rituals on this actor.</div>
       ) : filteredActorItems.length === 0 ? null : (
         filteredActorItems.map((item) => {
           const data = recordValue(item.data);
           const isSpellLike = item.type === "spell" || item.type === "ritual" || item.type === "talent";
-          const isGearLike = !isSpellLike && item.type !== "clue";
+          const physicalItem = Boolean(commerce && dnd5eInventoryItem(item));
+          const isGearLike = commerce ? physicalItem : !isSpellLike && item.type !== "clue";
+          const amount = dnd5eInventoryMetadata(item).quantity;
+          const depth = layout.depth.get(item.id) ?? 0;
+          const target = Boolean(dragging && gear && gearDrop(layout, dragging, item));
           const requiresAttunement = actor.systemId === "dnd-5e-srd" && (data.requiresAttunement === true || (typeof data.attunementRequirement === "string" && data.attunementRequirement.trim().length > 0));
           const isAttuned = attunedItemIds.has(item.id);
-          const isCursedAttunement = data.cursed === true || data.cursePersistsAfterRemovingShield === true || data.cannotUnattune === true;
+          const isCursedAttunement = data.cursed === true || data.cursePersistsAfterRemovingShield === true || data.cannotUnattune === true || data.cannotVoluntarilyEndAttunement === true;
+          const inactive = attunement?.inactiveAttunedItemIds.includes(item.id);
+          const restriction = requiresAttunement && !isAttuned && attunement ?
+            restrictions.get(item.id) ?? (attunedItemIds.size >= attunement.limit ? "All attunement slots are full." : "") : "";
           const curseBreakReason = curseBreakReasons[item.id] ?? "";
           return (
-            <article id={actorLoadoutItemAnchorId(item.id)} tabIndex={-1} className="operator-item admin-item" key={item.id} draggable={canUpdateActor && !mutationPending} onDragStart={(event) => writeItemDropData(event.dataTransfer, item)}>
+            <article id={actorLoadoutItemAnchorId(item.id)} tabIndex={-1} aria-label={`${item.name} loadout item`}
+              className={`operator-item admin-item ${depth ? "gear-nested" : ""} ${target ? "gear-drop-target" : ""}`}
+              style={depth ? { "--gear-depth": depth } as CSSProperties : undefined}
+              key={item.id}
+              draggable={canUpdateActor && !mutationPending && (!commerce || (physicalItem && Boolean(gear) && amount > 0))}
+              onDragStart={(event) => { writeItemDropData(event.dataTransfer, item); setDragging(item); }}
+              onDragEnd={() => { setDragging(undefined); setItemDropActive(false); }}
+              onDrop={(event) => handleDrop(event, item)}
+            >
               <div className="operator-row">
                 <span>{titleCaseLabel(item.type)}</span>
                 <strong>{itemDisplayLabel(item)}</strong>
@@ -315,10 +382,11 @@ export function ActorLoadoutPanel({
               <div className="admin-meta">
                 {data.level !== undefined && <span>level {String(data.level)}</span>}
                 {data.category !== undefined && <span>{String(data.category)}</span>}
-                {data.quantity !== undefined && <span>quantity {String(data.quantity)}</span>}
+                {!physicalItem && data.quantity !== undefined && <span>quantity {String(data.quantity)}</span>}
                 <span>{itemPreparedLabel(item)}</span>
                 <span>{itemEquippedLabel(item)}</span>
                 {requiresAttunement && <span>{isAttuned ? "Attuned" : "Attunement required"}</span>}
+                {inactive && <span className="status-warn">Inactive above the limit</span>}
                 {requiresAttunement && typeof data.attunementRequirement === "string" && <span>{data.attunementRequirement}</span>}
               </div>
               <div className="button-row">
@@ -342,8 +410,8 @@ export function ActorLoadoutPanel({
                     <input
                       aria-label={`${item.name} equipped`}
                       type="checkbox"
-                      checked={data.equipped !== false}
-                      disabled={!canUpdateActor || mutationPending}
+                      checked={data.equipped !== false && (!physicalItem || amount > 0)}
+                      disabled={!canUpdateActor || mutationPending || (physicalItem && !amount)}
                       onChange={(event) => {
                         const checked = event.currentTarget.checked;
                         void runOperation(`${checked ? "Equip" : "Stow"} ${item.name}`, () => updateItemData(item, { equipped: checked }));
@@ -352,7 +420,7 @@ export function ActorLoadoutPanel({
                     <span>Equipped</span>
                   </label>
                 )}
-                {data.quantity !== undefined && (
+                {!commerce && data.quantity !== undefined && (
                   <label>
                     <span>Qty</span>
                     <input
@@ -372,7 +440,7 @@ export function ActorLoadoutPanel({
                     />
                   </label>
                 )}
-                {data.quantity !== undefined && (
+                {!commerce && data.quantity !== undefined && (
                   <>
                     <button
                       className="ghost-button"
@@ -394,6 +462,14 @@ export function ActorLoadoutPanel({
                 )}
                 {requiresAttunement && (
                   <>
+                    {restriction && <span className="status-warn">{restriction}</span>}
+                    {restriction && canManageActorRules && (
+                      <label>GM attunement ruling
+                        <input aria-label={`${item.name} attunement override reason`} type="text" maxLength={500} required
+                          value={curseBreakReason} disabled={mutationPending} placeholder="Reason for this exception"
+                          onChange={(event) => setCurseBreakReasons((current) => ({ ...current, [item.id]: event.currentTarget.value }))} />
+                      </label>
+                    )}
                     {isAttuned && isCursedAttunement && (
                       <label>
                         <span>Curse-break ruling</span>
@@ -411,19 +487,20 @@ export function ActorLoadoutPanel({
                     <button
                       className="ghost-button"
                       type="button"
-                      disabled={!canUpdateActor || mutationPending || (isAttuned && isCursedAttunement && (!canManageActorRules || !curseBreakReason.trim()))}
+                      disabled={!canUpdateActor || mutationPending || (commerce && !gear) || (!isAttuned && amount < 1) ||
+                        (Boolean(restriction || (isAttuned && isCursedAttunement)) && (!canManageActorRules || !curseBreakReason.trim()))}
                       onClick={() => void runOperation(
                         `${isAttuned ? isCursedAttunement ? "Break curse and unattune" : "Unattune" : "Attune"} ${item.name}`,
                         () => changeActorAttunement(actor, item, !isAttuned, isAttuned && isCursedAttunement
                           ? { breakCurse: true, overrideReason: curseBreakReason.trim() }
-                          : undefined)
+                          : restriction ? { overrideReason: curseBreakReason.trim() } : undefined)
                       )}
                     >
                       <KeyRound size={14} /> {isAttuned ? isCursedAttunement ? "Break curse & unattune" : "Unattune" : "Attune"}
                     </button>
                   </>
                 )}
-                {canUpdateActor && actors.some((candidate) => candidate.id !== actor.id) && (
+                {!physicalItem && canUpdateActor && (!commerce || canManageActorRules) && recipients.length > 0 && (
                   <label>
                     <span>Give to</span>
                     <select
@@ -431,19 +508,24 @@ export function ActorLoadoutPanel({
                       defaultValue=""
                       disabled={mutationPending}
                       onChange={(event) => {
-                        const nextActor = actors.find((candidate) => candidate.id === event.currentTarget.value);
+                        const nextActor = recipients.find((candidate) => candidate.id === event.currentTarget.value);
                         event.currentTarget.value = "";
                         if (nextActor) void runOperation(`Give ${item.name} to ${nextActor.name}`, () => assignItemToActor(item, nextActor));
                       }}
                     >
                       <option value="">Actor</option>
-                      {actors.filter((candidate) => candidate.id !== actor.id).map((candidate) => (
+                      {recipients.map((candidate) => (
                         <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
                       ))}
                     </select>
                   </label>
                 )}
               </div>
+              {gear && physicalItem && <GearControls
+                item={item} layout={layout} gear={gear} disabled={!canUpdateActor || mutationPending}
+                attuned={isAttuned} canSpend={!requiresAttunement || (isAttuned && !inactive)} recipients={recipients}
+                give={(recipient, count) => void runOperation(`Give ${item.name} to ${recipient.name}`, () => assignItemToActor(item, recipient, count))}
+              />}
             </article>
           );
         })

@@ -1,0 +1,81 @@
+import type { AreaSpellReview, AreaSpellRulings, AreaSpellTarget, AreaSpellTargetRuling } from "@open-tabletop/api-contracts";
+import { actorConcentrationLabel } from "../actor-sheet-data.js";
+import type { Snapshot } from "../api.js";
+import { coverLabel, replaceTarget, skippedTarget, type Automation } from "./choices.js";
+import type { Name } from "./types.js";
+
+interface TargetProps {
+  snapshot: Snapshot;
+  review: AreaSpellReview;
+  name: Name;
+  mode: Automation;
+  rulings: AreaSpellRulings;
+  setRulings(next: AreaSpellRulings): void;
+}
+
+function Creature({ snapshot, review, name, mode, rulings, setRulings, target }: TargetProps & { target: AreaSpellTarget }) {
+  const { actorId } = target;
+  const actor = snapshot.actors.find(row => row.id === actorId);
+  const token = snapshot.tokens.find(row => row.id === target.tokenId);
+  const concentrating = actorConcentrationLabel(actor);
+  const decision = rulings.targets?.find(row => row.actorId === actorId) ?? { actorId };
+  const change = (patch: Partial<AreaSpellTargetRuling>) => setRulings(replaceTarget(rulings, target, patch));
+  const cover = decision.cover ?? target.cover;
+  const bonus = review.ability === "dexterity" && (cover === "half" ? 2 : cover === "three-quarters" ? 5 : 0);
+  const applies = !skippedTarget(target, decision);
+  const notation = target.automaticFailure ? "Automatic failure" : target.saveFormula + (bonus ? " +" + bonus : "");
+  const label = name(actorId);
+
+  return <article className="spell-report">
+    <label className="inline-check">
+      <input type="checkbox" checked={!decision.exclude} onChange={e => change({ exclude: !e.target.checked })} />
+      <strong><bdi>{label}</bdi>{token && (token.hidden || token.layer === "gm") && " (hidden)"}</strong>
+    </label>
+    <small>{decision.exclude ? "Spared" : coverLabel[cover]} · {target.clear}/5 rays
+      {target.visible ? " · in sight" : " · out of sight"}{applies && " · " + notation}
+      {target.evasion && " · Evasion"}</small>
+    {applies && <select aria-label={"Save for " + label} value={decision.save ?? ""}
+      onChange={e => change({ save: (e.target.value || undefined) as AreaSpellTargetRuling["save"] })}>
+      <option value="">{target.automaticFailure ? "Automatic failure" : mode === "manual" ? "Choose save outcome" : "Roll save"}</option>
+      <option value="success">Success</option>
+      <option value="failure">Failure</option>
+      {target.sculpt && <option value="sculpt">Sculpt Spells · no damage</option>}
+    </select>}
+    {!decision.exclude && <details>
+      <summary>Cover and damage{concentrating && " · Concentrating"}</summary>
+      <label>Cover from area
+        <select aria-label={"Cover for " + label} value={decision.cover ?? ""}
+          onChange={e => change({ cover: (e.target.value || undefined) as AreaSpellTargetRuling["cover"] })}>
+          <option value="">Estimated · {coverLabel[target.cover]}</option>
+          {Object.entries(coverLabel).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+        </select>
+      </label>
+      {applies && decision.save !== "sculpt" && <>
+        <label>Damage after save, before defenses
+          <input aria-label={"Damage for " + label} min={0} max={9999} type="number" step={1} value={decision.damage ?? ""}
+            placeholder="Automatic" onChange={e => change({ damage: e.target.value === "" ? undefined : e.target.valueAsNumber })} />
+        </label>
+        {concentrating && <label>Concentration · <bdi>{concentrating}</bdi>
+          <select aria-label={"Concentration for " + label} value={decision.concentration ?? ""}
+            onChange={e => change({ concentration: (e.target.value || undefined) as AreaSpellTargetRuling["concentration"] })}>
+            <option value="">Check if needed</option>
+            <option value="success">Held</option>
+            <option value="failure">Broken</option>
+          </select>
+        </label>}
+      </>}
+    </details>}
+  </article>;
+}
+
+export function SpellTargets(props: TargetProps) {
+  const { review } = props;
+  return <>
+    <h3>{review.targets.length} in the area</h3>
+    {review.targets.length === 0 ? <p>No characters here. Continuing still uses spell resources.</p>
+      : <small>Cover from the area’s origin. Total cover prevents a hit. Partial cover adds +2 or +5 to Dexterity saves.
+        Walls are sampled. Check creatures, furniture and light at the table.</small>}
+    {review.ignored > 0 && <small>{review.ignored} extra pieces skipped · shared sheets, other systems or fallen characters</small>}
+    {review.targets.map(target => <Creature key={target.actorId} {...props} target={target} />)}
+  </>;
+}

@@ -1,10 +1,9 @@
-import { dnd5eAbilities as abilityNames } from "@open-tabletop/api-contracts/domain-types";
+import { dnd5eAbilities as abilityNames, dndCustomContentKinds, type DndCustomContentKind } from "@open-tabletop/api-contracts/domain-types";
 import type { ContentImportLicense } from "@open-tabletop/core";
 import { plainBuilderText } from "./builder-device-draft.js";
 import { builderText, formatList, monsterSizes, only, parseList, parseNamedFeatures, unparsedLines } from "./dnd-builder-inputs.js";
 
-export const dndCustomContentKinds = ["monster", "spell", "item", "feat", "species", "background", "subclass", "condition"] as const;
-export type DndCustomContentKind = (typeof dndCustomContentKinds)[number];
+export { dndCustomContentKinds, type DndCustomContentKind };
 
 export interface DndCustomContentDraft {
   kind: DndCustomContentKind;
@@ -25,7 +24,7 @@ export interface DndCustomContentIssue {
 
 export { abilityNames };
 export const schools = ["abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation"];
-export const itemCategories = ["weapon", "armor", "adventuring-gear", "tool", "consumable", "treasure"];
+export const itemCategories = ["weapon", "armor", "adventuring-gear", "tool", "consumable", "ammunition", "treasure"];
 export const featCategories = ["origin", "general", "fighting-style", "epic-boon"];
 export const progressions = ["none", "full", "half", "third", "pact"];
 export const stackingRules = ["replace", "refresh", "stack", "manual"];
@@ -49,6 +48,11 @@ export function defaultDndCustomContentDraft(kind: DndCustomContentKind): DndCus
     feat: { category: "origin", description: "", prerequisites: [], repeatable: false, benefits: [] },
     species: { description: "", creatureType: "Humanoid", sizeOptions: ["medium"], speed: { walk: 30 }, traits: [], languages: [] },
     background: { description: "", abilityScoreOptions: [], skillProficiencies: [], originFeat: "", startingEquipment: [] },
+    class: {
+      description: "", hitDie: "d8", primaryAbilities: [], savingThrows: [], skillProficiencies: [], skillChoiceCount: 2,
+      features: [], featLevels: [4, 8, 12, 16, 19], subclassSelectionLevel: 3,
+      multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none",
+    },
     subclass: { description: "", parentClass: "", selectionLevel: 3, spellcastingProgression: "none", features: [] },
     condition: { description: "", effects: [], stacking: "manual" }
   };
@@ -66,10 +70,12 @@ export function parseCustomFeatureRows(value: string): Array<{ level: number; na
 
 export function blankCustomInput(kind: DndCustomContentKind): CustomInput {
   const input = defaultDndCustomContentDraft(kind);
-  // All list controls start as text. Existing records retain their structured
-  // arrays, including optional server fields, until explicitly edited.
+  // Free-form lists keep unfinished separators. Visual row editors keep their fields separate.
   for (const [key, value] of Object.entries(input.data)) {
-    if (Array.isArray(value)) input.data[key] = formatList(value);
+    if (Array.isArray(value) && (kind === "monster" || kind === "condition" ||
+        ["classes", "properties", "prerequisites", "startingEquipment", "languages"].includes(key))) {
+      input.data[key] = formatList(value);
+    }
   }
   return input;
 }
@@ -88,6 +94,19 @@ function fields(rules: Record<string, Check>): Check {
 
 const walk = fields({ walk: numeric });
 const maybeText = optional(builderText);
+const listOf = (item: Check, limit: number): Check => (value) => Array.isArray(value) && value.length <= limit && value.every(item);
+const named = {
+  name: builderText, description: builderText,
+  roll: optional(fields({
+    formula: builderText, timing: choice(["action", "bonus", "reaction"]),
+    effect: choice(["roll", "damage", "healing"]), damageType: optional(builderText)
+  })),
+};
+// Keep unfinished rows written before the visual editor, including malformed rows.
+const visualRows = (levels = false): Check => (value) =>
+  rows(value) || listOf(fields(levels ? { ...named, level: numeric } : named), 100)(value);
+const choiceList = (item: Check, limit: number): Check => (value) => builderText(value) || listOf(item, limit)(value);
+const casting = optional(choice(["intelligence", "wisdom", "charisma"]));
 const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
   monster: {
     size: choice(monsterSizes), creatureType: builderText, armorClass: numeric, hitPoints: numeric, hitDice: builderText,
@@ -97,20 +116,41 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
   spell: {
     level: numeric, school: choice(schools), castingTime: builderText, range: builderText, duration: builderText,
     classes: builderText, components: fields({ verbal: flag, somatic: flag, material: maybeText }), ritual: flag,
-    concentration: flag, damageFormula: maybeText, description: builderText, higherLevels: maybeText
+    concentration: flag, damageFormula: maybeText, damageType: maybeText, healingFormula: maybeText,
+    spellcastingAbility: casting, attackType: optional(choice(["melee", "ranged"])), saveAbility: optional(choice(abilityNames)),
+    saveSuccess: optional(choice(["half", "none"])), description: builderText, higherLevels: maybeText
   },
   item: {
     category: choice(itemCategories), costGp: numeric, weightLb: numeric, properties: builderText, damageFormula: maybeText,
-    damageType: maybeText, ammunitionType: maybeText, requiresAttunement: flag, consumable: flag, description: builderText
+    damageType: maybeText, ammunitionType: maybeText, requiresAttunement: flag, consumable: flag, description: builderText,
+    quantity: optional(numeric), capacityLb: optional(numeric), rarity: maybeText, healingFormula: maybeText,
+    armorClass: optional(numeric), armorType: optional(choice(["light", "medium", "heavy", "shield"])),
+    weaponKind: optional(choice(["melee", "ranged"])), weaponCategory: optional(choice(["simple", "martial"])),
+    ability: optional(choice(["strength", "dexterity"])), range: maybeText
   },
-  feat: { category: choice(featCategories), repeatable: flag, prerequisites: builderText, benefits: rows, description: builderText },
-  species: { creatureType: builderText, sizeOptions: builderText, speed: walk, languages: builderText, traits: rows, description: builderText },
+  feat: {
+    category: choice(featCategories), repeatable: flag, prerequisites: builderText, benefits: visualRows(), description: builderText,
+    abilityIncrease: optional(choice(abilityNames)), grantedSkill: maybeText, minimumLevel: optional(numeric)
+  },
+  species: {
+    creatureType: builderText, sizeOptions: choiceList(choice(monsterSizes), 4),
+    speed: fields({ walk: numeric, swim: optional(numeric), burrow: optional(numeric), fly: optional(numeric), climb: optional(numeric) }),
+    languages: builderText, traits: visualRows(), description: builderText
+  },
   background: {
-    abilityScoreOptions: builderText, skillProficiencies: builderText, originFeat: builderText, toolProficiency: maybeText,
+    abilityScoreOptions: choiceList(choice(abilityNames), 3), skillProficiencies: choiceList(builderText, 2), originFeat: builderText, toolProficiency: maybeText,
     startingEquipment: builderText, startingGp: optional(numeric), description: builderText
   },
+  class: {
+    description: builderText, hitDie: choice(["d6", "d8", "d10", "d12"]),
+    primaryAbilities: listOf(choice(abilityNames), 3), savingThrows: listOf(choice(abilityNames), 2),
+    skillProficiencies: listOf(builderText, 30), skillChoiceCount: numeric, features: visualRows(true),
+    featLevels: listOf(numeric, 20), subclassSelectionLevel: numeric, spellcastingProgression: choice(progressions),
+    spellcastingAbility: casting, multiclassPrerequisiteMode: choice(["all", "any"]),
+    multiclassPrerequisites: listOf(fields({ ability: choice(abilityNames), minimum: numeric }), 6)
+  },
   subclass: {
-    parentClass: builderText, selectionLevel: numeric, spellcastingProgression: choice(progressions), features: rows, description: builderText
+    parentClass: builderText, selectionLevel: numeric, spellcastingProgression: choice(progressions), features: visualRows(true), description: builderText
   },
   condition: {
     stacking: choice(stackingRules), defaultDuration: maybeText, endSaveAbility: optional(choice(["", ...abilityNames])),

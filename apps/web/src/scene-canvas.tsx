@@ -485,9 +485,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const magicalDarknessBypassPolygons = useMemo(() => vision?.polygons.filter((polygon) => polygon.source === "token" && polygon.points.length > 2 && ["blindsight", "tremorsense", "truesight"].includes(polygon.senseType ?? "")) ?? [], [vision]);
   const revealedPolygons = useMemo(() => (vision?.fogActive ? vision.polygons.filter((polygon) => polygon.source !== "light" && polygon.mode !== "hide" && polygon.points.length > 2) : []), [vision]);
   const hiddenPolygons = useMemo(() => (vision?.fogActive ? vision.polygons.filter((polygon) => polygon.source === "fog" && polygon.mode === "hide" && polygon.points.length > 2) : []), [vision]);
-  const maskId = `vision-mask-${props.scene.id}`;
-  const mundaneDarknessMaskId = `mundane-darkness-mask-${props.scene.id}`;
-  const magicalDarknessMaskId = `magical-darkness-mask-${props.scene.id}`;
+  // A read-only preview and the live board can show the same scene at once.
+  const maskScope = props.readOnly ? props.scene.id + "-" + keyboardInstructionsId : props.scene.id;
+  const maskId = `vision-mask-${maskScope}`;
+  const mundaneDarknessMaskId = `mundane-darkness-mask-${maskScope}`;
+  const magicalDarknessMaskId = `magical-darkness-mask-${maskScope}`;
   const boardDimensions = useMemo(() => props.readOnly && props.displayDimensions
     ? props.displayDimensions
     : battleMapBoardDimensions(props.scene, viewportSize, props.zoom),

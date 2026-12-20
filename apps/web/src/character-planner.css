@@ -1,0 +1,56 @@
+.character-planner {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.character-planner .planner-intro,
+.character-planner .planner-level {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-planner select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
+}
+
+.character-planner .planner-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr));
+  gap: 8px;
+  padding: 10px;
+  background: var(--accent-soft);
+  border-radius: var(--radius-m);
+}
+
+.character-planner .planner-summary span,
+.character-planner small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--type-small);
+  line-height: 1.5;
+}
+
+.character-planner .planner-summary strong {
+  display: block;
+  color: var(--paper);
+  font-size: var(--type-body);
+}
+
+.character-planner .planner-next,
+.character-planner .planner-details,
+.character-planner details[open] {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.character-planner summary {
+  cursor: pointer;
+  font-weight: 600;
+}

@@ -1,4 +1,5 @@
-import type { Actor, Item } from "@open-tabletop/core";
+import type { Actor, DiceRoll, Item } from "@open-tabletop/core";
+import { abilityRollFormula, validScoreRoll, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { useState, type RefObject } from "react";
 import type { CollectionCreation } from "./creation-receipt.js";
 import { characterDraftKey } from "./character-draft-store.js";
@@ -28,13 +29,12 @@ interface CharacterCreationOptions {
     "finishWorkspaceBoundRequest" | "runWorkspaceBoundAction">;
   records: Pick<ActorRecords, "applyActorToSnapshot" | "applyItemToSnapshot">;
   refresh: RefreshWorkspace;
-  selectInspectorTab(tab: "actors"): void;
   setStatus(message: string): void;
 }
 
 /** Preserve creator and import drafts even when the user closes the inspector. */
 export function useCharacterCreation(options: CharacterCreationOptions) {
-  const { campaignId, currentUserId, snapshot, realtimeSelectionRef, requests, records, refresh, selectInspectorTab, setStatus } = options;
+  const { campaignId, currentUserId, snapshot, realtimeSelectionRef, requests, records, refresh, setStatus } = options;
   const {
     currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, beginAppendMutation, completeAppendMutation,
     beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
@@ -80,6 +80,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     // Resolve origins BEFORE opening so the step list never reshuffles under
     // the user. Systems without an origin catalog use the template flow.
     const request = currentWorkspaceRequestIdentity();
+    if (request.campaignId !== campaignId || request.userId !== currentUserId) return;
     if (system?.id === "dnd-5e-srd") {
       try {
         const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
@@ -119,17 +120,45 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
     }
     setCharacterCreatorOpen(false);
-    selectInspectorTab("actors");
+    options.selectActor(created.actor.id);
   }
 
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview> {
+  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview> {
     const request = currentWorkspaceRequestIdentity();
+    if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
       `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
-      { templateId: template.id, ...input }
+      { templateId: template.id, ...input }, { signal }
     );
     if (!workspaceIdentityIsCurrent(request)) throw new Error("Campaign changed while the character preview was loading.");
     return result.preview;
+  }
+
+  async function rollAbilityScores(): Promise<CharacterScoreRoll> {
+    const seat = options.deviceSeat;
+    if (!seat?.active || seat.campaignId !== campaignId || seat.userId !== currentUserId || !seat.permissions.includes("dice.roll") ||
+        !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) throw new Error("The seat changed. Reopen the creator.");
+    const request = beginWorkspaceBoundRequest();
+    try {
+      const { id, role, createdAt } = seat;
+      const payload = {
+        campaignId, expectedUserId: currentUserId, expectedSeat: { id, role, createdAt },
+        formula: abilityRollFormula, visibility: "whisper", label: "Ability scores"
+      };
+      const scope = "creator-scores:" + id;
+      const attempt = beginAppendMutation(scope, payload);
+      const roll = await apiPost<DiceRoll>("/api/v1/dice/roll", payload, {
+        idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal
+      });
+      if (!workspaceBoundRequestIsCurrent(request) || roll.campaignId !== campaignId || roll.userId !== currentUserId ||
+          roll.formula !== abilityRollFormula || roll.visibility !== "whisper") throw new Error("Check the roll in Chat before trying again.");
+      const receipt = { rollId: roll.id, dice: roll.terms.map((term) => term.results) };
+      if (!validScoreRoll(receipt)) throw new Error("Check the roll in Chat before trying again.");
+      completeAppendMutation(scope, attempt);
+      return receipt;
+    } finally {
+      finishWorkspaceBoundRequest(request);
+    }
   }
 
   async function importSystemCharacter(input: CharacterImportDraft & { ownerUserId: string; reviewHash: string }): Promise<CharacterImportOutcome> {
@@ -181,6 +210,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               onClose={() => setCharacterCreatorOpen(false)}
               onCreate={createCharacterFromCreator}
               onPreview={characterOrigins ? previewCharacterFromCreator : undefined}
+              onRollScores={characterOrigins && options.deviceSeat?.permissions.includes("dice.roll") ? rollAbilityScores : undefined}
             />
           </DeferredPanel>
         )}

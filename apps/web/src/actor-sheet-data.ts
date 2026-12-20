@@ -1,3 +1,4 @@
+import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "./dnd-class-levels.js";
@@ -637,6 +638,7 @@ function dnd5eSrdItemOptionKind(items: Item[], option: ActorActionOption): Actor
  * sheet/API agreement regression compares this mirror with server quick rolls.
  */
 export function dnd5eSrdActionOptionKind(actor: Actor, items: Item[], option: ActorActionOption): ActorActionKind | undefined {
+  if (option.rollId.startsWith("homebrew-")) return option.actionKind;
   return dnd5eSrdKnownActionKinds[option.rollId]
     ?? (option.rollId.startsWith("monster-") ? dnd5eSrdMonsterOptionKind(actor, option) : undefined)
     ?? (/^(?:item|spell)-/.test(option.rollId) ? dnd5eSrdItemOptionKind(items, option) : undefined);
@@ -656,6 +658,7 @@ export function unmodeledMixedDamageRiderNote(data: Record<string, unknown>): st
 
 export function actorActionSupportsEffect(action: ActorActionOption | undefined): boolean {
   if (!action) return false;
+  if (action.rollId.startsWith("homebrew-")) return action.rollId.endsWith("-damage") || action.rollId.endsWith("-healing");
   if (action.rollId === "feature-stunning-strike") return true;
   if (action.rollId.endsWith("-attack")) return false;
   const effectText = `${action.rollId} ${action.label} ${action.description}`.toLowerCase();
@@ -689,6 +692,11 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
+  for (const roll of homebrewFeatureActions(actor, dnd5eSrdClassLevel)) {
+    const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
+    const purpose = roll.effect === "roll" ? "" : " " + (roll.damageType ? roll.damageType + " " : "") + roll.effect;
+    options.set(roll.id, { rollId: roll.id, label: roll.label, actionKind: kind, description: roll.formula + purpose + " · " + roll.source });
+  }
   // Some utility spells have no dice formula. Use the SDK's effect rolls
   // instead of mirroring its lengthy list of supported effect properties.
   if (quickRolls) {

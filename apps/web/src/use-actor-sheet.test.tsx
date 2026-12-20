@@ -73,7 +73,7 @@ describe("actor sheet updates", () => {
     await inventory.changeActorAttunement(actor, item, false, { breakCurse: true, overrideReason: "Lifted" });
     await inventory.changeActorAttunement(actor, item, false, { breakCurse: true, overrideReason: "Dispelled" });
     expect(post.mock.calls[0]?.[0]).toContain(`/actors/${actor.id}/attunement`);
-    expect(post.mock.calls[0]?.[1]).toEqual({ itemId: item.id, attuned: true, expectedUpdatedAt: actor.updatedAt });
+    expect(post.mock.calls[0]?.[1]).toEqual({ itemId: item.id, attuned: true, expectedUpdatedAt: actor.updatedAt, expectedItemUpdatedAt: item.updatedAt });
     const keys = post.mock.calls.map(([, , options]) => options?.idempotencyKey);
     expect(keys[0]).toMatch(/^attunement:[a-f0-9]{16}$/);
     expect(keys[0]).toBe(keys[1]);

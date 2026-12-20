@@ -3,10 +3,11 @@ import {
 } from "@open-tabletop/api-contracts/table-rules";
 import {
   ArrowLeft, ChartPie, ChevronRight, DoorOpen, Footprints, History, Map, MousePointer2, Pause, Play, Plus,
-  ShieldAlert, Swords, X,
+  Redo2, ShieldAlert, Swords, Undo2, WandSparkles, X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
+import { ruleExamples, ruleSourceName } from "./table-rule-program.js";
 import { ruleDraftKey } from "./table-rule-device.js";
 import { useTableRules } from "./table-rules-action.js";
 import { TableRuleEditor } from "./table-rules-editor.js";
@@ -17,7 +18,7 @@ import {
 } from "./table-rules-state.js";
 import "./table-rules.css";
 
-const icons = { manual: MousePointer2, scene: Map, area: Footprints, door: DoorOpen, round: Swords, clock: ChartPie };
+const icons = { game: WandSparkles, manual: MousePointer2, scene: Map, area: Footprints, door: DoorOpen, round: Swords, clock: ChartPie };
 const labels = { ran: "Ran", blocked: "Blocked", dismissed: "Skipped" };
 
 const empty: TableRuleDraft = { name: "", trigger: { kind: "manual" }, mode: "review", repeat: false, effects: {} };
@@ -43,25 +44,50 @@ function RuleRow({ item, choose }: { item: TableRuleDraft; choose(): void }) {
   const Icon = icons[item.trigger.kind];
   const rule = "preview" in item ? item as TableRule : undefined;
   const mode = item.trigger.kind === "manual" ? "Manual" : item.mode === "automatic" ? "Auto" : "Review";
-  return <button type="button" className="rule-row" onClick={choose}>
+  return <button type="button" className="rule-row" onClick={choose}
+    aria-label={!rule && item.effects.game ? "Use " + item.name : undefined}>
     <Icon size={18} aria-hidden="true" />
-    <span><strong>{item.name}</strong><small>{rule?.preview.when ?? ruleTriggers[item.trigger.kind]}</small></span>
+    <span><strong>{item.name}</strong><small>{rule?.preview.when ?? ruleSourceName(item.trigger) ?? ruleTriggers[item.trigger.kind]}</small></span>
     {rule && (rule.preview.problem ? <span className="rule-badge" data-state="blocked">Check</span>
       : <span className="rule-badge" data-state={rule.armed ? "armed" : "off"}>{rule.armed ? mode : "Off"}</span>)}
     <ChevronRight size={16} aria-hidden="true" />
   </button>;
 }
 
-export function RuleHistoryEntry({ event }: { event: TableRuleEvent }) {
+export function RuleHistoryEntry({ event, controls }: { event: TableRuleEvent; controls?: TableRuleControls }) {
+  const [confirm, setConfirm] = useState(false);
+  const action = event.reversal?.next;
+  const undone = action === "replay";
+  const label = undone ? "Replay effects" : "Undo effects";
+  const problem = event.reversal?.problem;
   return <article className="rule-event">
     <div className="rule-heading">
-      <span className="rule-badge" data-state={event.status}>{labels[event.status]}</span>
+      <span className="rule-badge" data-state={undone ? "off" : event.status}>{undone ? "Undone" : labels[event.status]}</span>
       <strong>{event.name}</strong>
       <time dateTime={event.at}>{ruleTime(event.at)}</time>
     </div>
     <p>{event.reason}</p>
     <p>{event.detail}</p>
     {event.notice && <div className="rule-reminder">{event.notice}</div>}
+    {!!event.changes?.length && <ul className="rule-mechanics">{event.changes.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+    {!!event.rolls?.length && <details>
+      <summary>Dice results · {event.rolls.length}</summary>
+      {event.rolls.map((roll, i) => <p key={i}>{roll.label} · {roll.formula} [{roll.faces.join(", ")}] = {roll.total}</p>)}
+    </details>}
+    {controls && action && (problem ? <p>{problem}</p> : confirm ? <div className="rule-delete">
+      <p>{undone ? "Apply the original results again with the same dice?" : "Restore the affected sheets and combat state?"}
+        {" "}Chat, clocks, audio and rule limits stay as they are.</p>
+      <div className="table-tools-buttons">
+        <button type="button" className="ghost-button" disabled={controls.busy} onClick={() => setConfirm(false)}>Cancel</button>
+        <button type="button" className="primary-button" disabled={controls.busy || controls.stopped} onClick={() => {
+          setConfirm(false);
+          controls.send({ action, eventId: event.id });
+        }}>Confirm {action}</button>
+      </div>
+    </div> : <button type="button" className="ghost-button small" disabled={controls.busy || controls.stopped}
+      onClick={() => setConfirm(true)}>
+      {undone ? <Redo2 size={15} aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />}{label}
+    </button>)}
   </article>;
 }
 
@@ -90,17 +116,20 @@ function RuleList({ board, sources, create, history, inspect, ...controls }: Rul
         return rule && <RuleDecision key={prompt.id} rule={rule} prompt={prompt} {...controls} />;
       })}
     </div>}
-    {recent[0] && <RuleHistoryEntry event={recent[0]} />}
+    {recent[0] && <RuleHistoryEntry key={recent[0].id + recent[0].reversal?.next} event={recent[0]} controls={controls} />}
     {rules.length ? <div className="rule-list">
       <h4>Saved rules · {rules.length}/{tableRuleLimit}</h4>
       {rules.map((rule) => <RuleRow key={rule.id} item={rule} choose={() => inspect(rule.id)} />)}
     </div> : <>
-      <p>Connect a moment in play to a reminder, a line of chat, a sound or a clock. Only GMs can see rules and approve them.</p>
+      <p>Connect events in play to {sources.actors && "character effects, "}reminders, chat, sounds or clocks. Only GMs see and approve rules.</p>
+    </>}
+    {rules.length < tableRuleLimit && <details open={!rules.length} className="rule-examples">
+      <summary>Start from an example</summary>
       <div className="rule-list">
-        <h4>Start from an example</h4>
+        {sources.actors && ruleExamples(sources).map((draft) => <RuleRow key={draft.name} item={draft} choose={() => create(draft)} />)}
         {starts(sources).map((draft) => <RuleRow key={draft.name} item={draft} choose={() => create(draft)} />)}
       </div>
-    </>}
+    </details>}
   </>;
 }
 
@@ -133,7 +162,7 @@ export function TableRulesPanel({ active, safetyPause, clocks, userId, seat, rev
     if (["delete", "dismiss", "approve", "run"].includes(action.action)) list();
   });
   const count = board.rules.filter((rule) => rule.armed).length;
-  const sources = { clocks, scenes: context.scenes };
+  const sources = { clocks, scenes: context.scenes, actors: context.actors, items: context.items };
   const stopped = board.paused || safetyPause;
   const controls = { busy, send, stopped };
   const selected = "id" in view && view.id ? board.rules.find((row) => row.id === view.id) : undefined;
@@ -187,7 +216,7 @@ export function TableRulesPanel({ active, safetyPause, clocks, userId, seat, rev
         </div>
         <p>Only GMs see the last {tableRuleHistoryLimit} outcomes, newest first.</p>
         {!board.history.length && <p>No rules have fired yet.</p>}
-        {board.history.map((entry) => <RuleHistoryEntry key={entry.id} event={entry} />)}
+        {board.history.map((entry) => <RuleHistoryEntry key={entry.id + entry.reversal?.next} event={entry} controls={controls} />)}
       </> : <RuleList board={board} sources={sources} {...controls} inspect={inspect}
         create={(initial) => setView({ kind: "edit", initial })} history={() => setView({ kind: "history" })} />}
   </div>;

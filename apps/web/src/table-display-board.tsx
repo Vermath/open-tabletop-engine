@@ -6,7 +6,7 @@ const noMutation = async () => undefined;
 const annotationLayers = { measurement: true, effects: true, drawings: true, notes: true };
 
 type ReadOnlyBoardProps = Pick<ComponentProps<typeof SceneCanvas>,
-  "scene" | "tokens" | "assets" | "actors" | "vision" | "zoom" | "boardCurrentUserId" |
+  "scene" | "tokens" | "assets" | "actors" | "vision" | "boardOverlay" | "zoom" | "boardCurrentUserId" |
   "currentTurnTokenIds" | "nextTurnTokenIds" | "displayDimensions"> & { onZoomBy?(delta: number): void };
 
 /** Both the player preview and the paired screen have the same read-only interaction boundary. */

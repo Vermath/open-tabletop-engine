@@ -1,15 +1,19 @@
 import type {
   Actor,
   Combat,
-  Dnd5eInventoryMetadata,
   Dnd5eInventoryOverview,
   Dnd5eLootData,
   Dnd5eMerchantData,
   Item,
 } from "@open-tabletop/core";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiGet, apiPatch, apiPost } from "./api.js";
-import { newMutationAttemptKey } from "./shared-mutation.js";
+import { isStaleWriteError, newMutationAttemptKey, opaqueMutationKey } from "./shared-mutation.js";
+import { dnd5eAmmunitionBundle, dnd5eInventoryMetadata as dndInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
+import type { DndGearContext } from "./dnd-gear.js";
+import { GearSummary, StashItem } from "./dnd-gear-controls.js";
+
+export { dndInventoryMetadata };
 
 export interface DndInventoryCommercePanelProps {
   campaignId: string;
@@ -18,6 +22,8 @@ export interface DndInventoryCommercePanelProps {
   canUpdateActor: boolean;
   canManageCampaign: boolean;
   canManageCombat: boolean;
+  revision?: string;
+  renderLoadout?(gear?: DndGearContext): ReactNode;
   onChanged?(): void | Promise<void>;
 }
 
@@ -27,21 +33,6 @@ function record(value: unknown): Record<string, unknown> {
 
 function finite(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-export function dndInventoryMetadata(item: Item): Dnd5eInventoryMetadata {
-  const raw = record(item.data.dnd5eInventory);
-  const container = record(raw.container);
-  const storage = record(raw.storage);
-  return {
-    version: 1,
-    quantity: Math.max(0, Math.floor(finite(raw.quantity, finite(item.data.quantity, 1)))),
-    weightLb: Math.max(0, finite(raw.weightLb, finite(item.data.weightLb))),
-    ...(storage.kind === "party_stash" && typeof storage.stashId === "string" ? { storage: { kind: "party_stash" as const, stashId: storage.stashId } } : {}),
-    ...(typeof raw.parentItemId === "string" ? { parentItemId: raw.parentItemId } : {}),
-    ...(finite(container.capacityLb) > 0 ? { container: { capacityLb: finite(container.capacityLb), ...(container.extradimensional === true ? { extradimensional: true } : {}) } } : {}),
-    ...(typeof raw.ammunitionSourceItemId === "string" ? { ammunitionSourceItemId: raw.ammunitionSourceItemId } : {}),
-  };
 }
 
 export function dndMerchantData(item: Item): Dnd5eMerchantData | undefined {
@@ -79,122 +70,126 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [status, setStatus] = useState("");
+  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
+  const reading = useRef<AbortController | undefined>(undefined);
+  const writing = useRef<AbortController | undefined>(undefined);
+  const base = `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd`;
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async () => {
+    reading.current?.abort();
+    const request = new AbortController();
+    reading.current = request;
     setLoading(true);
     setLoadError("");
     try {
       const result = await apiGet<Dnd5eInventoryOverview>(
-        `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory?actorId=${encodeURIComponent(props.actor.id)}`,
-        { signal },
+        `${base}/inventory?actorId=${encodeURIComponent(props.actor.id)}`,
+        { signal: request.signal },
       );
-      setOverview(result);
+      if (!request.signal.aborted) setOverview(result);
     } catch (error) {
-      if (signal?.aborted) return;
+      if (request.signal.aborted) return;
+      setOverview(undefined);
       setLoadError(errorText(error));
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }, [props.actor.id, props.campaignId]);
+  }, [base, props.actor.id]);
+
+  useEffect(() => () => {
+    reading.current?.abort();
+    writing.current?.abort();
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
+    void load();
+  }, [load, props.actor.updatedAt, props.revision]);
 
-  const mutate = useCallback(async (key: string, success: string, request: () => Promise<unknown>) => {
+  const mutate = useCallback(async (key: string, success: string, request: (signal: AbortSignal) => Promise<unknown>) => {
+    if (writing.current) return;
+    const write = new AbortController();
+    writing.current = write;
     setBusy(key);
     setStatus("");
+    setFailure("");
     try {
-      await request();
-      await load();
-      await props.onChanged?.();
+      await request(write.signal);
+      if (write.signal.aborted) return;
       setStatus(success);
+      await load();
+      if (!write.signal.aborted) await props.onChanged?.();
     } catch (error) {
-      setStatus(errorText(error));
+      if (write.signal.aborted) return;
+      if (isStaleWriteError(error)) {
+        setFailure("Inventory changed elsewhere. Check the latest counts before trying again.");
+        await load();
+      } else {
+        setFailure(errorText(error));
+      }
     } finally {
-      setBusy("");
+      if (write === writing.current) writing.current = undefined;
+      if (!write.signal.aborted) setBusy("");
     }
   }, [load, props.onChanged]);
 
-  if (loading && !overview) return <section className="operator-section" aria-label="D&D inventory and commerce"><p role="status">Loading inventory and commerce…</p></section>;
-  if (loadError && !overview) {
-    return (
+  if (!overview) return (
+    <>
+      {props.renderLoadout?.()}
       <section className="operator-section" aria-label="D&D inventory and commerce">
-        <p className="status-bad" role="alert">Could not load inventory: {loadError}</p>
-        <button className="ghost-button" type="button" onClick={() => void load()}>Retry</button>
+        {loading ? <p role="status">Loading inventory and commerce…</p> : (
+          <>
+            {status && <p role="status">{status}</p>}
+            <p className="status-bad" role="alert">Could not load inventory: {loadError}</p>
+            <button className="ghost-button" type="button" onClick={() => void load()}>Retry</button>
+          </>
+        )}
       </section>
-    );
-  }
-  if (!overview) return null;
+    </>
+  );
 
   const actor = overview.actor ?? props.actor;
   const stash = overview.partyStash;
-  const summary = overview.actorSummary;
   const campaignRevision = overview.campaignUpdatedAt;
-  const actorItems = overview.actorItems;
-  const merchants = overview.merchants;
-  const containers = actorItems.filter((item) => Boolean(dndInventoryMetadata(item).container));
 
-  function editItem(item: Item, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const metadata = dndInventoryMetadata(item);
-    const parentItemId = String(form.get("parentItemId") ?? "");
-    const ammunitionSourceItemId = String(form.get("ammunitionSourceItemId") ?? "");
-    const capacity = String(form.get("containerCapacityLb") ?? "").trim();
-    void mutate(`edit-${item.id}`, `${item.name} updated`, () => apiPatch(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}`,
-      {
-        quantity: Math.max(0, Math.floor(formNumber(form, "quantity", metadata.quantity))),
-        weightLb: Math.max(0, formNumber(form, "weightLb", metadata.weightLb)),
-        parentItemId: parentItemId || null,
-        containerCapacityLb: capacity ? Math.max(0.01, Number(capacity)) : null,
-        extradimensional: form.get("extradimensional") === "on",
-        ammunitionSourceItemId: ammunitionSourceItemId || null,
-        expectedUpdatedAt: item.updatedAt,
-        expectedOwnerUpdatedAt: actor.updatedAt,
-      },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-edit") },
+  const patch: DndGearContext["patch"] = (item, change, text) => {
+    const body = { ...change, expectedUpdatedAt: item.updatedAt, expectedOwnerUpdatedAt: actor.updatedAt };
+    void mutate(item.id, text, (signal) => apiPatch(
+      `${base}/inventory/items/${encodeURIComponent(item.id)}`, body,
+      { signal, idempotencyKey: opaqueMutationKey("inventory:change", [item.id, body]) },
     ));
-  }
+  };
 
-  function transferToStash(item: Item) {
+  function transfer(item: Item, quantity: number) {
     if (!stash) return;
-    void mutate(`stash-${item.id}`, `Moved one ${item.name} to the party stash`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/transfer`,
-      { quantity: 1, destination: { kind: "party_stash", stashId: stash.id }, expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: actor.updatedAt, expectedDestinationUpdatedAt: stash.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-stash") },
-    ));
-  }
-
-  function transferFromStash(item: Item) {
-    if (!stash) return;
-    void mutate(`take-${item.id}`, `Moved one ${item.name} to ${actor.name}`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/transfer`,
-      { quantity: 1, destination: { kind: "actor", actorId: actor.id }, expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: stash.updatedAt, expectedDestinationUpdatedAt: actor.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-take") },
+    const storing = Boolean(item.actorId);
+    const body = {
+      quantity, destination: storing ? { kind: "party_stash", stashId: stash.id } : { kind: "actor", actorId: actor.id },
+      expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: storing ? actor.updatedAt : stash.updatedAt,
+      expectedDestinationUpdatedAt: storing ? stash.updatedAt : actor.updatedAt,
+    };
+    void mutate(item.id, `Moved ${quantity} × ${item.name} to ${storing ? stash.name : actor.name}`, (signal) => apiPost(
+      `${base}/inventory/items/${encodeURIComponent(item.id)}/transfer`, body,
+      { signal, idempotencyKey: opaqueMutationKey("inventory:stash", [item.id, body]) },
     ));
   }
 
   function consumeAmmunition(item: Item) {
     const ammunitionId = dndInventoryMetadata(item).ammunitionSourceItemId;
-    const ammunition = actorItems.find((candidate) => candidate.id === ammunitionId);
+    const ammunition = overview?.actorItems.find((candidate) => candidate.id === ammunitionId);
     if (!ammunition) return;
-    void mutate(`ammo-${item.id}`, `Consumed one ${ammunition.name}`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/consume-ammunition`,
-      { ammunitionItemId: ammunition.id, amount: 1, expectedUpdatedAt: item.updatedAt, expectedAmmunitionUpdatedAt: ammunition.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-ammo") },
+    const body = { ammunitionItemId: ammunition.id, amount: 1, expectedUpdatedAt: item.updatedAt, expectedAmmunitionUpdatedAt: ammunition.updatedAt, expectedActorUpdatedAt: actor.updatedAt };
+    void mutate(item.id, `Spent one shot from ${ammunition.name}`, (signal) => apiPost(
+      `${base}/inventory/items/${encodeURIComponent(item.id)}/consume-ammunition`, body,
+      { signal, idempotencyKey: opaqueMutationKey("inventory:shot", [item.id, body]) },
     ));
   }
 
   function createStash() {
-    void mutate("create-stash", "Party stash created", () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/party-stash`,
+    void mutate("create-stash", "Party stash created", (signal) => apiPost(
+      `${base}/party-stash`,
       { name: "Party Stash", expectedCampaignUpdatedAt: campaignRevision },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-create-stash") },
+      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-create-stash") },
     ));
   }
 
@@ -204,31 +199,26 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     const name = String(form.get("merchantName") ?? "").trim();
     const tracksCurrency = form.get("tracksCurrency") === "on";
     if (!name) return;
-    void mutate("create-merchant", `${name} created`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants`,
+    void mutate("create-merchant", `${name} created`, (signal) => apiPost(
+      `${base}/merchants`,
       { name, catalog: [], ...(tracksCurrency ? { currency: { gp: 0 } } : {}), expectedCampaignUpdatedAt: campaignRevision },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-create-merchant") },
+      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-create-merchant") },
     ));
   }
 
   function buy(merchant: Item, catalogEntryId: string) {
-    void mutate(`buy-${merchant.id}-${catalogEntryId}`, "Purchase complete", () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants/${encodeURIComponent(merchant.id)}/buy`,
+    void mutate(`buy-${merchant.id}-${catalogEntryId}`, "Purchase complete", (signal) => apiPost(
+      `${base}/merchants/${encodeURIComponent(merchant.id)}/buy`,
       { actorId: actor.id, catalogEntryId, quantity: 1, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-buy") },
+      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-buy") },
     ));
   }
 
-  function sell(item: Item, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const merchantId = String(form.get("merchantId") ?? "");
-    const merchant = merchants.find((candidate) => candidate.id === merchantId);
-    if (!merchant) return;
-    void mutate(`sell-${item.id}`, `Sold one ${item.name}`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants/${encodeURIComponent(merchant.id)}/sell`,
-      { actorId: actor.id, itemId: item.id, quantity: 1, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt, expectedItemUpdatedAt: item.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-sell") },
+  function sell(item: Item, merchant: Item, quantity: number) {
+    const body = { actorId: actor.id, itemId: item.id, quantity, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt, expectedItemUpdatedAt: item.updatedAt };
+    void mutate(item.id, `Sold ${quantity} × ${item.name}`, (signal) => apiPost(
+      `${base}/merchants/${encodeURIComponent(merchant.id)}/sell`, body,
+      { signal, idempotencyKey: opaqueMutationKey("inventory:sell", [merchant.id, body]) },
     ));
   }
 
@@ -238,84 +228,42 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     const form = new FormData(event.currentTarget);
     const name = String(form.get("lootName") ?? "").trim();
     if (!name) return;
-    void mutate("record-loot", `${name} added to combat loot`, () => apiPost(
+    void mutate("record-loot", `${name} added to combat loot`, (signal) => apiPost(
       `/api/v1/combats/${encodeURIComponent(props.combat!.id)}/dnd/loot`,
       { stashId: stash.id, items: [{ name, type: String(form.get("lootType") ?? "gear"), quantity: Math.max(1, Math.floor(formNumber(form, "lootQuantity", 1))), weightLb: Math.max(0, formNumber(form, "lootWeightLb", 0)) }], expectedUpdatedAt: props.combat!.updatedAt, expectedStashUpdatedAt: stash.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-record-loot") },
+      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-record-loot") },
     ));
   }
 
   function claimLoot(item: Item) {
     if (!stash) return;
-    void mutate(`claim-${item.id}`, `${item.name} claimed for ${actor.name}`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/loot/${encodeURIComponent(item.id)}/claim`,
+    void mutate(`claim-${item.id}`, `${item.name} claimed for ${actor.name}`, (signal) => apiPost(
+      `${base}/loot/${encodeURIComponent(item.id)}/claim`,
       { actorId: actor.id, expectedUpdatedAt: item.updatedAt, expectedStashUpdatedAt: stash.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: newMutationAttemptKey("web-dnd-claim") },
+      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-claim") },
     ));
   }
 
   function resolveLoot(item: Item, action: "assign" | "release") {
     if (!stash) return;
-    void mutate(`${action}-${item.id}`, action === "assign" ? `${item.name} assigned` : `${item.name} released`, () => apiPost(
-      `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/loot/${encodeURIComponent(item.id)}/assignment`,
+    void mutate(`${action}-${item.id}`, action === "assign" ? `${item.name} assigned` : `${item.name} released`, (signal) => apiPost(
+      `${base}/loot/${encodeURIComponent(item.id)}/assignment`,
       { action, actorId: actor.id, expectedUpdatedAt: item.updatedAt, expectedStashUpdatedAt: stash.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: newMutationAttemptKey(`web-dnd-${action}`) },
+      { signal, idempotencyKey: newMutationAttemptKey(`web-dnd-${action}`) },
     ));
   }
 
+  const gear = { overview, busy: loading || Boolean(busy), status, error: failure, patch, stash: transfer, consume: consumeAmmunition, sell, refresh: load };
+
   return (
+    <>
+      {props.renderLoadout ? props.renderLoadout(gear) : <GearSummary gear={gear} />}
     <section className="operator-section dnd-inventory-commerce" aria-label="D&D inventory and commerce">
       <div className="operator-heading">
-        <div>
-          <div className="section-title">Inventory & commerce</div>
-          <small>Containers, ammunition, party stash, merchants, and typed combat loot</small>
-        </div>
-        <button className="ghost-button small" type="button" disabled={loading} onClick={() => void load()}>Refresh</button>
+        <div className="section-title">Party &amp; trade</div>
+        <strong>{dndCurrencyLabel(actor.data.currency)}</strong>
       </div>
-
-      {summary && (
-        <div className="inventory-capacity" aria-label="Carrying capacity">
-          <div className="metric-row"><span>Carried weight</span><strong>{summary.carriedWeightLb.toFixed(2)} lb{summary.capacityLb !== undefined ? ` / ${summary.capacityLb} lb` : ""}</strong></div>
-          {summary.capacityLb !== undefined && <meter min={0} max={Math.max(summary.capacityLb, summary.carriedWeightLb, 1)} value={summary.carriedWeightLb}>{summary.carriedWeightLb} of {summary.capacityLb} pounds</meter>}
-          <div className={`status-${summary.status === "within_capacity" ? "good" : "bad"}`}>{summary.status.replaceAll("_", " ")}</div>
-          {summary.warnings.map((warning) => <p className="status-warn" key={warning}>{warning}</p>)}
-        </div>
-      )}
-
-      {(status || loadError) && <p className={status.toLowerCase().includes("failed") || loadError ? "status-bad" : "status-good"} role="status" aria-live="polite">{status || loadError}</p>}
       {overview.warnings.map((warning) => <p className="status-warn" key={warning}>{warning}</p>)}
-
-      <details open>
-        <summary>{actor.name} inventory ({actorItems.length})</summary>
-        {actorItems.length === 0 ? <p className="empty-state compact">No inventory items.</p> : actorItems.map((item) => {
-          const metadata = dndInventoryMetadata(item);
-          const linkedAmmo = actorItems.find((candidate) => candidate.id === metadata.ammunitionSourceItemId);
-          return (
-            <article className="inventory-commerce-card" key={item.id}>
-              <div className="operator-heading"><strong>{item.name}</strong><span>{metadata.quantity} × {metadata.weightLb} lb</span></div>
-              <form className="inventory-item-editor" onSubmit={(event) => editItem(item, event)}>
-                <label>Quantity<input name="quantity" type="number" min={0} step={1} defaultValue={metadata.quantity} disabled={!props.canUpdateActor || busy !== ""} /></label>
-                <label>Weight (lb)<input name="weightLb" type="number" min={0} step="0.01" defaultValue={metadata.weightLb} disabled={!props.canUpdateActor || busy !== ""} /></label>
-                <label>Inside<select name="parentItemId" defaultValue={metadata.parentItemId ?? ""} disabled={!props.canUpdateActor || busy !== ""}><option value="">Carried directly</option>{containers.filter((container) => container.id !== item.id).map((container) => <option value={container.id} key={container.id}>{container.name}</option>)}</select></label>
-                <label>Container capacity<input name="containerCapacityLb" type="number" min="0.01" step="0.01" defaultValue={metadata.container?.capacityLb ?? ""} disabled={!props.canUpdateActor || busy !== ""} /></label>
-                <label className="checkbox-row"><input name="extradimensional" type="checkbox" defaultChecked={metadata.container?.extradimensional} disabled={!props.canUpdateActor || busy !== ""} /> Extradimensional storage</label>
-                <label>Ammunition<select name="ammunitionSourceItemId" defaultValue={metadata.ammunitionSourceItemId ?? ""} disabled={!props.canUpdateActor || busy !== ""}><option value="">None</option>{actorItems.filter((candidate) => candidate.id !== item.id).map((candidate) => <option value={candidate.id} key={candidate.id}>{candidate.name}</option>)}</select></label>
-                <div className="button-row">
-                  <button className="ghost-button small" type="submit" disabled={!props.canUpdateActor || busy !== ""}>Save item</button>
-                  {stash && <button className="ghost-button small" type="button" disabled={!props.canUpdateActor || busy !== "" || metadata.quantity < 1} onClick={() => transferToStash(item)}>Stash one</button>}
-                  {linkedAmmo && <button className="ghost-button small" type="button" disabled={!props.canUpdateActor || busy !== "" || dndInventoryMetadata(linkedAmmo).quantity < 1} onClick={() => consumeAmmunition(item)}>Use 1 {linkedAmmo.name}</button>}
-                </div>
-              </form>
-              {overview.merchants.length > 0 && (
-                <form className="inline-form" onSubmit={(event) => sell(item, event)}>
-                  <label>Sell to<select name="merchantId">{overview.merchants.map((merchant) => <option value={merchant.id} key={merchant.id}>{merchant.name}</option>)}</select></label>
-                  <button className="ghost-button small" type="submit" disabled={!props.canUpdateActor || busy !== "" || metadata.quantity < 1}>Sell one</button>
-                </form>
-              )}
-            </article>
-          );
-        })}
-      </details>
 
       <details open>
         <summary>Party stash</summary>
@@ -325,7 +273,9 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
           <>
             <div className="metric-row"><span>{stash.name}</span><strong>{overview.partyStashItems.length} items</strong></div>
             {overview.partyStashSummary && <div className="metric-row"><span>Stored weight</span><strong>{overview.partyStashSummary.carriedWeightLb.toFixed(2)} lb</strong></div>}
-            {overview.partyStashItems.filter((item) => !dndLootData(item)).map((item) => <div className="operator-row" key={item.id}><span>{item.name} × {dndInventoryMetadata(item).quantity}</span>{props.canManageCampaign && props.canUpdateActor && <button className="ghost-button small" type="button" disabled={busy !== ""} onClick={() => transferFromStash(item)}>Take one</button>}</div>)}
+            {overview.partyStashItems.filter((item) => !dndLootData(item)).map((item) => (
+              <StashItem key={item.id} item={item} gear={gear} canTake={props.canManageCampaign && props.canUpdateActor} />
+            ))}
           </>
         )}
       </details>
@@ -335,7 +285,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
         {overview.merchants.map((merchant) => {
           const data = dndMerchantData(merchant);
           if (!data) return null;
-          return <article className="inventory-commerce-card" key={merchant.id}><div className="operator-heading"><strong>{merchant.name}</strong><span>{data.currency ? dndCurrencyLabel(data.currency) : "Manual liquidity"}</span></div>{data.description && <p>{data.description}</p>}{data.catalog.length === 0 ? <p className="empty-state compact">No catalog entries.</p> : data.catalog.map((entry) => <div className="operator-row" key={entry.id}><span>{entry.name} — {entry.unitPriceGp} gp{entry.availableQuantity !== undefined ? ` (${entry.availableQuantity} available)` : ""}</span><button className="ghost-button small" type="button" disabled={!props.canUpdateActor || busy !== "" || entry.availableQuantity === 0} onClick={() => buy(merchant, entry.id)}>Buy one</button></div>)}</article>;
+          return <article className="inventory-commerce-card" key={merchant.id}><div className="operator-heading"><strong>{merchant.name}</strong><span>{data.currency ? dndCurrencyLabel(data.currency) : "Manual liquidity"}</span></div>{data.description && <p>{data.description}</p>}{data.catalog.length === 0 ? <p className="empty-state compact">No catalog entries.</p> : data.catalog.map((entry) => <div className="operator-row" key={entry.id}><span>{entry.name}{entry.data.sellByBundle === true ? ` × ${dnd5eAmmunitionBundle(entry.data)}` : ""} — {entry.unitPriceGp} gp{entry.availableQuantity !== undefined ? ` (${entry.availableQuantity} available)` : ""}</span><button className="ghost-button small" type="button" disabled={!props.canUpdateActor || busy !== "" || entry.availableQuantity === 0} onClick={() => buy(merchant, entry.id)}>Buy one</button></div>)}</article>;
         })}
         {props.canManageCampaign && <form className="inventory-create-form" onSubmit={createMerchant}><label>Merchant name<input name="merchantName" required maxLength={120} /></label><label className="checkbox-row"><input name="tracksCurrency" type="checkbox" /> Track merchant cash</label><button className="ghost-button" type="submit" disabled={!overview.campaignUpdatedAt || busy !== ""}>Create merchant</button></form>}
       </details>
@@ -351,5 +301,6 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
         {stash && props.combat && props.canManageCampaign && props.canManageCombat && <form className="inventory-create-form" onSubmit={recordLoot}><label>Loot name<input name="lootName" required maxLength={160} /></label><label>Type<input name="lootType" defaultValue="gear" required /></label><label>Quantity<input name="lootQuantity" type="number" min={1} step={1} defaultValue={1} /></label><label>Weight (lb)<input name="lootWeightLb" type="number" min={0} step="0.01" defaultValue={0} /></label><button className="ghost-button" type="submit" disabled={busy !== ""}>Record combat loot</button></form>}
       </details>
     </section>
+    </>
   );
 }

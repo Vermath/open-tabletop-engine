@@ -1,0 +1,54 @@
+.dnd-custom-content,
+.dnd-custom-content .custom-content-form,
+.dnd-custom-content .custom-content-list,
+.dnd-custom-content .operator-row > div,
+.dnd-custom-content .check-row span,
+.homebrew-workshop,
+.homebrew-feature {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dnd-custom-content .operator-row {
+  flex-wrap: wrap;
+}
+
+.homebrew-workshop,
+.homebrew-feature,
+.homebrew-options {
+  display: grid;
+  gap: 8px;
+}
+
+.homebrew-workshop,
+.homebrew-feature {
+  padding: 10px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--brass) 6%, transparent);
+}
+
+.homebrew-workshop h4 {
+  margin: 0;
+}
+
+.homebrew-workshop ul {
+  margin: 0;
+  padding-inline-start: 1.25em;
+}
+
+.homebrew-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 4px 8px;
+}
+
+.homebrew-options input[type="checkbox"] {
+  flex-shrink: 0;
+}
+
+.homebrew-options .check-row:has(input:checked) {
+  color: var(--brass);
+}
+
+.homebrew-options .check-row:has(input:disabled:not(:checked)) {
+  color: var(--muted);
+}

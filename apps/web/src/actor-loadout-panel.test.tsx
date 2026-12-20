@@ -25,6 +25,7 @@ function itemFixture(id: string, name: string, type: string, data: Record<string
     id,
     campaignId: "campaign-1",
     actorId,
+    systemId: "dnd-5e-srd",
     name,
     type,
     data,

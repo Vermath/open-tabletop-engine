@@ -417,6 +417,8 @@ export function CompendiumPanel({
                     </div>
                     {entry.provenance.license.attribution && <div><dt>Attribution</dt><dd>{entry.provenance.license.attribution}</dd></div>}
                   </dl>
+                  {entry.data.builderSchemaVersion === "1.0.0" && ["class", "subclass", "species", "background", "feat"].includes(entry.type) &&
+                    <p>Import adds a reference item. To use these rules for a character, choose Build or update a character under Campaign builders.</p>}
                   <div className="compendium-entry-actions">
                     {isPlaceableMonster(entry) && <MonsterPlacementButton entry={entry} sceneId={sceneId} onPlace={onPlaceMonster} />}
                     {canImportEntry && <>

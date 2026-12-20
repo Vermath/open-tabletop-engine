@@ -1,0 +1,37 @@
+import { areaSpellProfile, type Item } from "@open-tabletop/core";
+import { Crosshair, Shield, WandSparkles } from "lucide-react";
+import { createContext, useContext } from "react";
+import type { ActorSheetQuickRoll } from "../actor-sheet-data.js";
+
+export interface SpellLaunch {
+  itemId: string;
+  slot?: number | string;
+  quickRoll?: ActorSheetQuickRoll;
+}
+
+export const SpellTable = createContext<{
+  pending: number;
+  replies: number;
+  open(spell?: SpellLaunch): void;
+} | undefined>(undefined);
+
+/** The normal action still rolls against a single target. Only the dedicated
+ * map workflow asks the GM to review a whole cast and spend its resources. */
+export function AreaSpellLauncher({ item, slot, quickRoll }: Omit<SpellLaunch, "itemId"> & { item?: Item }) {
+  const table = useContext(SpellTable);
+  if (!table || !item || item.data.prepared === false || !areaSpellProfile(item)) return null;
+  return <button type="button" className="ghost-button small" onClick={() => table.open({ itemId: item.id, slot, quickRoll })}>
+    <Crosshair size={15} aria-hidden="true" /> Cast on map
+  </button>;
+}
+
+export function PendingAreaSpells() {
+  const table = useContext(SpellTable);
+  if (!table?.pending) return null;
+  const reactions = table.replies > 0;
+  const Icon = reactions ? Shield : WandSparkles;
+  return <button type="button" className="ghost-button small" onClick={() => table.open()} aria-live="polite">
+    <Icon size={15} aria-hidden="true" />
+    {reactions ? "React to spell" : "Area spells"} · {table.replies || table.pending}
+  </button>;
+}
