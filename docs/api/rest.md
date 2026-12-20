@@ -105,7 +105,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/invites`
 - `POST /api/v1/invites/accept`
 - `POST /api/v1/invites/{inviteId}/revoke`
-- `GET|POST /api/v1/campaigns/{campaignId}/worlds` and `GET|PATCH|DELETE /api/v1/worlds/{worldId}` manage setting partitions. Deleting a world preserves linked records and clears their optional `worldId`.
+- `GET|POST /api/v1/campaigns/{campaignId}/worlds` and `GET|PATCH|DELETE /api/v1/worlds/{worldId}` manage setting partitions. Creation returns the world and a top-level `campaignUpdatedAt` for the next campaign write, such as creating a handout. Use the world's own `updatedAt` to edit it. An idempotent retry returns the original receipt, so keep any newer campaign revision you already have. Deleting a world preserves linked records and clears their optional `worldId`.
 - `GET|POST /api/v1/campaigns/{campaignId}/scenes` (GET returns campaign scenes ordered by `sortOrder`; scene create/update accepts optional `worldId` and `folder` metadata for browser scene organization)
 - `POST /api/v1/campaigns/{campaignId}/scene-duplications` previews or atomically commits a selected scene graph with exact campaign/source revisions and a required `Idempotency-Key`.
 - `POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt` creates an inactive scene and image from a [reviewed Universal VTT map](./universal-vtt.md).

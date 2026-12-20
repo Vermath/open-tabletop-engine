@@ -1807,6 +1807,10 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
   const sessionNotes = "Bring the linked handout into play.";
   let vaultSceneId = "";
   let originalWorldId: string | undefined;
+  const snapshots = "**/api/v1/campaigns/camp_demo/snapshot*";
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let delayedReads = 0;
 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
@@ -1832,7 +1836,20 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await openDetails(addWorld);
     await addWorld.getByRole("textbox", { name: "New world name" }).fill(worldName);
     await addWorld.getByRole("textbox", { name: "New world description" }).fill(worldDescription);
-    await addWorld.getByRole("button", { name: "Create world" }).click();
+    // The scene assignment can supersede a pending atlas refresh. The next
+    // campaign write must already have the revision from world creation.
+    await page.route(snapshots, async route => {
+      delayedReads++;
+      await gate;
+      await route.continue();
+    });
+    const [created] = await Promise.all([
+      page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/campaigns/camp_demo/worlds")),
+      addWorld.getByRole("button", { name: "Create world" }).click(),
+    ]);
+    const { campaignUpdatedAt } = await expectJsonResponse<{ campaignUpdatedAt: string }>(created);
+    expect(campaignUpdatedAt).toBe(await currentCampaignUpdatedAt(page));
+    await expect.poll(() => delayedReads).toBeGreaterThan(0);
     await expect(statusMessage(page, `${worldName} added to the atlas`)).toBeVisible();
     const worldEditor = worldAtlas.getByRole("form", { name: `Edit world ${worldName}` });
     await expect(worldEditor.getByRole("textbox", { name: "World name" })).toHaveValue(worldName);
@@ -1855,7 +1872,14 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await handoutForm.getByRole("combobox", { name: "Handout world" }).selectOption({ label: worldName });
     await handoutForm.getByRole("combobox", { name: "Handout visibility" }).selectOption("public");
     await handoutForm.getByRole("textbox", { name: "Handout tags" }).fill("atlas, ember-bell");
-    await handoutForm.getByRole("button", { name: "Share handout" }).click();
+    const [shared] = await Promise.all([
+      page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/campaigns/camp_demo/handouts")),
+      handoutForm.getByRole("button", { name: "Share handout" }).click(),
+    ]);
+    expect(shared.request().postDataJSON().expectedUpdatedAt).toBe(campaignUpdatedAt);
+    await expectJsonResponse(shared);
+    resume();
+    await page.unroute(snapshots);
     await expect(statusMessage(page, `${handoutTitle} shared`)).toBeVisible();
     const handoutRow = handoutLibrary.getByRole("listitem").filter({ hasText: handoutTitle });
     await expect(handoutRow).toContainText("Everyone");
@@ -1909,6 +1933,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     const reloadedSessions = page.getByRole("region", { name: "Session Desk" });
     await expect(reloadedSessions.getByRole("listitem").filter({ hasText: sessionTitle })).toContainText("planned");
   } finally {
+    resume();
     try {
       const sessionsResponse = await page.request.get(`${apiBaseUrl}/api/v1/campaigns/camp_demo/sessions`, { headers: gmApiHeaders });
       if (sessionsResponse.ok()) {

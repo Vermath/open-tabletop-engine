@@ -84,6 +84,21 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("keeps the campaign revision separate from the newly created world's revision", async () => {
+    const world = { id: "world-1", campaignId, name: "Gull Rock", updatedAt: "2026-07-13T10:00:00.001Z" };
+    const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
+    const client = new OpenTabletopClient("https://table.test", {
+      fetch: async (_url, init) => Response.json(
+        new Headers(init?.headers).get("Idempotency-Key") === "legacy" ? world : { ...world, campaignUpdatedAt },
+      ),
+    });
+    const draft = { name: world.name, expectedUpdatedAt: "2026-07-13T10:00:00.000Z" };
+    const receipt = await client.createWorld(campaignId, draft, "create");
+    expectTypeOf(receipt.campaignUpdatedAt).toEqualTypeOf<string | undefined>();
+    expect(receipt).toEqual({ ...world, campaignUpdatedAt });
+    expect(await client.createWorld(campaignId, draft, "legacy")).toEqual(world);
+  });
+
   it("requests a board activation preview only when explicitly selected", async () => {
     const requests: string[] = [];
     const client = new OpenTabletopClient("https://api.test", {

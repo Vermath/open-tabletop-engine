@@ -1671,6 +1671,18 @@ const campaignWebhookEnvelopeEventTypeValues = [
   "webhook.test",
 ] as const;
 
+const worldSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "campaignId", "name", "description", "createdAt", "updatedAt"],
+  properties: {
+    ...idTimestampProperties,
+    campaignId: idSchema,
+    name: stringSchema,
+    description: stringSchema,
+  },
+};
+
 const componentSchemas = {
   ...tableRuleSchemas,
   ...pluginLifecycleSchemas,
@@ -5822,22 +5834,16 @@ const componentSchemas = {
       deleted: { type: "boolean", enum: [true] },
     },
   },
-  World: {
-    type: "object",
-    additionalProperties: false,
-    required: [
-      "id",
-      "campaignId",
-      "name",
-      "description",
-      "createdAt",
-      "updatedAt",
-    ],
+  World: worldSchema,
+  WorldCreationReceipt: {
+    ...worldSchema,
     properties: {
-      ...idTimestampProperties,
-      campaignId: idSchema,
-      name: stringSchema,
-      description: stringSchema,
+      ...worldSchema.properties,
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The world's own revision remains in updatedAt.",
+      },
     },
   },
   WorldWriteRequest: {
@@ -17944,7 +17950,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/worlds": {
     requestBody: jsonRequestBody(schemaRef("WorldWriteRequest")),
-    responses: { "200": jsonResponse("Created world", schemaRef("World")) },
+    responses: { "200": jsonResponse("Created world and campaign revision", schemaRef("WorldCreationReceipt")) },
   },
   "GET /api/v1/worlds/{worldId}": {
     responses: { "200": jsonResponse("Requested world", schemaRef("World")) },

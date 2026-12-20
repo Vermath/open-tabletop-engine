@@ -8,6 +8,7 @@ const hooks = vi.hoisted(() => ({
   changed: false,
   effects: [] as (() => void)[],
   apiPatch: vi.fn(),
+  apiPost: vi.fn(),
   apiGet: vi.fn()
 }));
 
@@ -49,6 +50,7 @@ vi.mock("react", async () => {
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
   apiPatch: hooks.apiPatch,
+  apiPost: hooks.apiPost,
   apiGet: hooks.apiGet
 }));
 
@@ -165,6 +167,7 @@ beforeEach(() => {
   hooks.cursor = 0;
   hooks.effects = [];
   hooks.apiPatch.mockReset();
+  hooks.apiPost.mockReset();
   hooks.apiGet.mockReset();
   const storage = new Map<string, string>();
   vi.stubGlobal("window", { localStorage: {
@@ -430,6 +433,32 @@ describe("handout editor revision safety", () => {
 
 describe("world editor revision safety", () => {
   const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] };
+
+  it.each([false, true])("hands off the campaign revision unless a newer snapshot arrived first (%s)", async (newerSnapshot) => {
+    const onCampaignRevision = vi.fn();
+    const onSelectWorld = vi.fn();
+    const onRefreshSharedState = vi.fn(asyncNoop);
+    let props = { ...worldProps(), seat, selectedWorldId: "all", onCampaignRevision, onSelectWorld, onRefreshSharedState };
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    const created = { ...world(), id: "world-2", name: "Gull Rock" };
+    hooks.apiPost.mockResolvedValue({ ...created, campaignUpdatedAt: newRevision });
+    change(atlas(), "New world name", created.name);
+    submit(atlas());
+    if (newerSnapshot) {
+      props = { ...props, campaignUpdatedAt: "2026-09-05T12:02:00.000Z" };
+      atlas();
+    }
+    await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
+    if (newerSnapshot) {
+      expect(onCampaignRevision).not.toHaveBeenCalled();
+      expect(props.onWorldsChange).not.toHaveBeenCalled();
+      expect(onSelectWorld).not.toHaveBeenCalled();
+    } else {
+      expect(onCampaignRevision).toHaveBeenCalledWith(newRevision);
+      expect(props.onWorldsChange).toHaveBeenCalledWith([world(), created]);
+      expect(onSelectWorld).toHaveBeenCalledWith(created.id);
+    }
+  });
 
   it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {
     const props = worldProps();
