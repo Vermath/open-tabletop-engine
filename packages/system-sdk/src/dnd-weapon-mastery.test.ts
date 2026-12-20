@@ -181,7 +181,7 @@ describe("SRD 5.2.1 Weapon Mastery", () => {
   });
 
   it("integrates Nick into an existing Attack action and enforces once per turn", () => {
-    const sourceData = { rulesEngine: { actionEconomy: { standardActions: { combat: { round: 1, turnIndex: 0, actorId: "source", actionsUsed: 1, actionSurgeGrants: 0, uses: [{ rollId: "item-vex-weapon-attack", usedAt: now }] } } } } };
+    const sourceData = { rulesEngine: { actionEconomy: { standardActions: { combat: { round: 1, turnIndex: 0, actorId: "source", actionsUsed: 1, actionSurgeGrants: 0, uses: [{ rollId: "item-vex-weapon-attack", usedAt: now, attack: { used: 1, limit: 1, weapon: true, lightWeaponIds: ["vex-weapon"] } }] } } } } };
     const source = actor("source", sourceData);
     const weapon = item("nick");
     const options = { use: true, nickExtraAttack: true };

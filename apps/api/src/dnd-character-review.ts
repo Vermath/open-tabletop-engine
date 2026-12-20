@@ -80,18 +80,34 @@ export function dndCharacterReviewValidation(actor: Actor, items: Item[]): DndCh
  */
 export function dndCharacterReviewFingerprint(actor: Actor, items: Item[]): string {
   const owned = items.filter((item) => item.actorId === actor.id).sort((a, b) => a.id.localeCompare(b.id));
-  const fingerprint = buildFingerprint(actor, owned, false);
+  const fingerprint = buildFingerprint(actor, owned, "current");
   const previous = readDndCharacterReview(actor)?.fingerprint;
-  // Older approvals included inventory bookkeeping and legacy attunement IDs.
-  // Accept only an exact match, without rewriting approved records on reads.
-  if (previous && previous !== fingerprint && (actor.data.attunedItemIds || owned.some((item) => item.data.dnd5eInventory)) &&
-      buildFingerprint(actor, owned, true) === previous) return previous;
+  if (!previous || previous === fingerprint) return fingerprint;
+  // Honor only an exact match to a full previous format. Neither historical
+  // format omitted the actor's stored preparation lists.
+  if (isRecord(actor.data.spellcasting) && buildFingerprint(actor, owned, "with-preparation") === previous) return previous;
+  if ((actor.data.attunedItemIds || owned.some((item) => item.data.dnd5eInventory)) &&
+      buildFingerprint(actor, owned, "legacy-inventory") === previous) return previous;
   return fingerprint;
 }
 
-function buildFingerprint(actor: Actor, items: Item[], legacy: boolean): string {
+function buildFingerprint(actor: Actor, items: Item[], format: "current" | "with-preparation" | "legacy-inventory"): string {
+  const legacy = format === "legacy-inventory";
   const data = { ...actor.data };
   if (!legacy) delete data.attunedItemIds;
+  if (format === "current" && isRecord(data.spellcasting)) {
+    // The same owned spell can be prepared or put away. Retain book
+    // membership, capacities, creation choices, and every item definition.
+    const casting = { ...data.spellcasting };
+    const ids = (value: unknown) => Array.isArray(value) && value.every((id) => typeof id === "string");
+    if (ids(casting.preparedSpells)) delete casting.preparedSpells;
+    if (isRecord(casting.preparedSpellsByClass) && Object.values(casting.preparedSpellsByClass).every(ids)) delete casting.preparedSpellsByClass;
+    const last = casting.lastPreparation;
+    if (isRecord(last) && (last.timing === "long-rest" || last.timing === "class-level") &&
+        typeof last.appliedAt === "string" && typeof last.appliedByUserId === "string" && Object.keys(last).length === 3) delete casting.lastPreparation;
+    if (Object.keys(casting).length) data.spellcasting = casting;
+    else delete data.spellcasting;
+  }
   const payload = {
     actor: {
       id: actor.id,

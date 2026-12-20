@@ -46,6 +46,46 @@ async function scenario() {
 }
 
 describe("Long Rest class lists", () => {
+  it("retains GM approval through ordinary preparation but flags a new class grant for review", async () => {
+    const { app, current, spells, original, review, apply, post, path } = await scenario();
+    try {
+      expect((await review()).statusCode).toBe(200);
+      expect((await apply()).statusCode).toBe(200);
+      const list = "/api/v1/campaigns/camp_demo/dnd/character-reviews";
+      const entry = async () => {
+        const response = await app.inject({ method: "GET", url: list, headers: { "x-user-id": player } });
+        expect(response.statusCode).toBe(200);
+        return response.json().entries.find((item: { actor: Actor }) => item.actor.id === current().id);
+      };
+      const before = await entry();
+      const submitted = await app.inject({
+        method: "POST", url: list + "/" + current().id + "/submit",
+        headers: { "x-user-id": player, "idempotency-key": "spells-submit" },
+        payload: { expectedActorUpdatedAt: before.expectedActorUpdatedAt, expectedItemUpdatedAt: before.expectedItemUpdatedAt }
+      });
+      expect(submitted.statusCode, submitted.body).toBe(200);
+      const approved = await app.inject({
+        method: "POST", url: list + "/" + current().id + "/decision",
+        headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "spells-approve" },
+        payload: { action: "approve", expectedActorUpdatedAt: submitted.json().expectedActorUpdatedAt, expectedFingerprint: submitted.json().review.fingerprint }
+      });
+      expect(approved.statusCode, approved.body).toBe(200);
+      const otherIds = spells().filter((spell) => spell.data.prepared && !spell.data.alwaysPrepared &&
+        !spell.data.cantrip && spell.data.compendiumId !== "guiding-bolt").map((spell) => spell.id);
+      async function change(key: string, choices: Record<string, unknown>) {
+        const revisions = { expectedActorUpdatedAt: current().updatedAt, expectedItemUpdatedAt: Object.fromEntries(spells().map((spell) => [spell.id, spell.updatedAt])) };
+        const preview = await post(path + "/spell-preparation/preview", { timing: "long-rest", ...revisions, ...choices }, key);
+        expect(preview.json()).toMatchObject({ status: "ready" });
+        const result = await post(path + "/spell-preparation/apply", { preparedPreviewKey: key, ...revisions }, key + "-apply");
+        expect(result.statusCode, result.body).toBe(200);
+      }
+      await change("owned-swap", { selectedSpellIds: [...otherIds, original.id] });
+      expect(await entry()).toMatchObject({ stale: false, effectiveStatus: "approved" });
+      await change("new-swap", { selectedSpellIds: otherIds, newClassSpells: [select("Cleric", "detect-magic")] });
+      expect(await entry()).toMatchObject({ stale: true, effectiveStatus: "stale" });
+    } finally { await app.close(); }
+  });
+
   it("previews a new SRD spell without writing, then uses the exact reviewed id, class and action on the owner’s sheet", async () => {
     const { app, current, spells, original, review, apply, request, sheet } = await scenario();
     try {

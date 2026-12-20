@@ -1,49 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { abilityRollFormula, rolledScore, type CharacterScores } from "@open-tabletop/api-contracts/character-scores";
+import { rolledScore } from "@open-tabletop/api-contracts/character-scores";
 import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
-import type { Actor, DiceRoll, Item } from "@open-tabletop/core";
+import type { Actor, Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { buildApp } from "./app.js";
 import { dndCharacterReviewValidation } from "./dnd-character-review.js";
-import { MemoryStateStore } from "./store.js";
-
-const campaignId = "camp_demo";
-const gm = "usr_demo_gm";
-const player = "usr_demo_player";
-const endpoint = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters";
-const fighter = {
-  creationMode: "level-one-srd", templateId: "fighter", name: "Moss Glade", ownerUserId: player,
-  backgroundId: "soldier", speciesId: "orc", classEquipmentPackageId: "equipment-a",
-  backgroundEquipmentPackageId: "equipment-a", backgroundToolProficiencyChoice: "dice-set",
-  classSkillProficiencies: ["acrobatics", "perception"], originLanguageChoices: ["draconic", "elvish"], classLanguageChoices: [],
-  weaponMasteryChoices: ["greatsword", "flail", "handaxe"], fightingStyle: "defense",
-  abilityScoreIncreases: { strength: 2, constitution: 1 }
-};
-const scores = { strength: 15, dexterity: 15, constitution: 15, intelligence: 8, wisdom: 8, charisma: 8 };
-
-async function harness() {
-  const store = new MemoryStateStore();
-  const app = await buildApp({ store });
-  const post = (route: string, payload: object, userId = gm, key: string = randomUUID()) =>
-    app.inject({ method: "POST", url: route, headers: { "x-user-id": userId, "idempotency-key": key }, payload });
-  const draw = async (userId: string) => {
-    const response = await post("/api/v1/dice/roll", { campaignId, expectedUserId: userId, formula: abilityRollFormula, visibility: "whisper", label: "Ability scores" }, userId);
-    expect(response.statusCode, response.body).toBe(200);
-    const roll = response.json<DiceRoll>();
-    const dice = roll.terms.map((group) => group.results!);
-    const sorted = dice.map(rolledScore).sort((a, b) => b - a);
-    return {
-      abilityScoreMethod: "rolled",
-      abilityScores: Object.fromEntries(dnd5eAbilities.map((ability, i) => [ability, sorted[i]!])) as typeof scores,
-      scoreRoll: { rollId: roll.id, dice }
-    } satisfies CharacterScores;
-  };
-  return { store, app, post, draw };
-}
+import { endpoint, fighter, gm, guidedCreator, player, scores } from "./fixtures/guided-character.js";
 
 describe("guided creation score authority", () => {
   it("matches preview, actual sheet, owner and review across all three new methods without rolling at commit", async () => {
-    const { app, store, post, draw } = await harness();
+    const { app, store, post, draw } = await guidedCreator();
     try {
       const chatBefore = store.state.chat.length;
       const rollBefore = store.state.rolls.length;
@@ -87,7 +52,7 @@ describe("guided creation score authority", () => {
   });
 
   it("rechecks the chosen owner's access at commit without invalidating an earlier receipt", async () => {
-    const { app, store, post } = await harness();
+    const { app, store, post } = await guidedCreator();
     try {
       const payload = { ...fighter, abilityScoreMethod: "point-buy", abilityScores: scores };
       const key = randomUUID();
@@ -110,7 +75,7 @@ describe("guided creation score authority", () => {
   });
 
   it("rejects substituted faces, foreign or absent rolls, overspending, hidden alternate inputs and permission changes", async () => {
-    const { app, store, post, draw } = await harness();
+    const { app, store, post, draw } = await guidedCreator();
     try {
       const rolled = await draw(gm);
       const foreign = await draw(player);

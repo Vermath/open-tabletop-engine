@@ -1,5 +1,6 @@
 import { isStringRecord, isRecord } from "./route-input.js";
 import { matchesCampaignRevisions } from "./resource-revision.js";
+import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import type { Combat, DiceRoll, DiceRollFairness, DndControlledCreatureCreatePrefill, EngineState } from "@open-tabletop/core";
 import type { rollFormula } from "@open-tabletop/dice-engine";
 import type { RulesActionResolutionResult, RulesSaveOutcome, Dnd5eSrdWeaponMasteryUse } from "@open-tabletop/system-sdk";
@@ -22,8 +23,11 @@ export interface SystemActorRollBody {
   effectChoice?: string;
   saveOutcomes?: Record<string, RulesSaveOutcome>;
   weaponMastery?: Dnd5eSrdWeaponMasteryUse;
+  weaponTargeting?: DndWeaponTargetingInput;
   reactionUse?: boolean;
   sneakAttackEligible?: boolean;
+  lightExtraAttack?: boolean;
+  strike?: boolean;
   tacticalMindCheck?: { failedCheckRollId: string; dc: number };
   rechargeCheck?: number;
   commit?: boolean;
@@ -73,7 +77,7 @@ export interface VerifiedActorRoll {
 }
 
 type RollRevisions = Pick<VerifiedActorRoll, "actorUpdatedAt" | "itemUpdatedAt" | "combatUpdatedAt">;
-type RollStep = Pick<FairActionRollResult["resolutionRoll"], "formula" | "targetActorId">;
+type RollStep = Pick<FairActionRollResult["resolutionRoll"], "formula" | "targetActorId"> & { rollId?: string };
 
 export function reviewedRollConflict(
   state: Pick<EngineState, "actors" | "items">,
@@ -98,7 +102,7 @@ export function sameReviewedRolls(review: readonly { resolutionRoll: RollStep }[
   if (review.length !== rolls.length) return false;
   return review.every(({ resolutionRoll }, index) => {
     const current = rolls[index]!;
-    return current.formula === resolutionRoll.formula && current.targetActorId === resolutionRoll.targetActorId;
+    return current.formula === resolutionRoll.formula && current.targetActorId === resolutionRoll.targetActorId && current.rollId === resolutionRoll.rollId;
   });
 }
 

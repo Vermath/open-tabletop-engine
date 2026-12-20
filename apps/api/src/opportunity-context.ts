@@ -1,6 +1,6 @@
 import type { OpportunityOption, OpportunityReview } from "@open-tabletop/api-contracts";
 import type { Actor, CampaignMember, Item, Scene, StoredOpportunityAttack, Token } from "@open-tabletop/core";
-import { dnd5eSrdActorConditions, dnd5eSrdRuleReaction, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData } from "@open-tabletop/system-sdk";
+import { dnd5eSrdRuleReaction, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, type Dnd5eSrdWeaponTargeting } from "@open-tabletop/system-sdk";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
@@ -11,6 +11,7 @@ import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 import { prepareTokenMoveBatchCommand } from "./token-move-command.js";
 import type { MovementContext } from "./token-movement-plan.js";
+import { canThreaten } from "./weapon-targeting.js";
 
 export interface OpportunityChecks {
   store: StateStore;
@@ -31,14 +32,9 @@ export function shortName(name: string) {
   return name.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 160) || "Unnamed";
 }
 
-function living(actor: Actor) {
-  return isRecord(actor.data.hp) && typeof actor.data.hp.current === "number" && actor.data.hp.current > 0 &&
-    !["dead", "defeated", "unconscious"].includes(String(actor.data.lifeState)) &&
-    !dnd5eSrdActorConditions(actor).some(row => ["dead", "unconscious", "incapacitated", "stunned", "paralyzed", "petrified"].includes(row.id));
-}
-
 interface Candidate {
   actor: Actor;
+  targeting: Dnd5eSrdWeaponTargeting;
   option: OpportunityOption;
   strike: Strike;
 }
@@ -74,7 +70,7 @@ export function opportunityContext(
   const actors = new Map(state.actors.filter(a => a.campaignId === campaignId && a.systemId === "dnd-5e-srd").map(a => [a.id, a]));
   const target = mover.actorId && actors.get(mover.actorId);
   if (!target || !mayProposeRuleAction(store, author, target)) throw new OpportunityError("Choose a D&D combatant you can play.", 403);
-  if (!living(target)) throw new OpportunityError("Review that creature's ability to move first.", 409);
+  if (!canThreaten(target)) throw new OpportunityError("Review that creature's ability to move first.", 409);
   const inventory = new Map<string, Item[]>();
   for (const item of state.items) {
     if (item.campaignId !== campaignId || !item.actorId || !actors.has(item.actorId) || item.systemId !== "dnd-5e-srd") continue;
@@ -100,7 +96,7 @@ export function opportunityContext(
     const observer = tokens.get(participant.tokenId)!;
     const actor = actors.get(participant.actorId!);
     if (!actor || actor.id !== observer.actorId || observer.disposition === "neutral" || observer.disposition === mover.disposition ||
-        !living(actor) || dnd5eSrdRuleReaction(actor, combat, now).blocked) continue;
+        !canThreaten(actor) || dnd5eSrdRuleReaction(actor, combat, now).blocked) continue;
     const items = inventory.get(actor.id) ?? [];
     if (!ready(actor, items)) continue;
     const owner = actor.ownerUserId && rulesReviewSeat(store, campaignId, actor.ownerUserId);
@@ -111,14 +107,14 @@ export function opportunityContext(
           !visible(store, owner.userId, campaignId, mover) || !visible(store, owner.userId, campaignId, observer)) continue;
       owners.push([owner.id, owner.updatedAt]);
     }
-    const steps = new Map<number, number | undefined>();
+    const steps = new Map<number, ReturnType<typeof firstOpportunity>>();
     for (const strike of meleeStrikes(store, actor, items)) {
       const { reach, weapon, attack, damage, damageType, extra } = strike;
       if (!steps.has(reach)) steps.set(reach, firstOpportunity(scene, mover, observer, route, firstStep, reach, sight));
-      const step = steps.get(reach);
-      if (!step) continue;
-      choices.push({ actor, strike, option: {
-        tokenId: observer.id, name: shortName(observer.name), player, step, reach,
+      const exit = steps.get(reach);
+      if (!exit) continue;
+      choices.push({ actor, strike, targeting: exit.targeting, option: {
+        tokenId: observer.id, name: shortName(observer.name), player, step: exit.step, reach,
         weapon: shortName(weapon), formula: attack.formula, damage, damageType, ...(extra && { extra }),
       } });
     }
@@ -136,7 +132,7 @@ export function opportunityContext(
   if (Array.isArray(linked)) for (const id of linked) if (typeof id === "string") affected.add(id);
   const revision = hashStableJson({
     review, owners, combat: [combat.id, combat.updatedAt, combat.round, combat.turnIndex],
-    sources: choices.map(({ strike, option }) => [strike.attack.id, tokens.get(option.tokenId)?.updatedAt]),
+    sources: choices.map(({ strike, option, targeting }) => [strike.attack.id, tokens.get(option.tokenId)?.updatedAt, targeting]),
     sheets: [...affected].sort().map(id => [id, actors.get(id)?.updatedAt, actors.get(id)?.ownerUserId,
       (inventory.get(id) ?? []).map(item => [item.id, item.updatedAt]).sort()]),
   });

@@ -153,7 +153,9 @@ describe("D&D Rage lifecycle", () => {
     const longbow = item(actor, "itm_bow", "Longbow", { category: "weapon", equipmentCategory: "weapon", damage: "1d8", damageType: "piercing", ability: "dexterity", equipped: true });
     expect(dnd5eSrdActionFormula(actor, [greataxe], "item-itm_axe-damage")).toBe("1d12+4+2");
     expect(dnd5eSrdActionFormula(actor, [longbow], "item-itm_bow-damage")).toBe("1d8+2");
-    expect(dnd5eSrdActionFormula(actor, [], "unarmed-strike")).toBe("7+2");
+    const unarmed = dnd5eSrdQuickRolls(actor).find((roll) => roll.id === "unarmed-strike");
+    expect(unarmed).toMatchObject({ formula: "7", metadata: { rageDamageBonus: 2 } });
+    expect(dnd5eSrdActionFormula(actor, [], "unarmed-strike")).toBe(unarmed!.formula);
 
     const damage = dnd5eSrdResolveDamageComponents(actor, [], [{ amount: 9, damageType: "slashing" }]);
     expect(damage).toMatchObject({ totalDamage: 4, components: [{ amount: 9, adjustedAmount: 4, damageType: "slashing", defense: "resistance" }] });

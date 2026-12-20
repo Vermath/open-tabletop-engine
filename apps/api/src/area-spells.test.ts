@@ -1,13 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { AreaSpellRulings } from "@open-tabletop/api-contracts";
 import { makeArchive } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
-import { buildApp } from "./app.js";
 import { verifyDiceRollRecord } from "./fair-dice.js";
-import { apply, campaign, campaignId, cleanups, gm, health, peer, player, roll, table, third, version } from "./fixtures/area-spells.js";
-import { SqliteStateStore } from "./sqlite-store.js";
+import { apply, campaign, campaignId, gm, health, peer, player, reopen, roll, table, third, version } from "./fixtures/area-spells.js";
 
 describe("area spell adjudication", () => {
   it("commits one upcast across hidden and visible sheets, with an exact retry and one undo", async () => {
@@ -293,18 +288,7 @@ describe("spell geometry, character rules and durability", () => {
     const pending = await t.start();
     await t.success(gm, roll(pending));
     const reviewed = await t.pending();
-    const dir = mkdtempSync(join(tmpdir(), "otte-cast-"));
-    const file = join(dir, "campaign.sqlite");
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const first = new SqliteStateStore(file, { seedDemo: false });
-    try {
-      first.replace(structuredClone(t.state));
-      first.flush();
-    } finally { first.close(); }
-    const reopened = new SqliteStateStore(file);
-    cleanups.push(() => reopened.close());
-    const app = await buildApp({ store: reopened });
-    cleanups.push(() => app.close());
+    const { app, reopened } = await reopen(t.state);
     const command = () => app.inject({ method: "POST", url: campaign + "/area-spells",
       headers: { "x-user-id": gm, "idempotency-key": "restored" }, payload: { ...apply(reviewed), expectedUserId: gm } });
     const result = await command();

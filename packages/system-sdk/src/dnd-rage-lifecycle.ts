@@ -1,4 +1,5 @@
 import type { Actor, Combat, Item, RulesEffectSchedule } from "@open-tabletop/api-contracts";
+import { classSpellActions } from "./dnd-class-actions.js";
 import { dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdContinuationTrigger } from "./dnd-action-continuations.js";
 import type { Dnd5eSrdConcentrationCleanup } from "./dnd-resolution-types.js";
@@ -386,7 +387,7 @@ export function dnd5eSrdRageActionBlock(
   roll: { id: string; metadata?: JsonRecord },
 ): { code: "rage_spellcasting_blocked" | "rage_concentration_blocked"; reason: string } | undefined {
   if (!dnd5eSrdActiveRageEffect(actor)) return undefined;
-  if (requestedItem?.type === "spell" || roll.id.startsWith("spell-")) {
+  if (requestedItem?.type === "spell" || roll.id.startsWith("spell-") || classSpellActions.has(roll.id)) {
     return { code: "rage_spellcasting_blocked", reason: "Rage is active, so this actor cannot cast spells. End Rage before reviewing this spell action." };
   }
   if (roll.id === DND_5E_SRD_CONCENTRATION_ROLL_ID || record(roll.metadata).concentration === true) {

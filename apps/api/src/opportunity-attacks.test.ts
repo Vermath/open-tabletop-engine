@@ -111,6 +111,24 @@ const attack = (row: OpportunityAttack, weapon = "Glaive") => ({
 const apply = (row: OpportunityAttack) => ({ ...version(row), action: "apply" });
 
 describe("optional opportunity attacks before movement", () => {
+  it.each([
+    ["Unarmed Strike", "2d20kh1"],
+    ["Glaive", "2d20kl1"],
+  ])("measures Prone at the step before leaving reach for a %s", async (weapon, d20) => {
+    const t = await crossing(({ target, state, observer, mover }) => {
+      target.data.conditions = ["prone"];
+      const scene = state.scenes[0]!;
+      scene.coverOverrides = [createTimestamped("cover", {
+        sourceTokenId: observer.id, targetTokenId: mover.id, level: "half" as const,
+        createdByUserId: gm, sceneId: scene.id,
+      })];
+    });
+    await t.success(gm, attack(await t.request(), weapon));
+    const result = (await t.pending()).review!.result!;
+    expect(result.formula.startsWith(d20)).toBe(true);
+    expect(result.ac).toBe(13); // Dexterity 12 + half cover
+  });
+
   it("hides a foe from the mover, spends one Reaction at the right step and undoes the exact critical hit", async () => {
     chooseNatural(20);
     const t = await crossing(({ observer, target }) => {
@@ -181,6 +199,29 @@ describe("optional opportunity attacks before movement", () => {
       headers: { "x-user-id": gm, "idempotency-key": "new-turn" }, payload: { turnIndex: 1, expectedUpdatedAt: combat.updatedAt } });
     expect(next.statusCode, next.body).toBe(200);
     expect(dnd5eSrdRuleReaction(t.store.state.actors[1]!, t.store.state.combats[0]!, combat.updatedAt).blocked).toBeUndefined();
+  });
+
+  it("reviews a knockout without rolling a save and ends linked concentration without undoing the attacker's Reaction", async () => {
+    chooseNatural(15);
+    const t = await crossing(({ target, foe }) => {
+      const concentration = { rollId: "protection", sourceActorId: target.id, targetActorIds: [foe.id], startedAt: target.updatedAt };
+      Object.assign(target.data, { hp: { current: 3, max: 30 }, rulesEngine: { concentration } });
+      Object.assign(foe.data, {
+        conditions: ["blessed"],
+        rulesEngine: { activeEffects: [{ ...concentration, id: "effect", ownedConditionIds: ["blessed"] }] },
+      });
+    });
+    await t.success(gm, attack(await t.request(), "Unarmed Strike"));
+    const preview = await t.pending();
+    expect(preview.review!.result!.concentration).toEqual({ passed: false });
+    expect(t.store.state.actors[0]!.data.rulesEngine).toHaveProperty("concentration");
+    expect(t.store.state.actors[1]!.data.conditions).toEqual(["blessed"]);
+    await t.success(gm, apply(preview));
+    expect(t.store.state.rolls.map(row => row.label)).toEqual(["Opportunity attack", "Opportunity damage"]);
+    expect(t.store.state.actors[0]!.data.rulesEngine).not.toHaveProperty("concentration");
+    expect(t.store.state.actors[1]!.data).toMatchObject({
+      conditions: [], rulesEngine: { activeEffects: [], reactions: { [t.store.state.combats[0]!.id]: { round: 2 } } },
+    });
   });
 });
 

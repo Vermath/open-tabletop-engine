@@ -112,6 +112,48 @@ describe("D&D character review evidence", () => {
     expect(dndCharacterReviewFingerprint(reviewedActor, [redefinedItem])).not.toBe(initial);
   });
 
+  it("retains approval for ordinary preparation without masking spellbook, capacity, provenance or item changes", () => {
+    const casting = { spellbookSpells: ["alarm", "detect-magic"], preparedSpellCapacity: 4 };
+    const hero = actor({ level: 1, spellcasting: { ...casting, preparedSpells: ["alarm"] } });
+    const alarm = { ...item({ prepared: true, ritual: true, compendiumId: "alarm" }), type: "spell", name: "Alarm" };
+    const detect = { ...alarm, id: "detect", name: "Detect Magic", data: { prepared: false, compendiumId: "detect-magic" } };
+    const fingerprint = dndCharacterReviewFingerprint(hero, [alarm, detect]);
+    const last = { timing: "long-rest", appliedAt: now, appliedByUserId: "usr_player" };
+    const prepared = { ...casting, preparedSpells: ["detect-magic"], preparedSpellsByClass: { Wizard: ["detect-magic"] }, lastPreparation: last };
+    hero.data[DND_CHARACTER_REVIEW_DATA_KEY] = { id: "approved", version: 1, status: "approved", fingerprint, validation: {} };
+    hero.data.spellcasting = prepared;
+    alarm.data.prepared = false;
+    detect.data.prepared = true;
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(true);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm])).toBe(false);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect, { ...detect, id: "new" }])).toBe(false);
+    for (const change of [
+      { spellbookSpells: ["alarm"] }, { preparedSpellCapacity: 6 }, { lastPreparation: { ...last, extra: 1 } },
+      { nested: { preparedSpells: [] } }, { preparedSpellsByClass: { Wizard: [{ bonus: 3 }] } },
+    ]) {
+      hero.data.spellcasting = { ...prepared, ...change };
+      expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(false);
+    }
+    hero.data.spellcasting = prepared;
+    hero.data.dnd5eCharacterCreation = { options: { classPreparedSpellChoices: ["detect-magic"] } };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(false);
+  });
+
+  it("honors an exact previous-format approval without silently changing its scope", () => {
+    const casting = { preparedSpells: ["alarm"], spellbookSpells: ["alarm", "detect-magic"], preparedSpellCapacity: 4 };
+    const hero = actor({ level: 1, spellcasting: casting, [DND_CHARACTER_REVIEW_DATA_KEY]: {
+      id: "old", version: 1, status: "approved", validation: {},
+      fingerprint: "sha256:82a64d289884bb0d0dcb4351073c45da3249aae6219768204559a3d9622b4c45"
+    } });
+    const before = structuredClone(hero);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(true);
+    expect(hero).toEqual(before);
+    hero.data.spellcasting = { ...casting, preparedSpellCapacity: 5 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(false);
+    hero.data.spellcasting = { ...casting, preparedSpells: ["detect-magic"] };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(false);
+  });
+
   it("keeps packing, spending and recovery volatile without masking changed item definitions or maximums", () => {
     const hero = actor({ level: 1, attunedItemIds: ["ring"] });
     const initial = item({ quantity: 5, weightLb: 1, capacityLb: 10, charges: { current: 2, max: 3 } });

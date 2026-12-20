@@ -1,7 +1,13 @@
 import type { FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 
+import { isRecord } from "./route-input.js";
+
 type Headers = FastifyRequest["headers"];
+
+// A review may involve a private saving throw or another character's equipment.
+// The onSend hook stores that proof separately from the replayable public body.
+export const privateActorReviews = new WeakMap<FastifyRequest, string>();
 
 interface PreparedRequest {
   key: string;
@@ -28,7 +34,11 @@ export function createPreparedPreviewReader(
       return { reason: "unavailable or expired" };
     }
     try {
-      return { value: JSON.parse(record.responseBody) as unknown };
+      const value: unknown = JSON.parse(record.responseBody);
+      if (record.actorReview !== undefined && isRecord(value)) {
+        value.preparation = JSON.parse(record.actorReview) as unknown;
+      }
+      return { value };
     } catch {
       return { reason: "invalid" };
     }

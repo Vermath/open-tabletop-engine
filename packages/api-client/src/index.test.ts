@@ -1848,6 +1848,7 @@ describe("OpenTabletopClient", () => {
       client.characterClaims(campaignId),
       client.setCharacterClaimOffer(campaignId, actorId, { offered: true, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "character-offer-client"),
       client.claimCharacter(campaignId, actorId, { expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "character-claim-client"),
+      client.updateCharacterPlan(campaignId, { action: "withdraw", id: "pln_one", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "withdraw-plan"),
       client.characterTransfers(campaignId),
       client.createCharacterTransfer(
         campaignId,
@@ -3152,6 +3153,7 @@ describe("OpenTabletopClient", () => {
       client.systemActorCalculationExplanation(campaignId, systemId, actorId),
       client.characterAdvancementHistory(campaignId, systemId, actorId),
       client.tokenDetection(campaignId, tokenId),
+      client.updatePartyRest(campaignId, { action: "cancel", id: "rest", expectedUserId: "gm", expectedUpdatedAt: "2026-12-20T00:00:00Z" }, "client-party-rest"),
       client.updateTokenDetection(campaignId, tokenId, { action: "search", revision: "current" }, "client-search"),
       client.previewCharacterDuplicate(campaignId, systemId, actorId),
       client.duplicateCharacter(campaignId, systemId, actorId, { expectedUpdatedAt: "2026-07-13T00:00:00.000Z", name: "Copy", reviewHash: "digest" }, "duplicate"),

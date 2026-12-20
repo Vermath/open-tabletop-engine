@@ -1,5 +1,5 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
-import { dnd5eSrdTurnActionLedger, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { dnd5eSrdTurnActionLedger, hasOtherLightAttack, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import type { Dnd5eSrdConcentrationCleanup } from "./dnd-resolution-types.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -454,14 +454,14 @@ export function dnd5eSrdWeaponMasteryPreflight(input: {
   if (!input.roll.id.endsWith("-attack") || text(metadata.attackType) !== "weapon") return { code: "weapon_mastery_attack_required", reason: `${property} can be used only through the selected weapon's ordinary attack action.` };
   if (property !== "nick" && use.nickExtraAttack) return { code: "weapon_mastery_nick_unavailable", reason: "Nick extra-attack mode requires a selected Nick weapon." };
   if (property === "nick") {
-    if (!use.nickExtraAttack) return { code: "weapon_mastery_nick_choice_required", reason: "Declare this roll as Nick's Light extra attack, or roll it as an ordinary Attack action." };
+    if (!use.use || !use.nickExtraAttack) return { code: "weapon_mastery_nick_choice_required", reason: "Declare this roll as Nick's Light extra attack, or roll it as an ordinary Attack action." };
     const properties = stringArray(record(input.item?.data).properties).map((value) => value.toLowerCase());
     if (!properties.includes("light")) return { code: "weapon_mastery_nick_light_required", reason: "Nick requires a weapon with the Light property." };
     if (!input.combat) return { code: "weapon_mastery_nick_combat_required", reason: "Nick's once-per-turn Attack-action integration requires an active combat turn.", supportStatus: "manual" };
     if (currentActorId(input.combat) !== input.actor.id) return { code: "weapon_mastery_nick_out_of_turn", reason: "Nick's extra attack can be made only during this actor's turn." };
     const action = dnd5eSrdTurnActionLedger(input.data, input.combat, input.actor.id);
-    if (!action.uses.some((entry) => entry.attack?.weapon || /^item-.+-attack$/.test(entry.rollId))) return { code: "weapon_mastery_nick_attack_action_required", reason: "Use an ordinary weapon Attack action before making Nick's Light extra attack." };
-    if (turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "nick")) return { code: "weapon_mastery_nick_already_used", reason: "Nick's Light extra attack was already used on this turn." };
+    if (!input.item || !hasOtherLightAttack(action, input.item.id)) return { code: "weapon_mastery_nick_attack_action_required", reason: "Attack with a different Light weapon before making Nick's extra attack." };
+    if (action.lightExtraAttack || turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "nick")) return { code: "weapon_mastery_nick_already_used", reason: "Nick's Light extra attack was already used on this turn." };
   }
   if (property === "cleave" && input.combat && turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "cleave")) {
     return { code: "weapon_mastery_cleave_already_used", reason: "Cleave was already used on this turn." };

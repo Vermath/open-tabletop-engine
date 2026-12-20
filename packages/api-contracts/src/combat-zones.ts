@@ -84,7 +84,7 @@ export interface StoredCombatZone extends Omit<CombatZoneReview, "pending">, Tim
   mapStamp: string;
   pending: StoredZoneTrigger[];
   seen: Array<{ round: number; turn: ID; actorId: ID }>;
-  undo?: { mutationId: ID; afterRevision: string; prior?: Pick<StoredCombatZone, "point" | "pending" | "seen" | "overflow"> };
+  undo?: { mutationId: ID; afterRevision: string; combatUpdatedAt: string; prior?: Pick<StoredCombatZone, "point" | "pending" | "seen" | "overflow"> };
 }
 
 const { text, id, date, integer, numeric, flag, choice, object, array, cover, rulings, result } = areaRuleSchema;

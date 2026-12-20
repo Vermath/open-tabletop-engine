@@ -1,5 +1,17 @@
 export type Dnd5eSrdD20Mode = "normal" | "advantage" | "disadvantage";
 
+/** Trusted geometry for one target, derived by the host from a reviewed
+ * source and target. Raw action requests never supply these facts. */
+export interface Dnd5eSrdWeaponTargeting {
+  distanceFt: number;
+  coverBonus: 0 | 2 | 5;
+  sourceCanSeeTarget: boolean;
+  targetCanSeeSource: boolean;
+  longRange?: boolean;
+  threatened?: boolean;
+  ruling?: Dnd5eSrdD20Mode;
+}
+
 export interface Dnd5eSrdD20RollMode {
   mode: Dnd5eSrdD20Mode;
   d20: "1d20" | "2d20kh1" | "2d20kl1";
@@ -56,6 +68,26 @@ export function dnd5eSrdFormulaD20Mode(formula: string): Dnd5eSrdD20Mode | undef
   if (/^2d20kh1/i.test(formula)) return "advantage";
   if (/^2d20kl1/i.test(formula)) return "disadvantage";
   return /^1d20/i.test(formula) ? "normal" : undefined;
+}
+
+export function dnd5eSrdWeaponRollMode(
+  advantage: readonly string[], disadvantage: readonly string[], target: Dnd5eSrdWeaponTargeting, prone: boolean,
+): Dnd5eSrdD20RollMode {
+  if (target.ruling) return combineDnd5eSrdD20RollMode(
+    target.ruling === "advantage" ? ["GM ruling"] : [],
+    target.ruling === "disadvantage" ? ["GM ruling"] : [],
+  );
+  const high = [...advantage], low = [...disadvantage];
+  if (target.longRange) low.push("Long range");
+  if (target.threatened) low.push("Ranged attack in close combat");
+  if (!target.sourceCanSeeTarget) low.push("Unseen target");
+  if (!target.targetCanSeeSource) high.push("Unseen attacker");
+  // Prone depends on actual distance, even with a Reach weapon.
+  if (prone) {
+    if (target.distanceFt <= 5) high.push("Prone within 5 feet");
+    else low.push("Prone beyond 5 feet");
+  }
+  return combineDnd5eSrdD20RollMode(high, low);
 }
 
 /** Builds inspectable d20 automation without coupling the combiner to actor storage. */

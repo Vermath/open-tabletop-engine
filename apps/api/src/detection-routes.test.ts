@@ -96,6 +96,7 @@ it("keeps private checks out of other seats, ordinary roll history and campaign 
     expect(personal.dc).toBe(personal.hide!.total >= 15 ? personal.hide!.total : undefined);
     expect(token().hidden).toBe(false);
     await vi.waitFor(() => expect(guest.events).toHaveLength(1));
+    await vi.waitFor(() => expect(host.events).toHaveLength(2));
     expect(guest.events[0]).toMatchObject({ payload: {} });
     expect(host.events.at(-1)).toMatchObject({ payload: { playerCheck: "Valen Ash" } });
     expect(JSON.stringify([personal, host.events, guest.events])).not.toMatch(/Secret captain|watcher|tok_listener|fairness|serverSeed/);
@@ -128,6 +129,9 @@ it("separates token sight from a shared player's map and compares passive and fr
   const older = (await read(hidden, gm)).observers?.find(row => row.name === "Valen Ash");
   expect(older).toMatchObject({ staleSearch: true, noticedBy: "passive" });
   expect(older?.search).toBeUndefined();
+  actor().data.conditions = [{ id: "unconscious" }];
+  expect((await read(hero, gm)).matches).toEqual([]);
+  expect((await read(hidden, gm)).observers?.map(row => row.name)).not.toContain("Valen Ash");
   expect((await act(hidden, "endHide", gm)).observers).toBeUndefined();
 });
 
@@ -142,19 +146,21 @@ it("uses skill advantage and disadvantage once, combines armor and honors named 
   }));
   const keen = await read(hero);
   expect(keen.passive).toMatchObject({ base: 10, score: 15, adjustment: 5 });
-  const sheetScore = async () => {
+  const sheet = async () => {
     const result = await app.inject({ url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/act_valen/sheet",
       headers: { "x-user-id": player } });
     expect(result.statusCode, result.body).toBe(200);
-    return result.json().data.passivePerception;
+    return result.json();
   };
-  expect(await sheetScore()).toBe(15);
+  expect((await sheet()).data.passivePerception).toBe(15);
   expect(keen.stealth).toMatchObject({ formula: "1d20+1", sources: expect.arrayContaining(["Disadvantage from Loud plate"]) });
   effects("disadvantage");
   expect((await read(hero)).passive).toMatchObject({ base: 10, score: 5, adjustment: -5 });
   effects("advantage", "disadvantage");
   expect((await read(hero)).passive.adjustment).toBe(0);
   effects();
+  expect((await read(hero)).stealth.formula).toBe("2d20kl1+1");
+  expect((await sheet()).quickRolls).toContainEqual(expect.objectContaining({ id: "skill-stealth", formula: "2d20kl1+1" }));
   for (const [fieldId, effectiveValue] of [["passive-perception", 17], ["skill.stealth", "15"]] as const) {
     const response = await app.inject({
       method: "POST", url: "/api/v1/campaigns/camp_demo/actors/act_valen/calculation-overrides",
@@ -165,7 +171,8 @@ it("uses skill advantage and disadvantage once, combines armor and honors named 
   }
   const result = await act(hero, "hide");
   expect(result.passive.score).toBe(17);
-  expect(await sheetScore()).toBe(17);
+  expect((await sheet()).data.passivePerception).toBe(17);
+  expect((await sheet()).quickRolls).toContainEqual(expect.objectContaining({ id: "skill-stealth", formula: "15" }));
   expect(result.passive.sources.join(" ")).toContain("Quiet cloak");
   expect(result.hide?.roll?.sources.join(" ")).toContain("Quiet cloak");
   expect(result.dc).toBe(15);

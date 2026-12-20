@@ -31,3 +31,4 @@ export * from "./token-lamp.js";
 export * from "./types.js";
 export * from "./universal-vtt.js";
 export * from "./vision.js";
+export * from "./weapon-map.js";

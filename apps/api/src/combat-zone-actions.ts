@@ -67,8 +67,8 @@ export function shiftBeam(
     throw new AreaSpellError("Could not charge exactly one Magic action. Review the caster's turn.");
   }
   zone.point = point;
-  enqueueZone(store, zone, { turn: turn.id, round: combat.round }, "beam",
+  const contact = enqueueZone(store, zone, { turn: turn.id, round: combat.round }, "beam",
     sweep.targets.map(({ token, cover }) => ({ actorId: token.actorId!, tokenId: token.id, cover })));
-  if (zone.overflow) throw new AreaSpellError("Resolve outstanding contacts before moving the beam.");
+  if (contact === "full") throw new AreaSpellError("Resolve outstanding contacts before moving the beam.");
   return { ...caster, data: update.after };
 }

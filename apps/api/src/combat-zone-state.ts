@@ -23,7 +23,7 @@ export function concentrationOn(actor: Actor, itemId: string) {
     ? effect.startedAt : undefined;
 }
 
-export function activeZone(store: StateStore, zone: StoredCombatZone, now = Date.now()) {
+export function activeZone(store: StateStore, zone: StoredCombatZone, restoring?: Actor["data"]) {
   const { state } = store;
   const { campaignId, source } = zone;
   const combat = state.combats.find(row => row.id === zone.combatId && row.campaignId === campaignId && row.active);
@@ -32,11 +32,11 @@ export function activeZone(store: StateStore, zone: StoredCombatZone, now = Date
   if (source.kind === "moonbeam") {
     const caster = state.actors.find(row => row.id === source.casterId && row.campaignId === campaignId);
     if (!caster || !zone.point || combat.round >= source.expiresAtRound ||
-        concentrationOn(caster, source.itemId) !== zone.sourceStamp) return;
+        concentrationOn(restoring ? { ...caster, data: restoring } : caster, source.itemId) !== zone.sourceStamp) return;
     return { scene, combat, caster };
   }
   const template = scene.annotations.find(row => row.id === source.annotationId && row.kind === "template");
-  if (!template || template.updatedAt !== zone.sourceStamp || (template.expiresAt && Date.parse(template.expiresAt) <= now)) return;
+  if (!template || template.updatedAt !== zone.sourceStamp || (template.expiresAt && Date.parse(template.expiresAt) <= Date.now())) return;
   return { scene, combat, template };
 }
 
@@ -45,9 +45,17 @@ export function roomForZone(store: StateStore, combat: Combat) {
 }
 
 export function putZone(store: StateStore, zone: StoredCombatZone) {
-  const retained = store.state.combatZones.filter(row => row.campaignId !== zone.campaignId ||
-    (row.id !== zone.id && !!activeZone(store, row)));
-  store.state.combatZones = [...retained, zone];
+  // Keep recent interruptions available to the sheet's concentration undo.
+  // Active watches take precedence. Never revive a previous combat.
+  const other: StoredCombatZone[] = [], live: StoredCombatZone[] = [], retired: StoredCombatZone[] = [];
+  for (const row of store.state.combatZones) {
+    if (row.campaignId !== zone.campaignId) other.push(row);
+    else if (row.id !== zone.id && row.combatId === zone.combatId) {
+      (activeZone(store, row) ? live : retired).push(row);
+    }
+  }
+  const spare = Math.max(0, zoneCapacity - live.length - 1);
+  store.state.combatZones = [...other, ...live, ...retired.slice(Math.max(0, retired.length - spare)), zone];
 }
 
 export function managesZones(store: StateStore, campaignId: string, userId: string) {
@@ -79,10 +87,10 @@ export function combatZonesForUser(store: StateStore, campaignId: string, userId
   return visible;
 }
 
-export function saveZoneUndo(zone: StoredCombatZone, mutation?: DndRulesMutation, before?: StoredCombatZone) {
+export function saveZoneUndo(zone: StoredCombatZone, combat: Combat, mutation?: DndRulesMutation, before?: StoredCombatZone) {
   if (!mutation) return;
   mutation.combatZoneChange = true;
-  zone.undo = { mutationId: mutation.id, afterRevision: zone.updatedAt,
+  zone.undo = { mutationId: mutation.id, afterRevision: zone.updatedAt, combatUpdatedAt: combat.updatedAt,
     ...(before && { prior: { point: before.point, pending: before.pending, seen: before.seen, overflow: before.overflow } }) };
 }
 
@@ -90,9 +98,15 @@ export function saveZoneUndo(zone: StoredCombatZone, mutation?: DndRulesMutation
  * damage but forgetting a consumed prompt, would leave a partial inverse. */
 export function zoneInverse(store: StateStore, mutation: DndRulesMutation) {
   const zone = store.state.combatZones.find(row => row.campaignId === mutation.campaignId && row.undo?.mutationId === mutation.id);
-  if (!zone?.undo || zone.updatedAt !== zone.undo.afterRevision ||
-      !store.state.combats.some(row => row.id === zone.combatId && row.active && row.campaignId === mutation.campaignId)) return;
-  const { prior } = zone.undo;
+  if (!zone?.undo || zone.updatedAt !== zone.undo.afterRevision) return;
+  const { prior, combatUpdatedAt } = zone.undo;
+  // A hit can itself break the caster's concentration. Check the source as
+  // it will stand after the already verified actor inverse is committed.
+  const source = zone.source;
+  const restoring = prior && source.kind === "moonbeam"
+    ? mutation.roots.actors.find(row => row.actorId === source.casterId)?.before.data : undefined;
+  const frame = activeZone(store, zone, restoring);
+  if (!frame || frame.combat.updatedAt !== (mutation.tableEffects?.combatUpdatedAt ?? combatUpdatedAt)) return;
   return () => {
     if (prior) {
       Object.assign(zone, prior, { updatedAt: nextRevisionTimestamp(zone.updatedAt) });

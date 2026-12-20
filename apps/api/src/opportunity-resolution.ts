@@ -1,7 +1,7 @@
 import type { OpportunityMode, OpportunityResult } from "@open-tabletop/api-contracts";
 import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredOpportunityAttack } from "@open-tabletop/core";
 import {
-  combineDnd5eSrdD20RollMode, dnd5eSrdArmorClass, dnd5eSrdArmorClassSheetData, dnd5eSrdCriticalDamageFormula,
+  combineDnd5eSrdD20RollMode, dnd5eSrdTargetArmorClass, dnd5eSrdCriticalDamageFormula,
   dnd5eSrdNaturalD20FromRollTerms, resolveDnd5eSrdAction,
 } from "@open-tabletop/system-sdk";
 import { resolveDamageBatch } from "./dnd-damage-batch.js";
@@ -41,12 +41,12 @@ export function resolveOpportunity(
   }
 
   const items = inventory.get(actor.id) ?? [];
-  const targetItems = inventory.get(target.id) ?? [];
+  const recipient = { actor: target, items: inventory.get(target.id) ?? [], weaponTargeting: selected.targeting };
   const resolve = (rollTotal?: number, naturalD20?: number) => {
     const resolution = resolveDnd5eSrdAction({
       actor, items, combat, now,
       roll: { ...strike.attack, metadata: { ...strike.attack.metadata, action: "reaction" } },
-      targets: [{ actor: target, items: targetItems, rollTotal, naturalD20 }],
+      targets: [{ ...recipient, rollTotal, naturalD20 }],
     });
     if (resolution.blocked) throw new OpportunityError(resolution.blocked.reason, 409);
     if (resolution.action.kind !== "reaction" || resolution.rolls.length !== 1 ||
@@ -69,7 +69,7 @@ export function resolveOpportunity(
   const outcome = Array.isArray(outcomes) && outcomes.find(row => isRecord(row) && row.targetActorId === target.id);
   if (!isRecord(outcome) || !["hit", "critical-hit", "miss"].includes(String(outcome.outcome))) throw changedOpportunity();
   const criticalHit = outcome.finalCritical === true;
-  const ac = dnd5eSrdArmorClassSheetData(target, dnd5eSrdArmorClass(target, targetItems)).armorClass;
+  const ac = dnd5eSrdTargetArmorClass(recipient);
   const result: OpportunityResult = { option, mode, formula, natural, total: attack.total, ac,
     outcome: outcome.outcome === "miss" ? "miss" : criticalHit ? "critical-hit" : "hit" };
 
@@ -94,7 +94,12 @@ export function resolveOpportunity(
     result.absorbed = hit.absorbedByTemporaryHitPoints;
     result.hpAfter = hit.hitPointsAfter;
     if (hit.lifecycle) result.lifeState = hit.lifecycle.state;
-    if (hit.concentration) result.concentration = hit.concentration;
+    if (hit.concentration) {
+      // The batch can also carry internal bookkeeping for automatic
+      // failures. Keep the saved review within the public review schema.
+      const { passed, dc, total } = hit.concentration;
+      result.concentration = { passed, ...(dc !== undefined && { dc }), ...(total !== undefined && { total }) };
+    }
     if (hit.totalDamage) action.effects.push({
       type: "damage", targetActorId: target.id, targetActorName: target.name, damageType: strike.damageType, amount: hit.totalDamage,
     });

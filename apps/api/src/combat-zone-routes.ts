@@ -77,7 +77,7 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
         if (!canUpdateActorForUser(store, userId, caster)) return forbidden(reply, "The caster's permission has changed.");
         const moved = shiftBeam(store, combat, scene, zone, caster, input.point, now);
         const mutation = commitAreaRoots(runtime, userId, zone, { actors: new Map([[caster.id, caster]]), combat }, { actors: [moved], used: [] });
-        saveZoneUndo(zone, mutation, current);
+        saveZoneUndo(zone, combat, mutation, current);
         return finish(zone, "moved", mutation);
       }
 
@@ -103,7 +103,7 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
       }
       zone.pending = zone.pending.filter(row => row !== event);
       const mutation = commitAreaRoots(runtime, userId, { id: event.id, campaignId }, context, outcome);
-      saveZoneUndo(zone, mutation, current);
+      saveZoneUndo(zone, combat, mutation, current);
       if (zone.source.kind === "moonbeam") dispatchAreaImpact(runtime, {
         campaignId, sourceActorId: zone.source.casterId, impacts: result.impacts, itemId: zone.source.itemId,
         rollId: "spell-" + zone.source.itemId + "-damage", label: zone.label, eventId: mutation?.id ?? event.id,

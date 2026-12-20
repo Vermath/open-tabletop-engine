@@ -1,7 +1,9 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
+import type { StoredCharacterPlan } from "./character-plans.js";
 import type { StoredCharacterHistory } from "./character-management.js";
 import type { StoredDetection } from "./detection.js";
+import type { StoredPartyRest } from "./party-rest.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 import type { StoredAreaSpell } from "./area-spells.js";
@@ -728,6 +730,19 @@ export interface SceneCoverOverride extends Timestamps {
   level: CoverLevel;
   note?: string;
   createdByUserId: ID;
+}
+
+/** Exact map positions selected for one D&D weapon attack. A GM ruling
+ * replaces the map tests, using base AC and the stated final roll mode. */
+export interface DndWeaponTargetingInput {
+  sceneId: ID;
+  sourceTokenId: ID;
+  targetTokenId: ID;
+  expectedSceneUpdatedAt: string;
+  expectedSourceUpdatedAt: string;
+  expectedTargetUpdatedAt: string;
+  mode?: "melee" | "ranged" | "thrown";
+  ruling?: "normal" | "advantage" | "disadvantage";
 }
 
 export interface ScenePathMeasurement {
@@ -1787,6 +1802,8 @@ export interface DndControlledCreatureActionHandoff {
     resolutionHash?: string;
   };
   prefill: DndControlledCreatureCreatePrefill;
+  /** Choose one source-provided stat block and a listed creature type. Preserve all other fields. */
+  forms?: Array<{ id: string; name: string; summary: string; types: string[]; data: Record<string, unknown> }>;
   sourcedFields: string[];
   manualChoices: DndControlledCreatureHandoffManualChoice[];
 }
@@ -4023,11 +4040,13 @@ export interface EngineState {
   tokenFaceSets: TokenFaceSet[];
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
+  characterPlans: StoredCharacterPlan[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   dndRulesMutations: DndRulesMutation[];
   pendingAdvancements: Dnd5eSrdPendingAdvancement[];
   characterHistories: StoredCharacterHistory[];
+  partyRests: StoredPartyRest[];
   detectionChecks: StoredDetection[];
   journals: JournalEntry[];
   handouts: Handout[];
@@ -4080,6 +4099,8 @@ export interface IdempotencyRecord extends Timestamps {
   authorizationHash: string;
   /** A command or storage receipt is only valid for its original campaign grant. */
   pluginInstallationRevision?: string;
+  /** Server-only reviewed action. Never part of a public response or replay. */
+  actorReview?: string;
   statusCode: number;
   contentType?: string;
   responseBody: string;

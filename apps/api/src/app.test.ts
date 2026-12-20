@@ -143,12 +143,14 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/library-copy")) return { excluded: "human_approved_cross_campaign_copy" };
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
+  if (path.endsWith("/character-plans")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.endsWith("/dnd/settlement")) return { excluded: "human_confirmed_inventory_commerce" };
   if (path.endsWith("/area-spells") || path.endsWith("/combat-zones")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.endsWith("/opportunity-attacks")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/party-roll-requests")) return { excluded: "gm_requested_player_roll" };
   if (path.endsWith("/detection")) return { excluded: "private_owner_and_gm_detection" };
+  if (path.endsWith("/party-rest")) return { excluded: "private_owner_and_gm_party_rest" };
   if (path.endsWith("/ownership-transfer")) return { excluded: "campaign_member_admin" };
   if (path.includes("/webhooks")) return { excluded: "human_campaign_integration_admin" };
   if (path === "/api/v1/campaigns/{campaignId}/snapshot") return { excluded: "client_state_aggregation" };
@@ -12179,12 +12181,15 @@ describe("api", () => {
         payload: { action: "apply", id: "missing-opportunity", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/party-roll-requests/choices" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/party-rest", headers: { "idempotency-key": "auth-matrix-rest" },
+        payload: { action: "cancel", id: "stale", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-12-20T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection", headers: { "idempotency-key": "auth-matrix-detection" }, payload: { action: "search", revision: "stale" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/party-roll-requests", headers: { "idempotency-key": "auth-matrix-party-roll" }, payload: { rollId: "skill-perception", actorIds: ["missing-party-character"] } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/party-roll-requests/missing-request/actors/act_valen/roll", payload: {} },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/character-claims" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/actors/act_valen/claim-offer", headers: { "idempotency-key": "auth-matrix-character-offer" }, payload: { offered: true, expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/actors/act_valen/claim", headers: { "idempotency-key": "auth-matrix-character-claim" }, payload: { expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/character-plans", headers: { "idempotency-key": "auth-matrix-plan-return" }, payload: { action: "return", id: "plan_auth_matrix", expectedUpdatedAt: "2026-05-01T00:00:00.000Z", feedback: "Check scores" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/character-transfers" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/actors/act_valen/transfers", headers: { "idempotency-key": "auth-matrix-character-transfer-create" }, payload: { toUserId: "usr_demo_player", expectedUpdatedAt: store.state.actors.find((actor) => actor.id === "act_valen")!.updatedAt } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/character-transfers/charxfer_auth_matrix_accept/accept", headers: { "idempotency-key": "auth-matrix-character-transfer-accept" }, payload: { expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
@@ -13179,7 +13184,9 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/opportunity-attacks", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
       ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
+      ["POST /api/v1/campaigns/{campaignId}/party-rest", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll", 404],
+      ["POST /api/v1/campaigns/{campaignId}/character-plans", 409],
       ["POST /api/v1/campaigns/{campaignId}/character-transfers/{transferId}/accept", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-transfers/{transferId}/decline", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-transfers/{transferId}/cancel", 404],

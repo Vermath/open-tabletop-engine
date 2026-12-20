@@ -6,6 +6,7 @@ import {
   dnd5eInventoryApplyPatch,
   dnd5eInventoryMetadata,
   dnd5eSrdCompendiumEntry,
+  dnd5eSrdActionFormula,
   dnd5eSrdQuickRolls,
   resolveDnd5eSrdAction,
   type Dnd5eSrdActionResolutionInput,
@@ -167,5 +168,106 @@ describe("Magic on the current turn", () => {
     const firstAttack = after(empowered, strike(empowered));
     const thenMagic = after(firstAttack, cast(firstAttack, "Action"));
     expect(strike(thenMagic).blocked).toBeUndefined();
+  });
+});
+
+describe("hit-bound class features", () => {
+  const dagger = gear("dagger");
+  const rogue: Actor = { ...hero, data: { ...hero.data, level: 8,
+    classes: [{ className: "Fighter", level: 5 }, { className: "Rogue", level: 3 }] } };
+  const knife = dnd5eSrdQuickRolls(rogue, [dagger]);
+  const stab = knife.find(({ id }) => id === "item-dagger-attack")!;
+  const sneak = knife.find(({ id }) => id === "feature-sneak-attack-damage")!;
+  const restrained: Actor = { ...foe, id: "restrained", data: { ...foe.data, conditions: [{ id: "restrained" }] } };
+  const exposed = { ...hit, actor: restrained, naturalD20: 20 };
+
+  it("restricts Sneak Attack to a qualifying target while keeping both ordinary hits", () => {
+    expect(stab.metadata?.sneakAttackWeapon).toBe(true);
+    const items = [dagger];
+    const first = strike(rogue, { roll: stab, items, targets: [hit, exposed] });
+    expect(first.rolls.map((row) => row.d20Mode)).toEqual(["normal", "advantage"]);
+    const armed = after(rogue, first);
+    expect(strike(armed, { roll: sneak, items }).blocked?.code).toBe("continuation_missing");
+    expect(strike(armed, { roll: sneak, items, targets: [hit, exposed] }).blocked?.code).toBe("single_hit_required");
+    const extra = strike(armed, { roll: sneak, items, targets: [exposed], options: { applyEffect: true } });
+    expect(extra.rolls[0]?.formula).toBe("4d6"); // Rogue 3, critical hit.
+    expect(extra.effects[0]).toMatchObject({ damageType: "piercing", targetActorId: restrained.id });
+    const blade = knife.find(({ id }) => id === "item-dagger-damage")!;
+    const ordinary = strike(after(armed, extra), { roll: blade, items, targets: [hit, exposed] });
+    expect(ordinary.blocked).toBeUndefined();
+    expect(ordinary.rolls.map((row) => row.targetActorId)).toEqual([foe.id, restrained.id]);
+  });
+
+  it("checks the ally ruling on the primary target only, after Advantage and Disadvantage cancel", () => {
+    const items = [dagger];
+    const poisoned = { ...rogue, data: { ...rogue.data, conditions: [{ id: "poisoned" }] } };
+    const poison = strike(poisoned, { roll: stab, items, targets: [hit, exposed], options: { sneakAttackEligible: true } });
+    expect(poison.rolls.map((row) => row.d20Mode)).toEqual(["disadvantage", "normal"]);
+    const spent = after(poisoned, poison);
+    for (const target of [hit, exposed]) {
+      expect(strike(spent, { roll: sneak, items, targets: [target] }).blocked?.code).toBe("continuation_missing");
+    }
+    const allied = strike(poisoned, { roll: stab, items, targets: [exposed], options: { sneakAttackEligible: true } });
+    expect(strike(after(poisoned, allied), { roll: sneak, items, targets: [exposed] }).blocked).toBeUndefined();
+    const missed = strike(rogue, { roll: stab, items, targets: [{ ...exposed, naturalD20: 1 }] });
+    expect(strike(after(rogue, missed), { roll: sneak, items, targets: [exposed] }).blocked?.code).toBe("continuation_missing");
+  });
+
+  const paladin: Actor = { ...hero, data: { ...hero.data, class: "Paladin", level: 8,
+    classes: [{ className: "Paladin", level: 5 }, { className: "Warlock", level: 3 }],
+    resources: { paladinsSmite: { current: 1, max: 1, recovery: "long" } },
+    spellSlots: { level1: { current: 4, max: 4 }, level2: { current: 2, max: 2 } },
+    pactSlots: { level2: { current: 2, max: 2, recovery: "short" } } } };
+  const spell = { ...gear("divine-smite"), type: "spell" };
+  const items = [sword, spell];
+  const smites = dnd5eSrdQuickRolls(paladin, items);
+  const smite = smites.find(({ id }) => id === "feature-divine-smite-damage")!;
+
+  it.each(["feature-divine-smite-damage", "spell-divine-smite-damage"])("binds %s to a melee hit and spends a Pact slot for a critical hit against Undead", (id) => {
+    const options = { consumeResources: true, usePactSlot: true, applyEffect: true };
+    const formula = dnd5eSrdActionFormula(paladin, items, id, options)!;
+    const roll = { ...smites.find((candidate) => candidate.id === id)!, formula };
+    const undead = { ...exposed, actor: { ...foe, data: { ...foe.data, monster: { statBlock: { creatureType: "Undead" } } } } };
+    const targets = [undead];
+    expect(strike(paladin, { items, roll, options, targets }).blocked?.code).toBe("continuation_missing");
+    const hitActor = after(paladin, strike(paladin, { items, targets }));
+    const cast = strike(hitActor, { items, roll, options, targets });
+    expect(cast.blocked).toBeUndefined();
+    expect(cast.action).toMatchObject({ kind: "bonusAction", ledger: { spellSlotCast: true } });
+    expect(cast.rolls[0]?.formula).toBe(id === "feature-divine-smite-damage" ? "6d8+2d8" : "4d8+2d8+2d8");
+    expect(cast.effects[0]).toMatchObject({ damageType: "radiant" });
+    expect(cast.resourceConsumption).toMatchObject([{ type: "pactSlot", key: "level2", remaining: 1 }]);
+    const spent = after(hitActor, cast);
+    expect(spent.data.spellSlots).toEqual(paladin.data.spellSlots);
+    expect(strike(spent, { items, roll, options, targets }).blocked?.code).toBe("continuation_missing");
+  });
+
+  it("limits the free Divine Smite to base level, consumes a Bonus Action and preserves the slotted spell allowance", () => {
+    const armed = after(paladin, strike(paladin, { items }));
+    const apply = { items, roll: smite, options: { applyEffect: true } };
+    expect(strike(armed, apply).blocked?.code).toBe("divine_smite_spend_required");
+    const options = { ...apply.options, consumeResources: true, useFreeResource: true };
+    expect(strike(armed, { ...apply, options: { ...options, spellSlotLevel: 2 } }).blocked?.code).toBe("casting_choice_invalid");
+    const cast = strike(armed, { ...apply, options });
+    expect(cast.blocked).toBeUndefined();
+    expect(cast.rolls[0]?.formula).toBe("2d8");
+    expect(cast.resourceConsumption).toMatchObject([{ key: "paladinsSmite", remaining: 0 }]);
+    expect(cast.action.ledger?.spellSlotCast).toBeUndefined();
+    const fiend = { ...hit, actor: { ...foe, data: { ...foe.data, creatureType: "fiend" } } };
+    expect(strike(armed, { ...apply, options, targets: [fiend] }).rolls[0]?.formula).toBe("2d8+1d8");
+    expect(strike(armed, { ...apply, options, targets: [hit, exposed] }).blocked?.code).toBe("single_hit_required");
+    const other = smites.find((roll) => roll.id === "spell-divine-smite-damage")!;
+    expect(strike(after(armed, cast), { items, roll: other, options: { consumeResources: true } }).blocked?.code).toBe("bonus_action_already_used");
+  });
+
+  it("prevents free or misdirected Second Wind healing and empty Action Surge uses", () => {
+    const roll = rolls.find((candidate) => candidate.id === "feature-second-wind-healing")!;
+    const options = { consumeResources: true, applyEffect: true };
+    const target = { ...hit, actor: hero };
+    expect(strike(hero, { roll, options }).blocked?.code).toBe("second_wind_self");
+    expect(strike(hero, { roll, options, targets: [target, hit] }).blocked?.code).toBe("second_wind_self");
+    expect(strike(hero, { roll, targets: [target], options: { applyEffect: true } }).blocked?.code).toBe("second_wind_spend_required");
+    expect(strike(hero, { roll, targets: [target], options }).resourceConsumption).toMatchObject([{ key: "secondWind" }]);
+    expect(strike(hero, { roll: surge }).blocked?.code).toBe("action_surge_spend_required");
   });
 });

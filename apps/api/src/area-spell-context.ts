@@ -132,6 +132,8 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   if (profile.id === "moonbeam") {
     const rules = caster.data.rulesEngine;
     if (!combat) throw new AreaSpellError("Start initiative to track Moonbeam once per turn.");
+    const turn = combat.combatants[combat.turnIndex];
+    if (!turn || turn.defeated || turn.actorId !== caster.id) throw new AreaSpellError("Place Moonbeam on the caster's turn.");
     if (!roomForZone(store, combat)) throw new AreaSpellError("Finish a watched area before starting another.");
     if (isRecord(rules) && isRecord(rules.concentration) && Object.keys(rules.concentration).length) {
       throw new AreaSpellError("End the caster's current concentration before placing Moonbeam.");

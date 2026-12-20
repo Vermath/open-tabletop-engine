@@ -335,6 +335,12 @@ export function validateCampaignArchiveShape(
     const records = data[collection];
     if (records === undefined) continue;
     if (!Array.isArray(records)) return { ok: false, error: `Campaign archive ${collection} must be an array` };
+    if (collection === "characterPlans" && records.length > 0) {
+      return { ok: false, error: "Private character plans belong to the original table" };
+    }
+    if (collection === "partyRests" && records.length > 0) {
+      return { ok: false, error: "Live party rests belong to the original table" };
+    }
     if (collection === "detectionChecks" && records.length > 0) {
       return { ok: false, error: "Private detection checks belong to the original table" };
     }

@@ -16,6 +16,7 @@ import {
   createEvent,
   createTimestamped,
   type Actor,
+  type Combat,
   type EngineEvent,
   type DndControlledCreatureCommandRequest,
   type DndControlledCreatureConcentrationEndRequest,
@@ -29,6 +30,7 @@ import {
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, endDnd5eSrdConcentration, readDndControlledCreature } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { activeCampaignSeat } from "./campaign-seat.js";
 import type { StateStore } from "./store.js";
 import {
   buildDndControlledCreaturePreview,
@@ -56,6 +58,7 @@ import type { SystemActorParams } from "./system-actor-changes.js";
 type CreatureParams = Pick<SystemActorParams, "campaignId" | "systemId">;
 interface ControlledCreatureRoutes extends Omit<ContentRouteDependencies, "currentUserId"> {
   readPreparedPreview: PreparedPreviewReader;
+  combatPayloadForUser: (store: StateStore, userId: string, combat: Combat) => Combat;
 }
 
 export function registerControlledCreatureRoutes(app: FastifyInstance, dependencies: ControlledCreatureRoutes) {
@@ -90,7 +93,7 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
     appendServerAuditLog(store, userId, audit);
     store.save();
     broadcastControlledCreatureMutation(broadcast, userId, result);
-    return controlledCreatureMutationPayload(store, userId, result);
+    return controlledCreatureMutationPayload(store, userId, result, dependencies.combatPayloadForUser);
   }
 
   app.get<{ Params: CreatureParams }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures", async (request, reply) => {
@@ -262,7 +265,7 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
             }),
           );
       }
-      return controlledCreatureMutationPayload(store, userId, result);
+      return controlledCreatureMutationPayload(store, userId, result, dependencies.combatPayloadForUser);
     },
   );
 
@@ -492,9 +495,8 @@ function authorizeControlledCreaturePreparation(
     return "Missing permission: actor.readPrivate";
   if (!canUpdateActorForUser(store, userId, sourceActor) || !canUpdateActorForUser(store, userId, controllerActor))
     return "Missing permission: actor.update";
-  const memberUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
-  if (!memberUserIds.has(request.controllerUserId) || !memberUserIds.has(request.ownerUserId))
-    return "Controller and owner must be campaign members";
+  if (!activeCampaignSeat(store.state, campaignId, request.controllerUserId) || !activeCampaignSeat(store.state, campaignId, request.ownerUserId))
+    return "Controller and owner must be active campaign members";
   if ((request.controllerUserId !== userId || request.ownerUserId !== userId) && !canCampaign(store, userId, campaignId, "campaign.update"))
     return "Only a campaign editor can assign another controller or owner";
   if (request.kind === "transformation") {
@@ -536,9 +538,11 @@ export function controlledCreatureMutationPayload(
   store: StateStore,
   userId: string,
   result: DndControlledCreatureMutationResult,
+  combatPayloadForUser: ControlledCreatureRoutes["combatPayloadForUser"],
 ): DndControlledCreatureMutationResult {
   return {
     ...result,
+    combats: result.combats.map((combat) => combatPayloadForUser(store, userId, combat)),
     records: result.records.map((record) => creatureRecordForUser(store, userId, record)),
     actors: result.actors.map((actor) =>
       canReadActorPrivateDataById(store, userId, actor.campaignId, actor.id) ? actor : redactedActorPayload(actor),

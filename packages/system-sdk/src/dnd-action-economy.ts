@@ -60,6 +60,7 @@ export interface Dnd5eSrdTurnActionUse {
     limit: number;
     used: number;
     weapon?: true;
+    lightWeaponIds?: string[];
     once?: string[];
   };
 }
@@ -75,11 +76,13 @@ export interface Dnd5eSrdTurnActionLedger {
   actionSurgeUsedAt?: string;
   magicActionUsed?: true;
   spellSlotCast?: true;
+  lightExtraAttack?: "bonus" | "nick";
 }
 
 export interface Dnd5eSrdActionEconomyBlocked {
   code: "action_out_of_turn" | "action_already_used" | "action_surge_out_of_turn" | "action_surge_already_used"
-    | "attack_limit" | "attack_once" | "magic_action_used" | "spell_slot_cast";
+    | "attack_limit" | "attack_once" | "magic_action_used" | "spell_slot_cast"
+    | "light_attack_required" | "light_attack_used";
   reason: string;
 }
 
@@ -103,6 +106,9 @@ export interface Dnd5eSrdContinuationAllowance {
   exclusiveGroup?: string;
   spellSlotLevel?: number;
   oncePerTurn?: boolean;
+  /** Use this allowance against exactly one of these qualifying hits. */
+  singleTargetIds?: string[];
+  omitPositiveModifier?: true;
 }
 
 export interface Dnd5eSrdContinuationGrant {
@@ -123,6 +129,7 @@ export interface Dnd5eSrdContinuationResult {
   /** Targets whose follow-up damage must use the critical-hit formula. */
   criticalHitTargetActorIds?: string[];
   sourceDamageType?: string;
+  omitPositiveModifier?: true;
   auditEvents: Dnd5eSrdActionEconomyAuditEvent[];
 }
 
@@ -179,6 +186,9 @@ function parsedUse(entry: unknown): Dnd5eSrdTurnActionUse[] {
   if (limit >= 1 && limit <= 4 && used >= 0 && used <= limit) {
     use.attack = { limit, used };
     if (attack.weapon === true) use.attack.weapon = true;
+    if (Array.isArray(attack.lightWeaponIds)) {
+      use.attack.lightWeaponIds = attack.lightWeaponIds.filter((id): id is string => Boolean(text(id)));
+    }
     if (Array.isArray(attack.once)) use.attack.once = attack.once.filter((id): id is string => typeof id === "string");
   }
   return [use];
@@ -206,6 +216,7 @@ export function dnd5eSrdTurnActionLedger(data: JsonRecord, combat: Pick<Combat, 
     uses,
     ...(stored.magicActionUsed === true || uses.some((use) => use.rollId.startsWith("spell-")) ? { magicActionUsed: true } : {}),
     ...(stored.spellSlotCast === true ? { spellSlotCast: true } : {}),
+    ...(stored.lightExtraAttack === "bonus" || stored.lightExtraAttack === "nick" ? { lightExtraAttack: stored.lightExtraAttack } : {}),
     ...(text(stored.actionSurgeUsedAt) ? { actionSurgeUsedAt: text(stored.actionSurgeUsedAt) } : {})
   };
 }
@@ -283,13 +294,18 @@ export function consumeDnd5eSrdContinuation(
   const ledger = continuationLedger(data, combat, actorId);
   const tickets = Array.isArray(ledger.tickets) ? ledger.tickets.map(record) : [];
   const requestedTargets = [...new Set(targetActorIds)];
+  const matches = (allowance: JsonRecord) =>
+    text(allowance.rollId) === rollId
+    && (typeof allowance.spellSlotLevel !== "number" || allowance.spellSlotLevel === spellSlotLevel)
+    && (allowance.singleTargetIds === undefined || (Array.isArray(allowance.singleTargetIds)
+      && requestedTargets.length === 1 && allowance.singleTargetIds.includes(requestedTargets[0])));
   const matchingTicketIndexes: number[] = [];
   for (let index = tickets.length - 1; index >= 0; index -= 1) {
     const ticket = tickets[index]!;
     if (continuationId && text(ticket.continuationId) !== continuationId) continue;
     const storedTargets = Array.isArray(ticket.targetActorIds) ? ticket.targetActorIds.filter((value): value is string => typeof value === "string") : [];
     const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
-    if (allowances.some((allowance) => text(allowance.rollId) === rollId && (typeof allowance.spellSlotLevel !== "number" ? true : allowance.spellSlotLevel === spellSlotLevel))
+    if (allowances.some(matches)
       && (storedTargets.length === 0 ? requestedTargets.length === 0 : requestedTargets.length > 0 && requestedTargets.every((targetId) => storedTargets.includes(targetId)))) matchingTicketIndexes.push(index);
   }
   if (!continuationId && matchingTicketIndexes.length > 1) return { data, blocked: { code: "continuation_ambiguous", reason: `${rollId} matches more than one predecessor; choose the exact continuation.` }, auditEvents: [] };
@@ -298,7 +314,7 @@ export function consumeDnd5eSrdContinuation(
   const ticket = tickets[ticketIndex]!;
   const matchedContinuationId = text(ticket.continuationId);
   const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
-  const matched = allowances.find((allowance) => text(allowance.rollId) === rollId && (typeof allowance.spellSlotLevel !== "number" ? true : allowance.spellSlotLevel === spellSlotLevel))!;
+  const matched = allowances.find(matches)!;
   const exclusiveGroup = text(matched.exclusiveGroup);
   const remaining = allowances.filter((allowance) => exclusiveGroup ? text(allowance.exclusiveGroup) !== exclusiveGroup : text(allowance.rollId) !== rollId);
   if (remaining.length > 0) tickets[ticketIndex] = { ...ticket, allowances: remaining };
@@ -317,6 +333,7 @@ export function consumeDnd5eSrdContinuation(
     ...(Array.isArray(ticket.criticalOutcomes) ? { criticalOutcomes: parsedCriticalOutcomes(ticket.criticalOutcomes, requestedTargets) } : {}),
     ...(Array.isArray(ticket.criticalHitTargetActorIds) ? { criticalHitTargetActorIds: ticket.criticalHitTargetActorIds.filter((value): value is string => typeof value === "string" && requestedTargets.includes(value)) } : {}),
     ...(text(ticket.sourceDamageType) ? { sourceDamageType: text(ticket.sourceDamageType) } : {}),
+    ...(matched.omitPositiveModifier === true ? { omitPositiveModifier: true } : {}),
     auditEvents: [{ code: "continuation.consumed", actorId, rollId, message: "Action continuation consumed", data: { combatId: combat.id, continuationId: matchedContinuationId, sourceRollId: text(ticket.sourceRollId), targetActorIds: requestedTargets, criticalOutcomes: parsedCriticalOutcomes(ticket.criticalOutcomes, requestedTargets) } }]
   };
 }
@@ -326,8 +343,30 @@ interface StandardActionCost {
   attacksPerAction: number;
   attempts: number;
   weapon: boolean;
+  lightWeaponId?: string;
   loading: boolean;
   magic: boolean;
+}
+
+/** An earlier hit is unnecessary. Only a recorded attack with a different
+ * Light weapon qualifies, even when initiative or equipment later changes. */
+export function hasOtherLightAttack(ledger: Dnd5eSrdTurnActionLedger, weaponId: string): boolean {
+  return ledger.uses.some(({ attack }) => attack && attack.used > 0 && attack.lightWeaponIds?.some((id) => id !== weaponId));
+}
+
+export function applyLightExtraAttack(
+  data: JsonRecord, actorId: string, combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants">,
+  weaponId: string, method: "bonus" | "nick"
+): Dnd5eSrdActionEconomyResult {
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
+  if (currentActorId(combat) !== actorId || !hasOtherLightAttack(ledger, weaponId)) {
+    return { data, ledger, blocked: { code: "light_attack_required", reason: "Attack with a different Light weapon first on your turn." }, auditEvents: [] };
+  }
+  if (ledger.lightExtraAttack) {
+    return { data, ledger, blocked: { code: "light_attack_used", reason: "The Light extra attack was already used this turn." }, auditEvents: [] };
+  }
+  ledger.lightExtraAttack = method;
+  return { data: withLedger(data, combat.id, ledger), ledger, auditEvents: [] };
 }
 
 /** Only a spell cast on the actor's own turn can compete with a second cast.
@@ -394,6 +433,9 @@ export function applyDnd5eSrdStandardActionUse(
     use.attack ??= { limit, used: 0 };
     use.attack.used += count;
     if (cost.weapon) use.attack.weapon = true;
+    if (cost.weapon && cost.lightWeaponId && !use.attack.lightWeaponIds?.includes(cost.lightWeaponId)) {
+      (use.attack.lightWeaponIds ??= []).push(cost.lightWeaponId);
+    }
     if (once) (use.attack.once ??= []).push(rollId);
   }
   return {

@@ -1,18 +1,38 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Socket } from "node:net";
 import type { AreaSpell, AreaSpellAim, AreaSpellReceipt, AreaSpellRulings, CombatZone } from "@open-tabletop/api-contracts";
-import { createTimestamped, seedState, type Actor, type Combat, type Item } from "@open-tabletop/core";
+import { createTimestamped, seedState, type Actor, type Combat, type EngineState, type Item } from "@open-tabletop/core";
 import { dnd5eSrdCompendiumEntry } from "@open-tabletop/system-sdk";
 import type { LightMyRequestResponse } from "fastify";
 import { afterEach, expect } from "vitest";
 import { buildApp } from "../app.js";
+import { SqliteStateStore } from "../sqlite-store.js";
 import { MemoryStateStore } from "../store.js";
 import { wsUpgradeContext } from "./websocket-upgrade.js";
 
 export const gm = "usr_demo_gm", player = "usr_demo_player", peer = "counter-player", third = "other-player";
 export const campaignId = "camp_demo", campaign = "/api/v1/campaigns/" + campaignId;
-export const cleanups: Array<() => Promise<void> | void> = [];
+const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
+
+export async function reopen(state: EngineState) {
+  const dir = mkdtempSync(join(tmpdir(), "otte-cast-"));
+  const file = join(dir, "campaign.sqlite");
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const first = new SqliteStateStore(file, { seedDemo: false });
+  try {
+    first.replace(structuredClone(state));
+    first.flush();
+  } finally { first.close(); }
+  const reopened = new SqliteStateStore(file);
+  cleanups.push(() => reopened.close());
+  const app = await buildApp({ store: reopened });
+  cleanups.push(() => app.close());
+  return { app, reopened };
+}
 
 export async function table() {
   const store = new MemoryStateStore(seedState());

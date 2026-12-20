@@ -1,8 +1,8 @@
 import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
 import { UnsupportedSystemCapabilityError, characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
-import { actorItems, canReadActorPrivateData, canReadStoredDiceRoll, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
-import { abilityRollFormula, characterScoreIssue } from "@open-tabletop/api-contracts/character-scores";
-import { verifyDiceRollRecord } from "./fair-dice.js";
+import { actorItems, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { characterOriginOptions, recordedScoreIssue } from "./character-choices.js";
+import { reviewableCharacterPlan, characterPlanEvent, changedPlanMessage } from "./character-plan-routes.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { creationIdentity } from "./creation-identity.js";
 import { opaqueHeaderText } from "./route-input.js";
@@ -27,71 +27,6 @@ import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 
 type CharacterSystem = { campaignId: string; systemId: string };
-
-/** Keep creation metadata limited to the choices the rules engine accepts. */
-function characterOriginOptions(body: Dnd5eSrdCharacterOriginOptions) {
-  return {
-    backgroundId: body.backgroundId,
-    speciesId: body.speciesId,
-    abilityScoreMethod: body.abilityScoreMethod,
-    standardArrayAssignment: body.standardArrayAssignment,
-    abilityScores: body.abilityScores,
-    scoreRoll: body.scoreRoll,
-    abilityScoreIncreases: body.abilityScoreIncreases,
-    classSkillProficiencies: body.classSkillProficiencies,
-    originLanguageChoices: body.originLanguageChoices,
-    classLanguageChoices: body.classLanguageChoices,
-    draconicAncestry: body.draconicAncestry,
-    giantAncestry: body.giantAncestry,
-    skillProficiency: body.skillProficiency,
-    originFeat: body.originFeat,
-    elfLineage: body.elfLineage,
-    elfCantrip: body.elfCantrip,
-    gnomeLineage: body.gnomeLineage,
-    tieflingLegacy: body.tieflingLegacy,
-    speciesSpellcastingAbility: body.speciesSpellcastingAbility,
-    classEquipmentPackageId: body.classEquipmentPackageId,
-    backgroundEquipmentPackageId: body.backgroundEquipmentPackageId,
-    classEquipmentChoices: body.classEquipmentChoices,
-    backgroundEquipmentChoices: body.backgroundEquipmentChoices,
-    classToolProficiencyChoices: body.classToolProficiencyChoices,
-    backgroundToolProficiencyChoice: body.backgroundToolProficiencyChoice,
-    weaponMasteryChoices: body.weaponMasteryChoices,
-    classCantripChoices: body.classCantripChoices,
-    classPreparedSpellChoices: body.classPreparedSpellChoices,
-    wizardSpellbookChoices: body.wizardSpellbookChoices,
-    backgroundMagicInitiateCantrips: body.backgroundMagicInitiateCantrips,
-    backgroundMagicInitiateSpell: body.backgroundMagicInitiateSpell,
-    backgroundMagicInitiateAbility: body.backgroundMagicInitiateAbility,
-    originFeatMagicInitiateCantrips: body.originFeatMagicInitiateCantrips,
-    originFeatMagicInitiateSpell: body.originFeatMagicInitiateSpell,
-    originFeatMagicInitiateAbility: body.originFeatMagicInitiateAbility,
-    skilledProficiencyChoices: body.skilledProficiencyChoices,
-    fightingStyle: body.fightingStyle,
-    divineOrder: body.divineOrder,
-    primalOrder: body.primalOrder,
-    rogueExpertiseChoices: body.rogueExpertiseChoices,
-    eldritchInvocation: body.eldritchInvocation,
-    pactTomeCantripChoices: body.pactTomeCantripChoices,
-    pactTomeRitualChoices: body.pactTomeRitualChoices,
-  } satisfies Record<keyof Dnd5eSrdCharacterOriginOptions, unknown>;
-}
-
-/** Check ownership and the exact face order, including dropped dice. The
- * SDK also checks the assignment against these groups on later reviews. */
-function recordedScoreIssue(
-  store: AuthenticatedCampaignRoutes["store"], campaignId: string, userId: string, options: Dnd5eSrdCharacterOriginOptions,
-) {
-  const issue = characterScoreIssue(options);
-  if (issue || !options.scoreRoll) return issue;
-  const { rollId, dice } = options.scoreRoll;
-  const roll = store.state.rolls.find((entry) => entry.id === rollId && entry.campaignId === campaignId && entry.userId === userId);
-  if (!roll || roll.formula !== abilityRollFormula || roll.heroicInspiration ||
-      !canReadStoredDiceRoll(store, userId, roll) || !verifyDiceRollRecord(roll).verified ||
-      dice.some((group, index) => group.some((face, offset) => roll.terms[index]?.results?.[offset] !== face))) {
-    return { field: "scoreRoll", code: "roll_unavailable", message: "These dice could not be verified for your seat. Roll again or choose another score method." };
-  }
-}
 
 function saveCharacter(
   { store, broadcast }: Pick<AuthenticatedCampaignRoutes, "store" | "broadcast">,
@@ -139,7 +74,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     return dnd5eSrdCharacterOrigins();
   });
 
-  app.post<{ Params: CharacterSystem; Body: Dnd5eSrdCharacterOriginOptions & { templateId?: string } }>(
+  app.post<{ Params: CharacterSystem; Body: Dnd5eSrdCharacterOriginOptions & { templateId?: string; sourcePlanId?: string } }>(
     "/api/v1/campaigns/:campaignId/systems/:systemId/characters/preview",
     async (request, reply) => {
       const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
@@ -148,11 +83,13 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
         return badRequest(reply, "Guided character preview is only supported for the D&D SRD runtime");
       const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
       if (!template) return notFound(reply, "Character template not found");
-      const { templateId: _templateId, ...originOptions } = request.body;
-      if (originOptions.scoreRoll !== undefined) {
+      const { templateId: _templateId, sourcePlanId, ...originOptions } = request.body;
+      if (originOptions.scoreRoll !== undefined || sourcePlanId !== undefined) {
         const userId = requireUser(store, reply, request.headers);
         if (typeof userId !== "string") return userId;
-        const issue = recordedScoreIssue(store, request.params.campaignId, userId, originOptions);
+        const plan = sourcePlanId !== undefined ? reviewableCharacterPlan(store, request.params.campaignId, userId, sourcePlanId) : undefined;
+        if (sourcePlanId !== undefined && !plan) return conflict(reply, changedPlanMessage);
+        const issue = recordedScoreIssue(store, request.params.campaignId, userId, originOptions, plan);
         if (issue) return { templateId: template.id, preview: { ok: false, issues: [issue] } };
       }
       return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions) };
@@ -161,7 +98,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
 
   app.post<{
     Params: CharacterSystem;
-    Body: Dnd5eSrdCharacterOriginOptions & { creationMode?: string; templateId?: string; name?: string; ownerUserId?: string };
+    Body: Dnd5eSrdCharacterOriginOptions & { creationMode?: string; templateId?: string; name?: string; ownerUserId?: string; sourcePlanId?: string };
   }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
     if (allowed !== true) return allowed;
@@ -184,10 +121,16 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     if (request.headers["x-otte-replay-only"] === "1") {
       return conflict(reply, "No matching character is available. Check your party before creating another.");
     }
+    const { sourcePlanId } = request.body;
+    const plan = sourcePlanId !== undefined ? reviewableCharacterPlan(store, campaignId, userId, sourcePlanId) : undefined;
+    if (sourcePlanId !== undefined && (!plan || request.body.ownerUserId !== plan.userId ||
+        request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE || systemId !== DND_5E_SRD_SYSTEM_ID)) {
+      return conflict(reply, changedPlanMessage);
+    }
     const ownerUserId = campaignActorOwnerUserId(store, campaignId, request.body.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
     const originOptions = characterOriginOptions(request.body);
-    const scoreIssue = recordedScoreIssue(store, campaignId, userId, originOptions);
+    const scoreIssue = recordedScoreIssue(store, campaignId, userId, originOptions, plan);
     if (scoreIssue) return reply.code(400).send({ error: "bad_request", message: scoreIssue.message, issues: [scoreIssue] });
     if (originOptions.abilityScores && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
       return badRequest(reply, "Use guided level-one creation for point buy, rolled or manual scores.");
@@ -231,7 +174,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
         version: 1,
         mode: DND_5E_SRD_LEVEL_ONE_CREATION_MODE,
         templateId: template.id,
-        options: cloneRecord(originOptions),
+        options: cloneRecord({ ...originOptions }),
       };
     }
     const actor = createTimestamped("act", {
@@ -244,7 +187,9 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       permissions: {},
     }) satisfies Actor;
     const items = createTemplateItems(request.params.campaignId, actor, { ...template, items: templateItems });
+    if (plan) store.state.characterPlans.splice(store.state.characterPlans.indexOf(plan), 1);
     const { character } = saveCharacter(dependencies, userId, actor, items);
+    if (plan) dependencies.broadcast(characterPlanEvent(plan));
     return { template, origins, ...character };
   });
 }

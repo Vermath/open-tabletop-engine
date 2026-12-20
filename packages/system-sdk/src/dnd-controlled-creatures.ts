@@ -13,6 +13,7 @@ import type {
   Scene,
   Token,
 } from "@open-tabletop/api-contracts";
+import { companionDescriptor, companionForms, type CompanionCaster } from "./dnd-companion-forms.js";
 import { DND_5E_SRD_VERSION } from "./dnd-static-content.js";
 
 export const DND_CONTROLLED_CREATURE_DATA_KEY = "dnd5eControlledCreature";
@@ -59,13 +60,14 @@ export interface DndControlledCreatureActionHandoffInput {
  */
 export function dndControlledCreatureActionHandoff(
   input: DndControlledCreatureActionHandoffInput,
+  caster?: CompanionCaster,
 ): DndControlledCreatureActionHandoff | undefined {
   const item = actionItem(input.actor, input.items, input.roll.id);
   const itemData = recordValue(item?.data);
   const metadata = recordValue(input.roll.metadata);
   const descriptor = recordValue(Object.keys(recordValue(metadata.controlledCreature)).length > 0
     ? metadata.controlledCreature
-    : itemData.controlledCreature);
+    : itemData.controlledCreature ?? companionDescriptor(itemData));
   const legacySummonCandidate = itemData.summon !== undefined || metadata.summon !== undefined;
   if (Object.keys(descriptor).length === 0 && !legacySummonCandidate) return undefined;
 
@@ -145,14 +147,24 @@ export function dndControlledCreatureActionHandoff(
   }
 
   const actorPrefill = controlledActorPrefill(descriptor, input, rulesVersion, item);
+  const forms = kind !== "transformation"
+    ? companionForms(descriptor.profile, actorPrefill.data ?? {}, input.spellSlotLevel, stringValue(itemData.spellcastingAbility), caster)
+    : undefined;
+  const firstForm = forms?.[0];
+  if (firstForm) {
+    actorPrefill.name = firstForm.name;
+    actorPrefill.type = "monster";
+    actorPrefill.data = structuredClone(firstForm.data);
+    manualChoices.push(choice("actor.statBlock", "Choose the creature form and check its statistics and placement."));
+  }
   if (Object.keys(actorPrefill).length > 0) prefill.actor = actorPrefill;
-  if (actorPrefill.name) sourcedFields.push("actor.name");
+  if (actorPrefill.name && !firstForm) sourcedFields.push("actor.name");
   if (actorPrefill.type) sourcedFields.push("actor.type");
   if (actorPrefill.imageAssetId) sourcedFields.push("actor.imageAssetId");
   if (descriptor.statBlockComplete === true) {
     sourcedFields.push("actor.data");
   } else {
-    if (actorPrefill.data?.hp !== undefined) sourcedFields.push("actor.data.hp");
+    if (!firstForm && actorPrefill.data?.hp !== undefined) sourcedFields.push("actor.data.hp");
     if (actorPrefill.data?.temporaryHitPoints !== undefined) sourcedFields.push("actor.data.temporaryHitPoints");
     if (actorPrefill.data?.rulesVersion !== undefined) sourcedFields.push("actor.data.rulesVersion");
     if (actorPrefill.data?.compendiumProvenance !== undefined) sourcedFields.push("actor.data.compendiumProvenance");
@@ -161,7 +173,7 @@ export function dndControlledCreatureActionHandoff(
   if (!actorPrefill.type) manualChoices.push(choice("actor.type", "Choose the reviewed creature type."));
   const hp = recordValue(actorPrefill.data?.hp);
   if (!Number.isFinite(hp.current) || !Number.isFinite(hp.max)) manualChoices.push(choice("actor.hitPoints", "Enter explicit current and maximum hit points."));
-  if (descriptor.statBlockComplete !== true) manualChoices.push(choice("actor.statBlock", "Review the full stat block; the handoff never invents missing rules data."));
+  if (!firstForm && descriptor.statBlockComplete !== true) manualChoices.push(choice("actor.statBlock", "Review the full stat block; the handoff never invents missing rules data."));
 
   if (kind === "transformation") {
     prefill.targetActorId = input.actor.id;
@@ -188,6 +200,7 @@ export function dndControlledCreatureActionHandoff(
     status: supported ? "supported" : "manual_required",
     action: { actorId: input.actor.id, rollId: input.roll.id, label: input.roll.label },
     prefill,
+    ...(firstForm ? { forms } : {}),
     sourcedFields: [...new Set(sourcedFields)],
     manualChoices: uniqueChoices(manualChoices),
   };
@@ -221,6 +234,19 @@ export function dndControlledCreatureHandoffRequestErrors(
   for (const field of handoff.sourcedFields) {
     if (!sameJson(handoffField(handoff.prefill, field), handoffField(request, field))) {
       errors.push(`Source-derived controlled-creature field changed after action review: ${field}.`);
+    }
+  }
+  if (handoff.forms) {
+    const data = recordValue(request.actor?.data);
+    const id = recordValue(data.dnd5eCompanion).formId;
+    const form = handoff.forms.find((candidate) => candidate.id === id);
+    const type = stringValue(recordValue(recordValue(data.monster).statBlock).creatureType);
+    if (!form || !type || !form.types.includes(type)) {
+      errors.push("Choose one of the reviewed companion forms and creature types.");
+    } else {
+      const expected = structuredClone(form.data);
+      recordValue(recordValue(expected.monster).statBlock).creatureType = type;
+      if (!sameJson(data, expected)) errors.push("The companion stat block changed after action review.");
     }
   }
   return errors;
@@ -402,6 +428,15 @@ export function analyzeDndControlledCreatureRequest(
   if (!request.command?.required && request.command?.action !== "none") warnings.push("A command action is recorded even though commands are not required.");
 
   const data = isRecord(request.actor?.data) ? request.actor.data : {};
+  const companion = recordValue(data.dnd5eCompanion);
+  if (companion.kind === "familiar" || companion.kind === "steed") {
+    const active = context.actors.some((actor) => {
+      if (actor.campaignId !== context.campaignId || recordValue(actor.data.dnd5eCompanion).kind !== companion.kind) return false;
+      const lifecycle = readDndControlledCreature(actor);
+      return lifecycle?.status === "active" && lifecycle.source.actorId === request.source?.actorId;
+    });
+    if (active) errors.push("Dismiss the caster’s existing " + companion.kind + " before placing another.");
+  }
   if (!hasStatBlockProvenance(data)) {
     manualReview.push(review("stat-block-provenance", "stat_block", "The supplied stat block has no verifiable D&D rules or compendium provenance.", "Review the full stat block and confirm it is licensed or user-authored."));
   }

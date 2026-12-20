@@ -79,13 +79,11 @@ function dnd5eSrdNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
-  if (!Array.isArray(selections) || selections.length > 20) throw new Error("A Short Rest can spend at most 20 Hit Dice at once");
+export function availableRestHitDice(actor: Actor) {
   const storedPools = dnd5eSrdHitDicePools(actor);
   const primaryClassName = dnd5eSrdAdvancementClassName(actor);
   const aggregate = isRecord(actor.data.hitDice) ? actor.data.hitDice : {};
-  const pools =
-    storedPools.length > 0
+  return storedPools.length > 0
       ? storedPools
       : [
           {
@@ -95,6 +93,11 @@ export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ clas
             max: Math.max(0, Math.floor(dnd5eSrdNumber(aggregate.max, 0))),
           },
         ];
+}
+
+export function planRestHitDice(actor: Actor, selections: Array<{ className?: string }>) {
+  if (!Array.isArray(selections) || selections.length > 20) throw new Error("A Short Rest can spend at most 20 Hit Dice at once");
+  const pools = availableRestHitDice(actor);
   const selectedCountByClass = new Map<string, number>();
   return selections.map((selection) => {
     if (!isRecord(selection)) throw new Error("Each Hit Die selection must be an object");
@@ -105,8 +108,12 @@ export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ clas
     const selectedCount = (selectedCountByClass.get(pool.className) ?? 0) + 1;
     if (selectedCount > pool.current) throw new Error(`${pool.className} has only ${pool.current} Hit Point Dice remaining`);
     selectedCountByClass.set(pool.className, selectedCount);
-    return { className: pool.className, roll: rollFormula(`1${pool.size}`).total };
+    return { className: pool.className, formula: `1${pool.size}` };
   });
+}
+
+export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
+  return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: rollFormula(formula).total }));
 }
 
 export function actorAdvancementInfo(store: StateStore, actor: Actor, includeProgression = false) {

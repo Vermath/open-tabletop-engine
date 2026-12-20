@@ -1,4 +1,5 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
+import { DND_5E_SRD_DIVINE_SMITE_ROLL_ID } from "./dnd-roll-identifiers.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdCurrentSpellGrant, dnd5eSrdRitualSource } from "./dnd-spell-preparation.js";
 import type { QuickRoll, SystemActionUseOptions } from "./index.js";
@@ -33,8 +34,11 @@ function canSpendPact(item: Item, level: number): boolean {
 export function dnd5eSrdCastingRolls(actor: Actor, items: Item[], rolls: QuickRoll[]): QuickRoll[] {
   const pact = dnd5eSrdPactLevel(actor);
   const spells = new Map(items.filter((item) => validSpell(actor, item)).map((item) => [item.id, item]));
-  if (!spells.size) return rolls;
+  if (!spells.size && !pact) return rolls;
   return rolls.map((roll) => {
+    if (pact && roll.id === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) {
+      return { ...roll, metadata: { ...roll.metadata, pactSlotLevel: pact } };
+    }
     if (!roll.id.startsWith("spell-")) return roll;
     const source = roll.id.endsWith("-attack")
       ? roll.id.slice("spell-".length, -"-attack".length) : roll.metadata?.sourceItemId;
@@ -68,6 +72,15 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
   const invalid = (reason: string) => ({ code: "casting_choice_invalid", reason });
   const error = dnd5eSrdCastingRequestError(options);
   if (error) return invalid(error);
+  if (rollId === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) {
+    if (options.usePactSlot && !dnd5eSrdPactLevel(actor)) return invalid(actor.name + " has no Pact Magic slots.");
+    if (options.ritualCast || options.resourceAmount !== undefined ||
+        (options.spellSlotLevel !== undefined && (options.useFreeResource || !Number.isInteger(options.spellSlotLevel) ||
+          options.spellSlotLevel < 1 || options.spellSlotLevel > 9))) {
+      return invalid("Choose one spell slot or the free base-level Divine Smite cast.");
+    }
+    return;
+  }
   if (item?.type === "spell") {
     const current = dnd5eSrdCurrentSpellGrant(actor, item);
     if (typeof current.data.minimumCharacterLevel === "number" && current.data.minimumCharacterLevel > dnd5eSrdCharacterLevel(actor)) {

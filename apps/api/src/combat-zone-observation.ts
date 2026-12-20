@@ -30,7 +30,7 @@ export function startMoonbeam(
     sourceStamp, mapStamp: zoneMapStamp(scene), pending: [],
     seen: result.impacts.map(row => ({ round: combat.round, turn: turn.id, actorId: row.actorId })),
   });
-  saveZoneUndo(zone, mutation);
+  saveZoneUndo(zone, combat, mutation);
   putZone(store, zone);
 }
 
@@ -53,6 +53,8 @@ export function enqueueZone(
   if (zone.pending.length >= 24 || targets.length > 48 ||
       targets.length + zone.pending.reduce((sum, row) => sum + row.targets.length, 0) > 96) {
     zone.overflow = true;
+    zone.updatedAt = nextRevisionTimestamp(zone.updatedAt);
+    return "full";
   } else {
     zone.pending.push({ id: createId("contact"), round: tick.round, cause, targets });
     zone.seen = zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn);

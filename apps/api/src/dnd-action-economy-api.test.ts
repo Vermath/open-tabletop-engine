@@ -491,3 +491,60 @@ describe("server-owned D&D standard Action ledger", () => {
     }
   });
 });
+
+describe("reviewed class actions", () => {
+  it("rejects redirecting Second Wind or applying healing without spending the use", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const healing = { rollId: "feature-second-wind-healing", applyEffect: true };
+      const other = await prepare(app, route, "wind-other", { ...healing, consumeResources: true, targetActorId: "act_valen" });
+      expect(other.statusCode).toBe(409);
+      expect(other.json().message).toContain("only heal you");
+      const unspent = await prepare(app, route, "wind-unspent", { ...healing, targetActorId: actor.id });
+      expect(unspent.statusCode).toBe(409);
+      expect(unspent.json().message).toContain("spend one use");
+      expect(actor.data.resources.secondWind.current).toBe(2);
+      expect(actor.data).not.toHaveProperty("rulesEngine");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("previews and spends the same upcast Smite on one confirmed hit against a Fiend, even on retry", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const fiend = { ...actor, id: "target-fiend", name: "Fiend", data: { ...actor.data, creatureType: "Fiend" } };
+    store.state.actors.push(fiend);
+    Object.assign(actor.data, { class: "Paladin", spellSlots: { level2: { current: 2, max: 2, recovery: "long" } } });
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const smite = { rollId: "feature-divine-smite-damage", consumeResources: true, applyEffect: true, spellSlotLevel: 2, targetActorId: fiend.id };
+      const without = await prepare(app, route, "smite-missing-hit", smite);
+      expect(without.statusCode).toBe(409);
+      expect(without.json().message).toContain("unused matching predecessor");
+      const unarmed = await prepare(app, route, "unarmed-hit", { rollId: "unarmed-strike", targetActorId: fiend.id });
+      expect(unarmed.statusCode).toBe(200);
+      const hit = await commit(app, route, "unarmed-hit", unarmed.json());
+      expect(hit.statusCode).toBe(200);
+      const continuationId = hit.json().resolution.action.metadata.continuationId;
+      expect(continuationId).toBeTruthy();
+      const prepared = await prepare(app, route, "smite", { ...smite, continuationId });
+      expect(prepared.statusCode).toBe(200);
+      expect(prepared.json().resolution.rolls[0].formula).toBe("3d8+1d8");
+      expect(prepared.json().resolution.action.kind).toBe("bonusAction");
+      expect(fiend.data.hp.current).toBe(44);
+      const used = await commit(app, route, "smite", prepared.json());
+      expect(used.statusCode).toBe(200);
+      expect(used.json().resolution.effects[0]).toMatchObject({ damageType: "radiant", amount: prepared.json().rolls[0].total });
+      expect((await commit(app, route, "smite", prepared.json())).statusCode).toBe(200);
+      expect(store.state.actors.find((row) => row.id === actor.id)?.data).toMatchObject({ spellSlots: { level2: { current: 1 } } });
+      expect(store.state.actors.find((row) => row.id === fiend.id)?.data).toMatchObject({ hp: { current: 44 - prepared.json().rolls[0].total } });
+    } finally {
+      await app.close();
+    }
+  });
+});
