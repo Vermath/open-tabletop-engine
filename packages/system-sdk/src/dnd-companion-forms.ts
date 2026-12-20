@@ -30,12 +30,12 @@ const familiarSpeeds: Record<string, number> = {
 };
 
 function form(id: string, name: string, kind: "familiar" | "steed" | "dragon", summary: string,
-  source: Data, block: Dnd5eSrdMonsterStatBlock, speed: number, types = [block.creatureType]): Form {
+  source: Data, block: Dnd5eSrdMonsterStatBlock, speed: number, types = [block.creatureType], spellLevel?: number): Form {
   const { abilities, armorClass, initiative, hitPoints, challengeRating, proficiencyBonus } = block;
   return {
     id, name, types, summary,
     data: {
-      ...source, ruleset: DND_5E_SRD_VERSION, dnd5eCompanion: { kind, formId: id },
+      ...source, ruleset: DND_5E_SRD_VERSION, dnd5eCompanion: { kind, formId: id, ...(spellLevel ? { spellLevel } : {}) },
       monster: { role: kind, summary, statBlock: block },
       hp: { current: hitPoints, max: hitPoints }, armorClass, initiative, speed, challengeRating, proficiencyBonus,
       xp: 0, attributes: abilities, skillProficiencies: Object.keys(block.skills ?? {}), conditions: [],
@@ -96,7 +96,7 @@ export function companionForms(profile: unknown, source: Data, spellLevel: numbe
         { kind: "action", name: "Breath Weapon", range: "30-foot cone", damageFormula: "2d6", damageType, save: { ability: "dexterity", dc: saveDc, success: "half" } },
       );
       return form("dragon-" + damageType, "Draconic Spirit · " + damageType, "dragon", summary,
-        { ...source, resistances: [...elements], conditionImmunities: ["Charmed", "Frightened", "Poisoned"] }, block, 30);
+        { ...source, resistances: [...elements], conditionImmunities: ["Charmed", "Frightened", "Poisoned"] }, block, 30, undefined, level);
     });
   }
   return steedTypes.map(([type, damageType, bonusAction]) => {

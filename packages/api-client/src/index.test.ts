@@ -2665,6 +2665,12 @@ describe("OpenTabletopClient", () => {
         { defeated: true, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "combatant-update-client",
       ),
+      client.defendCombatAction(
+        combatId,
+        combatActionId,
+        { expectedUpdatedAt: "2026-07-13T00:00:00.000Z", expectedUserId: "usr_player", choice: "pass" },
+        "combat-action-defense-client",
+      ),
       client.confirmCombatAction(
         combatId,
         combatActionId,

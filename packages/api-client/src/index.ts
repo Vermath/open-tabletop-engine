@@ -74,7 +74,7 @@ import type {
   ChatMessage,
   ChatSpeaker,
   Combat,
-  CombatAction,
+  CombatAction, StrikeDefenseInput,
   CombatEnvironmentMechanic,
   CombatReward,
   CompendiumCatalogEntry,
@@ -1504,7 +1504,7 @@ export interface Dnd5eSrdCharacterOriginsInfo {
     id: string;
     name: string;
     summary: string;
-    automation: "manual";
+    automation: "automatic";
     source: string;
     sourcePage: number;
     sourcePdfPage: number;
@@ -4574,6 +4574,16 @@ export class OpenTabletopClient {
     return this.patch(routes.combatant(combatId, combatantId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  async defendCombatAction(
+    combatId: string,
+    actionId: string,
+    input: StrikeDefenseInput,
+    idempotencyKey: string,
+  ): Promise<CombatActionMutationResult> {
+    if (!idempotencyKey?.trim()) throw new Error("Answering a hit requires an Idempotency-Key");
+    return this.post(routes.combatActionDefense(combatId, actionId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async confirmCombatAction(

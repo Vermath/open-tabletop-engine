@@ -15,16 +15,32 @@ function actor(id: string, conditions: string[]): Actor {
 
 const adjacent: Dnd5eSrdWeaponTargeting = { distanceFt: 5, sourceCanSeeTarget: true, targetCanSeeSource: true, coverBonus: 0 };
 
-function attempt(map: Dnd5eSrdWeaponTargeting, source: string[] = [], recipient: string[] = [], naturalD20 = 8) {
+function attempt(map: Dnd5eSrdWeaponTargeting | undefined, source: string[] = [], recipient: string[] = [], naturalD20 = 8, items: Item[] = []) {
   const attacker = actor("a", source);
   const roll = dnd5eSrdActionRolls(attacker, [weapon]).find(row => row.id === "item-blade-attack")!;
-  const target = { actor: actor("b", recipient), weaponTargeting: map, naturalD20, rollTotal: naturalD20 + 5 };
+  const target = { actor: actor("b", recipient), items, weaponTargeting: map, naturalD20, rollTotal: naturalD20 + 5 };
   const result = resolveDnd5eSrdAction({ actor: attacker, items: [weapon], roll, targets: [target], now });
   expect(result.blocked).toBeUndefined();
   return { dice: result.rolls[0], outcomes: result.action.metadata.criticalOutcomes };
 }
 
 describe("weapon roll mode for a reviewed map target", () => {
+  it.each(["paralyzed", "unconscious"])("upgrades only measured close hits on %s without changing the die or bypassing armor", condition => {
+    const attack = (map?: Dnd5eSrdWeaponTargeting, natural = 8, items?: Item[]) => attempt(map, [], [condition], natural, items);
+    expect(attack(adjacent).outcomes).toMatchObject([
+      { outcome: "critical-hit", naturalD20: 8, criticalMinimum: 20, finalCritical: true },
+    ]);
+    expect(attack().outcomes).toMatchObject([{ outcome: "hit", finalCritical: false }]);
+    expect(attack({ ...adjacent, distanceFt: 5.1 }).outcomes).toMatchObject([{ outcome: "hit" }]);
+    expect(attack({ ...adjacent, coverBonus: 5 }).outcomes).toMatchObject([{ outcome: "miss" }]);
+    expect(attack(adjacent, 1).outcomes).toMatchObject([{ outcome: "miss" }]);
+    const armor = { ...weapon, actorId: "b", id: "armour", data: { equipped: true, criticalHitsBecomeNormalHits: true } };
+    expect(attack(adjacent, 8, [armor]).outcomes).toMatchObject([
+      { outcome: "critical-hit", criticalNegated: true, finalCritical: false },
+    ]);
+    expect(attack({ ...adjacent, distanceFt: 10 }).dice?.d20Mode).toBe(condition === "unconscious" ? "normal" : "advantage");
+  });
+
   it("cancels multiple sources either way, with distance determining the benefit of Prone", () => {
     expect(attempt(adjacent, [], ["prone"]).dice).toMatchObject({ formula: "2d20kh1+5" });
     expect(attempt({ ...adjacent, distanceFt: 10 }, [], ["prone"]).dice).toMatchObject({ formula: "2d20kl1+5" });

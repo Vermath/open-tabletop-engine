@@ -456,7 +456,9 @@ describe("api contracts", () => {
     expect(openApiSpec.components.schemas.Dnd5eSrdCharacterOrigins.properties.classSpellChoices).toEqual({ type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdClassSpellChoice" } });
     expect(openApiSpec.components.schemas.Dnd5eSrdCharacterOrigins.properties.eldritchInvocations).toEqual({ type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdEldritchInvocationOption" } });
     expect(openApiSpec.components.schemas.Dnd5eSrdCharacterOrigins.properties.originFeatOptions).toEqual({ type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdOriginFeatOption" } });
-    for (const field of ["fightingStyles", "divineOrders", "primalOrders"] as const) {
+    expect(openApiSpec.components.schemas.Dnd5eSrdCharacterOrigins.properties.fightingStyles).toEqual({ type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdFightingStyle" } });
+    expect(openApiSpec.components.schemas.Dnd5eSrdFightingStyle.properties.automation.enum).toEqual(["automatic"]);
+    for (const field of ["divineOrders", "primalOrders"] as const) {
       expect(openApiSpec.components.schemas.Dnd5eSrdCharacterOrigins.properties[field]).toEqual({ type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdManualLevelOneOption" } });
     }
     expect(openApiSpec.components.schemas.Dnd5eSrdClassSpellChoice.properties.slotPool.enum).toEqual(["none", "spellcasting", "pact-magic"]);
@@ -753,6 +755,7 @@ describe("api contracts", () => {
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf).toHaveLength(3);
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf[0]).toMatchObject({
       properties: {
+        fightingStyle: { type: "string" },
         wizardSpellbookAdditions: { type: "array", maxItems: 6, uniqueItems: true },
         classPreparedSpellChoices: { type: "array", maxItems: 25, uniqueItems: true },
       },

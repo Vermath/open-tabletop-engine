@@ -1,3 +1,4 @@
+import { dnd5eDefenseStyleBonus } from "@open-tabletop/api-contracts/dnd-gear";
 import { tableRuleSpeedDelta } from "@open-tabletop/api-contracts/table-rules";
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 
@@ -12,6 +13,7 @@ export interface Dnd5eSrdArmorClassDetails {
   shieldBonus: number;
   shieldItemIds: string[];
   armorClassBonus?: number;
+  defenseStyleBonus?: number;
   armorClassBonusItemIds?: string[];
   stealthDisadvantage: boolean;
   strengthRequirement?: number;
@@ -143,8 +145,10 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
       const dexContribution = data.dexBonus === false ? 0 : Math.min(dexModifier, numberValue(data.dexCap, dexModifier));
       const strengthRequirement = numberValue(data.strengthRequirement, Number.NaN);
       const hasStrengthRequirement = Number.isFinite(strengthRequirement);
+      const defenseStyleBonus = dnd5eDefenseStyleBonus(actor.data, data);
       armorCandidates.push({
-        value: armorBase + dexContribution,
+        value: armorBase + dexContribution + defenseStyleBonus,
+        ...(defenseStyleBonus ? { defenseStyleBonus } : {}),
         base: armorBase,
         dexModifier: dexContribution,
         armorName: item.name,

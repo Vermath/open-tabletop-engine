@@ -1,5 +1,8 @@
 import type { Combat, Dnd5eSrdAttackOutcome, Dnd5eSrdCriticalOutcome } from "@open-tabletop/api-contracts";
 import {
+  multiattackGroupUse, multiattackProgress, resolveMultiattack, restoreMultiattack, type MultiattackProgress,
+} from "./dnd-multiattack.js";
+import {
   DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID,
   DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID,
   DND_5E_SRD_UNARMED_STRIKE_ROLL_ID
@@ -55,6 +58,8 @@ export function dnd5eSrdActionKind(roll: { id: string; formula: string; metadata
 export interface Dnd5eSrdTurnActionUse {
   rollId: string;
   usedAt: string;
+  /** A separate stat-block action, never an Attack action or Extra Attack. */
+  multiattack?: MultiattackProgress;
   /** One Attack action can be resolved over several reviewed rolls. */
   attack?: {
     limit: number;
@@ -82,7 +87,7 @@ export interface Dnd5eSrdTurnActionLedger {
 export interface Dnd5eSrdActionEconomyBlocked {
   code: "action_out_of_turn" | "action_already_used" | "action_surge_out_of_turn" | "action_surge_already_used"
     | "attack_limit" | "attack_once" | "magic_action_used" | "spell_slot_cast"
-    | "light_attack_required" | "light_attack_used";
+    | "light_attack_required" | "light_attack_used" | "multiattack_choice";
   reason: string;
 }
 
@@ -173,12 +178,17 @@ function currentActorId(combat: Pick<Combat, "turnIndex" | "combatants">): strin
   return combat.combatants[combat.turnIndex]?.actorId;
 }
 
-function parsedUse(entry: unknown): Dnd5eSrdTurnActionUse[] {
+function parsedUse(entry: unknown, data: JsonRecord, combat: Pick<Combat, "id" | "round">): Dnd5eSrdTurnActionUse[] {
   const value = record(entry);
   const rollId = text(value.rollId);
   const usedAt = text(value.usedAt);
   if (!rollId || !usedAt) return [];
   const use: Dnd5eSrdTurnActionUse = { rollId, usedAt };
+  if ("multiattack" in value) {
+    const restored = restoreMultiattack(data, combat, rollId, value.multiattack);
+    if (restored) use.multiattack = restored;
+    return [use];
+  }
   const attack = record(value.attack);
   const limit = finiteInteger(attack.limit);
   const used = finiteInteger(attack.used, -1);
@@ -206,7 +216,7 @@ export function dnd5eSrdTurnActionLedger(data: JsonRecord, combat: Pick<Combat, 
   if (!sameTurn) {
     return { round: combat.round, turnIndex: combat.turnIndex, actorId, actionsUsed: 0, actionSurgeGrants: 0, uses: [] };
   }
-  const uses = Array.isArray(stored.uses) ? stored.uses.flatMap(parsedUse) : [];
+  const uses = Array.isArray(stored.uses) ? stored.uses.flatMap((entry) => parsedUse(entry, data, combat)) : [];
   return {
     round: combat.round,
     turnIndex: combat.turnIndex,
@@ -228,6 +238,12 @@ function withLedger(data: JsonRecord, combatId: string, ledger: Dnd5eSrdTurnActi
   economy.standardActions = standardActions;
   rules.actionEconomy = economy;
   return { ...data, rulesEngine: rules };
+}
+
+/** Hasten can be used before, between or after the ordinary Slams. */
+export function refreshMultiattack(data: JsonRecord, actorId: string, combat: Combat): JsonRecord {
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
+  return ledger.uses.some((use) => use.multiattack) ? withLedger(data, combat.id, ledger) : data;
 }
 
 function continuationLedger(data: JsonRecord, combat: Pick<Combat, "id" | "round" | "turnIndex">, actorId: string): JsonRecord {
@@ -408,12 +424,23 @@ export function applyDnd5eSrdStandardActionUse(
   const count = sacredWeapon ? 0 : breath ? 1 : cost?.attempts ?? 1;
   const once = cost?.loading || breath || sacredWeapon;
   const limit = cost?.attacksPerAction ?? 1;
+  const profile = rollId.startsWith("monster-") ? resolveMultiattack(data, combat) : undefined;
+  const routine = profile && multiattackProgress(profile, [rollId]) ? profile : undefined;
+  if (count > 1 && ((rollId.startsWith("monster-") && rollId.endsWith("-attack")) ||
+      (routine && !multiattackGroupUse(routine, rollId)))) {
+    return deny("attack_limit", "Choose one target per attack. Review the next Multiattack choice separately.");
+  }
   if (attack && count > limit) return deny("attack_limit", `This Attack action allows ${limit} attack${limit === 1 ? "" : "s"}. Choose fewer targets.`);
   if (cost?.loading && count > 1) return deny("attack_once", "A Loading weapon can fire only once per Attack action. Choose one target.");
   // Keep separate allowances if Action Surge starts a second Attack action.
-  const available = attack && ledger.uses.find(({ attack }) => attack && attack.used < attack.limit &&
-    attack.used + count <= Math.min(limit, attack.limit) && !attack.once?.includes(rollId));
+  const available = routine
+    ? ledger.uses.find(({ multiattack }) => multiattack?.source === routine.source && multiattack.next.includes(rollId))
+    : attack && ledger.uses.find(({ attack }) => attack && attack.used < attack.limit &&
+      attack.used + count <= Math.min(limit, attack.limit) && !attack.once?.includes(rollId));
   if (!available && ledger.actionsUsed >= maximumActions) {
+    if (ledger.uses.some(({ multiattack }) => multiattack?.next.length)) {
+      return deny("multiattack_choice", "That action does not fit the remaining Multiattack choices. Select a listed follow-up or end the turn.");
+    }
     if (attack && ledger.uses.some(({ attack }) => attack && attack.used < attack.limit)) {
       if (once) return deny("attack_once", "You can use this only once per Attack action. Choose another weapon or an Unarmed Strike.");
       return deny("attack_limit", "Too few attacks remain in this Attack action. Choose fewer targets.");
@@ -429,6 +456,9 @@ export function applyDnd5eSrdStandardActionUse(
     ledger.uses.push(use);
   }
   if (cost?.magic) ledger.magicActionUsed = true;
+  if (routine) {
+    use.multiattack = multiattackProgress(routine, [...(use.multiattack?.picks ?? []), rollId]);
+  }
   if (attack) {
     use.attack ??= { limit, used: 0 };
     use.attack.used += count;
@@ -445,8 +475,9 @@ export function applyDnd5eSrdStandardActionUse(
       code: available ? "attack.continued" : "action.used",
       actorId,
       rollId,
-      message: available ? "Attack action continued" : "Standard Action used",
+      message: routine ? (available ? "Multiattack continued" : "Multiattack started") : available ? "Attack action continued" : "Standard Action used",
       data: { combatId: combat.id, round: combat.round, turnIndex: combat.turnIndex, actionsUsed: ledger.actionsUsed, maximumActions,
+        ...(use.multiattack ? { multiattackChoices: use.multiattack.picks.length, multiattackRemaining: use.multiattack.remaining } : {}),
         ...(use.attack ? { attacksUsed: use.attack.used, attacksPerAction: use.attack.limit } : {}) }
     }]
   };

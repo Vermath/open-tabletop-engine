@@ -332,6 +332,7 @@ export type {
   CombatReward,
   Combatant,
   CombatAction,
+  StrikeDefense, StrikeDefenseInput, StrikeDefenseChoice,
   Dnd5eSrdAttackOutcome,
   Dnd5eSrdCriticalOutcome,
   CombatActionRoll,

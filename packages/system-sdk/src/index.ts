@@ -57,8 +57,11 @@ import { dnd5eSrdCastingProblem, dnd5eSrdPactLevel, dnd5eSrdCastingRolls, dnd5eS
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
-import { hasFightingStyle } from "./dnd-fighting-styles.js";
-import { applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { dnd5eFightingStyles as DND_5E_SRD_FIGHTING_STYLES, dnd5eFightingStyleChoices, dnd5eHasFightingStyle, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eGreatWeaponBonus } from "./dnd-fighting-styles.js";
+export { dnd5eGreatWeaponBonus };
+import { monsterMultiattackSheet, multiattackSpellAction } from "./dnd-multiattack.js";
+import { refreshMultiattack, applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import { sneakAttackWeaponDamageType, dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, dnd5eSrdWeaponRollMode, type Dnd5eSrdD20Automation, type Dnd5eSrdWeaponTargeting } from "./dnd-roll-mode.js";
@@ -84,6 +87,7 @@ import {
 import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.js";
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
+import { consumableProblem } from "./dnd-consumable-use.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
@@ -362,7 +366,7 @@ export interface Dnd5eSrdCharacterOrigins {
   spellOptions: Dnd5eSrdSpellChoiceOption[];
   classSpellChoices: Dnd5eSrdClassSpellChoice[];
   levelOneClassFeatureChoices: Dnd5eSrdLevelOneClassFeatureChoice[];
-  fightingStyles: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number }>;
+  fightingStyles: Array<{ id: string; name: string; summary: string; automation: "automatic"; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number }>;
   divineOrders: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: 37; sourcePdfPage: 36 }>;
   primalOrders: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: 42; sourcePdfPage: 41 }>;
   eldritchInvocations: Dnd5eSrdEldritchInvocationOption[];
@@ -564,6 +568,8 @@ export interface RulesResolutionTargetInput {
   rollTotal?: number;
   /** Server-rolled faces, before any Fighting Style adjustment. */
   rollTerms?: readonly DiceRollTerm[];
+  /** Verified defensive reaction, applied to one hit before damage type defenses. */
+  strikeReduction?: "half" | number;
   naturalD20?: number;
   damageTaken?: number;
 }
@@ -2145,6 +2151,7 @@ function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
     martialArtsDie: dnd5eSrdHasMartialArts(actor) ? dnd5eSrdMartialArtsDie(actor) : undefined,
     rage: dnd5eSrdActiveRageEffect(actor),
     sneakAttack: dnd5eSrdHasSneakAttack(actor),
+    archery: dnd5eHasFightingStyle(actor.data, "archery"),
     criticalMinimum: dnd5eSrdChampionCriticalMinimumD20(actor),
     conditionRoll: dnd5eSrdD20Automation(actor, "attack-roll"),
     weaponProficiencies: () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items))
@@ -2330,6 +2337,8 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   const weaponCategory = stringValue(data.weaponCategory);
   const range = stringValue(data.range);
   const mastery = stringValue(data.mastery);
+  const archery = context.archery && weaponKind === "ranged" ? 2 : 0;
+  if (archery) metadata.archeryBonus = archery;
   if (context.sneakAttack && sneakAttackWeaponDamageType(item)) metadata.sneakAttackWeapon = true;
   if (weaponKind) metadata.weaponKind = weaponKind;
   if (weaponCategory) metadata.weaponCategory = weaponCategory;
@@ -2348,7 +2357,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   return {
     id: `item-${item.id}-attack`,
     label: `${item.name} Attack`,
-    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + conditionRoll.modifier)}`,
+    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + archery + conditionRoll.modifier)}`,
     metadata
   };
 }
@@ -2692,6 +2701,8 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
   const statBlock = dnd5eSrdMonsterStatBlockFromActor(actor);
   if (!statBlock) return [];
   const actions = Array.isArray(statBlock.actions) ? statBlock.actions.flatMap((action) => [recordValue(action)]) : [];
+  const spell = multiattackSpellAction(actor.data);
+  if (spell) actions.push({ ...spell });
   const conditionRoll = dnd5eSrdD20Automation(actor, "attack-roll");
   return actions.flatMap((action) => {
     const name = stringValue(action.name);
@@ -2708,6 +2719,9 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
         effectKind: "attack" as const,
         continuation: dnd5eSrdAttackSourceContinuation(`monster:${id}`, sourceTags),
         attackType: "monster",
+        ...(stringValue(action.range) ? { range: action.range } : {}),
+        ...(stringValue(action.damageType) ? { damageType: action.damageType } : {}),
+        ...(stringValue(action.summary) || normalizeStringArray(action.effects).length > 0 ? { monsterRider: true } : {}),
         ...(kind && kind.toLowerCase() !== "action" ? { action: kind } : {})
       };
       rolls.push({
@@ -2720,7 +2734,6 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
     const damageFormula = stringValue(action.damageFormula);
     if (damageFormula) {
       const metadata = dnd5eSrdMonsterActionDamageMetadata(action, attackBound);
-      if (actor.data.dnd5eCompanion && action.damageType) metadata.damageType = action.damageType;
       const activation = stringValue(metadata.activation)?.toLowerCase();
       rolls.push({
         id: `monster-${id}-damage`,
@@ -2777,7 +2790,10 @@ function dnd5eSrdMonsterActionDamageMetadata(action: Record<string, unknown>, at
   const kind = stringValue(action.kind);
   const includeSummary = booleanValue(action.summaryMetadata);
   const hasResolutionMetadata = Object.keys(save).length > 0 || Boolean(condition || recharge || (summary && includeSummary));
-  if (!hasResolutionMetadata) return attackBound ? { activation: "on-hit" } : kind ? { action: kind } : {};
+  if (!hasResolutionMetadata) return {
+    ...(attackBound ? { activation: "on-hit" } : kind ? { action: kind } : {}),
+    ...(stringValue(action.damageType) ? { damageType: action.damageType } : {})
+  };
   const metadata: Record<string, unknown> = {};
   const range = stringValue(action.range);
   const damageType = stringValue(action.damageType);
@@ -3821,7 +3837,7 @@ function dnd5eSrdApplyClassLevels(
       })
     : [];
   const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const advanced: Record<string, unknown> = {
+  let advanced: Record<string, unknown> = {
     ...actor.data, class: primary, classes, subclasses, level: totalLevel, attributes,
     hp: { ...recordValue(actor.data.hp), current: hp.current + hpGain, max: hp.max + hpGain },
     hitDice: hitDicePools.length > 0
@@ -3855,6 +3871,11 @@ function dnd5eSrdApplyClassLevels(
     const normalize = hasManualPact ? normalizeResourcePools : normalizeExactResourcePools;
     advanced.spellSlots = normalize(wasWarlock ? {} : actor.data.spellSlots, sharedDefaults, { raiseMaxToDefault: true });
     if (warlockLevel) advanced.pactSlots = advancedPactSlots(actor, warlockLevel);
+  }
+  if (choices.fightingStyle !== undefined) {
+    const styles = dnd5eFightingStyleChoices(leveledClassName, leveledClassLevel, subclasses[leveledClassName], dnd5eLearnedFightingStyles(actor.data));
+    if (!styles?.some(({ id }) => id === choices.fightingStyle)) throw new Error("Choose an unlearned Fighting Style when this class grants one.");
+    advanced = applyDnd5eSrdFeat({ ...actor, data: advanced }, "fighting-style-" + choices.fightingStyle);
   }
   if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
     return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, leveledClassName, leveledClassLevel, choices.weaponMasteryChoices);
@@ -3929,6 +3950,7 @@ export function dnd5eSrdCharacterProgression(actor: Actor): CharacterProgression
     }),
     classes: dnd5eSrdClassProfilesForActor(actor).map((profile) => progressionClass(actor, profile)),
     feats,
+    learnedFightingStyles: dnd5eLearnedFightingStyles(actor.data),
     prerequisitesMet: uniqueStrings(feats.flatMap(({ requiresFeature }) => requiresFeature && features.includes(requiresFeature) ? [requiresFeature] : [])),
     spellSlots: dnd5eSrdMulticlassSlotTable.map((row) => [...row]),
     levels: dnd5eSrdXpThresholds.map((xp, index) => {
@@ -4737,13 +4759,6 @@ function dnd5eSrdClassSpellChoices(): Dnd5eSrdClassSpellChoice[] {
     source: DND_5E_SRD_VERSION
   }));
 }
-
-const DND_5E_SRD_FIGHTING_STYLES = [
-  { id: "archery", name: "Archery", summary: "+2 to attack rolls made with Ranged weapons.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 87 as const, sourcePdfPage: 86 as const },
-  { id: "defense", name: "Defense", summary: "+1 Armor Class while wearing Light, Medium, or Heavy armor.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const },
-  { id: "great-weapon-fighting", name: "Great Weapon Fighting", summary: "Treat a 1 or 2 on a two-handed or versatile melee weapon damage die as a 3.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const },
-  { id: "two-weapon-fighting", name: "Two-Weapon Fighting", summary: "Add the attack ability modifier to the extra attack damage granted by the Light property.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const }
-];
 
 const DND_5E_SRD_DIVINE_ORDERS = [
   { id: "protector", name: "Protector", summary: "Gain Martial weapon proficiency and Heavy armor training.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 37 as const, sourcePdfPage: 36 as const },
@@ -6986,17 +7001,19 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   if (dnd5eSrdActorIsDead(actor)) throw new Error("A dead creature cannot start or finish a Short or Long Rest");
   const hpBeforeRest = normalizePool(actor.data.hp, 1);
   if (hpBeforeRest.current <= 0) throw new Error("A creature at 0 Hit Points cannot start or finish a Short or Long Rest");
-  const rest = applyGenericFantasyRest(actor, restType);
-  const restHitDice = dnd5eSrdApplyRestHitDice(actor, rest.data, restType, options);
-  const { hp: _genericHp, hitDiceSpent: _genericHitDiceSpent, hitDiceRecovered: _genericHitDiceRecovered, ...restRecovered } = rest.recovered;
+  // Reconcile old recovery flags before granting anything. A stored Bard 4
+  // pool does not know about Font of Inspiration at Bard 5, for example.
   const className = stringValue(actor.data.class) || "";
   const level = numericValue(actor.data.level, 1);
+  const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
+  const rest = applyGenericFantasyRest({ ...actor, data: { ...actor.data, resources } }, restType);
+  const restHitDice = dnd5eSrdApplyRestHitDice(actor, rest.data, restType, options);
+  const { hp: _genericHp, hitDiceSpent: _genericHitDiceSpent, hitDiceRecovered: _genericHitDiceRecovered, ...restRecovered } = rest.recovered;
   const classes = dnd5eSrdActorClassLevels(actor);
   const multiclass = classes.length > 1;
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
   const dataWithDefaults = {
     ...restHitDice.data,
-    resources: normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, restHitDice.data, { raiseMaxToDefault: true }),
     spellSlots: multiclass
       ? normalizeExactResourcePools(restHitDice.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true })
       : normalizeDnd5eSrdSpellSlots(restHitDice.data.spellSlots, className, level, { raiseMaxToDefault: true }),
@@ -7080,8 +7097,9 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const speedDetails = dnd5eSrdSpeed(actor, items);
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
+  const monsterMultiattack = monsterMultiattackSheet(actor.data);
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, passivePerception: dnd5eSrdPerception(actor).passive,
+    data: { ...actor.data, ...armorClassData, ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
       effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     ...(spellClasses.length ? { spellClasses } : {}),
@@ -7206,7 +7224,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         ? featureSource(armor.armorName)
         : systemSource;
   const shieldIds = [...armor.shieldItemIds].sort((left, right) => left.localeCompare(right));
-  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus;
+  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus - (armor.defenseStyleBonus ?? 0);
   const armorTerms: CalculationTerm[] = exactMonsterArmorClass !== undefined
     ? [{ label: "Monster stat-block Armor Class", signedValue: exactMonsterArmorClass, source: monsterStatBlockSource }]
     : [
@@ -7214,6 +7232,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         { label: "Dexterity modifier", signedValue: armor.dexModifier, source: actorSource },
         ...(extraArmorContribution !== 0 ? [{ label: `${armor.armorName} ability contribution`, signedValue: extraArmorContribution, source: armorSource }] : []),
         ...(armor.shieldBonus !== 0 ? [{ label: `Shield: ${itemById.get(shieldIds[0] ?? "")?.name ?? "equipped shield"}`, signedValue: armor.shieldBonus, source: shieldIds[0] ? itemSource(shieldIds[0]) : systemSource }] : []),
+        ...(armor.defenseStyleBonus ? [{ label: "Fighting Style: Defense", signedValue: armor.defenseStyleBonus, source: featureSource("Defense") }] : []),
         ...activeNumericItemTerms(armor.armorClassBonusItemIds ?? [], "armorClassBonus", "Armor class bonus")
       ];
   if (shieldSpell) armorTerms.push({ label: "Shield spell", signedValue: 5, source: systemSource });
@@ -7646,7 +7665,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     // temporary Hit Points are never bypassed by that presentation shortcut.
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
-  let blocked = dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
+  let blocked = consumableProblem(input, requestedItem) ?? dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
     requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
     : options.ignoreSourceActionRestrictions
@@ -7660,19 +7679,29 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   if (!blocked) blocked = classActionProblem(input);
-  const targetInputs = targets.length > 0 ? targets : [];
+  // Only a measured attack can establish the five-foot condition rider.
+  // Keep the natural die and the weapon's critical threshold unchanged.
+  const targetInputs = targets.map(target => ({
+    ...target,
+    criticalOnHit: dnd5eSrdCloseHitsCritical(target.actor, target.weaponTargeting?.distanceFt),
+  }));
   const weapon = metadata.attackType === "weapon" && input.roll.id.endsWith("-attack");
   const lightWeaponId = weapon && requestedItem?.type === "item" && input.roll.id === "item-" + requestedItem.id + "-attack"
     && normalizeStringArray(requestedItem.data.properties).some((property) => property.toLowerCase() === "light") ? requestedItem.id : undefined;
   const nick = dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery);
   const light = nick || options.lightExtraAttack === true;
-  const omitPositiveModifier = light && !hasFightingStyle(input.actor, "two-weapon-fighting");
+  const omitPositiveModifier = light && !dnd5eHasFightingStyle(input.actor.data, "two-weapon-fighting");
   if (!blocked && light) {
     if (nick && options.lightExtraAttack) blocked = { code: "light_attack_choice", reason: "Choose either Nick or a Bonus Action for the Light extra attack." };
     else if (!input.combat?.active || !lightWeaponId || ordinaryKind !== "action" || options.reactionUse || targetInputs.length !== 1) {
       blocked = { code: "light_attack_unavailable", reason: "Choose one target and an attack with a Light weapon on your combat turn." };
     } else {
       metadata.lightExtraAttack = nick ? "nick" : "bonus";
+      if (requestedItem) {
+        const primary = "item-" + requestedItem.id + "-damage";
+        const damage = dnd5eSrdItemActionRolls(input.actor, items, [requestedItem], omitPositiveModifier).find((roll) => roll.id === primary);
+        if (damage) metadata.lightDamage = [damage.formula, stringValue(requestedItem.data.damageType)].filter(Boolean).join(" ");
+      }
       warnings.push(omitPositiveModifier ? "Light extra attack. Damage omits a positive ability modifier." : "Two-Weapon Fighting adds the normal ability modifier to this Light extra attack.");
     }
   }
@@ -7761,7 +7790,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       && rolls.slice(1).some((roll) => roll.targetActorId === options.weaponMastery?.secondaryTargetActorId);
     const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now, {
       attacksPerAction: dnd5eSrdAttacksPerAction(input.actor),
-      attempts: rolls.length - (cleave ? 1 : 0),
+      attempts: input.roll.id.startsWith("monster-") ? Math.max(rolls.length, targetInputs.length) : rolls.length - (cleave ? 1 : 0),
       weapon, lightWeaponId,
       loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
       magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
@@ -7893,12 +7922,29 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     }
   }
 
+  const greatWeapon = !blocked && dnd5eGreatWeaponBonus(input.actor, requestedItem, input.roll.id) !== undefined;
+  if (greatWeapon && !targetInputs.some((target) => target.rollTerms)) {
+    warnings.push("Great Weapon Fighting counts each 1 or 2 on a weapon damage die as 3. The roll record keeps the original faces.");
+  }
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
       const criticalHit = authoritativeCriticalHitTargetActorIds === undefined ? options.criticalHit === true : authoritativeCriticalHitTargetActorIds.includes(target.actor.id);
       const targetOptions = { ...options, criticalHit };
-      const effectResult = dnd5eSrdApplyTargetEffectResolution(resolvedTarget, target.items ?? [], input.actor.id, resolutionRoll, metadata, target.rollTotal, dnd5eSrdTargetSaveOutcome(target.actor.id, target, targetOptions), targetOptions, input.combat, now);
+      let total = target.rollTotal;
+      if (greatWeapon && total !== undefined) {
+        const bonus = dnd5eGreatWeaponBonus(input.actor, requestedItem, input.roll.id, target.rollTerms);
+        if (bonus) {
+          total += bonus;
+          warnings.push(`Great Weapon Fighting counts 1s and 2s as 3. Rolled ${target.rollTotal}, +${bonus} for ${total} damage before defenses.`);
+        }
+      }
+      if (total !== undefined && target.strikeReduction !== undefined && dnd5eSrdRollEffectType(resolutionRoll) === "damage") {
+        const reduction = target.strikeReduction;
+        if (reduction === "half") total = Math.floor(total / 2);
+        else if (Number.isSafeInteger(reduction) && reduction > 0) total = Math.max(0, total - reduction);
+      }
+      const effectResult = dnd5eSrdApplyTargetEffectResolution(resolvedTarget, target.items ?? [], input.actor.id, resolutionRoll, metadata, total, dnd5eSrdTargetSaveOutcome(target.actor.id, target, targetOptions), targetOptions, input.combat, now);
       if (!effectResult) continue;
       effects.push(...effectResult.effects);
       conditions.push(...effectResult.conditions);
@@ -7921,6 +7967,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
         actorId: target.actor.id,
         rollTotal: target.rollTotal,
         naturalD20: target.naturalD20,
+        criticalOnHit: target.criticalOnHit,
         armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat),
         criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
     }));
@@ -8197,6 +8244,11 @@ function dnd5eSrdIsAttackRoll(roll: QuickRoll): boolean {
   return roll.id.endsWith("-attack") || stringValue(metadata.attackType) !== undefined;
 }
 
+export function dnd5eSrdCloseHitsCritical(actor: Actor, distanceFt?: number): boolean {
+  return distanceFt !== undefined && distanceFt >= 0 && distanceFt <= 5 &&
+    dnd5eSrdConditionEffects(normalizeConditionRecords(actor.data.conditions)).some(effect => effect.data.closeHitsCritical === true);
+}
+
 export function dnd5eSrdTargetArmorClass(target: RulesResolutionTargetInput, actor = target.actor, combat?: Combat): number {
   const base = dnd5eSrdArmorClassSheetData(actor, dnd5eSrdArmorClass(actor, target.items ?? [])).armorClass;
   return base + (target.weaponTargeting?.coverBonus ?? 0) + (dnd5eSrdShieldActive(actor, combat) ? 5 : 0);
@@ -8402,8 +8454,9 @@ function dnd5eSrdApplyBonusActionUse(
   bonusActions[combat.id] = { round: combat.round, turnIndex: combat.turnIndex, actorId, rollId, usedAt: now };
   actionEconomy.bonusActions = bonusActions;
   rules.actionEconomy = actionEconomy;
+  const updated = dnd5eSrdDataWithRulesEngineState(data, rules);
   return {
-    data: dnd5eSrdDataWithRulesEngineState(data, rules),
+    data: rollId === "monster-hasten-effect" ? refreshMultiattack(updated, actorId, combat) : updated,
     auditEvents: [{ code: "bonus_action.used", actorId, rollId, message: "Bonus Action used", data: { combatId: combat.id, round: combat.round, turnIndex: combat.turnIndex } }]
   };
 }

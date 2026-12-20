@@ -118,10 +118,10 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Probing Telepathy", summary: "Learns the greatest desires of creatures it communicates with telepathically." }
     ],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes two Tentacle attacks and one Consume Memories attack." },
+      { name: "Multiattack", kind: "action", summary: "Makes two Tentacle attacks and uses either Consume Memories or Dominate Mind if available." },
       { name: "Tentacle", kind: "action", attackBonus: 9, range: "reach 15 ft.", damageFormula: "2d6+5", damageType: "bludgeoning", condition: "Grappled", summary: "The target is grappled by the tentacle.", summaryMetadata: true },
       { name: "Consume Memories", kind: "action", range: "30 ft.; Charmed or Grappled target", damageFormula: "3d6", damageType: "psychic", save: { ability: "intelligence", dc: 16, success: "half" }, summary: "The aboleth consumes memories from a Charmed or Grappled creature.", summaryMetadata: true },
-      { name: "Dominate Mind", kind: "action", range: "90 ft.", save: { ability: "wisdom", dc: 16 }, condition: "Charmed", effects: ["The target is Charmed by the aboleth and follows telepathic commands."], summary: "The target repeats the save when it takes damage or ends a turn more than 1 mile from the aboleth.", summaryMetadata: true },
+      { name: "Dominate Mind", kind: "action", range: "30 ft.", recharge: "2/day", save: { ability: "wisdom", dc: 16 }, condition: "Charmed", effects: ["The target is Charmed by the aboleth and follows telepathic commands."], summary: "The target repeats the save when it takes damage or spends 24 hours at least 1 mile from the aboleth.", summaryMetadata: true },
       { name: "Legendary Actions", kind: "reaction", effects: ["The aboleth can take legendary actions after another creature's turn, including Lash or Psychic Drain."], summary: "Use this effect roll to track legendary action availability and selected option.", summaryMetadata: true }
     ]
   },
@@ -2287,9 +2287,9 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Magic Resistance", summary: "Has Advantage on saving throws against spells and other magical effects." }
     ],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes two Pincer attacks and two Fist attacks." },
-      { name: "Pincer", kind: "action", attackBonus: 9, range: "reach 10 ft.", damageFormula: "2d10+5", damageType: "bludgeoning", condition: "Grappled", summary: "If the target is Large or smaller, it has the Grappled condition (escape DC 15). The glabrezu has two pincers.", summaryMetadata: true },
-      { name: "Fist", kind: "action", attackBonus: 9, range: "reach 5 ft.", damageFormula: "2d4+5", damageType: "bludgeoning" },
+      { name: "Multiattack", kind: "action", summary: "Makes two Pincer attacks and uses Pummel or Spellcasting." },
+      { name: "Pincer", kind: "action", attackBonus: 9, range: "reach 10 ft.", damageFormula: "2d10+5", damageType: "slashing", condition: "Grappled", summary: "If the target is Medium or smaller, it has the Grappled condition (escape DC 15). The glabrezu has two pincers.", summaryMetadata: true },
+      { name: "Pummel", kind: "action", range: "one creature Grappled by the glabrezu", damageFormula: "3d6+5", damageType: "bludgeoning", save: { ability: "dexterity", dc: 17, success: "half" } },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Dispel Magic, Darkness, Confusion, Fly, or Power Word Stun using Intelligence."], summary: "Casts Detect Magic, Dispel Magic, Darkness, Confusion, Fly, or Power Word Stun using Intelligence.", summaryMetadata: true }
     ]
   },
@@ -2313,7 +2313,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Common"],
     gear: ["Shield", "Spear", "Studded Leather Armor"],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes three Spear attacks." },
+      { name: "Multiattack", kind: "action", summary: "Makes three Spear attacks. Can replace one with Shield Bash." },
       { name: "Spear", kind: "action", attackBonus: 7, range: "reach 5 ft. or 20/60 ft.", damageFormula: "2d6+4", damageType: "piercing" },
       { name: "Shield Bash", kind: "action", range: "reach 5 ft.", damageFormula: "2d4+4", damageType: "bludgeoning", save: { ability: "strength", dc: 15 }, condition: "Prone", summary: "The target must succeed on a DC 15 Strength save or have the Prone condition.", summaryMetadata: true },
       { name: "Parry", kind: "reaction", effects: ["Adds 3 to AC against one melee attack that would hit it while holding a weapon."], summary: "Adds 3 to AC against one melee attack that would hit it while holding a weapon.", summaryMetadata: true }
@@ -2338,9 +2338,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Abyssal", "Gnoll"],
     gear: ["Longbow", "Shield", "Spear"],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes two Spear attacks or two Longbow attacks." },
-      { name: "Spear", kind: "action", attackBonus: 4, range: "reach 5 ft. or 20/60 ft.", damageFormula: "1d8+2", damageType: "piercing" },
-      { name: "Longbow", kind: "action", attackBonus: 3, range: "150/600 ft.", damageFormula: "1d8+1", damageType: "piercing" }
+      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d6+2", damageType: "piercing" },
+      { name: "Bone Bow", kind: "action", attackBonus: 3, range: "150/600 ft.", damageFormula: "1d10+1", damageType: "piercing" }
     ]
   },
   "gold-dragon-wyrmling": {
@@ -2366,8 +2365,10 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Fire Immunity", summary: "Immune to Fire damage." }
     ],
     actions: [
-      { name: "Bite", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d10+4", damageType: "piercing" },
-      { name: "Fire Breath", kind: "action", range: "15-foot cone", damageFormula: "7d6", damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }
+      { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
+      { name: "Rend", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d10+4", damageType: "slashing" },
+      { name: "Fire Breath", kind: "action", range: "15-foot cone", damageFormula: "4d10", damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" },
+      { name: "Weakening Breath", kind: "action", range: "15-foot cone", save: { ability: "strength", dc: 13 }, condition: "Weakened", summary: "Disadvantage on Strength-based D20 Tests and subtract 1d4 from damage. Repeat the save at the end of each turn for up to 1 minute.", summaryMetadata: true }
     ]
   },
   "young-gold-dragon": {
@@ -2383,8 +2384,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     challengeRating: "10",
     xp: 5900,
     proficiencyBonus: 4,
-    abilities: { strength: 25, dexterity: 14, constitution: 21, intelligence: 16, wisdom: 13, charisma: 20 },
-    saves: { strength: 7, dexterity: 6, constitution: 9, intelligence: 3, wisdom: 5, charisma: 5 },
+    abilities: { strength: 23, dexterity: 14, constitution: 21, intelligence: 16, wisdom: 13, charisma: 20 },
+    saves: { strength: 6, dexterity: 6, constitution: 9, intelligence: 3, wisdom: 5, charisma: 5 },
     skills: { insight: 5, perception: 9, persuasion: 9, stealth: 6 },
     senses: ["Blindsight 30 ft.", "Darkvision 120 ft.", "Passive Perception 19"],
     languages: ["Common", "Draconic"],
@@ -2393,9 +2394,10 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Fire Immunity", summary: "Immune to Fire damage." }
     ],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d10+7", damageType: "slashing" },
-      { name: "Fire Breath", kind: "action", range: "30-foot cone", damageFormula: "10d6", damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }
+      { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. Can replace one with Weakening Breath." },
+      { name: "Rend", kind: "action", attackBonus: 10, range: "reach 10 ft.", damageFormula: "2d10+6", damageType: "slashing" },
+      { name: "Fire Breath", kind: "action", range: "30-foot cone", damageFormula: "10d6", damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" },
+      { name: "Weakening Breath", kind: "action", range: "30-foot cone", save: { ability: "strength", dc: 17 }, condition: "Weakened", summary: "Disadvantage on Strength-based D20 Tests and subtract 1d6 from damage. Repeat the save at the end of each turn for up to 1 minute.", summaryMetadata: true }
     ]
   },
   "adult-gold-dragon": {
@@ -6383,7 +6385,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes one Bite attack and one Claw attack." },
       { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3", damageType: "piercing" },
-      { name: "Claw", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d8+2", damageType: "slashing" }
+      { name: "Claw", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d4+3", damageType: "slashing", condition: "Prone", summary: "A Large or smaller target has the Prone condition.", summaryMetadata: true }
     ]
   },
   ogre: {
@@ -6452,8 +6454,12 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Darkvision 60 ft.", "Passive Perception 10"],
     languages: ["Common", "Goblin"],
     gear: ["Greatsword", "Half-Plate Armor", "Longbow"],
-    traits: [{ name: "Pack Tactics", summary: "Pairs well with lower-CR allies in a mixed encounter." }],
-    actions: [{ name: "Multiattack", kind: "action", summary: "Makes multiple weapon attacks." }]
+    traits: [{ name: "Aura of Authority", summary: "While the captain is not Incapacitated, it and its allies in its 10-foot Emanation have Advantage on attack rolls and saving throws." }],
+    actions: [
+      { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Greatsword or Longbow in any combination." },
+      { name: "Greatsword", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "2d6+2+1d6", damageType: "slashing/poison" },
+      { name: "Longbow", kind: "action", attackBonus: 4, range: "150/600 ft.", damageFormula: "1d8+2+2d4", damageType: "piercing/poison" }
+    ]
   },
   knight: {
     source: DND_5E_SRD_VERSION,
@@ -7023,6 +7029,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Spirit Jar", summary: "If destroyed, reforms in 1d10 days if it has a spirit jar, reviving with all Hit Points in its lair." }
     ],
     actions: [
+      { name: "Multiattack", kind: "action", summary: "Makes three attacks, using Eldritch Burst or Paralyzing Touch in any combination." },
+      { name: "Eldritch Burst", kind: "action", attackBonus: 12, range: "reach 5 ft. or range 120 ft.", damageFormula: "4d12+5", damageType: "force" },
       { name: "Paralyzing Touch", kind: "action", attackBonus: 12, range: "reach 5 ft.", damageFormula: "3d6+5", damageType: "cold", condition: "Paralyzed", summary: "On a hit, the target has the Paralyzed condition until the start of the lich's next turn." },
       { name: "Spellcasting", kind: "action", summary: "Casts spells using Intelligence, spell save DC 20: Detect Magic, Detect Thoughts, Dispel Magic, Fireball (level 5), Invisibility, Lightning Bolt (level 5), Mage Hand, Prestidigitation, Animate Dead, Dimension Door, Plane Shift, Chain Lightning, Finger of Death, Power Word Kill, and Scrying." },
       { name: "Protective Magic", kind: "reaction", summary: "Casts Counterspell or Shield in response to the spell's trigger." },
