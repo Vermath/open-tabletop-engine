@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { LightMyRequestResponse } from "fastify";
 import { afterEach, vi } from "vitest";
 import { createTimestamped, seedState, type Actor, type Item, type Combat, type CombatAction } from "@open-tabletop/core";
 import { dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
@@ -45,7 +46,7 @@ export async function duel(...rolls: number[]) {
   const store = new MemoryStateStore(state);
   const app = await buildApp({ store, rateLimit: { enabled: false } });
   close.push(() => app.close());
-  const post = (url: string, payload: object, user = gm, key: string = randomUUID()) =>
+  const post = (url: string, payload: object, user = gm, key: string = randomUUID()): Promise<LightMyRequestResponse> =>
     app.inject({ method: "POST", url, headers: { "x-user-id": user, "idempotency-key": key }, payload });
   const expectedUpdatedAt = hero.updatedAt;
   const key = randomUUID();
