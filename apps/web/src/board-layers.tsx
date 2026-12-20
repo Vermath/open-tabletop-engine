@@ -262,7 +262,10 @@ function fogGeometry(fog: FogPolygons): string {
   return JSON.stringify([revealed, fog.hidden.map(polygonPoints)]);
 }
 
-export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: FogPolygons & { width: number; height: number; maskId: string }) {
+type FogFrame = FogPolygons & { width: number; height: number; maskId: string };
+
+/** The live mask is always painted first. A change can add shade, never uncover a hidden pixel. */
+export function FogChangeOverlay(props: FogFrame) {
   const { width, height, maskId, revealed, hidden } = props;
   const previous = useRef<{ maskId: string; geometry: string; fog: FogPolygons }>(undefined);
   const [transition, setTransition] = useState<{ from: FogPolygons; geometry: string }>();
@@ -286,27 +289,32 @@ export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: Fo
     return () => window.clearTimeout(clear);
   }, [transition]);
 
+  if (!transition) return null;
+  return <g key={transition.geometry}>
+    <defs>
+      <FogMask id={maskId + "-prior"} width={width} height={height} fog={transition.from} />
+      <FogMask id={maskId + "-prior-clear"} width={width} height={height} fog={transition.from} inverse />
+      <FogMask id={maskId + "-current-clear"} width={width} height={height} fog={props} inverse />
+    </defs>
+    <g mask={`url(#${maskId}-prior)`}>
+      <rect className="vision-dim fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-current-clear)`} />
+    </g>
+    <g mask={`url(#${maskId})`}>
+      <rect className="fog-hide-feedback fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-prior-clear)`} />
+    </g>
+  </g>;
+}
+
+export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: FogFrame) {
+  const { width, height, maskId, revealed, hidden } = props;
   boardRenderCounts.visionMask += 1;
   return (
     <svg className="vision-mask-layer" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <defs>
         <FogMask id={maskId} width={width} height={height} fog={props} />
-        {transition && <>
-          <FogMask id={maskId + "-prior"} width={width} height={height} fog={transition.from} />
-          <FogMask id={maskId + "-prior-clear"} width={width} height={height} fog={transition.from} inverse />
-          <FogMask id={maskId + "-current-clear"} width={width} height={height} fog={props} inverse />
-        </>}
       </defs>
       <rect className="vision-dim" width={width} height={height} mask={`url(#${maskId})`} />
-      {transition && <g key={transition.geometry}>
-        {/* The live fog mask always applies first. Transitional paint can only cover more. */}
-        <g mask={`url(#${maskId}-prior)`}>
-          <rect className="vision-dim fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-current-clear)`} />
-        </g>
-        <g mask={`url(#${maskId})`}>
-          <rect className="fog-hide-feedback fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-prior-clear)`} />
-        </g>
-      </g>}
+      <FogChangeOverlay key={maskId} {...props} />
       {revealed.map((polygon) => (
         <polygon key={`${polygon.id}-outline`} className={visionPolygonClassName(polygon)} points={polygonPoints(polygon)} />
       ))}

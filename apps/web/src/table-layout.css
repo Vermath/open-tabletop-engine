@@ -36,6 +36,40 @@
   .rail-live + .workspace .topbar .live-table-actions { gap: 4px; }
   .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
   .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
+  .rail-prep + .workspace .topbar { padding: 8px; }
+  .rail-prep + .workspace .workspace-view-actions > .inspector-toggle:only-child:not(:has(.inspector-unread-badge)) {
+    min-height: 44px;
+    max-width: 86px;
+    gap: 4px;
+  }
+  .rail-prep + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
+  .rail-prep + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
+  .rail-prep + .workspace .workspace-heading .session-pulse {
+    margin: 0;
+    gap: 4px;
+    white-space: normal;
+    font-size: var(--type-label);
+    overflow-wrap: anywhere;
+  }
+  .rail-prep + .workspace .workspace-heading .session-pulse > span { flex: none; }
+  .rail-prep + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
+}
+/* Keep weather, zoom and layers on one row so the middle of a short map stays available for gestures. */
+@media (max-width: 380px) {
+  .table-area > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 44px;
+    width: 50px;
+    padding: 2px;
+  }
+  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle span { flex: none; }
+  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle > svg:last-child { display: none; }
+}
+@media (any-pointer: coarse) and (max-width: 380px) {
+  .map-layer-dock .map-zoom-control > .tool,
+  .map-layer-dock .map-motion-controls > .map-atmosphere-button { min-height: 44px; min-width: 44px; }
 }
 @media (min-width: 1100px) {
   .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
