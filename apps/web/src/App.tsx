@@ -1246,7 +1246,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
 
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
-    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,
+    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh, invalidateInFlightRefreshes,
     campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
   });
   const { installPlugin, syncPluginRegistries, installSystem, runPluginCommand } = campaignPluginActions({

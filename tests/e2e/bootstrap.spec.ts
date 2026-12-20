@@ -1,4 +1,5 @@
 import { expectCurrentCampaign } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
 import { Buffer } from "node:buffer";
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -550,10 +551,30 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(page.getByText("Admin operations synced")).toBeVisible();
   const workspaceDefaults = page.getByRole("region", { name: "Organization workspace defaults" });
   await expect(workspaceDefaults).toBeVisible();
-  await workspaceDefaults.getByRole("textbox", { name: "Workspace default scene name" }).fill("Workspace Opening");
+  const defaultScene = workspaceDefaults.getByRole("textbox", { name: "Workspace default scene name" });
+  await defaultScene.fill("Workspace Opening");
   await workspaceDefaults.getByRole("combobox", { name: "Workspace default permission template" }).selectOption("player_authoring");
-  await workspaceDefaults.getByRole("button", { name: "Save workspace defaults" }).click();
-  await expect(workspaceDefaults).toContainText("Workspace defaults saved");
+  const saveDefaults = workspaceDefaults.getByRole("button", { name: "Save workspace defaults" });
+  const defaultsUrl = apiBaseUrl + "/api/v1/organization/workspace-defaults";
+  let releaseDefaults!: () => void;
+  const heldDefaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
+  await routeOnce(page, defaultsUrl, async (route) => {
+    await heldDefaults;
+    await route.continue();
+  });
+  const submittedDefaults = page.waitForRequest((request) => request.url() === defaultsUrl && request.method() === "PATCH");
+  try {
+    await saveDefaults.click();
+    expect((await submittedDefaults).postDataJSON().defaultSceneName).toBe("Workspace Opening");
+    await expect(saveDefaults).toBeDisabled();
+    await defaultScene.fill("Next opening");
+  } finally {
+    releaseDefaults();
+  }
+  await expect(workspaceDefaults).toContainText("Workspace defaults saved. Your latest edits are unsaved.");
+  await expect(defaultScene).toHaveValue("Next opening");
+  await defaultScene.fill("Workspace Opening");
+  await expect(saveDefaults).toBeDisabled();
   managePanel = await openManageCategory(page, "Campaign");
   await openCreateDrawer(managePanel, "New campaign");
   await managePanel.getByRole("button", { name: "2. Scene & map" }).click();
@@ -722,6 +743,8 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(assetIntegrity.getByRole("button", { name: "Archive broken assets" })).toBeEnabled();
   await assetIntegrity.getByRole("button", { name: "Archive broken assets" }).click();
   await expect.poll(() => quarantineRequests).toBe(1);
+  // Interception starts the write. The refreshed report needs all diagnostics.
+  await expect(managePanel.locator(".admin-panel > .admin-status")).toHaveText("Archived 1 broken asset, skipped 0, failed 0", { timeout: 15_000 });
   await expect(assetIntegrity).toContainText("0 actionable");
   await expect(assetIntegrity.getByRole("button", { name: "Archive broken assets" })).toBeDisabled();
   const authOperations = page.getByRole("region", { name: "Auth operations" });

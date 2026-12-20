@@ -1,6 +1,8 @@
+import type { OrganizationWorkspace } from "@open-tabletop/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, loadAdminMaintenance, loadAdminSnapshot, type AdminJob, type AdminSnapshot } from "./api.js";
+import { ApiError, loadAdminMaintenance, loadAdminSnapshot, updateWorkspaceDefaults, type AdminJob, type AdminSnapshot } from "./api.js";
 import { applyConfirmedJob, type AdminRefresh } from "./admin-maintenance.js";
+import { workspaceDefaultFields } from "./admin-workspace-defaults.js";
 import { useWorkspaceAdmin } from "./use-workspace-admin.js";
 import { settleWorkspaceBoundAction, type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 
@@ -19,7 +21,7 @@ vi.mock("react", async () => ({
 }));
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
-  loadAdminSnapshot: vi.fn(), loadAdminMaintenance: vi.fn(),
+  loadAdminSnapshot: vi.fn(), loadAdminMaintenance: vi.fn(), updateWorkspaceDefaults: vi.fn(),
 }));
 
 const job = (id: string, status: AdminJob["status"], seconds: number): AdminJob => ({
@@ -43,8 +45,14 @@ async function open() {
   hooks.values = [];
   const initial = report();
   vi.mocked(loadAdminSnapshot).mockResolvedValue(initial);
-  const session = { serverAdmin: true, user: { id: "u" } };
-  const snapshot = { session };
+  const organization: OrganizationWorkspace = {
+    ...workspaceDefaultFields(), name: "Bellwater", id: "org", ownerUserId: "u",
+    createdAt: new Date(0).toISOString(), updatedAt: new Date(1000).toISOString()
+  };
+  const session = { serverAdmin: true, user: { id: "u" }, organization };
+  const snapshot = { session, workspaceDefaults: organization };
+  const setSnapshot = vi.fn<(apply: (value: typeof snapshot) => typeof snapshot) => void>();
+  const invalidateInFlightRefreshes = vi.fn();
   const identity = { userId: "u", campaignId: "c" };
   const runWorkspaceBoundAction = async <T,>(
     task: (request: WorkspaceBoundRequest) => Promise<T>,
@@ -54,21 +62,66 @@ async function open() {
   const render = () => {
     hooks.index = 0;
     const result = useWorkspaceAdmin({
-      snapshot, snapshotRef: { current: snapshot }, requests: { runWorkspaceBoundAction },
+      snapshot, snapshotRef: { current: snapshot }, setSnapshot, invalidateInFlightRefreshes, requests: { runWorkspaceBoundAction },
       realtimeSelectionRef: { current: identity }, campaignId: "c", currentUserId: "u",
       workspaceMode: "manage", manageCategory: "serverAdmin", blankCanvasDemoOpen: false,
     } as unknown as Parameters<typeof useWorkspaceAdmin>[0]);
-    const props = result.adminPanel?.props.children.props as
-      { admin?: AdminSnapshot; status: string; onRefresh(change?: AdminRefresh): Promise<void> } | undefined;
+    const props = result.adminPanel?.props.children.props as {
+      admin?: AdminSnapshot;
+      status: string;
+      onRefresh(change?: AdminRefresh): Promise<void>;
+      onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<OrganizationWorkspace | void>;
+    } | undefined;
     return { ...props, synced: result.adminSynced, registryRevision: result.registryRevision };
   };
   await render().onRefresh!();
-  return { render, initial, session };
+  return { render, initial, session, snapshot, invalidateInFlightRefreshes, setSnapshot };
 }
 
 beforeEach(() => vi.resetAllMocks());
 
 describe("confirmed administration results", () => {
+  it("supersedes pending workspace reads and updates both copies of the defaults after a save", async () => {
+    const { render, snapshot, invalidateInFlightRefreshes, setSnapshot } = await open();
+    const { workspaceDefaults: original } = snapshot;
+    const patch = { defaultSceneName: "New pier" };
+    const saved = { ...original, ...patch, updatedAt: new Date(2000).toISOString() };
+    vi.mocked(updateWorkspaceDefaults).mockResolvedValueOnce(saved);
+    await expect(render().onUpdateWorkspaceDefaults!(patch)).resolves.toEqual(saved);
+    expect(updateWorkspaceDefaults).toHaveBeenCalledWith(
+      { ...patch, expectedUpdatedAt: original.updatedAt }, expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    expect(invalidateInFlightRefreshes).toHaveBeenCalledOnce();
+    const apply = setSnapshot.mock.calls[0]![0];
+    expect(apply(snapshot)).toMatchObject({ workspaceDefaults: saved, session: { organization: saved } });
+    const newer = { ...snapshot, workspaceDefaults: { ...original, updatedAt: new Date(3000).toISOString() } };
+    const other = { ...snapshot, workspaceDefaults: { ...original, id: "elsewhere" } };
+    expect(apply(newer)).toBe(newer);
+    expect(apply(other)).toBe(other);
+  });
+
+  it("keeps a newer workspace revision when a previous save arrives late", async () => {
+    const { render, snapshot, setSnapshot } = await open();
+    const patch = { defaultSceneName: "Early ferry" };
+    vi.mocked(updateWorkspaceDefaults).mockResolvedValueOnce({
+      ...snapshot.workspaceDefaults, ...patch, updatedAt: new Date(2000).toISOString()
+    });
+    const saving = render().onUpdateWorkspaceDefaults!(patch);
+    snapshot.workspaceDefaults = { ...snapshot.workspaceDefaults, defaultSceneName: "Last ferry", updatedAt: new Date(3000).toISOString() };
+    await expect(saving).rejects.toThrow("changed elsewhere");
+    expect(setSnapshot).not.toHaveBeenCalled();
+    expect(render().status).toContain("Review workspace defaults");
+  });
+
+  it("refuses to save from an editor belonging to a previous organization", async () => {
+    const { render, session, setSnapshot } = await open();
+    const save = render().onUpdateWorkspaceDefaults!;
+    session.organization = { ...session.organization, id: "another" };
+    await expect(save({ defaultSceneName: "Wrong port" })).rejects.toThrow("Reload the workspace");
+    expect(updateWorkspaceDefaults).not.toHaveBeenCalled();
+    expect(setSnapshot).not.toHaveBeenCalled();
+  });
+
   it("applies a server receipt immediately and supersedes older diagnostics when a retry follows a cancel", async () => {
     const { render, initial } = await open();
     const first = holdMaintenance();

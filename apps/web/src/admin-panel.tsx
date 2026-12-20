@@ -1,9 +1,10 @@
 import { browserUuid } from "./browser-uuid.js";
-import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole, UserRole } from "@open-tabletop/core";
+import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole } from "@open-tabletop/core";
 import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, Upload, UserCog, UserPlus, UserX, X } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminOperationalRetentionPlan, type AdminOperationalRetentionRecordClass, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type SystemRuntimeInfo } from "./api.js";
-import { campaignPermissionTemplates, identityProviderSetupGuides, type CampaignPermissionTemplateId } from "./admin-data.js";
+import { identityProviderSetupGuides } from "./admin-data.js";
+import { AdminWorkspaceDefaults } from "./admin-workspace-defaults.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
 import type { AdminRefresh } from "./admin-maintenance.js";
 import { MetricTile } from "./metric-tile.js";
@@ -15,7 +16,7 @@ interface AdminWorkspaceRequest {
 }
 
 
-export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]; systems: SystemRuntimeInfo[]; workspaceDefaults?: OrganizationWorkspace; organizationMembers: OrganizationMemberInfo[]; currentUserId: string; workspaceKey: string; status: string; onRefresh(update?: AdminRefresh): Promise<void>; onDisableUser(user: AdminUserInfo): Promise<void>; onEnableUser(user: AdminUserInfo): Promise<void>; onRequireReset(user: AdminUserInfo): Promise<void>; onIssueReset(user: AdminUserInfo): Promise<void>; onRevokeUserSessions(user: AdminUserInfo): Promise<void>; onRevokeSession(session: AdminSessionInfo): Promise<void>; onRevokeRiskSessions(): Promise<void>; onPruneExpiredPasswordResets(): Promise<void>; onRetryEmail(email: EmailOutboxMessage): Promise<void>; onRetryAllEmails(): Promise<void>; onRetryAiToolCall(toolCallId: string, toolName: string): Promise<void>; onFailStaleAiThreads(): Promise<void>; onFailStaleAiToolCalls(): Promise<void>; onRejectStaleAiProposals(includeApproved?: boolean): Promise<void>; onCleanupStoredAssetBytes(): Promise<void>; onMigrateStoredAssetBytes(): Promise<void>; onQuarantineAssetIntegrityFailures(): Promise<void>; onPurgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string): Promise<void>; onUpdatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus): Promise<void>; onSyncPluginRegistries(): Promise<void>; onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<void>; onAddOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }): Promise<void>; onUpdateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">): Promise<void>; onRemoveOrganizationMember(member: OrganizationMemberInfo): Promise<void>; onCreateScimMapping(input: AdminScimGroupRoleMappingInput): Promise<void>; onDeleteScimMapping(mapping: AdminScimGroupRoleMapping): Promise<void> }) {
+export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]; systems: SystemRuntimeInfo[]; workspaceDefaults?: OrganizationWorkspace; organizationMembers: OrganizationMemberInfo[]; currentUserId: string; workspaceKey: string; status: string; onRefresh(update?: AdminRefresh): Promise<void>; onDisableUser(user: AdminUserInfo): Promise<void>; onEnableUser(user: AdminUserInfo): Promise<void>; onRequireReset(user: AdminUserInfo): Promise<void>; onIssueReset(user: AdminUserInfo): Promise<void>; onRevokeUserSessions(user: AdminUserInfo): Promise<void>; onRevokeSession(session: AdminSessionInfo): Promise<void>; onRevokeRiskSessions(): Promise<void>; onPruneExpiredPasswordResets(): Promise<void>; onRetryEmail(email: EmailOutboxMessage): Promise<void>; onRetryAllEmails(): Promise<void>; onRetryAiToolCall(toolCallId: string, toolName: string): Promise<void>; onFailStaleAiThreads(): Promise<void>; onFailStaleAiToolCalls(): Promise<void>; onRejectStaleAiProposals(includeApproved?: boolean): Promise<void>; onCleanupStoredAssetBytes(): Promise<void>; onMigrateStoredAssetBytes(): Promise<void>; onQuarantineAssetIntegrityFailures(): Promise<void>; onPurgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string): Promise<void>; onUpdatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus): Promise<void>; onSyncPluginRegistries(): Promise<void>; onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<OrganizationWorkspace | void>; onAddOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }): Promise<void>; onUpdateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">): Promise<void>; onRemoveOrganizationMember(member: OrganizationMemberInfo): Promise<void>; onCreateScimMapping(input: AdminScimGroupRoleMappingInput): Promise<void>; onDeleteScimMapping(mapping: AdminScimGroupRoleMapping): Promise<void> }) {
   // Start the report only after the lazy panel commits. A suspended or
   // failed chunk must never compete with the diagnostics for a connection.
   const opened = useRef(false);
@@ -100,19 +101,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const [scimRole, setScimRole] = useState<ScimAssignableRole>("player");
   const [scimMatchType, setScimMatchType] = useState<"groupDisplayName" | "groupExternalId" | "groupId">("groupDisplayName");
   const [scimGroupValue, setScimGroupValue] = useState("");
-  const [workspaceName, setWorkspaceName] = useState(workspaceDefaults?.name ?? "");
-  const [workspaceSystemId, setWorkspaceSystemId] = useState(workspaceDefaults?.defaultSystemId ?? "dnd-5e-srd");
-  const [workspaceVisibility, setWorkspaceVisibility] = useState<Campaign["visibility"]>(workspaceDefaults?.defaultCampaignVisibility ?? "private");
-  const [workspaceTemplate, setWorkspaceTemplate] = useState<CampaignPermissionTemplateId>(workspaceDefaults?.defaultPermissionTemplate ?? "standard");
-  const [workspaceInviteRole, setWorkspaceInviteRole] = useState<Exclude<UserRole, "owner" | "plugin" | "ai_assistant">>(workspaceDefaults?.defaultInviteRole ?? "player");
-  const [workspaceSceneName, setWorkspaceSceneName] = useState(workspaceDefaults?.defaultSceneName ?? "Opening Scene");
-  const [workspaceSceneFolder, setWorkspaceSceneFolder] = useState(workspaceDefaults?.defaultSceneFolder ?? "session-0");
-  const [workspaceSceneWidth, setWorkspaceSceneWidth] = useState(workspaceDefaults?.defaultSceneWidth ?? 1200);
-  const [workspaceSceneHeight, setWorkspaceSceneHeight] = useState(workspaceDefaults?.defaultSceneHeight ?? 800);
-  const [workspaceSceneGridSize, setWorkspaceSceneGridSize] = useState(workspaceDefaults?.defaultSceneGridSize ?? 50);
-  const [workspaceOnboardingTitle, setWorkspaceOnboardingTitle] = useState(workspaceDefaults?.onboardingTitle ?? "Welcome to the Table");
-  const [workspaceOnboardingBody, setWorkspaceOnboardingBody] = useState(workspaceDefaults?.onboardingBody ?? "");
-  const [workspaceDefaultsStatus, setWorkspaceDefaultsStatus] = useState("No workspace defaults saved this session");
   const [organizationMemberEmail, setOrganizationMemberEmail] = useState("");
   const [organizationMemberRole, setOrganizationMemberRole] = useState<Exclude<OrganizationMemberRole, "owner">>("member");
   const [organizationMemberStatus, setOrganizationMemberStatus] = useState("No organization member changes this session");
@@ -148,7 +136,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     workspaceControllersRef.current.clear();
     setScimCampaignId(defaultScimCampaignId);
     setScimGroupValue("");
-    setWorkspaceDefaultsStatus("No workspace defaults saved this session");
     setOrganizationMemberEmail("");
     setOrganizationMemberStatus("No organization member changes this session");
     setAuthConnectionTest(undefined);
@@ -199,40 +186,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
-  useEffect(() => {
-    if (!workspaceDefaults) return;
-    setWorkspaceName(workspaceDefaults.name);
-    setWorkspaceSystemId(workspaceDefaults.defaultSystemId);
-    setWorkspaceVisibility(workspaceDefaults.defaultCampaignVisibility);
-    setWorkspaceTemplate(workspaceDefaults.defaultPermissionTemplate);
-    setWorkspaceInviteRole(workspaceDefaults.defaultInviteRole);
-    setWorkspaceSceneName(workspaceDefaults.defaultSceneName);
-    setWorkspaceSceneFolder(workspaceDefaults.defaultSceneFolder);
-    setWorkspaceSceneWidth(workspaceDefaults.defaultSceneWidth);
-    setWorkspaceSceneHeight(workspaceDefaults.defaultSceneHeight);
-    setWorkspaceSceneGridSize(workspaceDefaults.defaultSceneGridSize);
-    setWorkspaceOnboardingTitle(workspaceDefaults.onboardingTitle);
-    setWorkspaceOnboardingBody(workspaceDefaults.onboardingBody);
-  }, [workspaceDefaults]);
-  async function saveWorkspaceDefaults() {
-    await runAdminWorkspaceRequest(
-      () => props.onUpdateWorkspaceDefaults({
-        name: workspaceName,
-        defaultSystemId: workspaceSystemId,
-        defaultCampaignVisibility: workspaceVisibility,
-        defaultPermissionTemplate: workspaceTemplate,
-        defaultInviteRole: workspaceInviteRole,
-        defaultSceneName: workspaceSceneName,
-        defaultSceneFolder: workspaceSceneFolder,
-        defaultSceneWidth: workspaceSceneWidth,
-        defaultSceneHeight: workspaceSceneHeight,
-        defaultSceneGridSize: workspaceSceneGridSize,
-        onboardingTitle: workspaceOnboardingTitle,
-        onboardingBody: workspaceOnboardingBody
-      }),
-      () => setWorkspaceDefaultsStatus("Workspace defaults saved")
-    );
-  }
   async function submitOrganizationMember() {
     const email = organizationMemberEmail.trim();
     if (!email) return;
@@ -1060,95 +1013,12 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         )}
       </section>
 
-      <section className="admin-section" aria-label="Organization workspace defaults">
-        <div className="operator-heading">
-          <div className="section-title">Workspace Defaults</div>
-          <strong>{workspaceDefaults ? formatDateTime(workspaceDefaults.updatedAt) : "not loaded"}</strong>
-        </div>
-        <form
-          className="operator-item admin-item admin-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            saveWorkspaceDefaults().catch((error) => setWorkspaceDefaultsStatus(error instanceof Error ? error.message : String(error)));
-          }}
-        >
-          <div className="operator-row">
-            <span>{workspaceDefaults?.id ?? "organization workspace"}</span>
-            <strong>{workspaceVisibility}</strong>
-          </div>
-          <div className="admin-form-grid">
-            <label>
-              <span>Name</span>
-              <input aria-label="Workspace default name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} />
-            </label>
-            <label>
-              <span>Rules system</span>
-              <select aria-label="Workspace default rules system" value={workspaceSystemId} onChange={(event) => setWorkspaceSystemId(event.target.value)}>
-                {workspaceSystemOptions.map((systemId) => (
-                  <option key={systemId} value={systemId}>{systemId}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Visibility</span>
-              <select aria-label="Workspace default campaign visibility" value={workspaceVisibility} onChange={(event) => setWorkspaceVisibility(event.target.value as Campaign["visibility"])}>
-                <option value="private">Private</option>
-                <option value="invite_only">Invite only</option>
-                <option value="public">Public</option>
-              </select>
-            </label>
-            <label>
-              <span>Permission template</span>
-              <select aria-label="Workspace default permission template" value={workspaceTemplate} onChange={(event) => setWorkspaceTemplate(event.target.value as CampaignPermissionTemplateId)}>
-                {campaignPermissionTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>{template.label}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Invite role</span>
-              <select aria-label="Workspace default invite role" value={workspaceInviteRole} onChange={(event) => setWorkspaceInviteRole(event.target.value as Exclude<UserRole, "owner" | "plugin" | "ai_assistant">)}>
-                <option value="player">Player</option>
-                <option value="observer">Observer</option>
-                <option value="assistant_gm">Assistant GM</option>
-                <option value="gm">GM</option>
-              </select>
-            </label>
-            <label>
-              <span>Scene name</span>
-              <input aria-label="Workspace default scene name" value={workspaceSceneName} onChange={(event) => setWorkspaceSceneName(event.target.value)} />
-            </label>
-            <label>
-              <span>Scene folder</span>
-              <input aria-label="Workspace default scene folder" value={workspaceSceneFolder} onChange={(event) => setWorkspaceSceneFolder(event.target.value)} />
-            </label>
-            <label>
-              <span>Scene width</span>
-              <input aria-label="Workspace default scene width" type="number" min={1} value={workspaceSceneWidth} onChange={(event) => setWorkspaceSceneWidth(Number(event.target.value))} />
-            </label>
-            <label>
-              <span>Scene height</span>
-              <input aria-label="Workspace default scene height" type="number" min={1} value={workspaceSceneHeight} onChange={(event) => setWorkspaceSceneHeight(Number(event.target.value))} />
-            </label>
-            <label>
-              <span>Grid size</span>
-              <input aria-label="Workspace default grid size" type="number" min={1} value={workspaceSceneGridSize} onChange={(event) => setWorkspaceSceneGridSize(Number(event.target.value))} />
-            </label>
-            <label>
-              <span>Onboarding title</span>
-              <input aria-label="Workspace default onboarding title" value={workspaceOnboardingTitle} onChange={(event) => setWorkspaceOnboardingTitle(event.target.value)} />
-            </label>
-            <label>
-              <span>Onboarding body</span>
-              <textarea aria-label="Workspace default onboarding body" value={workspaceOnboardingBody} onChange={(event) => setWorkspaceOnboardingBody(event.target.value)} />
-            </label>
-          </div>
-          <p className="admin-status">{workspaceDefaultsStatus}</p>
-          <button className="ghost-button wide" type="submit" disabled={!workspaceName.trim() || !workspaceSystemId.trim() || !workspaceSceneName.trim() || workspaceSceneWidth <= 0 || workspaceSceneHeight <= 0 || workspaceSceneGridSize <= 0}>
-            <Check size={14} /> Save workspace defaults
-          </button>
-        </form>
-      </section>
+      <AdminWorkspaceDefaults
+        key={JSON.stringify([props.workspaceKey, workspaceDefaults?.id])}
+        workspace={workspaceDefaults}
+        systemOptions={workspaceSystemOptions}
+        onSave={props.onUpdateWorkspaceDefaults}
+      />
 
       <section className="admin-section" aria-label="Organization members">
         <div className="operator-heading">
@@ -3445,12 +3315,11 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   return (
     <div className="panel-stack admin-panel">
       {heading}
-      {failed ? (
-        <details>
-          <summary>Review previous results (out of date)</summary>
-          <div className="panel-stack">{diagnostics}</div>
-        </details>
-      ) : diagnostics}
+      {/* Keep forms mounted when a failed refresh puts the old report behind a disclosure. */}
+      <details open={!failed}>
+        <summary hidden={!failed}>Review previous results (out of date)</summary>
+        <div className="panel-stack">{diagnostics}</div>
+      </details>
     </div>
   );
 }
