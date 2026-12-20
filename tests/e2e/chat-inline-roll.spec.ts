@@ -51,8 +51,12 @@ test("rolls only on confirmation and keeps one verifiable result through private
     expect(literal.rollId).toBeUndefined();
     await expect(player.locator(".chat-rail-stream")).toContainText(text);
 
+    // The other seat can see the literal before the sender finishes refreshing.
+    // Wait for the draft to clear before entering the same text again.
+    await expect(composer(page)).toHaveValue("");
     await composer(page).fill(text);
     await expect(preview(page)).toContainText("1d6+2 · Everyone");
+    await expect(preview(page).getByRole("button", { name: "Roll and send" })).toBeEnabled();
     await capture(page, info, "inline-preview");
     const shared = await send(page, () => composer(page).press("Control+Enter"));
     for (const seat of [player, page]) {
