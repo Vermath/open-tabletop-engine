@@ -25,7 +25,7 @@ interface CombatSessionOptions extends SnapshotUpdates {
   refresh: RefreshWorkspace;
   invalidateInFlightRefreshes(): void;
   hasPermission(permission: PermissionName): boolean;
-  selectInspectorTab(tab: "combat"): void;
+  showCombatTracker(): void;
   selectSingleToken(id: string): void;
   setLastDndRulesUndo(undo: DndRulesMutationUndoDescriptor | undefined): void;
   setStatus(message: string): void;
@@ -36,7 +36,7 @@ interface CombatSessionOptions extends SnapshotUpdates {
 export function useCombatSession(options: CombatSessionOptions) {
   const {
     activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records,
-    refresh, invalidateInFlightRefreshes, hasPermission, selectInspectorTab, selectSingleToken,
+    refresh, invalidateInFlightRefreshes, hasPermission, showCombatTracker, selectSingleToken,
     setLastDndRulesUndo, setStatus, reportError
   } = options;
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, runSharedMutation, runWorkspaceBoundAction } = requests;
@@ -54,7 +54,6 @@ export function useCombatSession(options: CombatSessionOptions) {
   }
 
   function openEncounterCombatSetup(encounterId?: string) {
-    selectInspectorTab("combat");
     combatSetupEncounterRef.current = encounterId;
     setCombatSetupOpen(true);
   }
@@ -75,7 +74,7 @@ export function useCombatSession(options: CombatSessionOptions) {
 
   async function openCombatSetup() {
     if (activeCombat) {
-      selectInspectorTab("combat");
+      showCombatTracker();
       setStatus("End the active combat before starting another");
       return;
     }
@@ -116,17 +115,18 @@ export function useCombatSession(options: CombatSessionOptions) {
       expectedUpdatedAt: campaign.updatedAt
     };
     const result = await apiPost<{ combat: Combat; rolls: DiceRoll[]; chatMessages: ChatMessage[] }>(`/api/v1/campaigns/${request.campaignId}/combats/start`, combatPayload, { idempotencyKey: input.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
+    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
     const startedCombat = result.combat;
     setCombatSetupOpen(false);
-    selectInspectorTab("combat");
+    showCombatTracker();
     try {
       await refresh(request.campaignId, requestSceneId, { syncStatus: false });
     } catch (error) {
+      if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
       setStatus(`Combat started; refresh failed: ${errorMessage(error)}`);
       return;
     }
-    if (!workspaceIdentityIsCurrent(request)) return;
+    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
     setStatus(`Combat started with ${formatNumber(startedCombat.combatants.length)} confirmed combatants`);
     selectCombatantToken(startedCombat.combatants[startedCombat.turnIndex] ?? startedCombat.combatants[0]);
   }

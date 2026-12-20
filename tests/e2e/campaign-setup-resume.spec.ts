@@ -1,7 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { expectEmberTable } from "./table-seats.js";
-import { selectInspectorPanel } from "./inspector-navigation.js";
 
 async function openDetails(details: Locator) {
   const summary = details.locator(":scope > summary");
@@ -178,14 +177,18 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await review.getByRole("spinbutton", { name: "Valen Ash initiative" }).fill("15");
   await review.getByRole("spinbutton", { name: "Mira Vale initiative" }).fill("18");
   await review.getByRole("checkbox", { name: /Server-roll initiative/ }).check();
+  const started = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/campaigns/${committedId}/combats/start`);
   await review.getByRole("button", { name: "Start combat (5)" }).click();
-  await expect(review).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible();
+  expect((await started).ok()).toBe(true);
+  await expect(review).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible({ timeout: 15_000 });
   for (const name of ["Valen Ash", "Mira Vale", "Cinder Sentry", "Ember Scout", "Ash Elemental"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^${name}, initiative`) })).toBeVisible();
   }
   await expect(board.locator(".token-image")).toHaveCount(5);
-  await selectInspectorPanel(page, "Combat");
+  await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Combat", exact: true })).toHaveAttribute("aria-selected", "true");
   const order = page.getByRole("list", { name: "Initiative order" });
   const faces = order.locator(".party-avatar img");
   await expect(faces).toHaveCount(5);

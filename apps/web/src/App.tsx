@@ -607,7 +607,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
   } = useCombatSession({
     activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records: actorRecords,
-    refresh, invalidateInFlightRefreshes, hasPermission, selectInspectorTab, selectSingleToken,
+    refresh, invalidateInFlightRefreshes, hasPermission, selectSingleToken,
+    showCombatTracker: () => { if (selectWorkspaceMode("live")) selectInspectorTab("combat"); },
     setLastDndRulesUndo, setStatus, reportError
   });
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
