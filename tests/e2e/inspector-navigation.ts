@@ -15,6 +15,15 @@ export async function selectInspectorPanel(page: Page, name: string | RegExp) {
   return tab;
 }
 
+/** A quick return can reuse the outgoing editor while it animates out.
+ * Device recovery needs a fresh editor, with no in-memory state. */
+export async function remountInspectorPanel(page: Page, name: string, via: string) {
+  await selectInspectorPanel(page, via);
+  await expect(page.getByRole("tabpanel", { name: via, exact: true })).toBeVisible();
+  await expect(page.locator(".inspector-panel-content[data-interface-exit]")).toHaveCount(0);
+  await selectInspectorPanel(page, name);
+}
+
 export function abilityRoll(stats: Locator, ability: string, action: "check" | "saving throw") {
   return stats.getByRole("button", { name: new RegExp("^Roll " + ability + " " + action + "\\b") });
 }

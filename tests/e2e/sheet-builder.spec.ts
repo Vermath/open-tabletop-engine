@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { remountInspectorPanel, selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
@@ -189,8 +189,8 @@ test("a sheet draft survives panel changes without keeping sample rolls or files
     .filter((key) => key.includes("otte:draft:sheet-builder:")).map((key) => localStorage.getItem(key)));
   const reopen = async () => {
     await button("Close sheet builder").click();
-    await selectInspectorPanel(page, "Journal");
-    await selectInspectorPanel(page, "Plugins");
+    await expect(dialog).toBeHidden();
+    await remountInspectorPanel(page, "Plugins", "Journal");
     await page.getByRole("button", { name: "Sheet builder", exact: true }).click();
   };
   await dialog.getByRole("button", { name: /Cloudbreak Crew/ }).click();
