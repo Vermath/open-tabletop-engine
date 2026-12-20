@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableSeat } from "./table-seats.js";
+import { draftContains, withPendingSnapshot } from "./pending-snapshot.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 test("a GM resumes pasted content locally and keeps later work when a preview arrives", async ({ page }) => {
   test.slow();
@@ -41,11 +42,20 @@ test("a GM resumes pasted content locally and keeps later work when a preview ar
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => { resume = resolve; });
   await page.route(preview, async (route) => { await hold; await route.continue(); });
-  try {
-    await drawer.getByRole("button", { name: "Preview Batch" }).click();
-    await expect.poll(() => writes.length).toBe(1);
-    await body.fill("Updated tide chart");
-  } finally { resume(); }
+  const submit = drawer.getByRole("button", { name: "Preview Batch" });
+  const stored = (text: string) => draftContains(page, "content-import", text);
+  await withPendingSnapshot(page, tableApi + "/campaigns/camp_demo/content-imports/preview", async () => {
+    try {
+      await submit.click();
+      await expect.poll(() => writes.length).toBe(1);
+      await body.fill("Updated tide chart");
+      expect(await stored(lantern)).toBe(true);
+    } finally { resume(); }
+  }, async () => {
+    await expect.poll(() => stored(lantern)).toBe(false);
+    expect(await stored("Updated tide chart")).toBe(true);
+    await expect(submit).toBeDisabled();
+  });
   const batch = drawer.locator(".content-import-report").filter({ hasText: lantern });
   await expect(batch).toBeVisible();
   await expect(pending).toHaveCount(0);

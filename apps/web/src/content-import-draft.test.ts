@@ -78,7 +78,9 @@ describe("content import receipts", () => {
     const { actions, batch, refresh, selection, report } = workspace();
     post.mockImplementationOnce(async () => { selection.sceneId = "next"; return batch; });
     refresh.mockRejectedValueOnce(new Error("connection lost"));
-    await actions.onPreview([row], {});
+    const accepted = vi.fn(() => { expect(refresh).not.toHaveBeenCalled(); });
+    await actions.onPreview([row], {}, accepted);
+    expect(accepted).toHaveBeenCalledOnce();
     expect(post).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledWith("c", "next", { syncStatus: false });
     expect(report).toHaveBeenLastCalledWith(expect.stringContaining("Previewed 1 record. Reconnect"));
@@ -96,7 +98,9 @@ describe("content import receipts", () => {
   it("does not publish a prior seat’s result in the new workspace", async () => {
     const { actions, batch, refresh, snapshot, setStatus, report } = workspace();
     post.mockImplementationOnce(async () => { snapshot.members = [{ ...seat, id: "other" }]; return batch; });
-    await expect(actions.onPreview([row], {})).rejects.toThrow("seat changed");
+    const accepted = vi.fn();
+    await expect(actions.onPreview([row], {}, accepted)).rejects.toThrow("seat changed");
+    expect(accepted).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(setStatus).not.toHaveBeenCalled();
     expect(report).not.toHaveBeenCalled();
