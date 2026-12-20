@@ -243,6 +243,13 @@ test.describe("final strict browser acceptance", () => {
     const checkedOriginChoices = await creator.locator('input[type="checkbox"]:checked').count();
     expect(checkedOriginChoices).toBeGreaterThan(0);
     await expect(creator.getByRole("status").filter({ hasText: "Draft saved in this browser." })).toBeVisible();
+    const closeCreator = creator.getByRole("button", { name: "Close character creator" });
+    await closeCreator.press("Enter");
+    const decision = page.getByRole("dialog", { name: "Keep this character draft?" });
+    await expect(decision.getByRole("button", { name: "Continue editing" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(decision).toBeHidden();
+    await expect(closeCreator).toBeFocused();
 
     await page.reload();
     await expectCampaignReady(page);
