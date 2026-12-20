@@ -15,10 +15,25 @@ const keyed = (key: string, who = gm) => ({ ...who, "idempotency-key": "tables-"
 describe("campaign rollable tables", () => {
   it("assigns every integer ticket exactly once and rejects invalid weights", () => {
     const entries = [{ text: "Common", weight: 3 }, { text: "Rare", weight: 1 }, { text: "Unusual", weight: 2 }];
-    const results = Array.from({ length: 6 }, (_, ticket) => drawTableEntry(entries, (total) => { expect(total).toBe(6); return ticket; }).text);
-    expect(results).toEqual(["Common", "Common", "Common", "Rare", "Unusual", "Unusual"]);
+    const table = { id: "supply", updatedAt: "now", entries };
+    const results = Array.from({ length: 6 }, (_, ticket) => drawTableEntry(table, (total) => { expect(total).toBe(6); return ticket; }));
+    expect(results.map(({ text }) => text)).toEqual(["Common", "Common", "Common", "Rare", "Unusual", "Unusual"]);
+    expect(results.map(({ receipt }) => receipt)).toEqual([0, 0, 0, 1, 2, 2].map((entryIndex, i) =>
+      ({ tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex, ticket: i + 1, ticketCount: 6 })));
     for (const weight of [0, -1, 0.5, "2", 10001, Infinity]) expect(validTableEntries([{ text: "item", weight }])).toBe(false);
     expect(validTableEntries([])).toBe(false);
+  });
+
+  it("keeps the die on the exact integer ticket at fractional boundaries and the largest supported pool", () => {
+    const table = { id: "supply", updatedAt: "now" };
+    // (15 / 22) * 22 rounds to 14.999... in double precision.
+    const entries = [{ text: "Left", weight: 15 }, { text: "Right", weight: 7, link: { kind: "item" as const, id: "secret" } }];
+    expect(drawTableEntry({ ...table, entries }, () => 15)).toEqual({
+      text: "Right", receipt: { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 1, ticket: 16, ticketCount: 22 },
+    });
+    const largest = Array.from({ length: 100 }, () => ({ text: "Coin", weight: 10_000 }));
+    expect(drawTableEntry({ ...table, entries: largest }, (max) => max - 1).receipt)
+      .toMatchObject({ ticketCount: 1_000_000, ticket: 1_000_000, entryIndex: 99 });
   });
 
   it("persists exactly one draw across retries and restart, scopes visibility, and round-trips archive references", async () => {
@@ -41,14 +56,22 @@ describe("campaign rollable tables", () => {
       expect((await app.inject({ method: "GET", url: collection, headers: player })).json()).toEqual([]);
       expect((await draw("player-hidden", "gm_only", player)).statusCode).toBe(404);
       expect((await draw("public-hidden", "public")).statusCode).toBe(400);
+      const rollsBefore = store.state.rolls.length;
       const responses = await Promise.all([draw("private-draw", "gm_only"), draw("private-draw", "gm_only")]);
       for (const response of responses) expect(response.statusCode, response.body).toBe(200);
       const privateResult = responses[0]!.json<ChatMessage>();
       expect(responses[1]!.json()).toEqual(privateResult);
-      expect(privateResult).toMatchObject({ rollableTableId: table.id, body: "Treasury: Silver crown", visibility: "gm_only" });
+      expect(privateResult).toMatchObject({ type: "system", rollableTableId: table.id, body: "Treasury: Silver crown", visibility: "gm_only" });
+      expect(privateResult.tableDraws).toEqual([
+        { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 0, ticket: expect.any(Number), ticketCount: 7 },
+      ]);
+      expect([1, 2, 3, 4, 5, 6, 7]).toContain(privateResult.tableDraws![0]!.ticket);
+      expect(privateResult.rollId).toBeUndefined();
+      expect(store.state.rolls).toHaveLength(rollsBefore);
       const snapshot = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player });
       expect(snapshot.json().rollableTables).toEqual([]);
       expect(snapshot.body).not.toContain(privateResult.body);
+      expect(snapshot.body).not.toContain(table.id);
 
       await app.close();
       store.close();
@@ -81,6 +104,8 @@ describe("campaign rollable tables", () => {
       expect((await draw("player-private", "gm_only", player)).statusCode).toBe(403);
       const publicDraw = await draw("player-public", "public", player);
       expect(publicDraw.statusCode, publicDraw.body).toBe(200);
+      expect(publicDraw.json<ChatMessage>().tableDraws?.[0]?.tableUpdatedAt).toBe(edit.json<RollableTable>().updatedAt);
+      expect((await draw("private-draw", "gm_only")).json()).toEqual(privateResult);
       expect((await draw("player-public", "gm_only", player)).statusCode).toBe(409);
       const visible = (await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player })).json();
       expect(visible.rollableTables).toEqual([edit.json()]);

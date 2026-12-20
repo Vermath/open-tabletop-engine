@@ -202,24 +202,23 @@ describe("light glow", () => {
     expect(glow.y).toBe(300);
     expect(glow.outerRadius).toBe(300 + lightGlowBlur.light * 2.5);
     expect(glow.opacity).toBe(0.18);
-    expect(glow.stops).toEqual(lightGlowStops(300, lightGlowBlur.light));
+    expect(glow).toMatchObject({ radius: 300, blur: lightGlowBlur.light });
   });
 
   it("uses the light's own intensity and the tighter blur for darkness", () => {
     const glow = lightGlow({ x: 0, y: 0, radius: 100, intensity: 0.7, kind: "darkness" }, scene, 1200, 800, { left: 0, top: 0, width: 600, height: 400 });
     expect(glow.opacity).toBe(0.7);
     expect(glow.outerRadius).toBe(100 + lightGlowBlur.darkness * 2.5);
-    expect(glow.stops).toEqual(lightGlowStops(100, lightGlowBlur.darkness));
+    expect(glow).toMatchObject({ radius: 100, blur: lightGlowBlur.darkness });
   });
 
   it("is drawn only when it reaches the window", () => {
     const drawn = { left: 0, top: 0, width: 600, height: 400 };
-    const stops = lightGlowStops(80, 10);
-    expect(lightGlowIsDrawn({ x: 300, y: 200, outerRadius: 100, stops, opacity: 0.2 }, drawn)).toBe(true);
-    expect(lightGlowIsDrawn({ x: -50, y: 200, outerRadius: 100, stops, opacity: 0.2 }, drawn)).toBe(true);
-    expect(lightGlowIsDrawn({ x: -150, y: 200, outerRadius: 100, stops, opacity: 0.2 }, drawn)).toBe(false);
-    expect(lightGlowIsDrawn({ x: 300, y: 550, outerRadius: 100, stops, opacity: 0.2 }, drawn)).toBe(false);
-    expect(lightGlowIsDrawn({ x: 300, y: 200, outerRadius: 0, stops, opacity: 0.2 }, drawn)).toBe(false);
+    expect(lightGlowIsDrawn({ x: 300, y: 200, outerRadius: 100 }, drawn)).toBe(true);
+    expect(lightGlowIsDrawn({ x: -50, y: 200, outerRadius: 100 }, drawn)).toBe(true);
+    expect(lightGlowIsDrawn({ x: -150, y: 200, outerRadius: 100 }, drawn)).toBe(false);
+    expect(lightGlowIsDrawn({ x: 300, y: 550, outerRadius: 100 }, drawn)).toBe(false);
+    expect(lightGlowIsDrawn({ x: 300, y: 200, outerRadius: 0 }, drawn)).toBe(false);
   });
 });
 

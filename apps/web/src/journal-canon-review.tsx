@@ -1,7 +1,7 @@
 import type { JournalCanonStatus, JournalEntry } from "@open-tabletop/core";
 import { BookOpenCheck } from "lucide-react";
 import { useState } from "react";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 interface ReviewDraft {
   revision: string;
@@ -58,14 +58,14 @@ export function JournalCanonReview({ storageKey, revision, journal, busy, onAppl
             else setDraft({ revision, note: event.target.value });
           }} />
       </label>
-      <DeviceDraftNotice status={device.status} />
+      {device.notice}
       {stale && <p role="alert">This entry changed. Copy any text you want to keep before loading the latest review.</p>}
       {stale && <p className="muted-copy">{saved ? "Saved note · " + saved : "The latest review has no note."}</p>}
       <div className="button-row wrap">
         <button className="primary-button" type="button" disabled={stale} onClick={() => void apply()}>
           <BookOpenCheck size={14} /> Apply review
         </button>
-        {draft && <button className="ghost-button" type="button" onClick={() => device.reset(undefined)}>
+        {draft && <button className="ghost-button" type="button" onClick={() => device.discard(undefined)}>
           {stale ? "Discard draft and load latest review" : "Discard review draft"}
         </button>}
       </div>

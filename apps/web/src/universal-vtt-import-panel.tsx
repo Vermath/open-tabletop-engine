@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { UniversalVttImportOptions } from "@open-tabletop/core";
 import { AlertTriangle, FileJson, LoaderCircle, MapPinPlus, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -157,7 +158,7 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
           options,
           expectedCampaignUpdatedAt: reviewedAt
         },
-        idempotencyKey: `universal-vtt:${globalThis.crypto.randomUUID()}`
+        idempotencyKey: `universal-vtt:${browserUuid()}`
       };
     attemptRef.current = attempt;
     const operation = { controller: new AbortController(), contextKey };

@@ -4,7 +4,7 @@ Open your character in **Actors → Actions**. Pick a move in **Choose an action
 
 ## Choose the target and cost
 
-1. Check **Target actor**. It starts on your own character. You can select a different eligible character in this scene or use a marked token shortcut.
+1. Check **Target actor**. It starts on your own character. Choose another eligible actor from the list, use a marked token shortcut or select **Pick on map**. Tap a highlighted token or use Tab and Enter. Your sheet returns with the same character and action. **Cancel** or Escape keeps the previous target. Picking never moves a token or changes your map marks.
 2. Check **Effect mode** to apply supported damage, healing or effects. Leave it clear for the roll alone. Attack rolls and damage rolls can be separate actions.
 3. Keep **Resources** checked to spend the selected slot, charge or feature use. Clearing it turns off resource tracking for that action. A combat action can still use your turn’s action allowance.
 4. Check the formula, cost and remaining pool. Resolve any required save or effect choice before continuing.

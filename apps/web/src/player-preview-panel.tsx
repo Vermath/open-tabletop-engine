@@ -1,13 +1,31 @@
 import { Eye, RefreshCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useState } from "react";
-import { assetBlobUrl } from "./api.js";
+import { assetBlobUrl, type Snapshot } from "./api.js";
+import { chatAudienceLabels, chatMemberNames } from "./chat-recipient.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { clampBattleMapZoom } from "./scene-canvas.js";
 import { ReadOnlyBoard } from "./table-display-board.js";
-import type { usePlayerPreview } from "./player-preview.js";
+import type { PlayerPreviewSnapshot, usePlayerPreview } from "./player-preview.js";
 import "./player-preview.css";
 
-export function PlayerPreviewPanel({ preview }: { preview: ReturnType<typeof usePlayerPreview> }) {
+function PreviewChat({ snapshot, members }: { snapshot: PlayerPreviewSnapshot; members: Snapshot["members"] }) {
+  const names = chatMemberNames(members, snapshot.campaign.id);
+  return <section className="player-preview-content" aria-label="Preview chat">
+    <p>Private messages appear here only if you sent them or were a named recipient.</p>
+    {snapshot.chat.length ? snapshot.chat.map((message) => (
+      <article key={message.id}>
+        <small>
+          <bdi>{names.get(message.userId) ?? message.userId}</bdi>
+          {message.speakerName && <> as <bdi>{message.speakerName}</bdi></>}
+          {" · "}{chatAudienceLabels[message.visibility]}
+        </small>
+        <p dir="auto">{message.body}</p>
+      </article>
+    )) : <p>No messages available in this preview.</p>}
+  </section>;
+}
+
+export function PlayerPreviewPanel({ preview, members }: { preview: ReturnType<typeof usePlayerPreview>; members: Snapshot["members"] }) {
   const dialogRef = useModalAccessibility<HTMLDivElement>(preview.close);
   const [zoom, setZoom] = useState(1);
   const [tab, setTab] = useState<"table" | "chat" | "handouts">("table");
@@ -39,7 +57,7 @@ export function PlayerPreviewPanel({ preview }: { preview: ReturnType<typeof use
             nextTurnTokenIds={turnTokens(combat?.turnPresentation?.nextCombatantId)} onZoomBy={zoomBy} />
         </div>
       </div>}
-      {snapshot && tab === "chat" && <section className="player-preview-content" aria-label="Preview chat"><p>Private player messages remain private.</p>{snapshot.chat.length ? snapshot.chat.map((message) => <article key={message.id}><small>{preview.players.find((member) => member.user.id === message.userId)?.user.displayName ?? message.userId}</small><p>{message.body}</p></article>) : <p>No messages available in this preview.</p>}</section>}
+      {snapshot && tab === "chat" && <PreviewChat snapshot={snapshot} members={members} />}
       {snapshot && tab === "handouts" && <section className="player-preview-content" aria-label="Preview handouts">{snapshot.handouts.length ? snapshot.handouts.map((handout) => <article key={handout.id}><h3>{handout.title}</h3>{handout.assetIds.map((id) => snapshot.assets.find((asset) => asset.id === id)).filter((asset) => asset?.mimeType.startsWith("image/")).map((asset) => <img key={asset!.id} src={assetBlobUrl(asset!)} alt="" />)}<p>{handout.body}</p></article>) : <p>No handouts have been shared with this player.</p>}</section>}
       <footer className="player-preview-footer"><span>Player visibility, ownership, and vitals are applied by the server.</span><span>Updates automatically · No actions can be taken as this player.</span></footer>
     </div>

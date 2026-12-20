@@ -1,5 +1,21 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/** Native details opens before the browser queues its toggle notification. */
+export async function expectImmediateEscape(summary: Locator) {
+  const result = await summary.evaluate((trigger) => {
+    const details = trigger.closest("details");
+    if (!(trigger instanceof HTMLElement) || !details || details.open) throw new Error("Expected a closed disclosure");
+    trigger.click();
+    const opened = details.open;
+    details.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    return { opened, closed: !details.open, focusReturned: document.activeElement === trigger };
+  });
+  expect(result).toEqual({ opened: true, closed: true, focusReturned: true });
+  await expect(summary).toBeFocused();
+  await expect(summary.locator("..")).not.toHaveAttribute("open");
+}
+
 export async function selectInspectorPanel(page: Page, name: string | RegExp) {
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   const more = page.getByRole("button", { name: "More inspector panels" });

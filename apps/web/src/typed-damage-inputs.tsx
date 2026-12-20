@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { Crosshair, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { titleCaseLabel } from "./sheet-format.js";
@@ -53,7 +54,7 @@ export function DamageInputs({ draft, edit, fromRoll }: Inputs & { fromRoll?: bo
         </div>
       ))}
       <button className="ghost-button small" type="button" disabled={components.length >= maxDamageComponents} onClick={() => edit({
-        components: [...components, { id: globalThis.crypto.randomUUID(), amount: "1", damageType: "fire" }]
+        components: [...components, { id: browserUuid(), amount: "1", damageType: "fire" }]
       })}><Plus size={14} /> Add damage component</button>
       <small>Defenses apply to each component before they combine into a single hit.</small>
     </> : <>

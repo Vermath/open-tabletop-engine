@@ -48,11 +48,13 @@ Choose **Discard draft** and confirm **Discard** to remove unfinished changes. C
 
 If storage fills up, your current text stays in the editor. Use **Save draft file** before leaving the page. After freeing space, choose **Retry autosave**. To go back to the previous draft, choose **Review saved copy** and compare it with your text before restoring it. If your browser blocks storage altogether, you can still write temporary notes in this session.
 
+While **Draft not saved** is showing in My notes, browser Back and Forward stay on the current table panel. Resolve the draft or close the notebook before navigating. If you choose **Discard and close**, the browser keeps the last saved copy and drops your unsaved changes.
+
 When another tab changes the notebook, autosave pauses. **Review saved copy** shows both drafts. **Keep editing** returns to your text. **Load saved copy** replaces this tab’s version with the saved one. When available, **Keep both** adds your text as a separate note or task without its link and keeps the newer draft intact. If another tab changes the copy again, review it again before choosing. Erasing the saved copy or switching to session-only storage removes the option to append to it.
 
 ## Recovering journal and handout drafts
 
-Unfinished **Journal** and **Handouts** edits save automatically in this browser for your campaign, seat and role. Reopen the same editor to continue. You need the current editing and private reading permissions. Anyone with access to the browser profile can read its unencrypted storage.
+Unfinished **Journal** and **Handouts** edits save automatically in this browser for your campaign, seat and role. Reopen the same editor to continue. Recovering edits requires current editing and private reading permissions. Players who can create journal entries can also resume their own new writing without private reading access. Anyone with access to the browser profile can read its unencrypted storage.
 
 If this browser has an older draft for your account, **Review an older device draft** offers recovery only when the copy was saved during your current membership and since its last change. **Recover for review** resets the audience to GM only and clears earlier recipient choices. Check the audience and links before creating or saving a record. The app removes the old copy only after it verifies the new one.
 
@@ -112,7 +114,9 @@ The server checks the current campaign membership on each action. A concealed po
 
 Pause events omit sender metadata, even while a named roll call is active. The API stores the time of the signal and retry digests without a requester ID. Timing, presence and small-group totals can still let people infer who acted. Hosting operators can access server data, and infrastructure logs or backups may retain earlier information. Avoid sensitive details in shared questions and labels.
 
-Live activities and saved results survive a restart on a persistent store. Campaign archives and duplicates carry progress clocks (`tableClocks`) and the confirmed `scheduledFor` time on a saved campaign session. They omit date polls, attendance replies and other live activity. The installation-local `tableTools` collection stays empty in exports. Importing a nonempty live collection is rejected. Restoring a different session date or status retires its live replies. To move just the clocks, select **Progress clocks** in the archive wizard.
+The host database keeps shared clocks, ready checks, open polls and votes, saved results, timer and pause state, dates and replies. With persistent storage these survive a server restart.
+
+Campaign archives and duplicates carry progress clocks (`tableClocks`) and the confirmed `scheduledFor` time on a saved campaign session. They omit date polls, attendance replies and other live activity. The installation-local `tableTools` collection stays empty in exports. Importing a nonempty live collection is rejected. Restoring a different session date or status retires its live replies. To move just the clocks, select **Progress clocks** in the archive wizard.
 
 ## API and events
 

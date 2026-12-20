@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { routeOnce } from "./route-once.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 async function capture(page: Page, info: TestInfo, name: string) {
@@ -82,12 +83,12 @@ test("the GM recovers a lost response, opens the new sheet and reviews the expor
     await expect(commit).toBeDisabled();
     await dialog.getByLabel("Accept sheet changes").check();
     await capture(page, info, "gm-review");
-    await page.route(routePattern, async (route) => {
+    await routeOnce(page, routePattern, async (route) => {
       const response = await route.fetch();
       expect(response.ok(), await response.text()).toBe(true);
       created = (await response.json()).actor;
       await route.abort("failed");
-    }, { times: 1 });
+    });
     await commit.click();
     const retry = dialog.getByRole("button", { name: "Retry import" });
     await expect(retry).toBeEnabled();

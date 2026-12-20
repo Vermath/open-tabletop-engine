@@ -1,6 +1,6 @@
 import type { CampaignPresence, RealtimePresenceEnvelope } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyPresenceEnvelope, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
+import { applyPresenceEnvelope, openingRealtime, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
 
 const presence = (userId: string, displayName = userId): CampaignPresence => ({
   campaignId: "campaign-one",
@@ -44,7 +44,45 @@ describe("realtimeSequenceDecision", () => {
 
   it("routes presence outside the persisted event sequence", () => {
     const envelope = { channel: "presence", type: "presence.updated", campaignId: "campaign-one", timestamp: "2026-07-13T00:00:01.000Z", presence: presence("user-one") } satisfies RealtimePresenceEnvelope;
-    expect(realtimeSequenceDecision(JSON.stringify(envelope), 7)).toEqual({ kind: "presence", envelope });
+    expect(realtimeSequenceDecision(JSON.stringify(envelope), 7)).toEqual({ kind: "presence", envelope, needsRefresh: false });
+  });
+
+  it("catches up after even one missed write without treating the roster as a replay", () => {
+    const roster = { channel: "presence", type: "presence.snapshot", campaignId: "campaign-one", timestamp: "2026-07-13T00:00:01.000Z", presences: [] };
+    expect(realtimeSequenceDecision({ ...roster, eventSequence: 8 }, 7)).toMatchObject({ kind: "presence", needsRefresh: true });
+    for (const eventSequence of [undefined, 7, 6, 7.5, "8", Number.MAX_SAFE_INTEGER + 1]) {
+      expect(realtimeSequenceDecision({ ...roster, eventSequence }, 7)).toMatchObject({ kind: "presence", needsRefresh: false });
+    }
+    expect(realtimeSequenceDecision({ ...roster, type: "presence.updated", eventSequence: 9 }, 7)).toMatchObject({ needsRefresh: false });
+  });
+});
+
+describe("a live connection waiting for its authorized snapshot", () => {
+  const roster = {
+    channel: "presence", type: "presence.snapshot", campaignId: "campaign-one",
+    timestamp: "2026-07-13T00:00:00.000Z", eventSequence: 10, presences: [presence("user-one")]
+  } satisfies RealtimePresenceEnvelope;
+
+  it("keeps the latest presence roster and compares the subscription cursor with the first read", () => {
+    const opening = openingRealtime(roster.campaignId);
+    opening.receive(roster);
+    opening.receive({ ...roster, campaignId: "other", presences: [], eventSequence: 999 });
+    opening.receive({ ...roster, type: "presence.joined", presence: presence("user-two") });
+    opening.receive({ ...roster, type: "presence.left", presence: presence("user-one") });
+    expect(opening.afterSnapshot(9)).toEqual({ needsRefresh: true, presences: [presence("user-two")] });
+    expect(opening.afterSnapshot(10).needsRefresh).toBe(false);
+    expect(opening.afterSnapshot(11).needsRefresh).toBe(false);
+  });
+
+  it("re-reads writes during the first response without replaying their payloads or losing a gap", () => {
+    const opening = openingRealtime(roster.campaignId);
+    opening.receive(roster);
+    opening.receive({ type: "chat.created", sequence: 11, payload: { body: "late clue" } });
+    expect(opening.afterSnapshot(10)).toEqual({ needsRefresh: true, presences: roster.presences });
+    opening.receive({ type: "actor.updated", sequence: 14 });
+    opening.receive({ type: "chat.created", sequence: 11 });
+    expect(opening.afterSnapshot(13).needsRefresh).toBe(true);
+    expect(opening.afterSnapshot(14).needsRefresh).toBe(false);
   });
 });
 

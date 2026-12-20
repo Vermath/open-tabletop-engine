@@ -1,3 +1,5 @@
+import { searchKey } from "./player-text.js";
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, JournalEntry, Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
 import { canUseNotebook } from "./offline-notebook.js";
@@ -60,16 +62,16 @@ export function notebookTargets(seat: CampaignMemberInfo, journals: JournalEntry
 export type NoteFilter = "all" | "tasks" | "done";
 
 export function matchingNotes(notes: PersonalNote[], filter: NoteFilter, search: string, targets: Map<string, NoteTarget>) {
-  const query = search.trim().toLocaleLowerCase();
+  const query = searchKey(search.trim());
   return notes.filter((row) => {
     if (filter !== "all" && (!row.task || row.done !== (filter === "done"))) return false;
     const reference = row.link && targets.get(targetKey(row.link));
-    return !query || (row.text + " " + (reference?.name ?? "")).toLocaleLowerCase().includes(query);
+    return !query || searchKey(row.text + " " + (reference?.name ?? "")).includes(query);
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(a.done) - Number(b.done) || b.updatedAt - a.updatedAt);
 }
 
 export function noteId() {
-  return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  return browserUuid();
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -187,8 +189,10 @@ export async function reviewNotebook(file: Pick<File, "size" | "arrayBuffer">, c
     known.add(id);
     return true;
   });
+  // A full restore can exceed the space left beside an existing draft. Keep
+  // the default merge available and let saveNotebook check the chosen rows.
   encodeNotes([...current, ...additions]);
-  return { additions, skipped: rows.length - additions.length };
+  return { additions, skipped: rows.length - additions.length, all: rows };
 }
 
 export function notesAsText(notes: PersonalNote[]) {

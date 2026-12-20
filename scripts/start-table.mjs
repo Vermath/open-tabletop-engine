@@ -12,7 +12,9 @@ async function start() {
 
   const pnpm = process.env.npm_execpath;
   if (!pnpm) throw new Error("Start the table with pnpm table.");
-  const build = spawnSync(process.execPath, [pnpm, "run", "table:build"], { stdio: "inherit" });
+  // npm_execpath is a JS entry point for Corepack, a binary for standalone pnpm.
+  const [command, ...prefix] = /\.[cm]?js$/i.test(pnpm) ? [process.execPath, pnpm] : [pnpm];
+  const build = spawnSync(command, [...prefix, "run", "table:build"], { stdio: "inherit" });
   if (build.error) throw build.error;
   if (build.status !== 0) {
     process.exitCode = build.status ?? 1;

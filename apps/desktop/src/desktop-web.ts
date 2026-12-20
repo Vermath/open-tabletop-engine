@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { startWebStaticRuntime, type WebStaticRuntime, type WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
 import { joinDesktopPath } from "./desktop-runtime.js";
 
@@ -20,8 +20,13 @@ export async function startDesktopWeb(
       return undefined;
     });
     const port = saved === undefined ? 0 : Number(saved.trim());
-    if (saved !== undefined && (!/^[1-9]\d{3,4}$/.test(saved.trim()) || port < 1024 || port > 65535)) {
-      if (await retry(`Restore the original port number in ${path} before trying again. Changing this number can hide your private notes and settings.`)) continue;
+    // Older profiles need their first stable address. A completed desktop
+    // profile already had one, so a missing file needs the same care as a damaged one.
+    const needsPortRestore = saved === undefined
+      ? (await readdir(profile)).includes("desktop-table")
+      : !/^[1-9]\d{3,4}$/.test(saved.trim()) || port < 1024 || port > 65535;
+    if (needsPortRestore) {
+      if (await retry(`Restore ${path} from a backup of this profile, then choose Try again. Changing the original port can hide your private notes, drafts and settings.`)) continue;
       return undefined;
     }
 

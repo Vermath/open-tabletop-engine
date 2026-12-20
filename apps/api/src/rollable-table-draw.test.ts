@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, RollableTable } from "@open-tabletop/core";
+import type { ChatMessage, RollableTable, RollableTableEntry } from "@open-tabletop/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { drawDistinctResults } from "./rollable-tables.js";
@@ -14,10 +14,10 @@ async function setup() {
   const app = await buildApp({ store });
   close.push(async () => { await app.close(); });
   const headers = (key: string, player = false) => ({ "x-user-id": player ? "usr_demo_player" : "usr_demo_gm", "idempotency-key": key });
-  async function create(name: string, text: string[], visibility: "public" | "gm_only" = "public") {
+  async function create(name: string, rows: (string | RollableTableEntry)[], visibility: "public" | "gm_only" = "public") {
     const result = await app.inject({
       method: "POST", url: path, headers: headers(randomUUID()),
-      payload: { name, category: "loot", visibility, entries: text.map((value) => ({ text: value, weight: 1 })) },
+      payload: { name, category: "loot", visibility, entries: rows.map((row) => typeof row === "string" ? { text: row, weight: 1 } : row) },
     });
     expect(result.statusCode, result.body.slice(0, 160)).toBe(200);
     return result.json<RollableTable>();
@@ -38,16 +38,22 @@ describe("weighted table batches", () => {
       { text: "Hélice", weight: 2 }, { text: "Key", weight: 1 }, { text: "He\u0301lice", weight: 5 }, { text: "Anchor", weight: 2 },
     ];
     const totals: number[] = [];
-    const tickets = [3, 2, 0];
-    expect(drawDistinctResults(entries, 3, (max) => { totals.push(max); return tickets.shift()!; })).toEqual(["He\u0301lice", "Anchor", "Key"]);
-    expect(totals).toEqual([10, 3, 1]);
+    const tickets = [3, 2];
+    const table = { id: "cargo", updatedAt: "now", entries };
+    const source = { tableId: table.id, tableUpdatedAt: table.updatedAt };
+    expect(drawDistinctResults(table, 3, (max) => { totals.push(max); return tickets.shift()!; })).toEqual([
+      { text: "He\u0301lice", receipt: { ...source, entryIndex: 2, ticket: 4, ticketCount: 10 } },
+      { text: "Anchor", receipt: { ...source, entryIndex: 3, ticket: 3, ticketCount: 3 } },
+      { text: "Key", receipt: { ...source, entryIndex: 1, ticket: 1, ticketCount: 1 } },
+    ]);
+    expect(totals).toEqual([10, 3]);
     expect(entries).toHaveLength(4);
-    for (const count of [0, 1, 1.5, 4, 7]) expect(drawDistinctResults(entries, count)).toBeUndefined();
+    for (const count of [0, 1, 1.5, 4, 7]) expect(drawDistinctResults(table, count)).toBeUndefined();
   });
 
   it("publishes one numbered, unique chat result and binds a durable retry to the entire batch", async () => {
     const { create, store, draw } = await setup();
-    const table = await create("Lost cargo", ["Glass", "Salt", "Glass", "Cork"]);
+    const table = await create("Lost cargo", ["Glass", "Salt", { text: "Glass", weight: 5 }, { text: "Cork", weight: 3 }]);
     const payload = { count: 3, visibility: "public", expectedUpdatedAt: table.updatedAt };
     const key = randomUUID();
     const first = await draw(table, payload, key, true);
@@ -57,6 +63,16 @@ describe("weighted table batches", () => {
     const [name, ...lines] = result.body.split("\n");
     expect(name).toBe(table.name);
     expect(lines.map((line, i) => line.replace(new RegExp("^" + (i + 1) + "\\. "), "")).sort()).toEqual(["Cork", "Glass", "Salt"]);
+    // Reconstruct each ticket pool independently, retaining the original row numbers.
+    let tickets = table.entries.flatMap(({ weight }, i) => Array.from({ length: weight }, () => i));
+    expect(result.tableDraws).toHaveLength(3);
+    for (const [i, pick] of result.tableDraws!.entries()) {
+      const entryIndex = tickets[pick.ticket - 1]!;
+      expect(pick).toEqual({ tableId: table.id, tableUpdatedAt: table.updatedAt, ticketCount: tickets.length, ticket: pick.ticket, entryIndex });
+      const { text } = table.entries[entryIndex]!;
+      expect(lines[i]).toBe(`${i + 1}. ${text}`);
+      tickets = tickets.filter((index) => table.entries[index]!.text !== text);
+    }
     expect((await draw(table, payload, key, true)).json()).toEqual(result);
     store.state.idempotencyRecords = store.state.idempotencyRecords.filter((row) => row.key !== key);
     store.save();
@@ -78,6 +94,10 @@ describe("weighted table batches", () => {
     const publicDraw = await draw(first, group, randomUUID(), true);
     expect(publicDraw.statusCode, publicDraw.body).toBe(200);
     expect(publicDraw.json().body).toBe("Who: Captain\nWhere: Wharf\nWhat: Compass");
+    const onlyTicket = (table: RollableTable) =>
+      ({ tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 0, ticket: 1, ticketCount: 1 });
+    expect(publicDraw.json<ChatMessage>().tableDraws).toEqual([first, second, third].map(onlyTicket));
+    expect(publicDraw.json<ChatMessage>().rollId).toBeUndefined();
     const mixed = { ...group, linked: [link(second), link(secret)] };
     const denied = await draw(first, mixed, randomUUID(), true);
     expect(denied.statusCode).toBe(404);
@@ -87,11 +107,13 @@ describe("weighted table batches", () => {
     const privateDraw = await draw(first, { ...mixed, visibility: "gm_only" });
     expect(privateDraw.statusCode).toBe(200);
     expect(privateDraw.json().body).toContain("Buried clue: Unmarked grave");
+    expect(privateDraw.json<ChatMessage>().tableDraws).toEqual([first, second, secret].map(onlyTicket));
     const visible = await publicView();
     expect(visible.statusCode).toBe(200);
     expect(visible.body).toContain(publicDraw.json().id);
     expect(visible.body).not.toContain(privateDraw.json().id);
     expect(visible.body).not.toContain("Unmarked grave");
+    expect(visible.body).not.toContain(secret.id);
     expect(store.state.chat.filter((message) => message.rollableTableId === first.id)).toHaveLength(2);
   });
 
@@ -109,7 +131,30 @@ describe("weighted table batches", () => {
     const denied = await draw(table, input, key);
     expect(denied.statusCode).toBe(403);
     expect(denied.body).not.toContain("Secret stair");
+    expect(denied.body).not.toContain(secret.id);
     expect(store.state.chat.filter((message) => message.rollableTableId === table.id)).toHaveLength(1);
+  });
+
+  it("replays a legacy chat result after an edit without fabricating a ticket from the current table", async () => {
+    const { create, store, draw } = await setup();
+    const table = await create("Watch", ["Midnight"]);
+    const key = randomUUID();
+    const payload = { visibility: "public" };
+    const first = await draw(table, payload, key, true);
+    expect(first.statusCode).toBe(200);
+    const legacy = store.state.chat.find((row) => row.id === first.json().id)!;
+    delete legacy.tableDraws;
+    store.state.idempotencyRecords = store.state.idempotencyRecords.filter((record) => record.key !== key);
+    const current = store.state.rollableTables.find((row) => row.id === table.id)!;
+    current.entries = [{ text: "Dawn", weight: 42 }];
+    current.updatedAt = "2030-01-01T00:00:00.000Z";
+    store.save();
+    store.flush();
+    const retry = await draw(table, payload, key, true);
+    expect(retry.headers["idempotency-replayed"]).toBe("true");
+    expect(retry.json()).toEqual(legacy);
+    expect(retry.json().body).toBe("Watch: Midnight");
+    expect(retry.json()).not.toHaveProperty("tableDraws");
   });
 
   it("rejects stale, ambiguous, oversized or cross-campaign batches with no partial draw", async () => {
@@ -122,6 +167,7 @@ describe("weighted table batches", () => {
       { count: 0 }, { count: 1 }, { count: 1.5 }, { count: 3 }, { count: 7 }, { count: 2, linked: [link(other)] },
       { linked: [] }, { linked: [link(first)] }, { linked: [link(other), link(other)] }, { linked: [link(other), link(other), link(other)] },
       { linked: [{ tableId: other.id }] }, { count: 2, expectedUpdatedAt: undefined },
+      { count: 2, ticket: 1 }, { count: 2, tableDraws: [] },
     ]) {
       const response = await draw(first, { ...basic, ...invalid });
       expect(response.statusCode, JSON.stringify(invalid) + " " + response.body.slice(0, 90)).toBe(400);

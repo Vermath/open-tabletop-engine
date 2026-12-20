@@ -3,6 +3,7 @@ import {
   canReadActorPrivateData,
   canUpdateActorForUser,
   actorPayloadForUser,
+  itemAudienceChange,
   itemPayloadForUser,
 } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -482,8 +483,13 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       } catch (error) {
         return badRequest(reply, error instanceof Error ? error.message : "Inventory transfer failed");
       }
+      const audiences = new Map<string, ReturnType<typeof itemAudienceChange>>();
+      // A split emits the new slice only. Readers of the original stack
+      // also need its lower quantity, even if the destination is private.
+      if (plan.createdItem) audiences.set(plan.createdItem.id, itemAudienceChange(store, item));
       for (const update of plan.updatedItems) {
         const current = store.state.items.find((candidate) => candidate.id === update.id)!;
+        if (!plan.createdItem) audiences.set(update.id, itemAudienceChange(store, current, update));
         current.actorId = update.actorId;
         current.data = update.data;
         current.updatedAt = changedAt;
@@ -523,6 +529,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
             targetId: movedItemId,
             payload: moved,
           }),
+          audiences.get(movedItemId),
         );
       }
       return {

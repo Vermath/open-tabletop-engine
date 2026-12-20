@@ -3749,6 +3749,7 @@ describe("api", () => {
       }),
       presenceSnapshot
     ]);
+    expect(await presenceSnapshot).toMatchObject({ type: "presence.snapshot", campaignId: campaign.id, eventSequence: initialSequence });
 
     socket.send(JSON.stringify({ type: "presence.heartbeat", sceneId: "scn_vault_entry" }));
     const heartbeat = await heartbeatUpdate;
@@ -3860,6 +3861,7 @@ describe("api", () => {
         payload: { worldId: world.id, name: "Sea Gate Watch", summary: "A lighthouse defense.", tokenIds: ["tok_valen"] }
       });
       expect(encounterResponse.statusCode).toBe(200);
+      expect(encounterResponse.json()).toMatchObject({ worldId: world.id, name: "Sea Gate Watch", tokenIds: ["tok_valen"] });
       const encounterId = encounterResponse.json().id as string;
       expect((await app.inject({ method: "GET", url: `/api/v1/encounters/${encounterId}`, headers: authHeaders })).statusCode).toBe(200);
       expect((await app.inject({ method: "PATCH", url: `/api/v1/encounters/${encounterId}`, headers: authHeaders, payload: { difficulty: "hard" } })).json().difficulty).toBe("hard");
@@ -17879,6 +17881,8 @@ describe("api", () => {
         }
       });
       expect(created.statusCode).toBe(200);
+      expect(created.json().plan).toEqual(plan.json().plan);
+      expect(created.json().encounter).not.toHaveProperty("worldId");
       expect(created.json().encounter).toEqual(
         expect.objectContaining({
           name: "Budgeted Crypt Guards",

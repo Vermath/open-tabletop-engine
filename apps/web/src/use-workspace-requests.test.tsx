@@ -21,6 +21,10 @@ function requestFixture() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+async function staleWrite() {
+  throw new ApiError("stale", 409, { code: "stale_write" }, "");
+}
+
 describe("workspace requests", () => {
   it("reads identity and campaign revision at dispatch and aborts only outstanding work", () => {
     const { requests, selection, snapshotRef, campaign } = requestFixture();
@@ -63,6 +67,44 @@ describe("workspace requests", () => {
     await expect(requests.runSharedMutation(async () => { throw denied; })).rejects.toBe(denied);
     await expect(requests.runSharedMutation(async () => { throw conflict; }, "other")).rejects.toBe(conflict);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each(["account switch", "campaign switch", "logout"])("drops conflict feedback after a mid-refresh %s", async (change) => {
+    const { requests, selection, snapshotRef, refresh } = requestFixture();
+    const apply = vi.fn();
+    refresh.mockImplementationOnce(async () => {
+      if (change === "account switch") selection.current.userId = "player";
+      else if (change === "campaign switch") selection.current.campaignId = "other";
+      else requests.abortWorkspaceRequests();
+      return snapshotRef.current;
+    });
+    await requests.runWorkspaceBoundAction(staleWrite, apply);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("keeps the warning across scene navigation and reports a failed refresh in the same workspace", async () => {
+    const { requests, selection, snapshotRef, refresh } = requestFixture();
+    refresh.mockImplementationOnce(async () => {
+      selection.current.sceneId = "next";
+      return snapshotRef.current;
+    });
+    await expect(requests.runSharedMutation(staleWrite)).rejects.toThrow(staleDraftPreservedMessage);
+    const offline = new Error("offline");
+    refresh.mockRejectedValueOnce(offline);
+    await expect(requests.runWorkspaceBoundAction(staleWrite, vi.fn())).rejects.toBe(offline);
+  });
+
+  it.each(["before", "during"])("rejects a shared write without returning a receipt when the user changes %s recovery", async (when) => {
+    const { requests, selection, snapshotRef, refresh } = requestFixture();
+    refresh.mockImplementationOnce(async () => {
+      selection.current.userId = "player";
+      return snapshotRef.current;
+    });
+    const pending = requests.runSharedMutation(staleWrite);
+    if (when === "before") selection.current.userId = "player";
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(refresh).toHaveBeenCalledTimes(when === "before" ? 0 : 1);
   });
 
   it("keeps long resource paths local and retries independently across scopes", () => {

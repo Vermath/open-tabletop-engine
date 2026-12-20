@@ -2,7 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
-import { terrainSurfaces, validSceneMix } from "@open-tabletop/api-contracts";
+import { rollableTableLimits, terrainSurfaces, validSceneMix, type TableDrawReceipt } from "@open-tabletop/api-contracts";
 import { archivedMixSourcesMatch } from "./scene-mix.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
@@ -43,6 +43,29 @@ function sceneStates(scene: Record<string, unknown>): Record<string, unknown>[] 
 const stringArray = (value: unknown): boolean => Array.isArray(value) && value.every(nonEmptyString);
 const timestamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
 const oneOf = (...values: string[]) => (value: unknown): boolean => typeof value === "string" && values.includes(value);
+
+// A receipt describes the pool at draw time. The table can be edited or
+// deleted later, so neither the live rows nor their current weights apply.
+function validDrawReceipt(value: unknown): value is TableDrawReceipt {
+  return isRecord(value) && Object.keys(value).length === 5 && nonEmptyString(value.tableId) && timestamp(value.tableUpdatedAt)
+    && typeof value.entryIndex === "number" && nonNegativeInteger(value.entryIndex) && value.entryIndex < rollableTableLimits.rows
+    && typeof value.ticketCount === "number" && Number.isInteger(value.ticketCount)
+    && value.ticketCount <= rollableTableLimits.rows * rollableTableLimits.weight
+    && typeof value.ticket === "number" && Number.isInteger(value.ticket) && value.ticket >= 1 && value.ticket <= value.ticketCount;
+}
+
+function validTableDraws(message: Record<string, unknown>): boolean {
+  const draws: unknown = message.tableDraws;
+  if (message.type !== "system" || message.visibility === "whisper" || message.rollId !== undefined || message.cardDeckId !== undefined ||
+      !Array.isArray(message.recipientUserIds) || message.recipientUserIds.length ||
+      !Array.isArray(draws) || !draws.length || draws.length > rollableTableLimits.unique || !draws.every(validDrawReceipt)) return false;
+  const first = draws[0]!;
+  if (first.tableId !== message.rollableTableId) return false;
+  const tables = new Set(draws.map((draw) => draw.tableId));
+  if (tables.size > 1) return tables.size === draws.length && tables.size <= 1 + rollableTableLimits.linked;
+  return new Set(draws.map((draw) => draw.entryIndex)).size === draws.length &&
+    draws.every((draw, i) => draw.tableUpdatedAt === first.tableUpdatedAt && (!i || draw.ticketCount < draws[i - 1]!.ticketCount));
+}
 
 const id = (field: string): FieldRule => ({ field, valid: nonEmptyString, expected: "a non-empty identifier" });
 const text = (field: string): FieldRule => ({ field, valid: stringValue, expected: "a string" });
@@ -516,10 +539,12 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
   if (collection === "rolls" && record.requiresChatModeration !== undefined && record.requiresChatModeration !== true) {
     return "requiresChatModeration must be true when present";
   }
+  if (collection === "rolls" && record.hasPrivateChatLink !== undefined) return "hasPrivateChatLink is a response-only field";
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
   if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";
   if (collection === "chat" && record.rollableTableId !== undefined && !nonEmptyString(record.rollableTableId)) return "rollableTableId must be an identifier";
+  if (collection === "chat" && record.tableDraws !== undefined && !validTableDraws(record)) return "Invalid rollable table draw receipts";
   if (collection === "journals") {
     if (record.kind !== undefined && !oneOf("folder", "entry")(record.kind)) return "kind must be folder or entry";
     if (record.canonStatus !== undefined && !oneOf("draft", "in_review", "canonical", "rejected")(record.canonStatus)) return "canonStatus must be a supported review state";
@@ -565,6 +590,12 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     }
   }
   if (collection === "scenes") {
+    if (Array.isArray(record.sceneEditHistory) && record.sceneEditHistory.some((edit) =>
+      isRecord(edit) && edit.fogAfterHash !== undefined && (
+        typeof edit.fogAfterHash !== "string" || !/^[0-9a-f]{64}$/.test(edit.fogAfterHash) ||
+        (edit.kind !== "scene.update" && edit.kind !== "scene.fogPreset.apply") ||
+        !isRecord(edit.state) || !Array.isArray(edit.state.fog) || !edit.state.fog.every(isRecord)
+      ))) return "fogAfterHash must identify a fog edit with a SHA-256 digest and a prior layout";
     if (record.occupiedLevel !== undefined || (record.levels !== undefined && !validArchivedLevels(record.levels, record.width, record.height))) {
       return "levels must contain valid, distinct passages inside the map and no private undo record";
     }

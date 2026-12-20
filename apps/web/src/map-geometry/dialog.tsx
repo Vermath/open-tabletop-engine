@@ -2,7 +2,7 @@ import { sceneGridSize, type MapAsset, type Scene, type Token } from "@open-tabl
 import {
   BrickWall, DoorOpen, Eye, Lightbulb, Moon, MousePointer2, Redo2, Square, Undo2, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useDevicePreference } from "../device-preference.js";
 import type { TracePatch } from "../map-trace/draft.js";
 import { errorMessage } from "../sheet-format.js";
@@ -49,6 +49,7 @@ export interface EditorProps {
 
 export default function GeometryDialog(props: EditorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const exitWarning = useId();
   const history = useGeometryHistory(props.scene, props.selection, props.draftKey, props.incoming);
   const { base, geometry, blocked } = history;
   const [selection, setSelection] = useState(props.selection);
@@ -107,7 +108,7 @@ export default function GeometryDialog(props: EditorProps) {
   }
 
   function latest(merge: boolean) {
-    history.latest(merge ? review.merged : undefined);
+    if (!history.latest(merge ? review.merged : undefined)) return;
     setConfirm(undefined);
     select(undefined);
   }
@@ -222,14 +223,22 @@ export default function GeometryDialog(props: EditorProps) {
     </div>
     <footer>
       {confirm ? <>
-        <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Close without saving to the table?"}</strong>
+        <div>
+          <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Close without saving to the table?"}</strong>
+          {history.notice && <>
+            <div>{history.notice}</div>
+            <p id={exitWarning}>Closing may lose changes that exist only in this editor.</p>
+          </>}
+        </div>
         <div className="trace-actions">
           <button type="button" autoFocus className="ghost-button" onClick={() => setConfirm(undefined)}>Keep editing</button>
+          {history.notice && <button type="button" className="ghost-button" aria-describedby={exitWarning}
+            onClick={props.onClose}>Close without deleting</button>}
           {confirm === "discard" && (history.status === "saved" || history.status === "restored") &&
             <button type="button" className="primary-button" onClick={keepDraft}>Keep draft</button>}
           <button type="button" className="ghost-button" onClick={() => {
             if (confirm === "reload") latest(false);
-            else { history.clear(); props.onClose(); }
+            else if (history.discard()) props.onClose();
           }}>Discard changes</button>
         </div>
       </> : <>

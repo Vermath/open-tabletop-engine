@@ -11,7 +11,7 @@ import { checkSheet, type BuilderStep, type SheetDraft } from "./sheet-builder-m
 import { startingPoints } from "./sheet-builder-presets.js";
 import { SheetBuilderPreview } from "./sheet-builder-preview.js";
 import { SheetSetup, type BuilderAccess } from "./sheet-builder-setup.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import "./sheet-builder.css";
 
 const pages: Record<BuilderStep, string> = {
@@ -142,7 +142,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
   function discard() {
     if (busy || !design) return;
     if (design.fromFile && stored) return start({ draft: stored, fromFile: false });
-    if (!design.fromFile) device.reset(undefined);
+    if (!design.fromFile && !device.discard(undefined)) return;
     setDesign(undefined);
     setReplacement(undefined);
     setChoosing(false);
@@ -224,6 +224,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
           : <p>Opening {replacement.draft.name || "a blank sheet"} clears the active design and undo history.
             {replacement.fromFile ? " File changes stay in memory. Any device draft is kept separately."
               : stored && " This replaces your device draft."}</p>}
+        {replacement === "discard" && !design?.fromFile && device.removalNotice}
         <div className="sb-inline">
           <button className="ghost-button" type="button" onClick={() => { setReplacement(undefined); setChoosing(false); }}>Keep my draft</button>
           {replacement === "discard"
@@ -242,7 +243,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
               {design.fromFile ? <small>Opened file · Download changes before leaving.</small>
                 : !draftKey ? <small>In memory · Download before leaving.</small>
                   : stored !== draft ? <small role="status">Autosave paused. Use whole numbers and text without links, up to 64 KiB.</small>
-                    : <DeviceDraftNotice status={device.status} />}
+                    : device.notice}
               <div className="sb-inline">
                 <button type="button" className="icon-button" aria-label="Undo design change" title="Undo"
                   disabled={busy || !design.undo.length} onClick={() => revert("undo")}><Undo2 size={16} aria-hidden="true" /></button>

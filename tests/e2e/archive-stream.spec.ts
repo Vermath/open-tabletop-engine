@@ -1,3 +1,4 @@
+import { routeOnce } from "./route-once.js";
 import { expectEmberTable } from "./table-seats.js";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
@@ -174,10 +175,10 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   // otherwise reach its terminal state before Playwright observes the update.
   let releaseRetry!: () => void;
   const retryGate = new Promise<void>((resolve) => { releaseRetry = resolve; });
-  await page.route("**/api/v1/import/campaign/stream?*", async (route) => {
+  await routeOnce(page, "**/api/v1/import/campaign/stream?*", async (route) => {
     await retryGate;
     await route.continue();
-  }, { times: 1 });
+  });
   try {
     await page.getByRole("button", { name: "Retry import" }).click();
     await expect(transfer).toContainText(/transferring|validating/, { timeout: 15_000 });

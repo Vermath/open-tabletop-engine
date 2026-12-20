@@ -60,9 +60,28 @@ describe("campaign chat and roll visibility", () => {
     store.state.chat = [whisper, { ...whisper, id: "another", recipientUserIds: [] }];
     expect(read()).toEqual({ chat: [], rolls: [] });
     store.state.chat[1]!.recipientUserIds.push(player);
-    expect(read()).toEqual({ chat: store.state.chat, rolls: [roll] });
+    const restricted = { ...roll, hasPrivateChatLink: true };
+    expect(read()).toEqual({ chat: store.state.chat, rolls: [restricted] });
+    expect(roll).not.toHaveProperty("hasPrivateChatLink");
+    store.state.chat = [{ ...whisper, visibility: "public", recipientUserIds: [] }];
     store.state.chat.push({ ...secret, id: "elsewhere", campaignId: "another_campaign" });
     expect(read().rolls).toEqual([roll]);
+  });
+
+  it("marks only a more restrictive live link, keeping ordinary private rolls unchanged", () => {
+    const store = new MemoryStateStore();
+    const { roll, secret } = linkedPair();
+    const gmRoll = { ...roll, visibility: "gm_only" as const };
+    const whisper = { ...secret, visibility: "whisper" as const, recipientUserIds: [player] };
+    const read = () => visibleChatHistory(store, gm, campaignId).rolls;
+    store.state.rolls = [gmRoll];
+    store.state.chat = [secret];
+    expect(read()).toEqual([gmRoll]);
+    store.state.chat = [whisper];
+    expect(read()).toEqual([{ ...gmRoll, hasPrivateChatLink: true }]);
+    const whisperRoll = { ...roll, visibility: "whisper" as const };
+    store.state.rolls = [whisperRoll];
+    expect(read()).toEqual([whisperRoll]);
   });
 
   it.each(["first", "last"])("honors the private imported link when it appears %s", async (order) => {
@@ -127,7 +146,26 @@ describe("campaign chat and roll visibility", () => {
           id: "note-reader", campaignId, subjectType: "user", subjectId: player, permissions: ["journal.readSecret"],
           createdAt: roll.createdAt, updatedAt: roll.updatedAt,
         });
-        expect(visibleChatHistory(store, player, campaignId).rolls).toEqual([roll]);
+        const restricted = { ...roll, hasPrivateChatLink: true };
+        const get = async (url: string) => {
+          const response = await app.inject({ method: "GET", url, headers: { "x-user-id": player } });
+          expect(response.statusCode, url).toBe(200);
+          return response.json();
+        };
+        const snapshot = await get(prefix + "/snapshot?historyLimit=1");
+        expect(snapshot.chat).toEqual([edit.json()]);
+        expect(snapshot.rolls).toEqual([restricted]);
+        expect(snapshot.history.collections.chat).toEqual({ total: 2, returned: 1, truncated: true });
+        expect((await get(prefix + "/rolls?limit=1")).items).toEqual([restricted]);
+        expect((await get("/api/v1/chat/messages?campaignId=" + campaignId + "&limit=1&offset=1")).items).toEqual([edit.json()]);
+        expect(store.state.rolls[0]).not.toHaveProperty("hasPrivateChatLink");
+        const exported = makeArchive(store.state, campaignId);
+        expect(exported.data.rolls).toEqual([roll]);
+        expect(validateCampaignArchiveShape(exported, { maxAssetBytes: 1_000_000 })).toMatchObject({ ok: true });
+        const modified = { ...exported, data: { ...exported.data, rolls: [{ ...roll, hasPrivateChatLink: true }] } };
+        expect(validateCampaignArchiveShape(modified, { maxAssetBytes: 1_000_000 })).toMatchObject({
+          ok: false, error: expect.stringContaining("hasPrivateChatLink"),
+        });
       }
       const deletion = await app.inject({
         method: "DELETE", url: "/api/v1/chat/messages/" + secret.id + "?expectedUpdatedAt=" + encodeURIComponent(secret.updatedAt),

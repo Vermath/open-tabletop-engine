@@ -1,3 +1,4 @@
+import { composingKey } from "./player-text.js";
 import type { Actor, JournalEntry } from "@open-tabletop/core";
 import { ArrowLeft, ArrowUpRight, HardDrive, NotebookPen, PencilLine, Pin, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -29,14 +30,16 @@ export interface LiveNotebook {
 }
 
 const groups = { journal: "Journal", actor: "Character", scene: "Scene" };
+const offlineAccessError = "Offline access changed. Copy or download this draft before closing.";
 const blank: NoteDraft = { text: "", task: false, link: "" };
 const sameDraft = (a: NoteDraft, b: NoteDraft) => a.text === b.text && a.task === b.task && a.link === b.link;
 const draftOf = (row: PersonalNote) => ({ text: row.text, task: row.task, link: row.link ? targetKey(row.link) : "" });
 
-export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
+export function NotebookEditor({ storageKey, online, shortcutRemoved, onOfflineAccessLost, close }: {
   storageKey: string;
   online?: LiveNotebook;
   shortcutRemoved?: boolean;
+  onOfflineAccessLost?(): void;
   close(): void;
 }) {
   const [memory] = useState(() => new Map<string, string>());
@@ -70,6 +73,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     ? notebookTargets(seat, journals, actors, context.scenes) : new Map<string, NoteTarget>(),
   [seat, journals, actors, context?.scenes]);
   const { notes, device } = book;
+  // The offline dialog owns no session that survives closing it. If opening
+  // failed, offer a file instead. Failed writes on a readable book can retry.
+  const offlineProblem = online ? undefined : book.problem;
   const rows = useMemo(() => matchingNotes(notes, filter, search, targets), [notes, filter, search, targets]);
   const editing = notes.find((row) => row.id === draft.edit);
   const original = editing ? draftOf(editing) : blank;
@@ -78,7 +84,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
   const tooLong = remaining < 0;
   const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
   const staleDiscard = prompt && prompt !== "close" && (prompt !== draft || changed || unsaved);
-  const storageMessage = !device ? "Session only · cleared on reload, sign-out or closing this tab."
+  const storageMessage = !device ? "Session only · cleared on reload, sign-out, password change or closing this tab."
     : changed ? "Autosave is paused. The device copy is unencrypted."
     : unsaved ? "Your latest changes aren’t saved. The device copy is unencrypted."
     : "Autosaves on this device · unencrypted, even after sign-out.";
@@ -105,8 +111,8 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
 
-  // A removed shortcut can leave unsaved text in a second tab. Show only that
-  // text for copying or download. A sign-out unmounts this editor immediately.
+  // A removed shortcut or blocked read can leave unsaved text in this tab. Show
+  // only that text for copying or download. A sign-out unmounts this editor.
   useLayoutEffect(() => {
     if (!shortcutRemoved) return;
     if (!unsaved || !dirty || !draft.text) close();
@@ -134,7 +140,8 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
 
   function checkAccess(persistent = device) {
     if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
-      throw new Error("Offline access changed. Save your draft to a file and return to the table.");
+      onOfflineAccessLost?.();
+      throw new Error(offlineAccessError);
     }
   }
 
@@ -306,9 +313,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
           <button type="button" className="icon-button" aria-label="Delete note" title="Delete note" disabled={dirty || changed}
             onClick={(event) => actions.askDelete(row, event.currentTarget)}><Trash2 size={15} /></button>
         </div>
-        <p>{row.text}</p>
+        <p dir="auto">{row.text}</p>
         {row.link && (source ? <button type="button" className="ghost-button notebook-link" disabled={dirty} onClick={() => actions.follow(source)}>
-          <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · {source.name}
+          <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · <bdi>{source.name}</bdi>
         </button> : <small>Reference unavailable</small>)}
         {deleting === row.id && <div className="notebook-confirm" role="alert">
           <strong>Delete this {row.task ? "task" : "note"}?</strong>
@@ -324,9 +331,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     onCancel={event => { event.preventDefault(); input.current?.focus(); }}>
     <header><NotebookPen size={20} aria-hidden="true" /><h2>Unsaved draft</h2></header>
     <div className="notebook-body">
-      <p role="alert" id={storageHint}>The offline shortcut changed. Copy or download this draft before closing.</p>
-      <textarea ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
-      {error && <p role="alert">{error}</p>}
+      <p role="alert" id={storageHint}>{offlineAccessError}</p>
+      <textarea dir="auto" ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
+      {error && error !== offlineAccessError && <p role="alert">{error}</p>}
       <div className="notebook-actions">
         <button type="button" className="primary-button" onClick={downloadDraft}>Save draft file</button>
         <button type="button" className="ghost-button" onClick={close}>Discard and close</button>
@@ -334,7 +341,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     </div>
   </dialog>;
 
-  return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true"
+  return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true" data-unsaved-notebook={unsaved || undefined}
     onCancel={(event) => { event.preventDefault(); cancelPrompt(); }}
     onKeyDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
     <header>
@@ -343,7 +350,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
       {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={!!prompt || !!review} aria-label={files ? "Back to notes" : "Files and storage"}
         onClick={() => { setNotice(undefined); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
-      </button> : <button type="button" className="ghost-button" disabled={!!prompt || !notes.length} onClick={() => {
+      </button> : !offlineProblem && <button type="button" className="ghost-button" disabled={!!prompt || !notes.length} onClick={() => {
         try { downloadNotebook(notes); } catch (cause) { setError(errorMessage(cause)); }
       }}>Save backup</button>}
       <button type="button" className="icon-button" aria-label="Close my notes" disabled={!!prompt} onClick={requestClose}><X size={18} /></button>
@@ -355,8 +362,24 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
       <button type="button" ref={keepEditing} className="ghost-button" aria-describedby={promptId} onClick={cancelPrompt}>Keep editing</button>
       <button type="button" className="ghost-button" onClick={confirmDiscard}>{prompt === "close" ? "Discard and close" : "Discard"}</button>
     </div>}
-    <div className="notebook-body" inert={!!prompt || undefined}>
-      <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.</p>
+    {offlineProblem ? <div className="notebook-body" inert={!!prompt || undefined}>
+      <p role="alert" id={storageHint}>
+        {offlineProblem === "damaged" ? "The saved notebook could not be read. Its contents are untouched."
+          : "Browser storage is unavailable."}
+        {" "}This draft will disappear when you close My notes. Copy your text or choose Save draft file first.
+      </p>
+      <textarea dir="auto" ref={input} rows={5} aria-label="Personal note" aria-describedby={storageHint} autoComplete="off"
+        value={draft.text} onChange={event => setDraft({ ...blank, text: event.target.value })} />
+      {error && <p role="alert">{error}</p>}
+      <div className="notebook-actions">
+        <button type="button" className="primary-button" onClick={downloadDraft} disabled={!draft.text}>Save draft file</button>
+      </div>
+      <p className="notebook-status">{offlineProblem === "damaged"
+        ? "Return to the live table for storage options in My notes → Files."
+        : "Reopen My notes after restoring browser storage access."} Nothing is shared with the table.</p>
+    </div> : <div className="notebook-body" inert={!!prompt || undefined}>
+      <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.
+        {unsaved && online && " Close My notes before using Back or Forward."}</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
         : "Browser storage is unavailable. You can still take temporary notes."}</p>}
@@ -391,12 +414,12 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
             {tooLong ? "Over the 20,000 character limit. Save a draft file or shorten the text to resume autosave."
               : remaining + " characters left"}
           </small>}
-          <textarea ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
+          <textarea dir="auto" ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
             value={draft.text} aria-invalid={tooLong || undefined} aria-describedby={remaining <= 200 ? `${storageHint} ${lengthHint}` : storageHint}
             placeholder="A clue, a promise, a question for next time…" autoComplete="off"
             onChange={(event) => changeDraft({ ...draft, text: event.target.value })}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+              if (composingKey(event.nativeEvent) || event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
               event.preventDefault();
               if (!event.repeat) submit();
             }} />
@@ -407,7 +430,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
             {Object.entries(groups).map(([kind, label]) => {
               const choices = Array.from(targets.values()).filter((row) => row.kind === kind);
               return !!choices.length && <optgroup key={kind} label={label}>
-                {choices.map((row) => <option key={row.id} value={targetKey(row)}>{row.name}</option>)}
+                {choices.map((row) => <option key={row.id} dir="auto" value={targetKey(row)}>{row.name}</option>)}
               </optgroup>;
             })}
           </select>}
@@ -424,9 +447,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
           </div>
         </form>
         {notes.length > 0 && <div className="notebook-search">
-          <label><Search size={15} aria-hidden="true" /><input ref={searchBox} type="search" aria-label="Search my notes" value={search}
+          <label><Search size={15} aria-hidden="true" /><input dir="auto" ref={searchBox} type="search" aria-label="Search my notes" value={search}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
+              if (event.key === "Escape" && search && !composingKey(event.nativeEvent)) {
                 event.preventDefault();
                 setSearch("");
               }
@@ -438,6 +461,6 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
         {!rows.length && <p>{notes.length ? "No notes match this view." : online ? "Add a note to start your list, or open a backup in Files." : "Add a note to start your list."}</p>}
         {entries}
       </>}
-    </div>
+    </div>}
   </dialog>;
 }

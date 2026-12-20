@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
+import { watchNotebookSession } from "./notebook-session.js";
 import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
 
@@ -30,6 +31,8 @@ export const deferredPanelImporters = {
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
   mapMemory: () => import("./scene-memory-dialog.js"),
+  annotationSettings: () => import("./annotation-settings.js"),
+  sceneComparison: () => import("./scene-comparison-panel.js"),
   fogPresets: () => import("./fog-presets.js"),
   lamp: () => import("./token-lamp-dialog.js"),
   movement: () => import("./movement-planner.js"),
@@ -62,8 +65,15 @@ export const nonAiPanelImporters = deferredPanelImporters;
 /** Load just the code while the host is reachable. Opening a journal or
  * downloading a draft in this tab must still work after sharing stops.
  * Don't inspect device writing or opt anyone into an offline shortcut. */
-export function useNotebookAccess(seat?: CampaignMemberInfo) {
-  const enabled = Boolean(seat && canUseNotebook(seat));
+export function useNotebookAccess(seat: CampaignMemberInfo | undefined, userId: string, epoch: number) {
+  const writing = useMemo(() => new Map<string, string>(), [userId, epoch]);
+  const [endedEpoch, setEndedEpoch] = useState<number>();
+  const eligible = Boolean(seat && seat.userId === userId && canUseNotebook(seat));
+  const enabled = eligible && endedEpoch !== epoch;
+  useEffect(() => {
+    if (!userId || endedEpoch === epoch) return;
+    return watchNotebookSession(userId, writing, () => setEndedEpoch(epoch));
+  }, [userId, writing, epoch, endedEpoch]);
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
@@ -78,7 +88,9 @@ export function useNotebookAccess(seat?: CampaignMemberInfo) {
       window.removeEventListener("online", prepare);
     };
   }, [enabled]);
-  return enabled;
+  // A password change or sign-out ends the whole session, including any
+  // temporary writing left at a different table. Never read the entries here.
+  return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled, temporaryNotebook: writing.size > 0 };
 }
 
 export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);
@@ -89,6 +101,7 @@ export const LazyCampaignRulesProfilePanel = lazy(async () => ({ default: (await
 export const LazyCampaignMembersPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignMembersPanel }));
 export const LazyCampaignOwnershipTransfer = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignOwnershipTransfer }));
 export const LazyOrganizationInviteRoster = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).OrganizationInviteRoster }));
+export const LazySceneComparisonPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneComparison()).SceneComparisonPanel }));
 export const LazySceneDelegationPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneDelegation()).SceneDelegationPanel }));
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
@@ -129,10 +142,14 @@ export const LazyDndCustomContentPanel = lazy(async () => ({ default: (await def
 export const LazyDndInventoryCommercePanel = lazy(async () => ({ default: (await deferredPanelImporters.dndInventoryCommerce()).DndInventoryCommercePanel }));
 export const LazySdkPanel = lazy(async () => ({ default: (await deferredPanelImporters.sdk()).SdkPanel }));
 
-export function DeferredPanel({ label, children }: DeferredPanelBoundaryProps) {
+export function DeferredPanel({ label, children, compact }: DeferredPanelBoundaryProps & { compact?: boolean }) {
   return (
     <DeferredPanelErrorBoundary label={label}>
-      <Suspense fallback={<div className="deferred-panel-fallback" role="status" aria-live="polite"><RefreshCw className="spin" size={16} aria-hidden="true" /> Loading {label}...</div>}>
+      <Suspense fallback={
+        <div className="deferred-panel-fallback" role="status" aria-live="polite">
+          <RefreshCw className="spin" size={16} aria-hidden="true" /> <span className={compact ? "sr-only" : undefined}>Loading {label}...</span>
+        </div>
+      }>
         {children}
       </Suspense>
     </DeferredPanelErrorBoundary>

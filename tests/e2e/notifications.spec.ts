@@ -1,6 +1,8 @@
-import { expectEmberTable } from "./table-seats.js";
-import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Scene } from "../../packages/core/src/types.js";
+import { placeSceneToken } from "./active-scene-fixture.js";
+import { expectCurrentCampaign, expectEmberTable, tableApi, temporaryCampaign } from "./table-seats.js";
 
 async function openDemoTable(page: Page): Promise<Locator> {
   await page.goto("/");
@@ -93,3 +95,58 @@ test("a failed action raises an error toast whatever the message says", async ({
   await denyDeletion(page, token, "Please reconnect");
   await expect(token).toBeVisible();
 });
+
+// Only the cross-origin Vite fixture needs signed links. The built client uses the session proxy.
+if (process.env.OTTE_TEST_BUILT_WEB !== "true") {
+  test("a denied deletion restores the token even when an asset signing request hangs", async ({ page, request }) => {
+    const name = "Board recovery " + crypto.randomUUID().slice(0, 8);
+    const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+    try {
+      const scenes = await page.request.get(campaign.url + "/scenes");
+      await expect(scenes).toBeOK();
+      const scene = (await scenes.json() as Scene[]).find(row => row.active)!;
+      const piece = await placeSceneToken(request, scene.id, { name: "Beacon" });
+      const upload = await page.request.post(campaign.url + "/assets/upload", {
+        headers: { "content-type": "image/png", "x-asset-name": "beacon.png", "idempotency-key": crypto.randomUUID() },
+        data: readFileSync("tests/e2e/fixtures/map-square.png"),
+      });
+      await expect(upload).toBeOK();
+      const { asset } = await upload.json();
+      await page.goto(campaign.live);
+      await expectCurrentCampaign(page, name);
+      await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+      const token = page.locator(`.scene-board button.token[data-token-id="${piece.id}"]`);
+
+      // Hold just this asset's first signing request after the 503. Observe the
+      // client's signal directly and keep the promise pending even after abort.
+      const signing = await page.evaluateHandle(url => {
+        const fetch = window.fetch.bind(window);
+        let denied = false;
+        let signal: AbortSignal | null | undefined;
+        let resume: (() => void) | undefined;
+        window.fetch = async (...args) => {
+          if (denied && args[0] === url && args[1]?.method === "POST") {
+            window.fetch = fetch;
+            signal = args[1].signal;
+            return new Promise<Response>(resolve => { resume = () => resolve(new Response(null, { status: 503 })); });
+          }
+          const response = await fetch(...args);
+          if (args[1]?.method === "DELETE" && response.status === 503) denied = true;
+          return response;
+        };
+        return { aborted: () => signal?.aborted, release() { window.fetch = fetch; resume?.(); } };
+      }, tableApi + "/assets/" + asset.id + "/delivery-url");
+      try {
+        // Use a normal error here so a toast classification bug can't hide a stalled read.
+        await denyDeletion(page, token, "Simulated outage");
+        await expect.poll(() => signing.evaluate(hold => hold.aborted()), { timeout: 10_000 }).toBe(true);
+        await expect(token).toBeVisible();
+      } finally {
+        await signing.evaluate(hold => hold.release());
+        await signing.dispose();
+      }
+    } finally {
+      await campaign.remove();
+    }
+  });
+}

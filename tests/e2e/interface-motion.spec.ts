@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { expectEmberTable } from "./table-seats.js";
 
-test.use({ video: process.env.OTTE_RECORD_MOTION === "1" ? "on" : "off" });
+// Even a redundant video override moves this file to a separate worker group.
+if (process.env.OTTE_RECORD_MOTION === "1") test.use({ video: "on" });
 
 test("an outgoing tab and floating panel fade without retaining interactive controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

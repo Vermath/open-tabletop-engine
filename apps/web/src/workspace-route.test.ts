@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isWorkspaceAddress, parseWorkspaceHash, resolveWorkspaceRoute, workspaceHash, workspaceSharePath, type WorkspaceRoute
+  canOpenWorkspace, initialWorkspaceSelection, isWorkspaceAddress, parseWorkspaceHash, resolveWorkspaceRoute, workspaceHash, workspaceSharePath, type WorkspaceRoute
 } from "./workspace-route.js";
 
 const view = { campaignId: "camp_1", workspace: "live", sceneId: "scn_1" } satisfies WorkspaceRoute;
@@ -14,6 +14,30 @@ const seat = {
 };
 
 describe("workspace history addresses", () => {
+  it("uses this seat’s permissions for both open panels and links", () => {
+    for (const canUsePrepWorkspace of [false, true]) {
+      for (const canUseAiStudioWorkspace of [false, true]) {
+        const access = { ...seat, canUsePrepWorkspace, canUseAiStudioWorkspace };
+        const expected = { live: true, manage: true, prep: canUsePrepWorkspace, ai: canUseAiStudioWorkspace };
+        for (const workspace of ["live", "manage", "prep", "ai"] as const) {
+          expect(canOpenWorkspace(workspace, access)).toBe(expected[workspace]);
+          expect(resolveWorkspaceRoute({ ...view, workspace }, access)).toBe(expected[workspace] ? "open" : "denied");
+        }
+      }
+    }
+  });
+
+  it("opens the linked campaign first without carrying a scene from the previous table", () => {
+    const address = { pathname: "/", search: "", hash: "#/c/camp_2/live/journal/jnl_book" };
+    const saved = { campaignId: "camp_1", sceneId: "scn_left" };
+    expect(initialWorkspaceSelection({}, saved, address)).toEqual({ campaignId: "camp_2", sceneId: "" });
+    expect(initialWorkspaceSelection({}, saved, { ...address, hash: "#/c/camp_2/prep/scn_b" })).toEqual({ campaignId: "camp_2", sceneId: "scn_b" });
+    expect(initialWorkspaceSelection({}, saved, { ...address, hash: "#/c/camp_1/live" })).toEqual(saved);
+    expect(initialWorkspaceSelection({}, saved, { ...address, hash: "#/c/camp_2/live/%2F" })).toEqual(saved);
+    expect(initialWorkspaceSelection({}, saved, { ...address, search: "?invite=abc" })).toEqual(saved);
+    expect(initialWorkspaceSelection({ campaignId: "invite", sceneId: "" }, saved, address)).toEqual({ campaignId: "invite", sceneId: "" });
+  });
+
   it("round-trips each workspace with optional scene and inspector destinations", () => {
     const routes: WorkspaceRoute[] = [
       view,

@@ -1,3 +1,4 @@
+import { DND_5E_SRD_ABILITIES as abilityIds } from "./dnd-standard-array.js";
 import type { CompendiumCatalogEntry, ContentImportLicense } from "@open-tabletop/api-contracts";
 
 import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./index.js";
@@ -69,7 +70,7 @@ function isDndCustomAdvancementEntry(kind: "class" | "subclass") {
     && entry.provenance.systemId === DND_5E_SRD_SYSTEM_ID;
 }
 
-const abilityIds = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
+const allowedAbilities = new Set<string>(abilityIds);
 const spellSchools = new Set(["abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation"]);
 const sizes = new Set(["tiny", "small", "medium", "large", "huge", "gargantuan"]);
 const featCategories = new Set(["origin", "general", "fighting-style", "epic-boon"]);
@@ -169,9 +170,9 @@ function validateKindData(
 function validateClass(data: Record<string, unknown>, errors: DndCustomContentIssue[], warnings: DndCustomContentIssue[]): Record<string, unknown> {
   const description = boundedText(data.description, "data.description", 8_000, errors);
   const hitDie = enumText(data.hitDie, "data.hitDie", new Set(["d6", "d8", "d10", "d12"]), errors);
-  const primaryAbilities = enumList(data.primaryAbilities, "data.primaryAbilities", new Set(abilityIds), 3, errors);
+  const primaryAbilities = enumList(data.primaryAbilities, "data.primaryAbilities", allowedAbilities, 3, errors);
   if (primaryAbilities.length === 0) errors.push({ path: "data.primaryAbilities", code: "minimum_items", message: "A class must define at least one primary ability." });
-  const savingThrows = enumList(data.savingThrows, "data.savingThrows", new Set(abilityIds), 2, errors);
+  const savingThrows = enumList(data.savingThrows, "data.savingThrows", allowedAbilities, 2, errors);
   if (savingThrows.length !== 2) errors.push({ path: "data.savingThrows", code: "exact_count", message: "A class must grant exactly two saving throw proficiencies." });
   const skillProficiencies = textList(data.skillProficiencies, "data.skillProficiencies", 30, 80, errors);
   const skillChoiceCount = integer(data.skillChoiceCount, "data.skillChoiceCount", 0, 30, errors);
@@ -374,7 +375,7 @@ function validateSpecies(data: Record<string, unknown>, errors: DndCustomContent
 
 function validateBackground(data: Record<string, unknown>, errors: DndCustomContentIssue[], warnings: DndCustomContentIssue[]): Record<string, unknown> {
   const description = boundedText(data.description, "data.description", 8_000, errors);
-  const abilityScoreOptions = enumList(data.abilityScoreOptions, "data.abilityScoreOptions", new Set(abilityIds), 3, errors);
+  const abilityScoreOptions = enumList(data.abilityScoreOptions, "data.abilityScoreOptions", allowedAbilities, 3, errors);
   if (abilityScoreOptions.length !== 3) errors.push({ path: "data.abilityScoreOptions", code: "exact_count", message: "A D&D 5.5e background must offer exactly three ability scores." });
   const skillProficiencies = textList(data.skillProficiencies, "data.skillProficiencies", 2, 80, errors);
   if (skillProficiencies.length !== 2) errors.push({ path: "data.skillProficiencies", code: "exact_count", message: "A D&D 5.5e background must grant exactly two skill proficiencies." });
@@ -561,7 +562,7 @@ function abilityRequirements(value: unknown, path: string, errors: DndCustomCont
   if (value.length > abilityIds.length) errors.push({ path, code: "too_many", message: `${path} must contain at most ${abilityIds.length} entries.` });
   const result = value.slice(0, abilityIds.length).flatMap((item, index) => {
     const entry = record(item);
-    const ability = enumText(entry.ability, `${path}.${index}.ability`, new Set(abilityIds), errors);
+    const ability = enumText(entry.ability, `${path}.${index}.ability`, allowedAbilities, errors);
     const minimum = integer(entry.minimum, `${path}.${index}.minimum`, 1, 30, errors);
     return ability && minimum !== undefined ? [{ ability, minimum }] : [];
   });
@@ -611,7 +612,7 @@ function abilityScores(value: unknown, path: string, errors: DndCustomContentIss
 }
 
 function optionalAbility(value: unknown, path: string, errors: DndCustomContentIssue[]): string | undefined {
-  return optionalEnum(value, path, new Set(abilityIds), errors);
+  return optionalEnum(value, path, allowedAbilities, errors);
 }
 
 function optionalFormula(value: unknown, path: string, errors: DndCustomContentIssue[]): string | undefined {

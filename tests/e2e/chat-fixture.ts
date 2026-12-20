@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import { prepareTableSeat, tableApi, temporaryCampaign } from "./table-seats.js";
+import type { ChatMessage } from "../../packages/core/src/types.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectCurrentCampaign, prepareTableSeat, tableApi, temporaryCampaign } from "./table-seats.js";
 
 export async function temporaryChat(gm: Page, name: string) {
   const campaign = await temporaryCampaign(gm, name, "dnd-5e-srd");
@@ -19,9 +21,28 @@ export async function temporaryChat(gm: Page, name: string) {
         data: { token, expectedUpdatedAt: invitation.updatedAt }, headers: headers(),
       })).toBeOK();
     },
-    async post(body: string) {
-      await expect(await gm.request.post(messages, {
-        headers: headers(), data: { campaignId: campaign.id, body, visibility: "public" },
+    async post(body: string, visibility: "public" | "whisper" = "public", options?: { inlineRoll: true }) {
+      const response = await gm.request.post(messages, {
+        headers: headers(), data: {
+          campaignId: campaign.id, body, visibility, inlineRoll: options?.inlineRoll,
+          recipientUserIds: visibility === "whisper" ? ["usr_demo_player"] : [],
+        },
+      });
+      await expect(response).toBeOK();
+      const message = await response.json() as ChatMessage;
+      expect(message.visibility).toBe(visibility);
+      if (options?.inlineRoll) expect(message.rollId).toEqual(expect.any(String));
+      return message;
+    },
+    async openPanel(seat: Page, panel: "Chat" | "Search") {
+      await seat.goto(campaign.live);
+      await expectCurrentCampaign(seat, name);
+      await expect(seat.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+      await selectInspectorPanel(seat, panel);
+    },
+    async recall(message: ChatMessage) {
+      await expect(await gm.request.delete(messages + "/" + message.id, {
+        headers: headers(), params: { expectedUpdatedAt: message.updatedAt },
       })).toBeOK();
     },
   };

@@ -4,9 +4,17 @@ Open **Live Table → Chat → Card decks**. The badge counts cards in your hand
 
 This seat remembers your deck choice on this device. An active blind round opens first, followed by a trade that needs your choice. A missing deck or a change between **Whole table** and **GMs only** asks you to choose again. The picker stores only the deck ID and its visibility. The campaign database keeps hands, trades, table, draw order and scores.
 
-While building a **New deck**, you can close the editor and reopen it on the same device and seat to resume. The [device draft](chat-replies.md#recover-a-draft) saves the current design, including imported cards once you apply them. Switching to playing cards removes custom faces from the saved draft. Choose **Discard draft** to start over. **Create deck** saves the design in the campaign database and clears the draft after confirmation. Edits to an existing deck, private hands, scores and draw order never enter device drafts.
+## Resume a design
 
-If the connection drops during creation, reopen **New deck** and choose **Retry save**. The editor checks the original request without shuffling again or restoring a deleted deck. If the save never arrived, check the deck list first. Choose **Edit as new** to reuse the design for a separate deck. Keep the editor open if the browser reports that it could not save the draft.
+**New deck** and each **Edit deck** keep separate [device drafts](chat-replies.md#recover-a-draft) for this campaign and seat. Closing the editor, choosing **Cancel** or reloading keeps a saved draft. Reopen the same editor to resume. Drafts contain the current design, including imported cards once you apply them, and the original revision for edits. Switching to playing cards removes custom faces from the saved draft. Private hands, scores, trades and draw order stay out of drafts.
+
+**Create deck** and **Save deck** write to the campaign database. A confirmed save or deletion clears the matching draft. **Discard draft** drops your local changes without changing the campaign. If the browser cannot save a draft, keep the editor open until the campaign confirms your save.
+
+If **Discard draft** fails, your work stays in the editor. Check browser storage access and try again. If the host confirms a save or deletion but the local copy remains, the campaign change is complete. Review any remaining work before clearing it. [Manage → Account → On this device](device-storage.md) can clear a whole category, including drafts for other decks.
+
+A play, deal or another GM’s edit changes the deck revision. You can still inspect your older draft, but saving or deleting from it is blocked. **Download draft JSON** keeps a reference copy, including unfinished cards. For reusable custom cards, export CSV or TSV. Choose **Discard draft** and reopen **Edit deck** to review the live design and visibility before reapplying changes. If another tab changed the device copy, download the work in this editor before closing and reopening to see that copy.
+
+If the connection drops during creation, reopen **New deck** and choose **Retry save**. The editor checks the original request without shuffling again or restoring a deleted deck. If the save never arrived, check the deck list first. Choose **Edit as new** to reuse the design for a separate deck.
 
 ## Run a game
 
@@ -31,10 +39,14 @@ Trades stay out of chat. Other viewers can see that the deck updated. The audit 
 
 Try a **Blind round** during session zero, a break or downtime. On a new **Custom deck**, choose **Use story deck · 24** for a set of original rumors and discoveries. Any deck works.
 
-1. Deal a few cards to each interested player. The GM can join too. Select **Blind round**, write a prompt or try **Another prompt**, then start the round.
+1. Deal a few cards to each interested player. The GM can join too. Select **Blind round**, write a prompt or try **Another prompt**. **Start blind round** saves the prompt and round to the campaign database and clears the submitted draft.
 2. Each player can submit one card, change it, withdraw it or sit out. Cards stay in their hands until the reveal. Other players see the answer count. Closing the window leaves the round open.
 3. Select **Reveal answers** when the group is ready. The server shuffles the submitted cards and displays them without names. The GM can continue even when a player disconnects. A disconnected member’s submitted answer still counts. An account that lost access is skipped.
 4. Read the answers aloud and weave them into a story. Choose and confirm a favorite to name that player and award a point, or **Finish without a point**. Ending the round moves the revealed cards to the discard pile.
+
+Before deleting a deck, use **Review private drafts on this device** to copy any unsent prompts. **Also clear these drafts from this device** is optional. It removes the reviewed copies only after the host confirms deletion. **Keep deck** leaves them in place. After deletion, a retained prompt cannot be reopened from the deck. **Manage → Account → On this device** lets you clear the seat’s unsent drafts together.
+
+The GM’s unfinished prompt autosaves in this browser for the same campaign seat, deck and audience. Close setup or reload, then reopen **Blind round** to continue. Use **Discard prompt** to remove it. The device draft contains only the prompt. The campaign database keeps submitted cards and scores.
 
 Before the reveal, the GM can **Cancel round** and keep all hands intact. Normal deck moves pause during a round. **Clear scores** removes every point on this deck. Before changing card faces or the audience, clear scores and recall every card.
 
@@ -50,7 +62,7 @@ The Key,"Open a door, then name who waits beyond.",key,2
 Last Ember,Trade a possession for one more chance.,flame,1
 ```
 
-Available symbols are `star`, `moon`, `sun`, `leaf`, `flame`, `eye`, `key`, `crown`, `sword` and `gem`. Names allow 80 characters, text allows 240 and the deck holds up to 200 cards including copies. Review the count before adding or replacing draft cards. Save to apply the draft.
+Available symbols are `star`, `moon`, `sun`, `leaf`, `flame`, `eye`, `key`, `crown`, `sword` and `gem`. Names allow 80 characters, text allows 240 and the deck holds up to 200 cards including copies. Each existing design reserves at least one card, even if **Copies** is blank. Review the count before choosing **Add to draft** or **Replace draft cards**. Save to apply the draft.
 
 **Export CSV** and **Export TSV** download only the custom card designs and copy counts. The editor prefixes formula-like values with an apostrophe for spreadsheet use and reverses the escape on import. Campaign archives and duplicates also carry deck settings. Importing a deck starts a fresh shuffle with empty hands, table and discard pile. A normal reconnect or restart with persistent storage restores the live game. The hosting operator has access to saved server data.
 

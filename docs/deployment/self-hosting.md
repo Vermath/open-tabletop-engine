@@ -22,17 +22,18 @@ The default table folder is `.opentabletop/table` in your home directory. For a 
 - On macOS or Linux, run `pnpm table --data-dir "$HOME/Games/My table"`.
 - In Windows PowerShell, run `pnpm table --data-dir "$HOME\Games\My table"`. PowerShell expands `$HOME` to include the drive letter. A path that starts with a single backslash changes meaning when you switch drives, so the launcher rejects it.
 
-Keep the table outside the web app’s generated folders and public assets. The launcher checks the selected folder before building. If you already stored a table under `apps/web/public`, `apps/web/dist`, `apps/web/.table-dist` or `apps/web/.sample-dist`, stop the host and move the entire table to a private folder before building again.
+Keep the table outside the web app’s generated folders and public assets. The launcher checks the selected folder before building. If you already stored a table under `apps/web/public`, `apps/web/dist`, `apps/web/.table-dist`, `apps/web/.sample-dist` or `apps/web/.perf-dist`, stop the host and move the entire table to a private folder before building again.
 
 Keep the table folder and your browser profile private. Use different browser profiles for simultaneous accounts and local servers. The same loopback HTTP cookie settings as local Compose allow WebKit to sign in. Cookies are scoped to the host and can cross ports. Keep this launch mode on your own computer. Use HTTPS and Secure cookies for hosted deployments.
 
 - **Shared records.** The host keeps SQLite in `data/opentabletop.sqlite`, uploaded files in `uploads` and local plugins in `plugins`. It requests a backup at startup under `data/backups`. Stop the host before copying the whole folder to a separate disk. Keep the `local-table` marker, `desktop-web-port`, database, `data/asset-url-signing.key` and media together. See [backup and restore](./backup-restore.md) for application snapshots.
 - **Private writing.** Browser storage needs the original address and browser profile. Use [My notes → Files](../api/device-storage.md) for personal backups, including a separate draft download. Copying the table folder alone cannot transfer those notes.
+- **Trying an upgrade.** Ask everyone to export notes and drafts first. Stop the host and close the original table tabs. Keep an untouched backup and pass a separate copy of the table folder to `pnpm table --data-dir`. Open the test copy in a fresh browser profile. It reuses the original address and seats, so using your usual browser profile could overwrite real drafts. Stop the test copy and close its tabs before returning to the original.
 - **Startup problems.** Close another copy of the table if the saved address is busy. Do not change the port to work around a conflict. A different port gives the browser a separate copy of site storage.
 - **Interrupted restores.** Leave all files in place and restart with the same command. The host uses the restore journal to recover the database. If the database is still missing or empty, startup stops. Keep the original folder intact and restore a complete copy from a backup.
 - **Settings.** The local command shares the desktop host’s production defaults. It uses local storage, disables demo sign-ins and public registration, and ignores inherited `OTTE_*` settings and the built client’s usual `VITE_API_URL`. Run `pnpm sample` separately for a disposable two-seat adventure. Its database starts fresh on each launch.
 
-To repeat the local browser test on a temporary table, run `pnpm exec playwright install chromium` and `pnpm table:check`.
+To repeat the local browser tests on temporary tables, run `pnpm exec playwright install chromium` and `pnpm table:check`. These tests include a full host and browser restart. They also stop the host while an invited player opens and edits a saved notebook on a phone-sized screen, then restart the host and check that the player can return to the same draft.
 
 ## Run the full local stack with Docker Compose
 

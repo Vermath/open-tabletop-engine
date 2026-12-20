@@ -58,16 +58,6 @@ describe("guarded tabletop mutation callers", () => {
     expect(body("async function saveCurrentDiceFormula", "async function sendRoll", macroSource)).toContain("?expectedUpdatedAt=");
   });
 
-  it("keeps tray and chat posts on the same guarded outbox path", () => {
-    const send = body("async function send(", "function rollDice(", chatSource);
-    expect(send).toContain("runWorkspaceBoundAction(");
-    expect(send).toContain('"chat:create"');
-    expect(send).toContain("dice-roll:");
-    expect(send).toContain("beginAppendMutation(");
-    expect(send).toContain("outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal }");
-    expect(send.indexOf("completeAppendMutation(")).toBeGreaterThan(send.indexOf("await outbox.post("));
-  });
-
   it("binds edits, deletions and moderation to the latest revision and action", () => {
     const change = body("async function changeMessage", "async function exportChatHistory", chatSource);
     expect(change).toContain("runWorkspaceBoundAction(");

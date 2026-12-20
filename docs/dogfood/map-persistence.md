@@ -12,7 +12,9 @@ Open **Advanced tools → Fog presets**. Name the current layout and choose **Sa
 
 Choose a saved layout by name and review the diagram on the destination map. **Append** keeps existing regions. **Replace all fog** removes every existing region before applying the copy. The tool keeps pixel coordinates unchanged. Check the preview when the maps use different grid scales. A layout with control points outside the board cannot be applied.
 
-**Undo scene edit** restores the entire previous layout immediately after an application. **Undo fog** rolls back one region at a time. Deleting a preset leaves every applied map unchanged.
+**Undo scene edit** reverses the last scene edit. Undoing a light or wall keeps the fog you painted. Undoing a preset restores the entire previous layout. If you painted more fog after applying the preset, choose **Undo fog** for those strokes first. It rolls back one region at a time. Deleting a preset leaves every applied map unchanged.
+
+Older saves lack a record of the layout each scene edit applied. Undoing those edits keeps the current fog. Use **Undo fog** or apply a saved preset to change it.
 
 ## On this device
 
@@ -21,6 +23,8 @@ The **New scene** form keeps its unfinished name, folder, size, grid, player vis
 The **Prep** shortcut can create a draft from settings you entered in this tab. After a reload it uses a blank map and leaves your saved form untouched until you edit it again.
 
 Scene Manager saves unfinished field changes under the current membership, campaign and scene. Closing a tab does not submit the form. Return to **Manage → Scenes** with that scene selected to continue. To publish an inactive map, check **Activate for players on save** again. If the settings changed elsewhere, check your edits against the current fields. **Keep my edits on the latest scene** keeps only the fields you changed. Review the resulting form and choose **Save**. **Discard** removes the local changes.
+
+If a draft shows **Unavailable background**, the scene keeps its current map. Choose an available map to keep or replace the background, or choose **No background** to remove it. You can then save your other edits with that choice.
 
 For owners and GMs, **Walls & lights** keeps a device copy of each completed edit to a wall, door, window or light. Close the editor and choose **Keep draft** to come back later, or **Discard changes** to remove your copy. Reopening the same scene after a reload restores the draft as one undo step. Only **Save map edits** changes the campaign. Assistant GMs and delegated editors work in memory.
 

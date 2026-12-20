@@ -1,29 +1,85 @@
 import type { CardDeck, CardDeckRound } from "@open-tabletop/core";
 import { Check, Crown, Feather, LockKeyhole, Shuffle, Star, X } from "lucide-react";
 import { useState } from "react";
+import type { CampaignMemberInfo } from "./api.js";
 import { CardArt } from "./card-deck-art.js";
 import type { CardAction } from "./card-deck-controls.js";
 import { storyPrompts } from "./card-deck-stories.js";
+import { openDraftCopy } from "./local-draft-storage.js";
+import { tableDraftKey } from "./table-device.js";
+import { createDeviceDraft, useDraftEditor } from "./use-device-draft.js";
 
 type RoundProps = { deck: CardDeck; busy: boolean; act: CardAction };
 type ScoreProps = RoundProps & { name(id: string): string; canManage: boolean };
 
-export function RoundSetup({ deck, busy, act, close }: RoundProps & { close(): void }) {
-  const [prompt, setPrompt] = useState(storyPrompts[0]!);
+export function roundPromptKey(deck: CardDeck, members: CampaignMemberInfo[], draftKey?: string) {
+  const seat = members.find((member) => member.active && member.userId === deck.viewerUserId && member.campaignId === deck.campaignId);
+  if (!draftKey || !seat?.permissions.includes("campaign.read") || draftKey !== tableDraftKey("deck", seat)) return;
+  return tableDraftKey("deck", seat, "round", deck.id, deck.visibility);
+}
+
+function validPrompt(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 180 && !/[\r\n]/.test(value);
+}
+
+/** A change of audience can leave two independent drafts for the same deck. */
+export function reviewRoundPrompts(deck: CardDeck, members: CampaignMemberInfo[], draftKey?: string) {
+  const copies = (["public", "gm_only"] as const).flatMap(visibility => {
+    const key = roundPromptKey({ ...deck, visibility }, members, draftKey);
+    if (!key) return [];
+    const copy = openDraftCopy<string>(key);
+    const { initial } = copy;
+    const prompt = initial.status === "ready" && validPrompt(initial.value) ? initial.value : undefined;
+    return [{ visibility, prompt, copy }];
+  });
+  const prompts = copies.flatMap(({ visibility, prompt }) => prompt === undefined ? [] : [{ visibility, prompt }]);
+  const unreadable = copies.some(({ prompt, copy }) => prompt === undefined &&
+    (copy.initial.status !== "missing" || !copy.unchanged()));
+  return {
+    deckId: deck.id, draftKey, prompts, unreadable,
+    changed: () => copies.some(({ copy }) => copy.changed()),
+    // Only the host's success callback may invoke this. Check each original
+    // separately so a concurrent edit survives even after confirmation.
+    afterDelete(clear: boolean) {
+      let complete = true;
+      for (const { prompt, copy } of copies) {
+        if (clear && prompt !== undefined) {
+          if (copy.change() !== "idle") complete = false;
+        } else if (copy.changed()) complete = false;
+      }
+      return complete;
+    },
+  };
+}
+
+export function RoundSetup({ deck, busy, act, close, promptKey }: RoundProps & { close(): void; promptKey?: string }) {
+  const [editor] = useState(() => createDeviceDraft<string | undefined>(promptKey, undefined, validPrompt));
+  const [draft, setPrompt, device] = useDraftEditor(editor);
+  const reviewed = editor.snapshot();
+  const prompt = draft ?? storyPrompts[0]!;
   const next = (storyPrompts.indexOf(prompt) + 1) % storyPrompts.length;
+  const canStart = !busy && !!prompt.trim() && deck.handCounts.length > 0 && device.status !== "conflict";
+  function start() {
+    if (!canStart || !editor.review(reviewed)) return;
+    void act({ type: "round.start", prompt: prompt.trim() }, deck.updatedAt,
+      draft === undefined ? undefined : () => device.reset(undefined));
+  }
   return <section className="deck-tray deck-dealer" aria-label="Set up blind round">
     <div className="deck-line">
       <h3>Blind round</h3>
-      <button type="button" className="icon-button" onClick={close} aria-label="Cancel round setup"><X size={18} /></button>
+      <button type="button" className="icon-button" onClick={close} aria-label="Close round setup"><X size={18} /></button>
     </div>
     <p>Ask a question for session zero or a break. Players can offer one card or sit out. Reveal the shuffled answers together and tell the story. Starting closes any pending trades and leaves cards in hand.</p>
-    <label>Prompt<input maxLength={180} value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
+    <label>Prompt<input maxLength={180} disabled={busy} value={prompt}
+      onChange={(event) => { if (validPrompt(event.target.value)) setPrompt(event.target.value); }} /></label>
+    {device.notice}
     <div className="deck-line">
       {!deck.handCounts.length && <p>Deal cards first. Try three each.</p>}
       {deck.visibility === "public" && <p>The prompt goes to chat.</p>}
+      {draft !== undefined && <button type="button" className="ghost-button danger" disabled={busy}
+        onClick={() => { if (device.discard(undefined)) close(); }}>Discard prompt</button>}
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setPrompt(storyPrompts[next]!)}>Another prompt</button>
-      <button type="button" className="primary-button" disabled={busy || !prompt.trim() || !deck.handCounts.length}
-        onClick={() => void act({ type: "round.start", prompt: prompt.trim() })}>Start blind round</button>
+      <button type="button" className="primary-button" disabled={!canStart} onClick={start}>Start blind round</button>
     </div>
   </section>;
 }

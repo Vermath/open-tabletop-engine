@@ -63,7 +63,7 @@ pnpm docs:site:check
 
 ## Development
 
-Use Node.js 26.15.1 and pnpm 10.28.0. With nvm, run `nvm install` in the repository root to use the version in `.nvmrc`. Node.js 26 ships without Corepack. If you need pnpm, run `npm install --global pnpm@10.28.0` once.
+Use Node.js 26.15.1 and pnpm 10.28.0. With nvm, run `nvm install` in the repository root to use the version in `.nvmrc`. Node.js 26 ships without Corepack. If you need pnpm, run `npm install --global pnpm@10.28.0` once. Run the following commands from the repository root.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -87,10 +87,10 @@ Choose **Explore demo** on a fresh local development server to open **Vault Entr
 
 The server installs the art only when it first creates the demo store. Reopening a store or importing a campaign preserves its map. For a new copy in an existing workspace, select **Play Ember Vault** when creating a campaign. Set `OTTE_DEMO_SEED=true` to opt in on a production server or `OTTE_DEMO_SEED=false` to start without demo data. The illustrated demo has a dedicated browser test with its own store.
 
-Build or test the desktop and relay packages:
+Build the desktop app and its workspace dependencies before running the desktop and relay tests.
 
 ```bash
-pnpm --filter @open-tabletop/desktop build
+pnpm --filter @open-tabletop/desktop... build
 pnpm --filter @open-tabletop/desktop test
 pnpm --filter @open-tabletop/relay test
 pnpm --filter @open-tabletop/tunnel-protocol test

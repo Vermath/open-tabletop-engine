@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { measureScenePath, movementOpponents, movementReactions, tokenCenter } from "@open-tabletop/core";
 import type { Combat, Scene, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
 import { useRef, useState, type FormEvent } from "react";
@@ -273,5 +274,5 @@ function formatDistance(distance: number, unit: ScenePathMeasurement["unit"]): s
 }
 
 function newIdempotencyKey(): string {
-  return globalThis.crypto.randomUUID();
+  return browserUuid();
 }

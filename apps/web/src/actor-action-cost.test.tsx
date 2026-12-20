@@ -221,6 +221,19 @@ describe("server-derived roll modes", () => {
     expect(actionRollDisplay(strike, { ...quick, id: "another" })).toBe(strike);
   });
 
+  it("shortens a simple check and gives a blessed save room for all its dice", () => {
+    const quickRolls = [
+      { id: "ability-strength", label: "Strength Check", formula: "1d20+2" },
+      { id: "save-strength", label: "Strength Save", formula: "1d20+4+1d4" }
+    ];
+    const html = renderToStaticMarkup(<CoreStatisticsSection stats={actorCoreStatistics({ quickRolls })} canRoll onRoll={vi.fn()} />);
+    expect(html).toContain('aria-label="Roll Strength check 1d20+2"');
+    expect(html).toContain("Check<strong>+2</strong>");
+    expect(html).toContain('aria-label="Roll Strength saving throw 1d20+4+1d4"');
+    expect(html).toContain("Save<strong>1d20+4+1d4</strong>");
+    expect(html.match(/data-full-formula="true"/g)).toHaveLength(1);
+  });
+
   it("shows sources on initiative, checks, skills and automatic saving throws without mistaking numeric zero for failure", () => {
     const penalty = { d20Mode: "disadvantage", disadvantageSources: ["Poisoned"], conditionPenalty: -2 };
     const quickRolls = [

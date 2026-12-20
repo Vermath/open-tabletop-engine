@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest, TokenMoveBatchResult } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { tableApi, tableRoute } from "./table-seats.js";
 
 test.use({ hasTouch: true, reducedMotion: "reduce" });
@@ -53,9 +54,23 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   // Reload without cancelling. The leader can reopen the full private draft
   // but the table has seen no movement, and a new confirmation is required.
   await openTable(page, activeTestScene.name, true);
-  await piece(leader).press("Shift+F10");
-  await page.getByRole("menuitem", { name: "Plan move", exact: true }).click();
+  async function openLeaderPlan() {
+    await piece(leader).press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Plan move", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+  }
+  await openLeaderPlan();
+  const leave = panel.getByRole("button", { name: "Close without deleting" });
+  await expect(leave).toHaveCount(0);
+  await blockNextDraftRemoval(page, "movement");
+  await panel.getByRole("button", { name: "Discard draft" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Couldn’t remove the draft");
   await expect(panel.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+  await expect(leave).toHaveAccessibleDescription(/may lose changes/);
+  await leave.click();
+  await expect(panel).toBeHidden();
+  expect(await privateDraft()).toEqual(saved);
+  await openLeaderPlan();
   await panel.getByRole("button", { name: "Resume plan" }).click();
   await expect(panel.getByRole("button", { name: "Single file" })).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("spinbutton", { name: "Movement budget in ft" })).toHaveValue("15");

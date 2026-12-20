@@ -41,12 +41,12 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
   if (!reactions && !canManage && !requests.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">
     {reactions && <TableEffects table={table} canSend={member.permissions.includes("chat.write")} canDirect={member.permissions.includes("scene.update")} sceneId={sceneId} showMap={showMap} />}
-    {(canManage || requests.length > 0) && <DeferredPanel label="party rolls">
+    {(canManage || requests.length > 0) && <DeferredPanel label="party rolls" compact>
       <LazyPartyRollPanel key={JSON.stringify([member.id, member.role, member.createdAt, canManage, catchUp?.epoch])}
         handle={party} campaignId={campaignId} draftKey={canManage ? localDraftKeyForSeat("party-roll", member) : undefined}
         truncated={snapshot.history?.collections.partyRollRequests?.truncated} canManage={canManage} requests={requests} onRefresh={onRefresh} />
     </DeferredPanel>}
-    {tools?.campaignId === campaignId && <DeferredPanel label="table tools">
+    {tools?.campaignId === campaignId && <DeferredPanel label="table tools" compact>
       <LazyTableToolsPanel key={JSON.stringify([member.id, catchUp?.epoch])} tools={tools} members={snapshot.members} currentUserId={userId} canManage={canManage} onUpdate={onUpdate}
         catchUp={catchUp && { ...catchUp, snapshot, member, requests, showMap, openRequest: (id) => party.current?.openRequest(id) }}
         ruleContext={canManage && snapshot.tableRules?.campaignId === campaignId ? {

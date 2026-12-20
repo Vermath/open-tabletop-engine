@@ -11,6 +11,12 @@ Players need a browser and the table address from their GM. They do not need to 
 
 Use the address of your running server. A link beginning with `localhost` or `127.0.0.1` works only on the computer hosting that address. Ask the server administrator for its player-facing address if the copied link is local.
 
+### Replace a lost starter invite
+
+If setup stopped after you requested a starter invite, choose **Retry Campaign Setup**. The server may have saved the invitation even if its one-time link never reached you.
+
+As campaign GM, you can replace a lost link without workspace admin access. In **Manage → People → Invites**, search for the player’s email and check the campaign and role. On the matching **pending** row, choose **Revoke invite** and wait for **revoked**. Enter the email and role again, choose **Invite**, then **Copy link** and send the new link privately. If the player already accepted, ask them to sign in instead.
+
 ### Desktop hosts
 
 In the desktop app, create the campaign invitation first. Under **Desktop Host**, select **Share**, wait for **Connected**, then use **Copy** for the public table link. The desktop sharing link can include the invitation that was selected when sharing started. Keep the desktop app running and internet sharing active while remote players are using the table.
@@ -29,15 +35,23 @@ If a different account is already open, use **Manage → Account → Logout**, t
 
 An expired, revoked, or invalid invitation needs a new link from the GM. If the invitation says it has already been accepted, use **Login** with the account that accepted it and select the campaign. Accepting an invitation is a one-time step.
 
+## Choose your character
+
+You can see a name in **Party** before you can read that character’s sheet. If you already own a character, select it in **Party**. Otherwise, open **Live Table → Choose your character** and pick an offer such as **Claim Valen Ash**. Claiming makes you the owner, selects your token and opens your sheet. You keep that character when you return.
+
+If no offer appears, ask your GM to place a visible token on the active map for an unassigned character or one they own. They can then offer that character under **Manage → People → Offer player characters**.
+
+You can control a token and still see **This sheet is private**. To let you read a sheet, the GM can select the character and your name under **Manage → People → Private sheet sharing** and choose **Share private sheet view**. This grants no editing or movement rights. The GM can end that sharing with **Remove private view access**.
+
 ## Player: get ready to play
 
-The GM activates the scene for the table. In **Live**, confirm you can see the expected scene and your token. Select your character in **Party** to open its sheet, and ask the GM to assign your character if none appears.
-
-Before play, make one token move, send a short **Chat** message, and make a roll from the dice tray. Ask the GM to confirm all three appear on their screen. Use **Handouts** or **Journal** for material the GM has shared.
+Check that you see your token on the scene the GM activated. Make one token move, send a short **Chat** message, and make a roll from the dice tray. Ask the GM to confirm all three appear on their screen. Use **Handouts** or **Journal** for material the GM has shared.
 
 Your campaign role does not automatically give you control of every token. If your token is missing or cannot move, tell the GM which character and scene you expect. They should check the token's **Owners**, lock, visibility, and the active scene. Private GM content is not part of the player view.
 
 ## Reconnect or return for the next session
+
+**Keep the original tab open.** Before reloading, signing out or switching to a replacement link, open **Journal → My notes → Files**. If you see **This session**, a save warning or you are changing links, download finished entries with **Save backup** and unfinished writing with **Save draft file**. A new link can open a separate notebook. See [how to move your notes](../api/device-storage.md#before-joining-a-new-link-or-changing-roles).
 
 - **Brief connection loss:** the app retries automatically. Wait through **Reconnecting** and **Syncing** for **Connected**, then check the current scene, chat, and token position before repeating an action.
 - **Still disconnected:** check your connection and ask the GM whether the server is running. A desktop host must keep the app open and **Desktop Host** sharing connected. Once the host is available, reload the page.

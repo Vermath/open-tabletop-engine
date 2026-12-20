@@ -37,13 +37,13 @@ The [Ember Vault walkthrough](../dogfood/ember-vault-tour.md) uses a GM and a pl
 
 | Goal | What to try | What to check |
 | --- | --- | --- |
-| Keep private writing | [Journal → My notes](../api/device-storage.md). Start a note and leave it unfinished. Add a clue, link and task. | Reopen the browser at the same address. The unfinished line returns to the editor. A second seat sees no journal entry. Select **Files** to opt into offline access, take a backup or switch to session-only storage. |
-| Play from a phone | Select **Sheet**, **Chat**, **Split** or **Live Table**. Pin chat beside the sheet on a laptop. | At 390 × 844 the full sheet puts five ability checks above the rail. On the desktop, resize pinned chat with the arrow keys, reload and check the split. |
+| Keep private writing | In [Journal → My notes](../api/device-storage.md), add a linked clue and a task. Start another note and leave it unfinished. | Reopen the same address in the same browser profile. The unfinished line returns to the editor. A second seat sees no journal entry. **Files** offers backups of finished entries, a separate draft download, session-only storage and offline access where supported. |
+| Play from a phone | On the bottom rail, choose **Sheet** or **Chat** for full screen. Choose **Split** to bring the map back. Pin chat beside the sheet on a laptop. | In the illustrated 390 × 844 capture, five ability checks fit above the rail. On the desktop, resize pinned chat with the arrow keys, reload and check the split. |
 | Check a roll before announcing it | Compare [odds](../dogfood/dice-odds.md), edit a [dice pool](../api/dice-pools.md) or review a [macro](../api/dice-macros.md). Choose a target or audience, then roll. | Exploring probabilities stays private. A submitted roll has a server result. Retrying a lost receipt keeps the original result. A changed seat must not inherit queued actions. |
-| Run a mystery | [Deal a custom deck](../api/card-decks.md), trade a face-down card, open a blind round or [draw from a table](../api/rollable-tables.md). | The player sees only their hand and any intentionally offered card. A revealed result and remaining counts agree on both screens. |
+| Run a mystery | [Deal a custom deck](../api/card-decks.md), play a card face down, offer a private trade, open a blind round or [draw from a table](../api/rollable-tables.md). | The trade recipient sees the offered card’s face. The rest of the hand stays private. A revealed result and remaining counts agree on both screens. |
 | Run a location | [Generate a dungeon](../dogfood/dungeon-builder.md), [trace a map](../dogfood/map-tracing.md), [align a grid](../dogfood/grid-alignment.md) or [import Universal VTT](../api/universal-vtt.md). | The GM reviews local work before creating shared geometry. Check square, hex in both orientations, projected and gridless layouts. The private room key stays out of the map download. |
 | Connect rooms and floors | [Run the Gatehouse and Cistern](../dogfood/gm-map-guide.md). Add [roofs](../dogfood/scene-foreground.md), [moving maps](../dogfood/living-maps.md) and [ambient audio](../dogfood/soundboard.md). | The scout can see through glass, hear a muffled sound and cross floors. Players hear their own mix. A remembered corridor must not reveal a new enemy. |
-| Resolve a turn | Check [line of fire](../dogfood/line-of-fire.md), plan a [route](../dogfood/movement-planner.md) over difficult terrain, then [review damage](../dogfood/review-damage.md). | Movement costs, a reaction point and an alternative route appear before committing. Check group movement and undo as well as a single character. |
+| Resolve a turn | Check [line of fire](../dogfood/line-of-fire.md), plan a [route](../dogfood/movement-planner.md) over difficult terrain, then [review damage](../dogfood/review-damage.md). | Review movement costs and any reaction warnings. Try **Avoid reactions** to look for a detour. Check single and group moves and undo. |
 | Coordinate the group | [Check each seat](../api/session-check.md), run a [private vote and shared clock](../api/table-tools.md), then link the alarm to a [table rule](../api/table-rules.md). | The host enforces audience and permission changes. A safety pause affects timers and rules. The shared display and opt-in calls can run alongside the map. |
 | Resume next week | Review [session highlights](../api/session-highlights.md) or prepare a [handout clipping](../api/page-clips.md). | The public recap excludes private sources. A player can follow the shared entry while the GM keeps a different private draft. |
 | Reuse your own content | Review an [archive](../api/archive-review.md), [copy linked material](../api/library-copy.md), move a [character file](../api/character-files.md) or import [Foundry exports](../api/foundry-world-import.md). | The GM can see what will be created, omitted or renamed. Inspect rights and credits. A copied deck starts with no hands and a copied scene starts inactive. |
@@ -90,7 +90,7 @@ In the same two builds used for sign-in, the main web component fell from 11,136
 
 ## Six browsers and a host restart
 
-The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. Each loaded a 4,096 × 3,072 map, 50 pieces (49 public), 100 scenes, 200 actors and a history of 2,001 messages and 2,000 rolls. Each seat displayed up to 200 messages.
+The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. The host held 100 scenes, 200 actors, 2,001 messages and 2,000 rolls. Each seat decoded the 4,096 × 3,072 map. Of its 50 pieces, 49 were public. Initial snapshots respected seat permissions and included up to 200 messages and 200 rolls.
 
 | Measurement | Target p95 | Earlier p95 | Updated p95 | Updated median | Updated maximum |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -99,7 +99,7 @@ The live test passed all four performance targets at `f313e24`. The comparison s
 | Frame interval during pan | 33.3 ms | 49.9 ms | 16.8 ms | 16.7 ms | 50.0 ms |
 | Frame interval during token drag | 33.3 ms | 16.8 ms | 16.8 ms | 16.7 ms | 349.9 ms |
 
-The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In every round, each seat sent a message and moved a token. The other five browsers measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. Both sets of five-second pointer gestures ran separately while the other five seats stayed connected.
+The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In each round, the six seats took turns sending a message and moving a token. The five recipients measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. In a separate test, the first seat panned for five seconds and dragged a token for five seconds while the other five stayed connected.
 
 Both runs reconnected an offline seat, killed the API process and restarted it from SQLite. In the updated run all 398 acknowledged commands survived. One more message lost its successful response on purpose. The sending browser retried it automatically and the database contained one copy. There were no duplicate writes.
 
@@ -122,6 +122,35 @@ pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
   tests/e2e/device-storage.spec.ts tests/e2e/table-choices.spec.ts \
   tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
 ```
+
+For two full checks on a clean Git revision, run `pnpm release:smoke:checks`. The command runs the workspace twice and changes the API file order. Each record in `artifacts/release-evidence` includes the requested `environment.apiTestSeed` and the API test task’s `reportedSeed` from Vitest. The pair requires these values to agree in each run, two distinct seeds, matching test totals and zero cached Turbo tasks. Older records with just the requested seed cannot establish this. Use `node scripts/check-release-gate-evidence.mjs <path>` for one record or `pnpm gate:evidence:check -- <first-path> <second-path>` for the pair.
+
+To check slow reads during a live game, run the browser cases below. They hold real responses while another action completes, then release the old response and check both seats where applicable.
+
+```sh
+pnpm exec playwright test --workers=1 \
+  chat-snapshot-race.spec.ts chat-linked-roll-delete.spec.ts search-recall.spec.ts \
+  player-fog-activation.spec.ts rollable-tables.spec.ts card-decks.spec.ts \
+  audio-follow.spec.ts soundboard-refresh.spec.ts
+```
+
+| Overlapping events | What must hold |
+| --- | --- |
+| The GM draws a ticket or recalls a message during a refresh | The ticket stays in chat. The deleted message cannot flash back. Search removes the stale match while the new results are still loading. |
+| A moderator recalls the only whisper sharing a roll | The recipient loses the result and its replay. The moderator can still verify it. |
+| The GM activates a fogged map using the same background as the last one | The new board appears with its mask and visible tokens, even when the old scene is still readable. Unrevealed manual fog is now opaque for players. Their browsers still receive the image, so keep secrets off the artwork. |
+| A GM resumes a blind round after a reload | The unfinished prompt stays with the GM until the round starts. Cleanup after a confirmed save preserves newer edits in other tabs. |
+| A token moves while the soundboard refreshes | The new track and the new position appear. Only one track is created. |
+| A delayed cue overlaps its own broadcast | The GM follows the activated scene without a second play command. A newer manual choice takes priority. |
+
+To check whether browser tests depend on a previous test's campaign data, run the main Chromium suite in both file orders. Use a fresh server for each run. The reverse command verifies the order in which tests start as well as their results. A worker-specific setting, even one matching the default, can silently move a file.
+
+```sh
+pnpm exec playwright test --workers=1
+pnpm e2e:reverse
+```
+
+`pnpm e2e:reverse --list` compares discovery in both directions without starting a browser. Use `*.spec.ts` for Playwright tests. The adjacent `*.test.ts` files use Node's test runner. Run them with `pnpm test:e2e-support` or as part of `pnpm check`.
 
 To check shared state after a restart, including two authors racing to edit a character, run the persistence tests with the API’s temporary stores.
 

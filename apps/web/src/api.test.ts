@@ -1,4 +1,7 @@
 import type { MapAsset } from "@open-tabletop/core";
+import { notebookKey, offlineNotebookPointer, readOfflineNotebook } from "./offline-notebook.js";
+import { offlineSheetKey, readOfflineSheet, saveOfflineSheet } from "./offline-sheet.js";
+import { seatStorageScope } from "./table-seat.js";
 import { apiMapImageBlob, apiMapVideoBlob } from "./api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptInviteSession, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
@@ -168,6 +171,135 @@ describe("logoutSession", () => {
     await expect(logoutSession()).rejects.toThrow("offline");
     expect(localStorage.removeItem).toHaveBeenCalledWith("otte:sessionToken");
     expect(localStorage.removeItem).toHaveBeenCalledWith("otte:sessionTokenUser");
+  });
+
+  it.each(["none", "outbox", "both"])("checks both storage areas on logout (blocked: %s)", async mode => {
+    const { values, notes, sheetKey, card } = offlineCopies();
+    const key = "otte:outbox:1:" + card.outboxSeat;
+    const tab = new Map([[key, "pending whisper"], ["other", "unrelated"]]);
+    stubMutableSessionStorage(tab, "sessionStorage");
+    if (mode !== "none") {
+      vi.mocked(sessionStorage.removeItem).mockImplementation(() => { throw new Error("blocked"); });
+      vi.mocked(sessionStorage.setItem).mockImplementation(() => {});
+    }
+    if (mode === "both") {
+      vi.mocked(localStorage.removeItem).mockImplementation(() => {});
+      vi.mocked(localStorage.setItem).mockImplementation(() => {});
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    const client = await import("./api.js");
+    const blocked = vi.fn();
+    await expect(client.logoutSession(blocked)).resolves.toEqual({ ok: true });
+    if (mode === "none") expect(blocked).not.toHaveBeenCalled();
+    else expect(blocked).toHaveBeenCalledExactlyOnceWith({ offline: mode === "both", outbox: true });
+    expect(client.getSessionToken()).toBe("");
+    expect(tab.get(key)).toBe(mode === "none" ? undefined : "pending whisper");
+    expect(tab.get("other")).toBe("unrelated");
+    expect(values.has(offlineNotebookPointer)).toBe(mode === "both");
+    expect(values.has(sheetKey)).toBe(mode === "both");
+    expect(values.get(notes)).toBe("private writing");
+  });
+
+  it.each(["ignored", "rejected"])("blanks only offline access and the sheet when removal is %s", async mode => {
+    const { values, notes, sheetKey, card } = offlineCopies();
+    vi.mocked(localStorage.removeItem).mockImplementation(() => {
+      if (mode === "rejected") throw new Error("blocked");
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    const client = await import("./api.js");
+    const blocked = vi.fn();
+    await client.logoutSession(blocked);
+    expect(blocked).not.toHaveBeenCalled();
+    expect(values.get(offlineNotebookPointer)).toBe("");
+    expect(values.get(sheetKey)).toBe("");
+    expect(values.get(notes)).toBe("private writing");
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(readOfflineSheet()).toBeUndefined();
+    // A verified user can still opt in again over the blank slot.
+    values.set("otte:sessionTransport", "cookie");
+    expect(saveOfflineSheet(card)).toBe(true);
+  });
+
+  it.each([false, true])("reports blocked offline cleanup independently of a failed remote logout (%s)", async unavailable => {
+    const { values, notes } = offlineCopies();
+    vi.mocked(localStorage.removeItem).mockImplementation(() => {});
+    vi.mocked(localStorage.setItem).mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (unavailable) throw new Error("offline");
+      return jsonResponse({ ok: true });
+    }));
+    const client = await import("./api.js");
+    const blocked = vi.fn();
+    const result = client.logoutSession(blocked);
+    if (unavailable) await expect(result).rejects.toThrow("offline");
+    else await expect(result).resolves.toEqual({ ok: true });
+    expect(blocked).toHaveBeenCalledExactlyOnceWith({ offline: true, outbox: false });
+    expect(client.getSessionToken()).toBe("");
+    expect(values.get(notes)).toBe("private writing");
+  });
+
+  it("does not blank a newer shortcut or sheet installed while a removal was attempted", async () => {
+    const { values, membership, sheetKey, card } = offlineCopies();
+    const newer = notebookKey({ ...membership, id: "new-seat" });
+    const sheet = JSON.stringify({ ...card, actorId: "other" });
+    vi.mocked(localStorage.removeItem).mockImplementation(name => {
+      if (name === offlineNotebookPointer) values.set(name, newer);
+      else if (name === sheetKey) values.set(name, sheet);
+      else values.delete(name);
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    await (await import("./api.js")).logoutSession();
+    expect(values.get(offlineNotebookPointer)).toBe(newer);
+    expect(values.get(sheetKey)).toBe(sheet);
+  });
+
+  it("reports unverified cleanup if the first identity read fails but storage returns during logout", async () => {
+    const { values } = offlineCopies();
+    const before = new Map(values);
+    const client = await import("./api.js");
+    vi.mocked(localStorage.getItem).mockImplementationOnce(() => { throw new Error("blocked"); });
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    const blocked = vi.fn();
+    await client.logoutSession(blocked);
+    expect(blocked).toHaveBeenCalledOnce();
+    expect(values).toEqual(before);
+    expect(client.getSessionToken()).toBe("");
+  });
+
+  it("reports an old offline identity left behind by a read-only account switch", async () => {
+    const { values } = offlineCopies();
+    const before = new Map(values);
+    vi.mocked(localStorage.removeItem).mockImplementation(() => {});
+    vi.mocked(localStorage.setItem).mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    const client = await import("./api.js");
+    client.storeSession({ user: { id: "new-user" } } as Parameters<typeof client.storeSession>[0]);
+    expect(client.getSessionUserId()).toBe("new-user");
+    const blocked = vi.fn();
+    await client.logoutSession(blocked);
+    expect(blocked).toHaveBeenCalledOnce();
+    expect(values).toEqual(before);
+  });
+
+  it.each([false, true])("leaves a sibling tab’s account intact on a failed logout (final identity read blocked: %s)", async denyRead => {
+    const { values, membership, sheetKey, card } = offlineCopies();
+    const newer = notebookKey({ ...membership, userId: "new-user" });
+    const replacement = { ...card, userId: "new-user", outboxSeat: JSON.stringify(seatStorageScope({ ...membership, userId: "new-user" })) };
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      values.set("otte:userId", "new-user");
+      values.set(offlineNotebookPointer, newer);
+      values.set(sheetKey, JSON.stringify(replacement));
+      if (denyRead) vi.mocked(localStorage.getItem).mockImplementationOnce(() => { throw new Error("blocked"); });
+      throw new Error("offline");
+    }));
+    const client = await import("./api.js");
+    const blocked = vi.fn();
+    await expect(client.logoutSession(blocked)).rejects.toThrow("offline");
+    expect(blocked).toHaveBeenCalledTimes(denyRead ? 1 : 0);
+    client.clearSession(); // The credential queue also cleans up after a rejected logout.
+    expect(client.getSessionToken()).toBe("");
+    expect(readOfflineNotebook()).toBe(newer);
+    expect(readOfflineSheet()).toEqual(replacement);
   });
 });
 
@@ -687,6 +819,63 @@ describe("loadSnapshot", () => {
     vi.unstubAllEnvs();
     vi.resetModules();
   });
+  it.each([
+    { change: "same seat", fields: { updatedAt: "2026-07-08T00:00:00.000Z" }, retained: true },
+    { change: "role", fields: { role: "observer" }, retained: false },
+    { change: "reissued membership", fields: { id: "replacement" }, retained: false },
+    { change: "new issue time", fields: { createdAt: "2026-07-08T00:00:00.000Z" }, retained: false },
+  ])("checks offline notes and the sheet queue in a different campaign against the signed-in membership ($change)", async ({ fields, retained }) => {
+    const { values, membership, notes, card } = offlineCopies();
+    const campaigns = [campaignFixture(), { ...campaignFixture(), id: membership.campaignId }];
+    mockLoadSnapshotFetch({
+      session: {
+        ...sessionFixture(), memberships: [{ ...membership, ...fields }],
+        workspaceResources: { campaigns, organizationMembers: [], organizationInvites: [] },
+      },
+      bundled: bundledSnapshotResources(),
+    });
+    await (await import("./api.js")).loadSnapshot("camp_demo");
+    expect(readOfflineNotebook()).toBe(retained ? notes : undefined);
+    expect(values.get(notes)).toBe("private writing");
+    expect(readOfflineSheet()).toEqual(retained ? card : { ...card, outboxPaused: true });
+  });
+
+  it("does not apply a stale snapshot response to another tab’s new offline references", async () => {
+    const { values, membership, card } = offlineCopies();
+    const seat = { ...membership, campaignId: "new-table", id: "replacement" };
+    const next = { ...card, campaignId: seat.campaignId, outboxSeat: JSON.stringify(seatStorageScope(seat)) };
+    mockLoadSnapshotFetch({ bundled: bundledSnapshotResources() });
+    const request = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith("/snapshot")) {
+        values.set(offlineNotebookPointer, notebookKey(seat));
+        values.set(offlineSheetKey, JSON.stringify(next));
+      }
+      return request(url, init);
+    });
+    await (await import("./api.js")).loadSnapshot("camp_demo");
+    expect(readOfflineNotebook()).toBe(notebookKey(seat));
+    expect(readOfflineSheet()).toEqual(next);
+  });
+
+  it.each([offlineNotebookPointer, offlineSheetKey])("skips only the offline copy unreadable before refresh (%s)", async key => {
+    const { values, notes } = offlineCopies();
+    const before = values.get(key);
+    let blocked = true;
+    vi.mocked(localStorage.getItem).mockImplementation(name => {
+      if (name === key && blocked) {
+        blocked = false;
+        throw new Error("blocked");
+      }
+      return values.get(name) ?? null;
+    });
+    mockLoadSnapshotFetch({ bundled: bundledSnapshotResources() });
+    await (await import("./api.js")).loadSnapshot("camp_demo");
+    expect(values.get(key)).toBe(before);
+    expect(values.has(key === offlineNotebookPointer ? offlineSheetKey : offlineNotebookPointer)).toBe(false);
+    expect(values.get(notes)).toBe("private writing");
+  });
+
   it("falls back to side-resource requests when the campaign snapshot has no bundle", async () => {
     const { requests } = mockLoadSnapshotFetch({ bundled: undefined });
 
@@ -743,6 +932,8 @@ describe("loadSnapshot", () => {
   });
 
   it("opens a workspace and a campaign in two authenticated reads", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
     const organization = { id: "org_demo", name: "Active workspace" };
     const organizationMembers = [{ id: "member_1" }];
     const organizationInvites = [{ id: "inv_1", status: "pending" }];
@@ -752,13 +943,43 @@ describe("loadSnapshot", () => {
       bundled: bundledSnapshotResources()
     });
 
-    const snapshot = await loadSnapshot("camp_demo");
+    const selected = vi.fn((_scope: unknown) => {
+      expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+    });
+    const snapshot = await api.loadSnapshot("camp_demo", undefined, selected);
 
+    expect(selected).toHaveBeenCalledExactlyOnceWith(snapshot.membershipScope);
     expect(snapshot.session).toEqual(session);
     expect(snapshot.workspaceDefaults).toEqual(organization);
     expect(snapshot.organizationMembers).toEqual(organizationMembers);
     expect(snapshot.organizationInvites).toEqual(organizationInvites);
     expect(requests).toEqual(["/api/v1/auth/session?include=workspace", "/api/v1/campaigns/camp_demo/snapshot"]);
+  });
+
+  it("does not open an early subscription for a fallback destination or another account", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
+    const selected = vi.fn();
+    const bundled = bundledSnapshotResources();
+    mockLoadSnapshotFetch({ bundled });
+    await api.loadSnapshot("camp_missing", undefined, selected);
+    mockLoadSnapshotFetch({ session: { ...sessionFixture(), user: { id: "other" } }, bundled });
+    await api.loadSnapshot("camp_demo", undefined, selected);
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("ignores an early subscription callback after the same user signs in again", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
+    const selected = vi.fn();
+    mockLoadSnapshotFetch({ bundled: bundledSnapshotResources() });
+    const request = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes("/auth/session")) api.storeSession({ user: sessionFixture().user } as Parameters<typeof api.storeSession>[0]);
+      return request(url, init);
+    });
+    await api.loadSnapshot("camp_demo", undefined, selected);
+    expect(selected).not.toHaveBeenCalled();
   });
 
   it.each(["owner", "admin", "server admin", "member"])("limits legacy invitation reads to managers of the current workspace (%s)", async (role) => {
@@ -974,8 +1195,8 @@ function jsonResponse(body: unknown, headers: Record<string, string> = {}): Resp
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...headers } });
 }
 
-function stubMutableSessionStorage(values: Map<string, string>): void {
-  vi.stubGlobal("localStorage", {
+function stubMutableSessionStorage(values: Map<string, string>, area: "localStorage" | "sessionStorage" = "localStorage"): void {
+  vi.stubGlobal(area, {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
     removeItem: vi.fn((key: string) => { values.delete(key); }),
@@ -983,6 +1204,23 @@ function stubMutableSessionStorage(values: Map<string, string>): void {
     key: vi.fn((index: number) => [...values.keys()][index] ?? null),
     get length() { return values.size; },
   } satisfies Storage);
+}
+
+function offlineCopies() {
+  const userId = sessionFixture().user.id;
+  const createdAt = "2026-07-01T00:00:00.000Z";
+  const membership = { id: "member", userId, campaignId: "other-table", role: "player" as const, createdAt, updatedAt: createdAt };
+  const notes = notebookKey(membership);
+  const card = {
+    userId, campaignId: membership.campaignId, actorId: "character", name: "Cass", savedAt: 1,
+    rolls: [], vitals: [], tags: [], outboxSeat: JSON.stringify(seatStorageScope(membership)),
+  };
+  const values = new Map([
+    ["otte:userId", userId], ["otte:sessionTransport", "cookie"],
+    [offlineNotebookPointer, notes], [notes, "private writing"], [offlineSheetKey, JSON.stringify(card)],
+  ]);
+  stubMutableSessionStorage(values);
+  return { values, notes, membership, sheetKey: offlineSheetKey, card };
 }
 
 function sessionFixture() {

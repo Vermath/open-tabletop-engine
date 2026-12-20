@@ -1,9 +1,9 @@
-import type { Scene, Token, VisionPoint } from "@open-tabletop/core";
+import { tokenCenter, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
 import type { ComponentProps, RefObject } from "react";
 import type { SceneCanvas } from "./scene-canvas.js";
 import type { createTokenPointer } from "./board-token-motion.js";
 import {
-  boundedDelta, boundedTokenCoordinates, finishedTokenDragChanges, keyboardTokenPositions, movementLimits,
+  boundedDelta, boundedTokenCoordinates, checkTokenFrame, finishedTokenDragChanges, keyboardTokenPositions, movementLimits,
   tokenFrame, tokenFrameChanged, tokenResizeFrameFromPoint, type TokenFrame, type TokenFrameOverrides,
   type TokenGridScene, type TokenMovePersistenceChange, type TokenResizeHandle,
 } from "./board-token-geometry.js";
@@ -11,6 +11,8 @@ import { errorMessage } from "./sheet-format.js";
 import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 
 type TokenPointer = ReturnType<typeof createTokenPointer>;
+type KeyboardNudge = { token: Token; target: VisionPoint };
+export type KeyboardMoveFrame = { frame: TokenFrame; zoom: number };
 type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation" | "preventDefault"> & {
   pointerType?: string;
   currentTarget: Pick<Element, "setPointerCapture">;
@@ -18,7 +20,7 @@ type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" |
 
 interface TokenInput {
   props: Pick<ComponentProps<typeof SceneCanvas>,
-    "readOnly" | "canMoveToken" | "canResizeToken" | "fogBrushMode" | "annotationTool" |
+    "readOnly" | "canMoveToken" | "canResizeToken" | "fogBrushMode" | "annotationTool" | "zoom" |
     "onSelect" | "onMoved" | "onTokenMovePersist" | "onTokenResizePersist" | "onTokenResizeCommit"
   > & { scene: TokenGridScene };
   tokenPointer: TokenPointer;
@@ -29,10 +31,13 @@ interface TokenInput {
   selectedTokenIdSet: ReadonlySet<string>;
   pointerSelectedTokenRef: RefObject<string | null>;
   keyboardMovePendingRef: RefObject<boolean>;
+  keyboardMoveFrameRef: RefObject<KeyboardMoveFrame | undefined>;
   tokenFrameOverrides: TokenFrameOverrides;
   setTokenFrameOverrides(update: (overrides: TokenFrameOverrides) => TokenFrameOverrides): void;
   setKeyboardStatus(message: string): void;
-  setKeyboardCursor(point: VisionPoint): void;
+  currentKeyboardToken(): Token | undefined;
+  currentRetryToken(id: string): Token | undefined;
+  setKeyboardCursor(point: VisionPoint | ((current: VisionPoint) => VisionPoint)): void;
   boardPoint(x: number, y: number, options?: { clamp?: boolean }): VisionPoint | undefined;
   runAction(label: string, action: () => Promise<void>): void;
 }
@@ -63,17 +68,30 @@ export function tokenInteractions(input: TokenInput) {
     return true;
   }
 
-  function saveFrames(label: string, frames: TokenFrameOverrides, persist: () => Promise<unknown>, keyboardSuccess?: string) {
+  function saveFrames(label: string, sources: Token[], frames: TokenFrameOverrides, persist: () => Promise<unknown>, keyboard?: KeyboardNudge & { success: string }) {
+    let retry = false;
+    let restoredCursor: VisionPoint | undefined;
     void input.runAction(label, async () => {
-      if (keyboardSuccess) {
+      // Retry runs this same closure. Validate the entire group before displaying
+      // any of its saved destinations or replacing a later gesture.
+      if (retry) {
+        for (const token of sources) checkTokenFrame(token, input.currentRetryToken(token.id));
+      }
+      retry = true;
+      if (keyboard) {
         keyboardMovePendingRef.current = true;
         setKeyboardStatus(label);
+        const frame = frames[keyboard.token.id];
+        const selected = input.currentKeyboardToken()?.id === keyboard.token.id;
+        input.keyboardMoveFrameRef.current = frame && selected ? { frame, zoom: props.zoom } : undefined;
+        const previous = restoredCursor;
+        if (selected && previous) input.setKeyboardCursor((current) => current === previous ? keyboard.target : current);
       }
       setTokenFrameOverrides((overrides) => ({ ...overrides, ...frames }));
       try {
         await persist();
         await props.onMoved();
-        if (keyboardSuccess) setKeyboardStatus(keyboardSuccess);
+        if (keyboard) setKeyboardStatus(keyboard.success);
       } catch (error) {
         setTokenFrameOverrides((overrides) => {
           const next = { ...overrides };
@@ -81,21 +99,32 @@ export function tokenInteractions(input: TokenInput) {
           for (const [id, frame] of Object.entries(frames)) if (next[id] === frame) delete next[id];
           return next;
         });
-        if (keyboardSuccess) setKeyboardStatus(`${label} failed: ${errorMessage(error)}. Use Retry to try again.`);
+        if (keyboard) {
+          if (input.keyboardMoveFrameRef.current?.frame === frames[keyboard.token.id]) input.keyboardMoveFrameRef.current = undefined;
+          const selected = input.currentKeyboardToken();
+          if (selected?.id === keyboard.token.id && selected.sceneId === keyboard.token.sceneId) {
+            // A later gesture can land on the same coordinates with its own cursor.
+            const centre = tokenCenter(selected);
+            restoredCursor = centre;
+            input.setKeyboardCursor((current) => current === keyboard.target ? centre : current);
+          }
+          setKeyboardStatus(`${label} failed: ${errorMessage(error)}. Use Retry to try again.`);
+        }
         throw error;
       } finally {
-        if (keyboardSuccess) keyboardMovePendingRef.current = false;
+        if (keyboard) keyboardMovePendingRef.current = false;
       }
     });
   }
 
-  function saveMoves(changes: TokenMovePersistenceChange[], keyboard = false) {
+  function saveMoves(changes: TokenMovePersistenceChange[], keyboard?: KeyboardNudge) {
     const count = changes.length;
     if (!count) return;
     const name = count === 1 ? changes[0]!.token.name : `${count} selected tokens`;
     const frames = Object.fromEntries(changes.map(({ token, position }) => [token.id, { ...renderedTokenFrame(token), ...position }]));
     const success = count === 1 ? `${name} moved` : `${count} tokens moved`;
-    saveFrames(`Move ${name}${keyboard ? " with keyboard" : ""}`, frames, () => props.onTokenMovePersist(changes), keyboard ? success : undefined);
+    saveFrames(`Move ${name}${keyboard ? " with keyboard" : ""}`, changes.map(({ token }) => token), frames,
+      () => props.onTokenMovePersist(changes), keyboard && { ...keyboard, success });
   }
 
   function nudgeToken(token: Token, delta: VisionPoint) {
@@ -113,8 +142,9 @@ export function tokenInteractions(input: TokenInput) {
     }
     props.onSelect(token.id, { preserveExisting: selectedTokenIdSet.has(token.id) });
     const anchor = positions[token.id]!;
-    input.setKeyboardCursor({ x: anchor.x + token.width / 2, y: anchor.y + token.height / 2 });
-    saveMoves(changes, true);
+    const target = tokenCenter({ ...renderedTokenFrame(token), ...anchor });
+    input.setKeyboardCursor(target);
+    saveMoves(changes, { token, target });
   }
 
   function capture(token: Token, event: Press) {
@@ -224,7 +254,7 @@ export function tokenInteractions(input: TokenInput) {
     props.onSelect(token.id, current.selectionOptions);
     const before = tokenFrame(token), after = current.frame;
     if (!tokenFrameChanged(before, after)) return;
-    saveFrames(`Resize ${token.name}`, { [token.id]: after }, async () => {
+    saveFrames(`Resize ${token.name}`, [token], { [token.id]: after }, async () => {
       await props.onTokenResizePersist(token, after);
       props.onTokenResizeCommit([{ tokenId: token.id, before, after }]);
     });
@@ -240,15 +270,19 @@ interface RecentreInput {
   selectedViewportToken: Token | undefined;
   tokenPointer: TokenPointer;
   scene: Pick<Scene, "width" | "height">;
+  zoom: number;
+  keyboardMoveFrameRef: RefObject<KeyboardMoveFrame | undefined>;
   skipTokenRecentreRef: RefObject<boolean>;
-  boardRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight"> | null>;
-  viewportRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "scrollWidth" | "scrollHeight" | "scrollTo"> | null>;
+  boardRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "offsetLeft" | "offsetTop" | "clientLeft" | "clientTop"> | null>;
+  viewportRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "scrollWidth" | "scrollHeight" | "scrollLeft" | "scrollTop" | "scrollTo"> | null>;
   renderedTokenFrame(token: Token): TokenFrame;
   clock: { requestAnimationFrame(callback: () => void): number; cancelAnimationFrame(id: number): void };
 }
 
 export function scheduleTokenRecentre(input: RecentreInput) {
   const { selectedViewportToken: token, skipTokenRecentreRef, tokenPointer, viewportRef, boardRef, renderedTokenFrame, scene, clock } = input;
+  const keyboard = input.keyboardMoveFrameRef.current;
+  input.keyboardMoveFrameRef.current = undefined;
   // A wheel or pinch zoom keeps the point under the pointer fixed; do not pull the view back to the selection.
   const zoomedAtPointer = skipTokenRecentreRef.current;
   skipTokenRecentreRef.current = false;
@@ -259,11 +293,23 @@ export function scheduleTokenRecentre(input: RecentreInput) {
     const board = boardRef.current;
     if (!viewport || !board || board.clientWidth <= 0 || board.clientHeight <= 0) return;
     const visibleFrame = renderedTokenFrame(token);
-    const tokenCenterX = ((visibleFrame.x + visibleFrame.width / 2) / scene.width) * board.clientWidth;
-    const tokenCenterY = ((visibleFrame.y + visibleFrame.height / 2) / scene.height) * board.clientHeight;
+    // Scroll offsets start at the viewport, while tokens start inside the
+    // board border. Use the same coordinates when deciding and when panning.
+    const tokenCenterX = board.offsetLeft + board.clientLeft + ((visibleFrame.x + visibleFrame.width / 2) / scene.width) * board.clientWidth;
+    const tokenCenterY = board.offsetTop + board.clientTop + ((visibleFrame.y + visibleFrame.height / 2) / scene.height) * board.clientHeight;
+    const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;
+    // Keep the map still only for the exact nudge just confirmed. Check the
+    // whole piece against the middle half of the view after any manual pan.
+    if (!compactViewport && keyboard?.zoom === input.zoom && keyboard.frame === visibleFrame && !tokenFrameChanged(token, visibleFrame)) {
+      const x = tokenCenterX - viewport.scrollLeft;
+      const y = tokenCenterY - viewport.scrollTop;
+      const halfWidth = visibleFrame.width * board.clientWidth / scene.width / 2;
+      const halfHeight = visibleFrame.height * board.clientHeight / scene.height / 2;
+      if (Math.abs(x - viewport.clientWidth / 2) + halfWidth <= viewport.clientWidth / 4 &&
+          Math.abs(y - viewport.clientHeight / 2) + halfHeight <= viewport.clientHeight / 4) return;
+    }
     const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
     const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;
     const targetViewportX = compactViewport ? viewport.clientWidth * 0.24 : viewport.clientWidth / 2;
     const targetViewportY = compactViewport ? Math.max(36, viewport.clientHeight * 0.22) : viewport.clientHeight / 2;
     viewport.scrollTo({

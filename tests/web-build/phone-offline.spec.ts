@@ -164,6 +164,42 @@ test("manual sheet changes protect a newer copy and report a blocked offline rem
   }
 });
 
+test("an offline message survives a same-seat sheet refresh but never follows a replacement seat", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await openPlayerSheet(page);
+  const offline = await context.newPage();
+  await offline.setViewportSize({ width: 320, height: 740 });
+  await offline.goto("/offline.html");
+  const title = offline.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText("Valen Ash");
+  const message = offline.getByLabel("Message to everyone");
+  const draft = "Ask about the route before posting";
+  await message.fill(draft);
+  // A live tab replaces the sheet under the open offline reader. Wait for
+  // the refreshed name so each assertion runs after the real storage event.
+  const replace = async (name: string, reissue: boolean) => {
+    await page.evaluate(({ name, reissue }) => {
+      const key = "otte:offline-sheet:1";
+      const card = JSON.parse(localStorage.getItem(key)!);
+      if (reissue) {
+        const scope = JSON.parse(card.outboxSeat);
+        scope[2] += "-reissued";
+        card.outboxSeat = JSON.stringify(scope);
+      }
+      localStorage.setItem(key, JSON.stringify({ ...card, name, savedAt: card.savedAt + 1000 }));
+    }, { name, reissue });
+    await expect(title).toHaveText(name);
+  };
+  await replace("Valen Ash · refreshed", false);
+  await expect(message).toHaveValue(draft);
+  await expect(message).toBeFocused();
+  await expect(offline.getByRole("heading", { name: "Outbox · 0 queued" })).toBeVisible();
+  await replace("Valen Ash · new seat", true);
+  await expect(message).toHaveValue("");
+  await expect(offline.getByRole("button", { name: "Queue", exact: true })).toBeDisabled();
+  await offline.close();
+});
+
 test("a live web shell with a stopped table offers the saved sheet without local developer instructions", async ({ page }) => {
   test.setTimeout(90_000);
   await openPlayerSheet(page);

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import { journalWriterAccess } from "./journal-commands.js";
 import type { JournalLinkTargetOption, JournalDraft, JournalCreateOptions } from "./journal-commands.js";
@@ -102,7 +103,7 @@ export function journalHierarchyRows(journals: readonly JournalEntry[]): Array<{
 }
 
 function requestKey(prefix: string): string {
-  const randomId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const randomId = browserUuid();
   return `${prefix}:${randomId}`;
 }
 
@@ -113,6 +114,7 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 interface JournalPanelProps {
   campaignId: string;
   notebook?: NotebookContext;
+  notebookNeedsRefresh?: boolean;
   activeJournalId?: string;
   onOpenJournal?(id: string): void;
   currentUserId: string;
@@ -232,7 +234,7 @@ export function JournalPanel(props: JournalPanelProps) {
   }
 
   function discardCreateDraft() {
-    creation.reset();
+    if (!creation.discard()) return;
     createAttemptRef.current = null;
     setCreateError("");
     setCreateStatus("Draft discarded.");
@@ -261,6 +263,10 @@ export function JournalPanel(props: JournalPanelProps) {
         {seat && props.notebook && props.onOpenJournal && <button type="button" className="ghost-button" aria-haspopup="dialog"
           ref={notebookButton} onClick={openNotebook}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
       </header>
+      {props.notebookNeedsRefresh && <p className="account-summary" role="status">
+        Your session changed in another tab. Temporary notes were cleared.{" "}
+        <button type="button" className="ghost-button" onClick={() => window.location.reload()}>Refresh for My notes</button>
+      </p>}
       {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
         <DeferredPanel label="personal notebook">
           <PersonalNotebook key={JSON.stringify([seat.id, seat.role, seat.createdAt])} seat={seat} context={props.notebook}
@@ -626,8 +632,7 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
     if (saved) onSaved();
   };
   const discardDraft = () => {
-    editor.reset();
-    onCancel();
+    if (editor.discard()) onCancel();
   };
   return (
     <form className="operator-section content-import-form journal-edit-form" aria-label={`Edit journal ${journal.title}`} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
@@ -640,7 +645,7 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
           <p>{journal.body}</p>
           <p>Tags · {journal.tags.join(", ") || "None"}</p>
         </details>
-        <button className="ghost-button small" type="button" disabled={busy} onClick={editor.reset}>Discard draft and load latest</button>
+        <button className="ghost-button small" type="button" disabled={busy} onClick={editor.discard}>Discard draft and load latest</button>
       </div>}
       <label><span>Type</span><select aria-label="Edit journal record type" value={draft.kind} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, kind: event.target.value as "folder" | "entry" }))}><option value="entry">Entry</option><option value="folder">Folder</option></select></label>
       <label><span>Parent folder</span><select aria-label="Edit journal parent folder" value={draft.parentId ?? ""} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, parentId: event.target.value || undefined }))}><option value="">Top level</option>{folders.filter((folder) => folder.id !== journal.id).map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>

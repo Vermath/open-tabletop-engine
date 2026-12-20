@@ -2,15 +2,15 @@ import { KeyRound, Plus, Shield, UserX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { changePasswordSession, confirmTotpMfa, createOrganizationWorkspace, disableTotpMfa, enrollTotpMfa, loadMfaStatus, switchOrganization, type MfaInfo, type Snapshot } from "./api.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook-session-warning.js";
 import { mfaCredential } from "./startup-state.js";
 import type { SessionCredentials } from "./use-session-credentials.js";
-import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
+import type { RefreshWorkspace, SelectWorkspace, WorkspaceRequests } from "./use-workspace-requests.js";
 
 interface AccountSettingsOptions {
   credentials: Pick<SessionCredentials, "sessionToken" | "sessionTransportEpoch" | "sessionCredentialCommitQueueRef" | "commitDeferredCredential">;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   snapshot: Pick<Snapshot, "session" | "organizations">;
-  setSnapshot: SnapshotUpdates["setSnapshot"];
   authRequired: boolean;
   accountOpen: boolean;
   campaignId: string;
@@ -28,12 +28,14 @@ interface AccountPanelData {
   currentUserId: string;
   activeOrganizationId: string;
   activeOrganization?: Snapshot["organizations"][number];
+  temporaryNotebook: boolean;
+  onSso?: () => void;
   submitLogout(): Promise<void>;
 }
 
 export function useAccountSettings(options: AccountSettingsOptions) {
   const {
-    credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    credentials, requests, snapshot, authRequired, blankCanvasDemoOpen, sceneId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
   } = options;
   const { sessionToken, sessionCredentialCommitQueueRef, commitDeferredCredential } = credentials;
@@ -105,6 +107,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
 
   async function createWorkspace() {
     if (blockCampaignSetupNavigation("creating a workspace")) return;
+    if (blockUnsavedSceneDraft("creating a workspace")) return;
     cancelInviteAcceptance();
     const name = newWorkspaceName.trim();
     setStatus(`Creating workspace ${name}`);
@@ -113,12 +116,6 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     const attempt = beginAppendMutation(scope, { name });
     const result = await createOrganizationWorkspace({ name }, { idempotencyKey: attempt.idempotencyKey });
     completeAppendMutation(scope, attempt);
-    setSnapshot((current) => ({
-      ...current,
-      session: current.session ? { ...current.session, organization: result.organization, session: result.session, organizations: result.organizations } : current.session,
-      organizations: result.organizations,
-      workspaceDefaults: result.organization
-    }));
     setNewWorkspaceName("");
     selectWorkspaceContext("", "");
     await refresh("", "", { syncStatus: false });
@@ -194,9 +191,10 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     setAccountStatus(errorMessage(error));
   }
 
-  function renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout }: AccountPanelData) {
+  function renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, temporaryNotebook, onSso, submitLogout }: AccountPanelData) {
     const mfaPending = mfaInfo?.totpPending;
     const mfaCodeRequired = mfaInfo?.totpEnabled || mfaPending;
+    const notebookWarningId = temporaryNotebook ? temporaryNotebookWarningId : undefined;
     return (
         <section className="account-box">
           <div className="section-title">Account</div>
@@ -230,7 +228,15 @@ export function useAccountSettings(options: AccountSettingsOptions) {
               <Plus size={16} /> Workspace
             </button>
           </form>
-          <button className="ghost-button wide" type="button" onClick={() => submitLogout().catch(reportAccountError)}>
+          {temporaryNotebook && <TemporaryNotebookWarning action={onSso
+            ? "Signing out, starting SSO or changing your password"
+            : "Signing out or changing your password"} />}
+          {onSso && (
+            <button className="ghost-button wide" type="button" onClick={onSso} aria-describedby={notebookWarningId}>
+              <Shield size={16} /> SSO
+            </button>
+          )}
+          <button className="ghost-button wide" type="button" aria-describedby={notebookWarningId} onClick={() => submitLogout().catch(reportAccountError)}>
             <UserX size={16} /> Logout
           </button>
           <form
@@ -242,7 +248,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
           >
             <input aria-label="Current password" type="password" autoComplete="current-password" value={passwordCurrent} placeholder="Current password" onChange={(event) => setPasswordCurrent(event.target.value)} />
             <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} value={passwordNext} placeholder="New password" onChange={(event) => setPasswordNext(event.target.value)} />
-            <button className="ghost-button wide" type="submit" disabled={!passwordCurrent || passwordNext.length < 8}>
+            <button className="ghost-button wide" type="submit" aria-describedby={notebookWarningId} disabled={!passwordCurrent || passwordNext.length < 8}>
               <KeyRound size={16} /> Password
             </button>
           </form>

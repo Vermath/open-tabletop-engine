@@ -35,9 +35,11 @@ it("recovers chat, rolls, macro revisions and drawn results from SQLite without 
       name: "Hidden cargo", category: "loot", visibility: "gm_only", entries: [{ text: "Gilt fiddle", weight: 1 }],
     });
     const draw = await post<ChatMessage>(campaign + "/rollable-tables/" + table.id + "/draw", gm, { visibility: "gm_only" });
-    const chat = await post<ChatMessage>("/api/v1/chat/messages", player, {
+    const chatKey = randomUUID();
+    const scout = () => post<ChatMessage>("/api/v1/chat/messages", player, {
       campaignId, body: "I scout [[2d6]] streets.", inlineRoll: true, visibility: "public",
-    });
+    }, chatKey);
+    const chat = await scout();
     const invite = await post<ChatMessage>("/api/v1/chat/messages", gm, {
       campaignId, expectedUserId: gm, body: "Who takes the lead?", visibility: "public",
       macroInvite: { macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt },
@@ -49,11 +51,17 @@ it("recovers chat, rolls, macro revisions and drawn results from SQLite without 
         inputs: [{ name: "pool", value: 4 }], visibility: "public" },
     }, key);
     const roll = await submit();
+    // The short HTTP response cache has rotated before this device reconnects.
+    store.state.idempotencyRecords = [];
+    store.save();
+    store.flush();
     await app.close();
     store.close();
     store = new SqliteStateStore(path, { seedDemo: false });
     app = await buildApp({ store });
 
+    expect(store.state.idempotencyRecords).toHaveLength(0);
+    expect(await scout()).toEqual(chat);
     expect(await submit()).toEqual(roll);
     const everyone = await view(player);
     const manager = await view(gm);

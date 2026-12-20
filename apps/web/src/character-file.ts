@@ -1,3 +1,4 @@
+import { dnd5eAbilities as abilityNames } from "@open-tabletop/api-contracts/domain-types";
 import type { CharacterFile, CharacterImportDraft } from "@open-tabletop/api-contracts";
 import { canTranslateCharacterFile, projectCharacterDraft } from "@open-tabletop/core";
 import { parseCharacterImportJson } from "./character-import.js";
@@ -63,7 +64,6 @@ function readCsv(text: string): Record<string, string>[] {
   return headers.map((name, i) => ({ name, current: cells[i]! }));
 }
 
-const abilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
 const aliases: Record<string, string> = {
   charactername: "name", charname: "name", classname: "class", race: "species", baselevel: "level",
   hitpoints: "hp", hitpointsmax: "hpmax", maxhp: "hpmax", hpcurrent: "hp", currenthp: "hp",

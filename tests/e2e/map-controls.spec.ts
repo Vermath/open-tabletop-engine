@@ -179,6 +179,42 @@ test("right-click opens a token menu that replaces the hidden layer shortcut", a
   expect(await sameToken.getAttribute("aria-label")).toBe(originalLabel);
 });
 
+test("token menu shortcuts work without a native contextmenu and return focus to the opener", async ({ page }) => {
+  const board = await openDemoTable(page);
+  const id = await board.locator("button.token.active-layer").first().getAttribute("data-token-id");
+  const token = board.locator(`button[data-token-id="${id}"]`);
+  const menu = page.getByRole("menu");
+  const inspect = menu.getByRole("menuitem", { name: "Show in inspector" });
+
+  // A keydown alone must open the menu even if the engine supplies no native event.
+  await token.focus();
+  await token.dispatchEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true });
+  await expect(inspect).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(token).toBeFocused();
+  await expect(menu).toHaveCount(0);
+
+  await token.press("Enter");
+  await expect(token).toHaveAttribute("aria-pressed", "true");
+
+  // A menu can belong to a different piece than the current selection.
+  // Board shortcuts must not act on the selection behind the menu.
+  await board.press("ContextMenu");
+  await expect(inspect).toBeFocused();
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("f");
+  await expect(inspect).toBeFocused();
+  await expect(page.locator(".shell")).not.toHaveAttribute("data-table-focus", "true");
+  await expect(token).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowDown");
+  // A second delivery from the browser must not reset navigation or the opener.
+  await token.dispatchEvent("contextmenu", { button: 0, bubbles: true, cancelable: true });
+  await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(board).toBeFocused();
+  await expect(menu).toHaveCount(0);
+});
+
 test("every wall on a scene shares one drawing layer", async ({ page }) => {
   await openDemoTable(page);
   const layers = page.locator(".scene-board svg.wall-layer");

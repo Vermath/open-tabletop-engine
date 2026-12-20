@@ -1,8 +1,12 @@
-import { createTimestamped, type CampaignSession, type EncounterMonsterPlacementBatchInput, type PermissionGrant } from "@open-tabletop/core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTimestamped, type CampaignSession, type EncounterMonsterPlacementBatchInput, type EncounterMonsterPlacementBatchResult, type PermissionGrant } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import type { CampaignWebhookTransport, CampaignWebhookTransportInput } from "./campaign-webhooks.js";
-import { MemoryStateStore } from "./store.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { MemoryStateStore, type StateStore } from "./store.js";
 
 const path = "/api/v1/scenes/scn_vault_entry/encounter-monster-placements";
 const encounterId = "enc_atomic_placement";
@@ -26,7 +30,7 @@ function batch(expectedUpdatedAt: string, placements = [placement("Goblin Boss",
   return { encounterId, systemId: "dnd-5e-srd", expectedUpdatedAt, placements };
 }
 
-function withPlacementEncounter<T extends MemoryStateStore>(store: T): T {
+function withPlacementEncounter<T extends StateStore>(store: T): T {
   store.state.encounters.push(createTimestamped("enc", {
     id: encounterId,
     campaignId: "camp_demo",
@@ -157,35 +161,56 @@ describe("atomic encounter monster placement", () => {
     }
   });
 
-  it("replays the committed batch after an application restart", async () => {
-    const store = withPlacementEncounter(new MemoryStateStore());
-    const scene = store.state.scenes.find((candidate) => candidate.id === "scn_vault_entry")!;
-    const initialActorCount = store.state.actors.length;
-    const initialTokenCount = store.state.tokens.length;
-    const payload = batch(scene.updatedAt);
+  it("restores the committed placement and replays the exact batch after a SQLite restart", async () => {
     const headers = { ...gmHeaders, "idempotency-key": "encounter-placement-restart" };
-    const firstApp = await buildApp({ store });
-    let firstBody = "";
-    try {
-      const response = await firstApp.inject({ method: "POST", url: path, headers, payload });
-      expect(response.statusCode).toBe(200);
-      firstBody = response.body;
-    } finally {
-      await firstApp.close();
+    async function submit(store: SqliteStateStore, payload: EncounterMonsterPlacementBatchInput) {
+      const app = await buildApp({ store });
+      try {
+        return await app.inject({ method: "POST", url: path, headers, payload });
+      } finally {
+        await app.close();
+      }
     }
 
-    const restartedStore = new MemoryStateStore(structuredClone(store.state));
-    const restartedApp = await buildApp({ store: restartedStore });
+    const directory = mkdtempSync(join(tmpdir(), "otte-encounter-"));
+    const database = join(directory, "encounter.sqlite");
+    let store: SqliteStateStore | undefined;
     try {
-      const replay = await restartedApp.inject({ method: "POST", url: path, headers, payload });
+      store = new SqliteStateStore(database, { seedDemo: true });
+      withPlacementEncounter(store);
+      const session = campaignSession("cses_placement_restart", "live", 1);
+      store.state.campaignSessions.push(session);
+      const initialActorCount = store.state.actors.length;
+      const initialTokenCount = store.state.tokens.length;
+      const scene = store.state.scenes.find((candidate) => candidate.id === "scn_vault_entry")!;
+      const payload = batch(scene.updatedAt);
+      const response = await submit(store, payload);
+      expect(response.statusCode).toBe(200);
+      const result = response.json() as EncounterMonsterPlacementBatchResult;
+      const { actor, sceneToken } = result.placements[0]!;
+      store.close();
+
+      // Verify the persisted records before a retry could recreate any of them.
+      store = new SqliteStateStore(database, { seedDemo: false, requireExistingSqlite: true });
+      const { actors, tokens, encounters, campaignSessions, scenes } = store.state;
+      expect(actors.some((row) => row.id === actor.id)).toBe(true);
+      expect(tokens.find((row) => row.id === sceneToken.id)).toMatchObject({ actorId: actor.id, sceneId: scene.id });
+      expect(encounters.find((row) => row.id === encounterId)).toMatchObject({
+        tokenIds: [sceneToken.id], updatedAt: result.encounter.updatedAt,
+      });
+      expect(campaignSessions.find((row) => row.id === session.id)?.encounterIds).toEqual([encounterId]);
+      expect(scenes.find((row) => row.id === scene.id)?.updatedAt).toBe(result.scene.updatedAt);
+
+      const replay = await submit(store, payload);
       expect(replay.statusCode).toBe(200);
       expect(replay.headers["idempotency-replayed"]).toBe("true");
-      expect(replay.body).toBe(firstBody);
-      expect(restartedStore.state.actors).toHaveLength(initialActorCount + 1);
-      expect(restartedStore.state.tokens).toHaveLength(initialTokenCount + 1);
-      expect(restartedStore.state.encounters.find((encounter) => encounter.id === encounterId)?.tokenIds).toHaveLength(1);
+      expect(replay.body).toBe(response.body);
+      expect(store.state.actors).toHaveLength(initialActorCount + 1);
+      expect(store.state.tokens).toHaveLength(initialTokenCount + 1);
+      expect(store.state.encounters.find((row) => row.id === encounterId)?.tokenIds).toEqual([sceneToken.id]);
     } finally {
-      await restartedApp.close();
+      try { store?.close(); }
+      finally { rmSync(directory, { recursive: true, force: true }); }
     }
   });
 

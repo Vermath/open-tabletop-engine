@@ -1,14 +1,15 @@
+import { browserUuid } from "./browser-uuid.js";
 import {
   levelPartyMember, linkedFloors, pairedLink, type Scene, type SceneLevelCommand, type SceneLevelLink, type Token,
 } from "@open-tabletop/core";
 import { ArrowRight, ArrowUpDown, Check, DoorStairwell, Lock, Orbit, Pencil, Plus, Trash2, Undo2, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AreaRecovery, canResumePassage, editableArea, isPassageDraft, storedArea, type PassageDraft } from "./scene-area-draft.js";
 import { foregroundFrameValid } from "./scene-foreground-geometry.js";
 import { initialLevelArea, levelArea, LevelEndpoint } from "./scene-level-endpoint.js";
 import type { LevelToolsProps } from "./scene-level-tools.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft, type DeviceDraftStatus } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 type EditorProps = LevelToolsProps & {
   levelScenes: Scene[];
@@ -84,7 +85,8 @@ export default function SceneLevelEditor(props: EditorProps) {
     <fieldset disabled={busy}>
       {view.kind === "home" && <>
         <h3>{scene.name}</h3>
-        {draft && <AreaRecovery kind="passage" discard={() => { device.reset(undefined); home(); }}
+        {device.removalNotice}
+        {draft && <AreaRecovery kind="passage" discard={() => { if (device.discard(undefined)) home(); }}
           resume={canResumePassage(scene, destinations, draft)
             ? () => show({ kind: "edit", link: links.find((item) => item.id === draft.id) }) : undefined} />}
         {connected.size > 1 && <>
@@ -125,7 +127,7 @@ export default function SceneLevelEditor(props: EditorProps) {
         </div>
       </>}
       {view.kind === "edit" && destinations.length > 0 && <PassageForm scene={scene} destinations={destinations} assets={props.assets} tokens={props.tokens}
-        draft={draft} write={write} status={device.status}
+        draft={draft} write={write} notice={device.notice}
         selectedToken={party.find((token) => props.selectedTokenIds.includes(token.id))} link={view.link} onSubmit={save} onCancel={home} />}
       {view.kind === "travel" && travelTo && <PartyForm scene={scene} destination={travelTo} link={view.link} party={party}
         canActivate={Boolean(canActivateLevel)} onSubmit={save} onCancel={home} />}
@@ -142,12 +144,12 @@ interface PassageProps extends Pick<EditorProps, "scene" | "tokens" | "assets"> 
   selectedToken?: Token;
   draft?: PassageDraft;
   write(value: PassageDraft): void;
-  status: DeviceDraftStatus;
+  notice: ReactNode;
   onSubmit: Submit;
   onCancel(): void;
 }
 
-function PassageForm({ scene, destinations, link, selectedToken, assets, tokens, draft, write, status, onSubmit, onCancel }: PassageProps) {
+function PassageForm({ scene, destinations, link, selectedToken, assets, tokens, draft, write, notice, onSubmit, onCancel }: PassageProps) {
   // Keep both revisions from the start of the edit. A realtime refresh must
   // never give the draft permission to overwrite somebody else's changes.
   const [source] = useState(scene);
@@ -157,7 +159,7 @@ function PassageForm({ scene, destinations, link, selectedToken, assets, tokens,
     const kind = link?.kind ?? "stairs";
     const reverse = link && pairedLink(source, link, destination);
     return {
-      id: link?.id ?? crypto.randomUUID(), existing: !!link, revision: source.updatedAt, kind, publicLink: link?.audience === "players",
+      id: link?.id ?? browserUuid(), existing: !!link, revision: source.updatedAt, kind, publicLink: link?.audience === "players",
       destinationId: destination.id, destinationCreatedAt: destination.createdAt, destinationRevision: destination.updatedAt,
       entry: link ? levelArea(link) : initialLevelArea(scene, defaultLabels[kind][0], selectedToken),
       exit: reverse ? levelArea(reverse) : initialLevelArea(destination, defaultLabels[kind][1]),
@@ -213,7 +215,7 @@ function PassageForm({ scene, destinations, link, selectedToken, assets, tokens,
     </label>
     <p>{publicLink ? "Players see a choice when their token enters a visible passage. Crossing reveals the other floor through their own vision." : "Only a GM can move characters through this passage. The labels stay private."}</p>
     {stale && <p role="alert">A floor changed. Go back and start a new edit.</p>}
-    <DeviceDraftNotice status={status} />
+    {notice}
     <div className="level-actions">
       {link && !removing && <button className="ghost-button" type="button" disabled={stale} onClick={() => setRemoving(true)}><Trash2 size={15} /> Remove passage</button>}
       {removing ? <>

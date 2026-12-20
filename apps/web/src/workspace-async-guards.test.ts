@@ -144,7 +144,7 @@ describe("workspace-bound async operations", () => {
       expect(body).toContain("signal: request.controller.signal");
       expect(body).toContain("idempotencyKey:");
       expect(body).toContain("expectedUpdatedAt: actor.updatedAt");
-      expect(body).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);");
+      expect(body).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });");
     }
   });
 
@@ -201,7 +201,7 @@ describe("workspace-bound async operations", () => {
     expect(logoutStart).toBeGreaterThanOrEqual(0);
     const logoutBody = appSource.slice(logoutStart, appSource.indexOf("\n  }", logoutStart));
     expect(logoutBody).toContain("invalidatePendingSessionSwitch();");
-    expect(logoutBody.indexOf("invalidatePendingSessionSwitch();")).toBeLessThan(logoutBody.indexOf("await logoutSession();"));
+    expect(logoutBody.indexOf("invalidatePendingSessionSwitch();")).toBeLessThan(logoutBody.indexOf("await logoutSession("));
     expect(appSource).toContain("loginSession(userId, { persist: false, signal: controller.signal })");
     expect(accountSource).toContain("changePasswordSession({");
     expect(accountSource).toContain("}, { persist: false, signal: request.controller.signal })");

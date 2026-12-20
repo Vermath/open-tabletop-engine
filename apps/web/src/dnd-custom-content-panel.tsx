@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -9,7 +10,7 @@ import {
   type CustomInput, type DndCustomContentDraft, type DndCustomContentIssue, type DndCustomContentKind
 } from "./dnd-custom-content-draft.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 export { parseNamedFeatures as parseCustomNamedRows } from "./dnd-builder-inputs.js";
 export {
@@ -61,6 +62,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const [newDraft, setNewDraft, device] = useDeviceDraft(draftKey, baseline, validCustomInput, storedCustomInput);
   const [editing, setEditing] = useState<{ itemId: string; input: CustomInput }>();
   const [discardTo, setDiscardTo] = useState<DndCustomContentKind>();
+  const replacement = discardTo && blankCustomInput(discardTo);
   const [review, setReview] = useState<Review>();
   const active = useRef(true);
   const changes = useRef(0);
@@ -130,8 +132,10 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   function startNew(kind: DndCustomContentKind): void {
-    const next = blankCustomInput(kind);
-    device.reset(next);
+    const next = replacement ?? blankCustomInput(kind);
+    if (replacement) {
+      if (!device.discard(replacement ?? baseline)) return;
+    } else device.reset(next);
     setBaseline(next);
     clearReview();
   }
@@ -286,7 +290,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           </div>
         ) : (
           <div className="row-actions">
-            <DeviceDraftNotice status={device.status} />
+            {device.notice}
             {hasNewWork && device.status === "idle" && (
               <small role="alert">{draftKey ? "Links or oversized fields keep this draft in the editor only." : "This draft is only in this editor."}</small>
             )}
@@ -463,7 +467,7 @@ export function customContentPath(campaignId: string): string {
 }
 
 function customContentIdempotencyKey(operation: string): string {
-  const nonce = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `dnd-custom-${operation}-${nonce}`;
 }
 

@@ -24,6 +24,15 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     expect(placed.ok(), await placed.text()).toBe(true);
     const piece = await placed.json();
     const map = await openTable(page, activeTestScene.name, true);
+    // An icon-only reactions button still needs its full hit area in the header.
+    const tableTools = page.getByRole("button", { name: "Table tools", exact: true });
+    const inspector = page.locator(".topbar .inspector-toggle");
+    await expect(tableTools).toBeVisible();
+    await expect(inspector).toBeVisible();
+    await expect.poll(async () => {
+      const [button, toggle] = await Promise.all([tableTools.boundingBox(), inspector.boundingBox()]);
+      return button && toggle ? toggle.x - button.x - button.width : -1;
+    }, { message: "Keep table tools clear of the inspector toggle" }).toBeGreaterThanOrEqual(0);
     const bar = page.getByRole("group", { name: "Personal action hotbar" });
     const current = bar.getByRole("combobox", { name: "Hotbar page" });
     const edit = bar.getByRole("button", { name: "Edit hotbar" });

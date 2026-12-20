@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type {
   Actor,
   Dnd5eSrdSpellPreparationMutationResult,
@@ -52,7 +53,7 @@ function storedPreparationTiming(actor: Actor): Dnd5eSrdSpellPreparationTiming {
 }
 
 function preparationIdempotencyKey(scope: "preview" | "apply"): string {
-  const nonce = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `spell-preparation-${scope}:${nonce}`;
 }
 

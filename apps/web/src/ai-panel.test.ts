@@ -97,8 +97,8 @@ describe("AI Agent availability", () => {
     expect(appSource).toContain("if (!readinessPresentation.composerDisabled) props.onSend();");
     expect(appSource).toContain("disabled={readinessPresentation.composerDisabled}");
     expect(appSource).toContain("disabled={readinessPresentation.composerDisabled || !props.prompt.trim()}");
-    expect(appSource).toContain("if (readinessPresentation.composerDisabled || initialPromptFocusCompleteRef.current) return;");
-    expect(appSource).toContain("initialPromptFocusCompleteRef.current = true;");
+    expect(appSource).toContain("const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);");
+    expect(appSource).toContain("<textarea ref={promptRef}");
     expect(appSource).toContain('disabled={!props.canApply} onClick={() => props.onApply(proposal)}');
   });
 });

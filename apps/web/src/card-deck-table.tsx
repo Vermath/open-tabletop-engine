@@ -4,10 +4,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { CardControls, CountPicker, DealerControls, DeckTools, playingSeats, type CardAction, type CardSelection, type DeckTool } from "./card-deck-controls.js";
 import type { CardDeckPanelProps } from "./card-deck-launcher.js";
 import { CardArt } from "./card-deck-art.js";
-import { BlindRound, RoundScores, RoundSetup } from "./card-deck-round.js";
+import { BlindRound, RoundScores, RoundSetup, roundPromptKey } from "./card-deck-round.js";
 import { TradeReview } from "./card-deck-trade.js";
 
-type TableProps = Pick<CardDeckPanelProps, "members" | "canManage" | "canPlay"> & {
+type TableProps = Pick<CardDeckPanelProps, "members" | "canManage" | "canPlay" | "draftKey"> & {
   deck: CardDeck;
   busy: boolean;
   status: string;
@@ -20,7 +20,7 @@ function sortKey(face: CardFace) {
   return (face.suit === "joker" ? "z" : face.suit) + String(rank).padStart(2, "0");
 }
 
-export function CardTable({ deck, members, canManage, canPlay, busy, act, status }: TableProps) {
+export function CardTable({ deck, members, canManage, canPlay, busy, act, status, draftKey }: TableProps) {
   const [count, setCount] = useState(1);
   const [sorted, sort] = useState(false);
   const [discard, showDiscard] = useState(false);
@@ -62,6 +62,7 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
 
   const rounds = { deck, name, busy, act, canManage };
   if (deck.round) return <BlindRound {...rounds} round={deck.round} canPlay={canPlay} />;
+  const promptKey = tray === "round" && canManage ? roundPromptKey(deck, members, draftKey) : undefined;
   return <div className="deck-table">
     <div className="deck-play-area" ref={area}>
       <div className="deck-toolbar">
@@ -138,7 +139,7 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
       </section>}
     </div>
     {tool && canManage && <DealerControls key={tool} {...controls} tool={tool} />}
-    {tray === "round" && canManage && <RoundSetup {...controls} />}
+    {tray === "round" && canManage && <RoundSetup key={promptKey} {...controls} promptKey={promptKey} />}
     {tray === "trades" && canPlay && <TradeReview {...controls} name={name} />}
     {selection && <CardControls key={selection.id} {...controls} selection={selection} canManage={canManage} canPlay={canPlay} />}
   </div>;

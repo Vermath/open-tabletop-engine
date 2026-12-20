@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, CharacterTransfer, PermissionName } from "@open-tabletop/core";
 import { ArrowRightLeft, Check, Eye, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -85,7 +86,7 @@ export function CharacterTransferPanel(props: {
 
   const nextAttempt = (fingerprint: string) => {
     if (actionAttemptRef.current?.fingerprint !== fingerprint) {
-      actionAttemptRef.current = { fingerprint, idempotencyKey: `character-transfer:${globalThis.crypto.randomUUID()}` };
+      actionAttemptRef.current = { fingerprint, idempotencyKey: `character-transfer:${browserUuid()}` };
     }
     return actionAttemptRef.current.idempotencyKey;
   };

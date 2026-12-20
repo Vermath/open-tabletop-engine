@@ -1,3 +1,4 @@
+import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import type { FoundryDraft, FoundryScene, MapAsset, RollableTableInput } from "@open-tabletop/core";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -128,7 +129,7 @@ function ActorDetails({ draft, row, edits, setEdits }: Pick<InspectorProps, "row
   return <>
     <p>{[actor.level && "Level " + actor.level, actor.species, actor.class, actor.armorClass && "AC " + actor.armorClass, actor.speed && actor.speed + " ft"].filter(Boolean).join(" · ")}</p>
     <dl className="foundry-abilities">
-      {["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].map((key) =>
+      {dnd5eAbilities.map((key) =>
         <div key={key}><dt>{key.slice(0, 3).toUpperCase()}</dt><dd>{actor.attributes[key as keyof typeof actor.attributes] ?? 10}</dd></div>)}
     </dl>
     {actor.hitDice && <p>Hit dice · {actor.hitDice.current}/{actor.hitDice.max} {actor.hitDice.size}</p>}

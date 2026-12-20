@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type {
   CampaignWebhookDeliveryStatus,
   CampaignWebhookEnvelopeEventType,
@@ -246,7 +247,7 @@ function WebhookEditor({
     if (existing?.fingerprint === fingerprint) return existing.idempotencyKey;
     const attempt = {
       fingerprint,
-      idempotencyKey: `campaign-webhook:${scope}:${window.crypto.randomUUID()}`,
+      idempotencyKey: `campaign-webhook:${scope}:${browserUuid()}`,
     };
     attemptsRef.current[scope] = attempt;
     return attempt.idempotencyKey;

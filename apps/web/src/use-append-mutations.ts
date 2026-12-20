@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { useRef } from "react";
 import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
 
@@ -6,7 +7,7 @@ export function useAppendMutations() {
   const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
 
   function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
-    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), appendMutationFingerprint(intent), () => window.crypto.randomUUID());
+    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), appendMutationFingerprint(intent), browserUuid);
     appendMutationAttemptsRef.current.set(scope, attempt);
     return attempt;
   }

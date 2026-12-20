@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat, watchForSentText } from "./table-seats.js";
 
 const notebook = (page: Page) => page.getByRole("dialog", { name: "My notes" });
 const notebookButton = (page: Page) => page.getByRole("button", { name: "My notes", exact: true });
@@ -29,7 +29,7 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
   const link = panel.getByRole("combobox", { name: "Link a table record" });
   const marker = randomUUID().slice(0, 8);
   const quick = "Ask about the obelisk " + marker;
-  const task = "Follow the silver fox " + marker;
+  const task = "اتبع الثعلب · Cafe\u0301 🦊 " + marker;
   const title = "Where the wildwood begins " + randomUUID().slice(0, 6);
   const headers = () => ({ "idempotency-key": "notes-" + randomUUID() });
   let source: { id: string; updatedAt: string } | undefined;
@@ -66,6 +66,10 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await openNotes(player);
     await expect(panel).toContainText("Autosaves on this device");
     await input.fill(quick);
+    await input.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true });
+    await input.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, keyCode: 229 });
+    await expect(input).toHaveValue(quick);
+    await expect(list.getByRole("listitem")).toHaveCount(0);
     await expect(panel).toContainText("Draft saved on this device");
     expect(await saved(player)).toContain(quick);
     await player.reload();
@@ -115,6 +119,7 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await button("Delete").click();
     await expect(list.getByRole("listitem")).toHaveCount(0);
     await input.fill(task);
+    await expect(input).toHaveCSS("direction", "rtl");
     await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
     await saveWhileHidden("Add task");
     // A saved row can stay mounted while the player writes. Its actions
@@ -132,6 +137,9 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await button("Discard draft").click();
     await button("Discard").click();
     await expect(input).toHaveValue("");
+    await panel.getByRole("searchbox").fill("CAFÉ");
+    await expect(list.locator("li > p")).toHaveCSS("direction", "rtl");
+    await expect(list.locator("li > p")).toHaveText(task);
     await panel.getByRole("searchbox").fill("wildwood");
     await expect(list).toContainText(task);
     if (process.env.OTTE_E2E_EVIDENCE === "true") {
@@ -183,7 +191,9 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     const file = panel.locator('input[type="file"]');
     await file.setInputFiles(path);
     await expect(panel.getByRole("list", { name: "Notes to add" })).toContainText(task);
+    await expect(button("Add reviewed notes")).toHaveAccessibleDescription(/this session only.*Reloading or signing out clears them/);
     await button("Add reviewed notes").click();
+    await expect(panel).toContainText("Reviewed entries added for this session only. Keep your backup.");
     await file.setInputFiles(path);
     await expect(panel).toContainText("0 new · 1 skipped");
     await button("Cancel").click();
@@ -214,6 +224,144 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
       expect(cleanup.ok(), await cleanup.text()).toBe(true);
     }
   }
+});
+
+test("restore repeated notebook entries only after a fresh review", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const marker = randomUUID();
+  const sent = watchForSentText(page, marker);
+  const text = "Check the watchtower " + marker;
+  const draft = "Unfinished map " + marker;
+  await tableSeat(page, "player");
+  await openNotes(page);
+  const panel = notebook(page);
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const input = panel.getByRole("textbox", { name: "Personal note", exact: true });
+  const list = panel.getByRole("list", { name: "Personal notes" });
+  const addTask = async () => {
+    await input.fill(text);
+    await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
+    await button("Add task").click();
+  };
+  // Exercise the actual portable backup. The pinned task sorts first in the
+  // notebook, but comes last in the file behind a note and a second task.
+  await addTask();
+  await button("Pin note").click();
+  await list.getByRole("checkbox", { name: "To do" }).check();
+  await addTask();
+  await input.fill(text);
+  await button("Add note").click();
+  const original = JSON.parse(await saved(page)).notes as { id: string }[];
+  await button("Files and storage").click();
+  const downloading = page.waitForEvent("download");
+  await button("Save backup").click();
+  const backup = await downloading;
+  const rows = JSON.parse(await downloadedText(backup)).notes as { updatedAt: number }[];
+  expect(new Set(rows.map(row => row.updatedAt)).size).toBe(3);
+  await button("Back to notes").click();
+  for (let i = 0; i < 2; i++) {
+    await list.getByRole("listitem").filter({ has: page.getByRole("checkbox") }).first().getByRole("button", { name: "Delete note" }).click();
+    await button("Delete").click();
+  }
+  await input.fill(draft);
+  await expect(panel).toContainText("Draft saved on this device");
+  const before = JSON.parse(await saved(page));
+  expect(before.notes).toEqual([original[0]]);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await button("Files and storage").click();
+  const preview = panel.getByRole("list", { name: "Notes to add" });
+  const repeat = panel.getByRole("checkbox", { name: "Include repeated entries" });
+  const review = async () => {
+    await panel.locator('input[type="file"]').setInputFiles(await backup.path());
+    await expect(panel).toContainText("1 new · 2 skipped");
+    await expect(repeat).not.toBeChecked();
+    await expect(preview.getByRole("listitem")).toHaveCount(1);
+    await expect(preview.locator("small")).toContainText(/^Task · /);
+    await repeat.check();
+    await expect(panel).toContainText("3 to add · 0 skipped");
+    await expect(preview.locator("small")).toHaveText([/^Note · /, /^Task · /, /^Completed task · Pinned · /]);
+    await expect(preview.locator("p")).toHaveText([text, text, text]);
+    expect(await preview.locator("time").evaluateAll(times => times.map(time => time.getAttribute("datetime"))))
+      .toEqual(rows.map(row => new Date(row.updatedAt).toISOString()));
+  };
+  await review();
+  await expect(repeat).toHaveAccessibleDescription(/even within this file/);
+  await preview.scrollIntoViewIfNeeded();
+  expect(await panel.evaluate(node => [node, ...node.querySelectorAll(".notebook-body, .notebook-confirm, ul, li")]
+    .every(item => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("repeated-notes-phone.png") });
+  await button("Cancel").click();
+  await expect(button("Review backup")).toBeFocused();
+  expect(JSON.parse(await saved(page))).toEqual(before);
+  await review();
+  await expect(button("Add reviewed notes")).toHaveAccessibleDescription(/on this device, even after sign-out/);
+  await button("Add reviewed notes").click();
+  await expect(panel).toContainText("Reviewed entries added. Saved on this device.");
+  const restored = JSON.parse(await saved(page));
+  expect(restored.draft).toEqual(before.draft);
+  expect(restored.notes).toMatchObject([...before.notes, ...rows]);
+  expect(new Set([...original, ...restored.notes.slice(1)].map(row => row.id)).size).toBe(6);
+  await page.reload();
+  await expectEmberTable(page);
+  await openNotes(page);
+  await expect(input).toHaveValue(draft);
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(list.getByRole("checkbox", { name: "To do" })).not.toBeChecked();
+  await expect(list.getByRole("button", { name: "Pin note", pressed: true })).toHaveCount(1);
+  expect(JSON.parse(await saved(page))).toEqual(restored);
+  expect(sent).toEqual([]);
+});
+
+test("temporary notes survive a disconnect but close when another live tab signs out", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  // Keep the editor tab free of fixture login scripts so Refresh reads the new identity.
+  const other = await context.newPage();
+  await tableSeat(other, "player");
+  await page.goto(other.url());
+  await expectEmberTable(page);
+  await openNotes(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const input = notebook(page).getByRole("textbox", { name: "Personal note", exact: true });
+  await button("Files and storage").click();
+  await button("Use session only").click();
+  await button("Remove saved copy").click();
+  await button("Back to notes").click();
+  const text = "Temporary clue " + randomUUID();
+  await context.setOffline(true);
+  try {
+    await input.fill(text);
+    await expect(notebook(page)).toContainText("Draft kept in this session");
+    await button("Close my notes").click();
+    await notebookButton(page).click();
+    await expect(input).toHaveValue(text);
+    expect(await saved(page)).not.toContain(text);
+  } finally {
+    await context.setOffline(false);
+  }
+  const account = other.getByRole("button", { name: "Account", exact: true });
+  await (await account.isVisible() ? account : other.getByRole("button", { name: "Manage", exact: true })).click();
+  const panel = other.getByRole("region", { name: "Manage workspace panel" });
+  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
+  await expect(input).toHaveValue(text);
+  await panel.getByRole("button", { name: "Logout", exact: true }).click();
+  await expect(other.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  await expect(notebook(page)).toHaveCount(0);
+  await expect(notebookButton(page)).toHaveCount(0);
+  const refresh = button("Refresh for My notes");
+  await expect(refresh).toBeVisible();
+  await other.close();
+
+  // Another login alone cannot restore the old editor or hand it to a new seat.
+  await tableSeat(await context.newPage(), "gm");
+  await expect(refresh).toBeVisible();
+  await expect(notebookButton(page)).toHaveCount(0);
+  await Promise.all([page.waitForEvent("load"), refresh.click()]);
+  await expectEmberTable(page);
+  await openNotes(page);
+  await expect(input).toHaveValue("");
+  await expect(notebook(page)).toContainText("Autosaves on this device");
+  expect(await saved(page)).toBe("session-only");
 });
 
 test("a long paste stays intact and protects the last saved draft until it fits", async ({ page }) => {
@@ -318,6 +466,45 @@ test("two tabs protect local drafts and report quota failures without losing the
   await expect(notebook(page)).toContainText("Autosaves on this device");
   await expect(button("Retry autosave")).toHaveCount(0);
   expect(await saved(page)).toContain("The clue to keep");
+});
+
+test("Back protects a conflicting notebook draft and still works after discard or autosave", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Chat");
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(page).toHaveURL(/\/panel\/journal$/);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expectEmberTable(other);
+  await openNotes(other);
+  const input = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  const button = (name: string) => notebook(page).getByRole("button", { name, exact: true });
+  await input(other).fill("The saved clue");
+  await expect(notebook(page)).toContainText("changed in another tab");
+  await input(page).fill("Only in this tab");
+  await expect(notebook(page)).toContainText("Draft not saved");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/journal$/);
+  await expect(input(page)).toHaveValue("Only in this tab");
+  await button("Review saved copy").click();
+  await expect(notebook(page)).toContainText("The saved clue");
+  await button("Keep editing").click();
+  await button("Close my notes").click();
+  await button("Discard and close").click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(input(page)).toHaveValue("The saved clue");
+  await input(page).fill("Now on this device");
+  await expect(notebook(page)).toContainText("Draft saved on this device");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(input(page)).toHaveValue("Now on this device");
+  await button("Close my notes").click();
+  await expect(notebook(page)).toHaveCount(0);
 });
 
 test("a player can compare and keep two drafts without overriding a later edit or device opt-out", async ({ page, context }, info) => {

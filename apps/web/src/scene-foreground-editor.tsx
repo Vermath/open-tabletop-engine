@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { MapAsset, Scene, SceneForegroundCommand, SceneForegroundTile } from "@open-tabletop/core";
 import { BringToFront, Check, House, Image, MessageSquareText, Move, PencilRuler, Trash2, Trees, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
@@ -14,7 +15,7 @@ import {
 } from "./scene-foreground-geometry.js";
 import { ForegroundArt, foregroundPosition, foregroundTint } from "./scene-foreground-layer.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 export interface SceneForegroundProps {
   onSaveForeground?(scene: Scene, command: SceneForegroundCommand): Promise<void>;
@@ -37,7 +38,7 @@ const kinds = [
 
 function newTile(scene: Scene): SceneForegroundTile {
   return {
-    ...initialForegroundFrame(scene), id: crypto.randomUUID(), kind: "roof", audience: "players", label: "Roof",
+    ...initialForegroundFrame(scene), id: browserUuid(), kind: "roof", audience: "players", label: "Roof",
   };
 }
 
@@ -82,8 +83,8 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose, draftKey }
   }, [placing]);
 
   function select(id: string) {
+    if (draft && !device.discard(undefined)) return;
     const selected = scene.foregroundTiles?.find((candidate) => candidate.id === id);
-    if (draft) device.reset(undefined);
     setRecovering(false);
     setSwitchTo(undefined);
     setBase(scene);
@@ -135,6 +136,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose, draftKey }
     <header><BringToFront size={18} aria-hidden="true" /><h2>Foreground</h2>
       <button className="icon-button" type="button" aria-label="Close foreground editor" onClick={onClose}><X size={17} /></button>
     </header>
+    {(recovering || switchTo !== undefined) && device.removalNotice}
     {recovering && draft ? <fieldset>
       <AreaRecovery kind="area" resume={changed ? undefined : () => setRecovering(false)} discard={() => select("")} />
     </fieldset> : switchTo !== undefined ? <fieldset>
@@ -205,7 +207,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose, draftKey }
           : "Only players with a token inside that can see the area receive its name and message."}
           {tile.kind === "cue" && " Players never see the boundary."}</p>
         {changed && <p role="alert">The scene changed during editing. <button type="button" className="ghost-button small" onClick={() => select(tile.id)}>Reload area</button></p>}
-        <DeviceDraftNotice status={device.status} />
+        {device.notice}
         {error && <p role="alert">{error}</p>}
         <div className="foreground-actions">
           {existing && <button type="button" className="ghost-button" disabled={changed} onClick={() => void save({ remove: tile.id })}><Trash2 size={15} />Remove area</button>}

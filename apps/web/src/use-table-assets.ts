@@ -241,7 +241,7 @@ export function useTableAssets(options: TableAssetOptions) {
       async (updated, request) => {
         setAssetStatus(`${updated.name} metadata updated`);
         setStatus("Asset metadata updated");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }
@@ -304,7 +304,7 @@ export function useTableAssets(options: TableAssetOptions) {
       async (updated, request) => {
         setAssetStatus(`${updated.name} marked ${updated.lifecycle?.status ?? status}`);
         setStatus("Asset lifecycle updated");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }

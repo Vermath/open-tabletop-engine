@@ -546,6 +546,8 @@ export interface SceneEditSnapshot {
   at: string;
   byUserId?: ID;
   kind: string;
+  /** SHA-256 of the resulting fog layout when this edit changed it. */
+  fogAfterHash?: string;
   state: SceneEditableState;
 }
 
@@ -1840,7 +1842,9 @@ export interface DndCharacterReviewPolicy {
   updatedByUserId: ID;
 }
 
-export type Dnd5eAbility = "strength" | "dexterity" | "constitution" | "intelligence" | "wisdom" | "charisma";
+export const dnd5eAbilities = Object.freeze(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const);
+export const dnd5eStandardArray: readonly number[] = Object.freeze([15, 14, 13, 12, 10, 8]);
+export type Dnd5eAbility = typeof dnd5eAbilities[number];
 export type Dnd5eAbilityScoreMethod = "standard-array";
 export type Dnd5eStandardArrayAssignment = Record<Dnd5eAbility, number>;
 
@@ -2147,6 +2151,8 @@ export interface ChatMessage extends Timestamps {
   /** Immutable reference only. Access to the named public revision is checked for each roller. */
   macroInvite?: { macroId: ID; expectedMacroUpdatedAt: string };
   rollableTableId?: ID;
+  /** Server-selected tickets in result order. Absent on legacy draws. */
+  tableDraws?: TableDrawReceipt[];
   cardDeckId?: ID;
   replyToMessageId?: ID;
   moderationStatus?: ChatModerationStatus;
@@ -2226,6 +2232,8 @@ export interface DiceRoll extends Timestamps {
   heroicInspiration?: DiceRollHeroicInspirationLink;
   /** A deleted, conflicting private chat link leaves the result and any remaining linked text visible only to chat moderators. */
   requiresChatModeration?: true;
+  /** Response only. A live chat link restricts this imported roll beyond its recorded visibility, even outside the current page. */
+  hasPrivateChatLink?: true;
 }
 
 export type DiceRollHeroicInspirationLink =
@@ -2258,9 +2266,20 @@ export interface DiceRollFairness {
   clientSeed?: string;
 }
 
+export interface TableDrawReceipt {
+  tableId: ID;
+  tableUpdatedAt: string;
+  /** Zero-based position in the original table revision. */
+  entryIndex: number;
+  /** One-based ticket within the pool remaining for this pick. */
+  ticket: number;
+  ticketCount: number;
+}
+
 export interface RollableTableEntry {
   text: string;
   weight: number;
+  link?: { kind: "journal" | "actor" | "item"; id: ID };
 }
 
 export interface RollableTableInput {

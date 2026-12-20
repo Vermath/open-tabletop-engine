@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -59,6 +60,9 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     await saved.getByRole("button", { name: "Plan with the table" }).click();
     await expect(planner).toContainText("Draft restored from this device");
     await expect(planner.getByRole("radio", { name: /Second/ })).toBeChecked();
+    await blockNextDraftRemoval(page, "session-dates");
+    await planner.getByRole("button", { name: "Discard draft" }).click();
+    await expect(planner).toContainText("Couldn’t remove the draft from this device");
     await expect(planner.getByLabel("Public name")).toHaveValue(label);
     await capture(page, "date-composer.png");
     await share.click();
@@ -82,6 +86,9 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     await expect(launcher).toHaveText("Dates?");
     await launcher.click();
     await expect(dates).toContainText("Draft restored from this device");
+    await blockNextDraftRemoval(player, "session-reply");
+    await dates.getByRole("button", { name: "Discard draft" }).click();
+    await expect(dates).toContainText("Couldn’t remove the draft from this device");
     await expect(dates.getByRole("group", { name: "Option 1" }).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     await expect(dates.getByRole("button", { name: "Save availability" })).toBeDisabled();
     await expect(planner).not.toContainText("Best turnout");

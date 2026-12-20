@@ -21,7 +21,7 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).not.toContain("onChange={(event) => props.setActionConsumeResources(event.target.checked)}");
   });
 
-  it("owns action drafts inside one actor, scene, and combat scope", () => {
+  it("isolates action drafts by actor, scene, combat, signed-in seat and sheet access", () => {
     expect(actorPanelSource).toContain("actorActionDraftScopeKey({ campaignId: props.campaignId");
     expect(actorPanelSource).toContain("actorActionDraftForScope(storedActionDraft, actionDraftScopeKey");
     expect(actorPanelSource).toContain("sceneId: props.scene?.id");
@@ -33,7 +33,11 @@ describe("actor action preview wiring", () => {
     expect(actorActionsSource).toContain("options.reviewActorNames?.[candidate.id] ?? candidate.name");
     expect(actorPanelSource).not.toContain("props.actionTargetActorId");
     expect(actorPanelSource).not.toContain("props.actionApplyEffect");
-    expect(appSource).toContain('key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`}');
+    const panelKey = appSource.match(/key=\{`actor-panel:([^`]*)`\}/)?.[1] ?? "";
+    for (const dimension of [
+      "campaignId", "currentUserId", "sessionTransportEpoch", "Boolean(sheetActor)",
+      'selectedActor?.id ?? "none"', 'selectedScene?.id ?? "none"', 'activeCombat?.id ?? "none"',
+    ]) expect(panelKey).toContain("${" + dimension + "}");
   });
 
   it("keeps the review available and never bypasses the exact prepared commit, even in one step", () => {

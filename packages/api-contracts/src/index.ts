@@ -9,7 +9,7 @@ export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type Au
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
-import { terrainSurfaces } from "./domain-types.js";
+import { dnd5eAbilities, dnd5eStandardArray, terrainSurfaces } from "./domain-types.js";
 export { terrainSurfaces };
 import { pageClipSchemas } from "./page-clip.js";
 export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
@@ -18,8 +18,8 @@ export { libraryCopyLimits, libraryCopyKinds } from "./library-copy.js";
 export type * from "./library-copy.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
-import { rollableTableDrawSchema } from "./rollable-table-draw.js";
-export { rollableTableLimits, tableResultKey, type RollableTableDraw, type LinkedTable } from "./rollable-table-draw.js";
+import { rollableTableDrawSchema, rollableTableLimits } from "./rollable-table-draw.js";
+export { rollableTableLimits, tableResultKey, validResultLink, type RollableTableDraw, type LinkedTable } from "./rollable-table-draw.js";
 export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
 
 export const apiVersion = "v1";
@@ -7398,6 +7398,10 @@ const componentSchemas = {
       speakerName: { type: "string", minLength: 1, maxLength: 120, description: "Character name at send time. Always display the actual sender (userId) alongside it." },
       macroInvite: macroInviteSchema,
       rollableTableId: idSchema,
+      tableDraws: {
+        type: "array", minItems: 1, maxItems: rollableTableLimits.unique,
+        items: schemaRef("TableDrawReceipt"),
+      },
       cardDeckId: idSchema,
       replyToMessageId: idSchema,
       moderationStatus: {
@@ -7492,6 +7496,7 @@ const componentSchemas = {
       total: { type: "number" },
       fairness: schemaRef("DiceRollFairness"),
       requiresChatModeration: { type: "boolean", enum: [true] },
+      hasPrivateChatLink: { type: "boolean", enum: [true], readOnly: true },
     },
   },
   DiceRollFairness: {
@@ -9416,6 +9421,23 @@ const componentSchemas = {
     },
   },
   ...cardDeckSchemas,
+  TableDrawReceipt: {
+    type: "object", additionalProperties: false,
+    required: ["tableId", "tableUpdatedAt", "entryIndex", "ticket", "ticketCount"],
+    properties: {
+      tableId: idSchema,
+      tableUpdatedAt: dateTimeSchema,
+      entryIndex: {
+        type: "integer", minimum: 0, maximum: rollableTableLimits.rows - 1,
+        description: "Zero-based position in the original revision. Resolve links only against that exact revision.",
+      },
+      ticket: {
+        type: "integer", minimum: 1, maximum: rollableTableLimits.rows * rollableTableLimits.weight,
+        description: "One-based weighted draw from the remaining pool. At most ticketCount.",
+      },
+      ticketCount: { type: "integer", minimum: 1, maximum: rollableTableLimits.rows * rollableTableLimits.weight },
+    },
+  },
   RollableTableDraw: rollableTableDrawSchema,
   RollableTableFields: {
     type: "object",
@@ -9423,9 +9445,17 @@ const componentSchemas = {
       name: { type: "string", minLength: 1, maxLength: 100 },
       category: { type: "string", enum: ["loot", "encounter", "rumor"] },
       visibility: { type: "string", enum: ["public", "gm_only"] },
-      entries: { type: "array", minItems: 1, maxItems: 100, items: {
+      entries: { type: "array", minItems: 1, maxItems: rollableTableLimits.rows, items: {
         type: "object", required: ["text", "weight"],
-        properties: { text: { type: "string", minLength: 1, maxLength: 500 }, weight: { type: "integer", minimum: 1, maximum: 10000 } },
+        properties: {
+          text: { type: "string", minLength: 1, maxLength: rollableTableLimits.text },
+          weight: { type: "integer", minimum: 1, maximum: rollableTableLimits.weight },
+          link: {
+            type: "object", additionalProperties: false, required: ["kind", "id"],
+            description: "Optional campaign record, included only while readable by the current user.",
+            properties: { kind: { type: "string", enum: ["journal", "actor", "item"] }, id: { ...idSchema, maxLength: 256 } },
+          },
+        },
       } },
     },
   },
@@ -11224,15 +11254,8 @@ const componentSchemas = {
       standardArrayAssignment: {
         type: "object",
         additionalProperties: false,
-        required: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"],
-        properties: {
-          strength: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          dexterity: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          constitution: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          intelligence: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          wisdom: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          charisma: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-        },
+        required: [...dnd5eAbilities],
+        properties: Object.fromEntries(dnd5eAbilities.map((ability) => [ability, { type: "integer", enum: [...dnd5eStandardArray] }])),
       },
       abilityScoreIncreases: {
         type: "object",
@@ -12903,7 +12926,7 @@ const componentSchemas = {
         additionalProperties: false,
         required: ["ability", "dc"],
         properties: {
-          ability: { type: "string", enum: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] },
+          ability: { type: "string", enum: [...dnd5eAbilities] },
           dc: { type: "integer", minimum: 1, maximum: 40 },
           success: { type: "string", maxLength: 160 },
         },

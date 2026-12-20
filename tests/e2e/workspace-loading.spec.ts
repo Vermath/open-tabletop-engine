@@ -2,7 +2,30 @@ import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
+async function holdTableControls(page: Page) {
+  let release!: () => void;
+  const controls = new Promise<void>((resolve) => { release = resolve; });
+  // Accept both precompiled chunks and Vite’s optional lazy module requests.
+  await page.route((url) => {
+    const module = url.pathname.endsWith("/@vite/lazy") ? url.searchParams.get("id") : url.pathname;
+    return /\/(party-roll|table-tools)-panel[.-]/.test(module ?? "");
+  }, async (route) => {
+    await controls;
+    await route.continue();
+  });
+  return release;
+}
+
 test("the campaign loading shell settles below 0.05 cumulative layout shift", async ({ page }) => {
+  // Separate the first frame, room connection and lazy controls. If they all
+  // finish in one paint, a wrapping status can move the board undetected.
+  let releaseConnection!: () => void;
+  const connection = new Promise<void>((resolve) => { releaseConnection = resolve; });
+  await page.routeWebSocket(/\/api\/v1\/realtime\?/, async (socket) => {
+    await connection;
+    socket.connectToServer();
+  });
+  const releaseControls = await holdTableControls(page);
   let releaseSnapshot!: () => void;
   const pendingSnapshot = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
   await page.route("**/api/v1/campaigns/*/snapshot*", async (route) => {
@@ -12,7 +35,9 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
 
   try {
     await page.goto("/");
+    const requested = page.waitForRequest("**/api/v1/campaigns/*/snapshot*");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await requested;
     const loading = page.locator(".workspace-loading");
     await expect(loading).toHaveAttribute("aria-busy", "true");
     await expect(loading.getByRole("heading", { name: "Loading campaign" })).toBeVisible();
@@ -31,11 +56,50 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
     releaseSnapshot();
     await expect(loading).toHaveCount(0);
     await expect(page.locator(".scene-viewport")).toBeVisible();
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const pulse = page.locator(".workspace-heading .session-pulse");
+    const paint = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(pulse).toHaveAttribute("data-connection-state", "connecting");
+    await paint();
+    const boardTop = () => page.locator(".table-grid").evaluate((board) => board.getBoundingClientRect().top);
+    const opening = await boardTop();
+    releaseConnection();
+    await expect(pulse).toHaveAttribute("data-connection-state", "connected");
+    await paint();
+    const connected = await boardTop();
+    releaseControls();
+    await expect(page.getByRole("button", { name: "Table tools", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Party rolls\b/ })).toBeVisible();
+    await paint();
+    const loaded = await boardTop();
     const shifts = await page.evaluate(() => Reflect.get(window, "campaignLoadingLayoutShift") as Array<{ value: number; targets: string[] }>);
-    expect(shifts.reduce((total, entry) => total + entry.value, 0), JSON.stringify(shifts)).toBeLessThan(0.05);
+    expect(shifts.reduce((total, entry) => total + entry.value, 0), JSON.stringify({ opening, connected, loaded, shifts })).toBeLessThan(0.05);
+    expect(connected).toBeCloseTo(opening, 0);
+    expect(loaded).toBeCloseTo(opening, 0);
   } finally {
     releaseSnapshot();
+    releaseConnection();
+    releaseControls();
+  }
+});
+
+test("phone table controls keep their footprint while loading", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const releaseControls = await holdTableControls(page);
+  const actions = page.getByRole("group", { name: "Live table actions" });
+  const boardTop = () => page.locator(".table-grid").evaluate((board) => board.getBoundingClientRect().top);
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    await expect(actions.getByRole("status").filter({ hasText: "Loading table tools" })).toBeVisible();
+    const before = await boardTop();
+    releaseControls();
+    await expect(actions.getByRole("button", { name: "Table tools", exact: true })).toBeVisible();
+    await expect(actions.getByRole("button", { name: /^Party rolls\b/ })).toBeVisible();
+    expect(await boardTop()).toBeCloseTo(before, 0);
+  } finally {
+    releaseControls();
   }
 });
 

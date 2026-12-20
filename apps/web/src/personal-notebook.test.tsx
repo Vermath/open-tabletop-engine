@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
-import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
+import { watchNotebookSession } from "./notebook-session.js";
+import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookOwner, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
+import { NotebookEditor } from "./personal-notebook-editor.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
 import {
   canKeepBoth, discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook,
@@ -48,6 +50,40 @@ function storageFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal notes stay with the signed-in seat", () => {
+  it.each([
+    { reason: "logout", name: "otte:sessionTransport", before: "cookie", after: null },
+    { reason: "account switch", name: "otte:userId", before: userId, after: "gm" },
+  ])("clears only this tab’s temporary writing on a sibling tab’s $reason", ({ name, before, after }) => {
+    const { storage, memory, saved } = storageFixture();
+    const browser = Object.assign(new EventTarget(), { localStorage: storage });
+    vi.stubGlobal("window", browser);
+    saveNotebook(memory, loadNotebook(key, memory), [entry], false);
+    const other = notebookKey({ ...seat, campaignId: "another" });
+    saveNotebook(memory, loadNotebook(other, memory), [memo]);
+    // A second login can finish before this tab processes the sign-out event.
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    saved.set(offlineNotebookPointer, other);
+    const persisted = new Map(saved);
+    const end = vi.fn();
+    const stop = watchNotebookSession(userId, memory, end);
+    const send = (key: string, oldValue: string | null, newValue: string | null, storageArea: object = storage) =>
+      browser.dispatchEvent(Object.assign(new Event("storage"), { key, oldValue, newValue, storageArea }));
+    browser.dispatchEvent(new Event("offline"));
+    send("/t/tbl_another_public_table:" + name, before, after);
+    send(name, before, after, {});
+    send("otte:userId", null, userId);
+    send("otte:sessionTransport", null, "cookie");
+    expect(end).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory).notes).toEqual([entry]);
+    send(name, before, after);
+    send("otte:sessionTransport", null, "cookie");
+    expect(end).toHaveBeenCalledOnce();
+    expect(memory.size).toBe(0);
+    expect(saved).toEqual(persisted);
+    stop();
+  });
+
   it("explains expiring links and keeps a second publication separate until a backup is reviewed", async () => {
     const { memory, saved } = storageFixture();
     const context: NotebookContext = { session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
@@ -125,10 +161,66 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(saved.get(offlineNotebookPointer)).toBeUndefined();
   });
 
+  it("distinguishes blocked identity reads from an explicit offline sign-out or account switch", () => {
+    const { saved, storage } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const change = (name: string, newValue: string | null) =>
+      ({ key: name, newValue, storageArea: localStorage } as StorageEvent);
+    const switched = change("otte:userId", "someone-else");
+    const logout = change("otte:sessionTransport", null);
+    const read = vi.spyOn(storage, "getItem").mockImplementation(name => {
+      if (name === "otte:userId") throw new Error("blocked");
+      return saved.get(name) ?? null;
+    });
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(offlineNotebookOwner(key)).toBe("unavailable");
+    expect(offlineNotebookOwner(key, change("otte:userId", userId))).toBe("unavailable");
+    expect(offlineNotebookOwner(key, switched)).toBe("revoked");
+    expect(offlineNotebookOwner(key, logout)).toBe("revoked");
+    read.mockRestore();
+    expect(offlineNotebookOwner(key)).toBe("active");
+    expect(offlineNotebookOwner(key, switched)).toBe("revoked");
+    expect(offlineNotebookOwner(key, logout)).toBe("revoked");
+  });
+
   it("does not mark an ignored browser write as saved", () => {
     const { memory, storage } = storageFixture();
     storage.setItem.mockImplementationOnce(() => new Map());
     expect(() => saveNotebook(memory, loadNotebook(key, memory), [entry])).toThrow("couldn’t update");
+  });
+
+  it.each(["damaged", "unavailable"])("offers a file if the offline notebook is %s at open", (problem) => {
+    const { saved, storage } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const original = problem === "damaged" ? "unreadable private content" : encodeNotes([entry]);
+    saved.set(key, original);
+    const shortcut = readOfflineNotebook();
+    expect(shortcut).toBe(key);
+    if (problem === "unavailable") vi.spyOn(storage, "getItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    const open = () => renderToStaticMarkup(<NotebookEditor storageKey={shortcut!} close={vi.fn()} />);
+    const html = open();
+    expect(html).toContain(problem === "damaged" ? "contents are untouched" : "Browser storage is unavailable");
+    expect(html).toContain("This draft will disappear when you close My notes");
+    expect(html).toContain("Save draft file</button>");
+    expect(html).not.toMatch(/temporary notes|Autosaves|Add note|Save backup|Task|Retry autosave|Review saved copy|aria-keyshortcuts/);
+    expect(html).not.toContain(original);
+    expect(html).not.toContain(entry.text);
+    expect(saved.get(key)).toBe(original);
+    expect(readOfflineNotebook()).toBe(key);
+    if (problem === "unavailable") {
+      expect(open()).toContain(entry.text);
+      expect(open()).toContain("Add note");
+    } else {
+      const context = { session: new Map<string, string>(), openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
+      const live = renderToStaticMarkup(<PersonalNotebook context={context} seat={seat} journals={[]} actors={[]}
+        close={vi.fn()} onJournal={vi.fn()} />);
+      expect(live).toContain("You can still take temporary notes");
+      expect(live).toContain("Files and storage");
+    }
   });
 
   it("allows readers to take notes without giving them shared journal controls", () => {
@@ -201,7 +293,10 @@ describe("personal notes stay with the signed-in seat", () => {
     const next = saveNotebook(memory, book, [], book.device, draft);
     expect(next.draft).toEqual(draft);
     expect(storage.setItem).not.toHaveBeenCalled();
-    expect(loadNotebook(key, memory)).toMatchObject({ device: false, draft });
+    const reopened = loadNotebook(key, memory);
+    expect(reopened.problem).toBeUndefined();
+    expect(reopened).toMatchObject({ device: false, draft });
+    expect(storage.setItem).not.toHaveBeenCalled();
     expect(loadNotebook(key, new Map()).draft).toBeUndefined();
     const optedOut = saveNotebook(memory, loadNotebook(key, new Map()), [], false, draft);
     const onboard = saveNotebook(memory, optedOut, [], true, draft);
@@ -230,6 +325,29 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(() => saveNotebook(memory, original, [])).toThrow("another tab");
     expect(() => saveNotebook(memory, original, [], false)).toThrow("another tab");
     expect(loadNotebook(key, memory)).toEqual(newer);
+  });
+
+  it("matches canonically equivalent notes and live titles without rewriting backups or exposing a revoked link", () => {
+    const text = "سؤال ٤ · Cafe\u0301 🦊";
+    const note = { ...entry, text };
+    const reference = { ...journal, title: "הדרך · Noe\u0308l" };
+    const targets = notebookTargets(seat, [reference], actors, []);
+    for (const query of ["CAFÉ", "سؤال", "Noël"]) expect(matchingNotes([note], "all", query, targets)).toEqual([note]);
+    expect(matchingNotes([note], "all", "Cafe", targets)).toEqual([]);
+    expect(matchingNotes([note], "all", "Noël", new Map())).toEqual([]);
+
+    const { memory } = storageFixture();
+    saveNotebook(memory, loadNotebook(key, memory), [note], true, { task: false, text, link: "" });
+    const book = loadNotebook(key, memory);
+    expect(book.draft?.text).toBe(text);
+    expect(decodeNotes(encodeNotes(book.notes, true), true)[0]?.text).toBe(text);
+    expect(notesAsText(book.notes)).toContain(text);
+    expect(book.raw).not.toContain(reference.title);
+    const html = renderToStaticMarkup(<PersonalNotebook seat={seat} context={{ session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] }}
+      journals={[reference]} actors={[]} close={vi.fn()} onJournal={vi.fn()} />);
+    expect(html).toContain(`<p dir="auto">${text}</p>`);
+    expect(html).toContain(`<bdi>${reference.title}</bdi>`);
+    expect(html).toContain('<textarea dir="auto"');
   });
 
   it("resolves links, labels and search anew after a visibility or ownership change", () => {
@@ -350,6 +468,64 @@ describe("portable notebook review", () => {
     expect((await reviewNotebook(backup, [...current, ...review.additions])).additions).toEqual([]);
     expect(notesAsText(current)).toContain("[x] Speak with the ferryman.");
     expect(notesAsText(current)).not.toContain("folio-1");
+  });
+
+  it("offers every repeated task in file order with fresh local IDs, preserving existing notes and their links", async () => {
+    const { memory } = storageFixture();
+    const source = [
+      { ...entry, id: "first", pinned: false, done: true, createdAt: at + 1, updatedAt: at + 2 },
+      memo,
+      { ...entry, id: "second", createdAt: at + 3, updatedAt: at + 4 },
+    ];
+    const portable = encodeNotes(source, true);
+    const backup = new File([portable], "repeated.json");
+    const book = saveNotebook(memory, loadNotebook(key, memory), [entry]);
+    const review = await reviewNotebook(backup, book.notes);
+    expect(review.additions).toEqual([review.all[1]]);
+    expect(review.skipped).toBe(2);
+    expect(encodeNotes(review.all, true)).toBe(portable);
+    expect(review.all.every(note => !note.link)).toBe(true);
+    const again = await reviewNotebook(backup, []);
+    expect(again.additions).toEqual(again.all.slice(0, 2));
+    expect(again.skipped).toBe(1);
+    const ids = [entry, ...source, ...review.all, ...again.all].map(note => note.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(loadNotebook(key, memory)).toEqual(book);
+    saveNotebook(memory, book, [...book.notes, ...review.all]);
+    expect(loadNotebook(key, new Map()).notes).toEqual([entry, ...review.all]);
+  });
+
+  it.each([{ id: "old-id" }, { link: entry.link }, { owner: "someone" }])(
+    "rejects untrusted fields even on a repeat the default merge would skip (%o)", async extra => {
+      const valid = JSON.parse(encodeNotes([entry], true));
+      valid.notes.push({ ...valid.notes[0], ...extra });
+      const file = new File([JSON.stringify(valid)], "invalid.json");
+      await expect(reviewNotebook(file, [entry])).rejects.toThrow("invalid text, fields or dates");
+    },
+  );
+
+  it.each([
+    { limit: "512 KiB", count: 26, size: 19_500 },
+    { limit: "200 entries", count: notebookLimits.count, size: 10 },
+  ])("preserves the draft when restoring repeats would exceed $limit and allows the default merge", async ({ limit, count, size }) => {
+    const { memory, storage } = storageFixture();
+    const draft = { text: "a".repeat(notebookLimits.text), task: true, edit: entry.id, link: "journal:folio-1" };
+    const book = saveNotebook(memory, loadNotebook(key, memory), [entry], true, draft);
+    const rows = Array.from({ length: count }, (_, i) => ({ ...memo, id: String(i), text: "b".repeat(size) }));
+    const file = new File([encodeNotes(rows, true)], "repeated.json");
+    const { all, additions } = await reviewNotebook(file, book.notes);
+    const full = [...book.notes, ...all];
+    expect(additions).toHaveLength(1);
+    expect(all).toHaveLength(count);
+    // For the byte limit, the entries fit until the local draft is included.
+    if (limit === "512 KiB") expect(() => encodeNotes(full)).not.toThrow();
+    storage.setItem.mockClear();
+    expect(() => saveNotebook(memory, book, full, true, book.draft)).toThrow(limit);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, new Map())).toEqual(book);
+    const merged = [...book.notes, ...additions];
+    saveNotebook(memory, book, merged, true, book.draft);
+    expect(loadNotebook(key, new Map())).toMatchObject({ notes: merged, draft });
   });
 
   it("keeps a long draft and backup intact at the text limit without replacing it on overflow", () => {

@@ -1,17 +1,33 @@
 import { usePaletteTarget } from "./palette-launch.js";
 import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
-import type { RollableTable } from "@open-tabletop/core";
+import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
 import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
 import type { TableMutation } from "./rollable-table-actions.js";
+import type { TableLinks } from "./rollable-table-links.js";
+import { collectionDraftKey } from "./collection-create-draft.js";
+import { inspectLocalDraft } from "./local-draft-storage.js";
 import { useDevicePreference } from "./device-preference.js";
 import { choice, matchingChoice, validTableChoice, type CollectionChoice, type DrawSetup, type TableChoice } from "./table-collection-preferences.js";
 import "./rollable-tables.css";
 
+// Omit an unchanged result list. A manager can edit the table without being
+// able to read every linked journal or inventory record.
+export function tableEdits(reviewed: RollableTable, draft: RollableTableInput) {
+  const { entries, ...metadata } = draft;
+  const unchanged = entries.length === reviewed.entries.length && entries.every((entry, index) => {
+    const prior = reviewed.entries[index]!;
+    return entry.text === prior.text && entry.weight === prior.weight &&
+      entry.link?.kind === prior.link?.kind && entry.link?.id === prior.link?.id;
+  });
+  return unchanged ? metadata : draft;
+}
+
 const TableEditor = lazy(() => import("./rollable-table-editor.js"));
 type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
 export interface RollableTablesPanelProps {
+  links?: TableLinks;
   draftKey?: string;
   choiceKey?: string;
   tables: RollableTable[];
@@ -85,7 +101,7 @@ function TableDrawBar({ table, tables, canManage, submit, setup, configure }: {
   </>;
 }
 
-export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage, canDraw, mutate, draftKey, choiceKey }: RollableTablesPanelProps) {
+export function RollableTablesPanel({ tables: all, links, expanded, onExpand, canManage, canDraw, mutate, draftKey, choiceKey }: RollableTablesPanelProps) {
   const tables = canManage ? all : all.filter((item) => item.visibility === "public");
   const [selected, select, resetVersion] = useDevicePreference<TableChoice | null>(choiceKey, null, validTableChoice);
   const [drawer, open] = useState<Drawer>();
@@ -118,8 +134,17 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
     setError("");
   }
 
-  async function submit(action: TableMutation, onApplied?: () => void) {
+  async function submit(action: TableMutation, onApplied?: () => boolean) {
     if (pending.current) return;
+    // Deletion is outside the editor. Check again at confirmation, including
+    // any edit started by a different tab while this prompt was open.
+    if (action.kind === "delete" && confirmDelete && draftKey &&
+        inspectLocalDraft(collectionDraftKey(draftKey, confirmDelete)!).status !== "missing") {
+      show();
+      setError("This device has a draft for that table. Open Edit table to save or discard it before deleting the table.");
+      return;
+    }
+    let cleared = true;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -130,13 +155,14 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
         if (action.kind === "create" && createdId) {
           select({ primary: { id: createdId, visibility: action.input.visibility }, setup: { mode: "One" } });
         }
-        onApplied?.();
+        if (onApplied) cleared = onApplied();
       });
       if (action.kind === "delete") select(null);
       if (action.kind === "update" && selected && selected.primary.visibility !== action.input.visibility) {
         select({ primary: { id: action.tableId, visibility: action.input.visibility }, setup: { mode: "One" } });
       }
       show();
+      if (!cleared) setError("Table saved. A draft may still be on this device. Check it before editing again.");
     } catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -183,11 +209,12 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
       {!drawer && error && <p role="alert">{error}</p>}
       {drawer && <Suspense fallback={<p role="status">Opening table…</p>}>
         <TableEditor key={reviewed?.updatedAt ?? "new"} active={expanded} readOnly={drawer.mode === "odds"}
+          links={canManage ? links : undefined}
           source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
-          draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
+          draftKey={canManage && drawer.mode !== "odds" ? draftKey : undefined}
           close={() => show()} save={(input, onSaved, creation) => void submit(reviewed
-            ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input }
+            ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input: tableEdits(reviewed, input) }
             : { kind: "create", input, creation }, onSaved)} />
       </Suspense>}
     </div>

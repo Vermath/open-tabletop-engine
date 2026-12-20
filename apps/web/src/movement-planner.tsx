@@ -3,7 +3,7 @@ import {
   type Actor, type MovementGroupMode, type Scene, type Token, type VisionPoint, type VisionSnapshot,
 } from "@open-tabletop/core";
 import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
 import { scenePointFromClient } from "./board-geometry.js";
@@ -81,24 +81,34 @@ export default function MovementPlanner(props: PlannerProps) {
   const members = useMemo(() => props.order.flatMap((id) => props.eligible.find((piece) => piece.id === id) ?? []),
     [props.order, props.eligible]);
   const draft = useMovementDraft(props, members, setMode);
-  const cancel = () => { draft.discard(); props.onClose(); };
+  const cancel = () => { if (draft.discard()) props.onClose(); };
+  const exitWarning = useId();
+  const draftWarning = draft.warning && <>
+    {draft.warning}
+    {draft.discardBlocked && <div className="movement-actions">
+      <small id={exitWarning}>Closing may lose changes that exist only in this planner.</small>
+      <button type="button" className="ghost-button small" aria-describedby={exitWarning}
+        onClick={props.onClose}>Close without deleting</button>
+    </div>}
+  </>;
   if (!receipt && members.length !== props.order.length) return <section className="movement-plan">
     <p role="alert">A group member is no longer available. Select the pieces again.</p>
+    {draftWarning}
     <button type="button" className="ghost-button small" onClick={cancel}>Close</button>
   </section>;
   return <>
     {members.map((member) => <MoveFeedback key={member.id} board={props.board} userId={props.userId}
       scene={props.scene} token={member} receipt={receipt} />)}
     {receipt ? <MoveReceipt receipt={receipt} onClose={props.onClose} /> :
-      <Plan key={JSON.stringify(props.order)} {...props} draft={draft} members={members} mode={mode} setMode={setMode}
-        setOrder={draft.setOrder} onClose={cancel} onCommitted={(next) => { draft.discard(); setReceipt(next); }} />}
+      <Plan key={JSON.stringify(props.order)} {...props} draft={draft} draftWarning={draftWarning} members={members} mode={mode} setMode={setMode}
+        setOrder={draft.setOrder} onClose={cancel} onCommitted={(next) => { draft.committed(); setReceipt(next); }} />}
   </>;
 }
 
 const noStops: VisionPoint[] = [];
 
-function Plan({ board, scene, draft, members, mode, setMode, eligible, order, setOrder, actors, tokens, vision, combatActive, smallCells, onPersist, arrowDelta, onClose, onCommitted }:
-  PlannerProps & { draft: ReturnType<typeof useMovementDraft>; members: Token[]; mode: MovementGroupMode; setMode(mode: MovementGroupMode): void; onCommitted(receipt: Receipt): void }) {
+function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligible, order, setOrder, actors, tokens, vision, combatActive, smallCells, onPersist, arrowDelta, onClose, onCommitted }:
+  PlannerProps & { draft: ReturnType<typeof useMovementDraft>; draftWarning: ReactNode; members: Token[]; mode: MovementGroupMode; setMode(mode: MovementGroupMode): void; onCommitted(receipt: Receipt): void }) {
   const token = members[0]!;
   const group = members.length > 1;
   const budgetText = draft.active?.budgetText ?? String(Math.min(...members.map((piece) =>
@@ -169,7 +179,8 @@ function Plan({ board, scene, draft, members, mode, setMode, eligible, order, se
   }
 
   function reset() {
-    draft.discard(); setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
+    if (!draft.discard()) return;
+    setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
     overlay.current?.focus({ preventScroll: true });
   }
 
@@ -189,7 +200,10 @@ function Plan({ board, scene, draft, members, mode, setMode, eligible, order, se
       const undo = await onPersist(reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via, ...(avoidReactions && { avoidReactions }) }));
       const cost = group ? paths.map((path) => path.cost).join(" / ") + " " + unit : active.cost + " " + unit;
       onCommitted({ cost, undo: undo || undefined, paths });
-    } catch (reason) { setError(errorMessage(reason)); setBusy(false); }
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) setError(errorMessage(reason));
+      setBusy(false);
+    }
   }
 
   function step(delta: VisionPoint) {
@@ -278,6 +292,7 @@ function Plan({ board, scene, draft, members, mode, setMode, eligible, order, se
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
+    {!busy && draftWarning}
     {!changed && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
     {group && <PartyChoices eligible={eligible} members={members} followers={followers} order={order} setOrder={setOrder}
       unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); edit({ mode: next }); setReviewed(""); setError(""); }} />}

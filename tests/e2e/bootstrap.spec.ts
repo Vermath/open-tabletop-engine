@@ -1,4 +1,5 @@
 import { expectCurrentCampaign } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
 import { Buffer } from "node:buffer";
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -547,13 +548,38 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
 
   managePanel = await openManageCategory(page, "Server Admin");
   await expect(managePanel.locator(".section-title", { hasText: /^Server Admin$/ })).toBeVisible();
-  await expect(page.getByText("Admin operations synced")).toBeVisible();
+  // A request counter advances before the write and the diagnostic refresh finish.
+  // Wait for the panel to publish the result before inspecting the updated rows.
+  const adminStatus = managePanel.locator(".admin-panel > .admin-status");
+  const expectAdminUpdate = (message: string | RegExp) => expect(adminStatus).toHaveText(message, { timeout: 15_000 });
+  await expect(adminStatus).toBeVisible();
+  await expectAdminUpdate("Admin operations synced");
   const workspaceDefaults = page.getByRole("region", { name: "Organization workspace defaults" });
   await expect(workspaceDefaults).toBeVisible();
-  await workspaceDefaults.getByRole("textbox", { name: "Workspace default scene name" }).fill("Workspace Opening");
+  const defaultScene = workspaceDefaults.getByRole("textbox", { name: "Workspace default scene name" });
+  await defaultScene.fill("Workspace Opening");
   await workspaceDefaults.getByRole("combobox", { name: "Workspace default permission template" }).selectOption("player_authoring");
-  await workspaceDefaults.getByRole("button", { name: "Save workspace defaults" }).click();
-  await expect(workspaceDefaults).toContainText("Workspace defaults saved");
+  const saveDefaults = workspaceDefaults.getByRole("button", { name: "Save workspace defaults" });
+  const defaultsUrl = apiBaseUrl + "/api/v1/organization/workspace-defaults";
+  let releaseDefaults!: () => void;
+  const heldDefaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
+  await routeOnce(page, defaultsUrl, async (route) => {
+    await heldDefaults;
+    await route.continue();
+  });
+  const submittedDefaults = page.waitForRequest((request) => request.url() === defaultsUrl && request.method() === "PATCH");
+  try {
+    await saveDefaults.click();
+    expect((await submittedDefaults).postDataJSON().defaultSceneName).toBe("Workspace Opening");
+    await expect(saveDefaults).toBeDisabled();
+    await defaultScene.fill("Next opening");
+  } finally {
+    releaseDefaults();
+  }
+  await expect(workspaceDefaults).toContainText("Workspace defaults saved. Your latest edits are unsaved.");
+  await expect(defaultScene).toHaveValue("Next opening");
+  await defaultScene.fill("Workspace Opening");
+  await expect(saveDefaults).toBeDisabled();
   managePanel = await openManageCategory(page, "Campaign");
   await openCreateDrawer(managePanel, "New campaign");
   await managePanel.getByRole("button", { name: "2. Scene & map" }).click();
@@ -722,6 +748,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(assetIntegrity.getByRole("button", { name: "Archive broken assets" })).toBeEnabled();
   await assetIntegrity.getByRole("button", { name: "Archive broken assets" }).click();
   await expect.poll(() => quarantineRequests).toBe(1);
+  await expectAdminUpdate("Archived 1 broken asset, skipped 0, failed 0");
   await expect(assetIntegrity).toContainText("0 actionable");
   await expect(assetIntegrity.getByRole("button", { name: "Archive broken assets" })).toBeDisabled();
   const authOperations = page.getByRole("region", { name: "Auth operations" });
@@ -772,20 +799,26 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   const sideUserCard = adminUsers.getByRole("article").filter({ hasText: "Side Member" });
   await expect(sideUserCard).toContainText("active");
   await sideUserCard.getByRole("button", { name: "Require" }).click();
+  await expectAdminUpdate("Side Member must reset password");
   await expect(sideUserCard).toContainText("reset required");
   await sideUserCard.getByRole("button", { name: "Reset" }).click();
   await expect.poll(() => adminPasswordResetRequests).toBe(1);
+  await expectAdminUpdate(/^Queued \w+ reset email for side-member\.e2e@example\.test$/);
   await sideUserCard.getByRole("button", { name: "Revoke" }).click();
+  await expectAdminUpdate(/^Revoked 1 sessions? for Side Member$/);
   await expect(sideUserCard).toContainText("0 sessions");
   await sideUserCard.getByRole("button", { name: "Disable" }).click();
+  await expectAdminUpdate("Side Member disabled");
   await expect(sideUserCard).toContainText("disabled");
   await sideUserCard.getByRole("button", { name: "Enable" }).click();
+  await expectAdminUpdate("Side Member enabled");
   await expect(sideUserCard).toContainText("active");
   const activeSessions = page.getByRole("region", { name: "Active sessions" });
   await expect(activeSessions).toBeVisible();
   const orgMemberSession = activeSessions.getByRole("article").filter({ hasText: "Org Member" }).first();
   await expect(orgMemberSession).toBeVisible();
   await orgMemberSession.getByRole("button", { name: "Revoke session" }).click();
+  await expectAdminUpdate("Revoked session for Org Member");
   await expect(orgMemberSession).toHaveCount(0);
   const adminAiOperations = page.getByRole("region", { name: "Admin AI operations" });
   await expect(adminAiOperations).toBeVisible();
@@ -810,17 +843,17 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(pluginOperations.getByRole("button", { name: "Sync registries" })).toBeEnabled();
   await pluginOperations.getByRole("button", { name: "Sync registries" }).click();
   await expect.poll(() => pluginRegistrySyncRequests).toBe(1);
+  await expectAdminUpdate(/^Synced 1 registr(?:y|ies) and imported 1 plugin packages?$/);
   const pluginReviews = page.getByRole("region", { name: "Plugin marketplace reviews" });
   await expect(pluginReviews).toBeVisible();
   await expect(pluginReviews).toContainText("Plugin Reviews");
   const reviewCard = pluginReviews.getByRole("article").filter({ hasText: "Example Macro Plugin" });
   await expect(reviewCard).toContainText("permissions");
-  await reviewCard.getByRole("button", { name: "Approve" }).click();
-  await expect(reviewCard).toContainText("approved");
-  await reviewCard.getByRole("button", { name: "Reject" }).click();
-  await expect(reviewCard).toContainText("rejected");
-  await reviewCard.getByRole("button", { name: "Reset" }).click();
-  await expect(reviewCard).toContainText("pending");
+  for (const [action, status] of [["Approve", "approved"], ["Reject", "rejected"], ["Reset", "pending"]] as const) {
+    await reviewCard.getByRole("button", { name: action, exact: true }).click();
+    await expectAdminUpdate("Example Macro Plugin " + status);
+    await expect(reviewCard.getByText(status, { exact: true })).toBeVisible();
+  }
   const auditLog = page.getByRole("region", { name: "Audit log" });
   await expect(auditLog).toBeVisible();
   const auditAction = auditLog.getByRole("textbox", { name: "Audit action filter" });

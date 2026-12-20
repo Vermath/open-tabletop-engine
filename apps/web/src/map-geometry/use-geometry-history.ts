@@ -52,9 +52,18 @@ export function useGeometryHistory(scene: Scene, selection?: Selection, key?: st
     status: history.unsafe ? "failed" as const : device.status,
     hasStoredCopy: () => !history.unsafe && device.hasStoredCopy(),
     clear: () => device.reset(null),
+    discard: () => device.discard(null), notice: device.removalNotice,
     commit: (change: Change) => record({ base, edits: [...edits.slice(-47), change], redo: [] }),
     undo: () => record({ base, edits: edits.slice(0, -1), redo: [...redo, current] }),
     restore: () => record({ base, edits: [...edits, redo.at(-1)!], redo: redo.slice(0, -1) }),
-    latest: (local?: Geometry) => record(start(scene, undefined, local)),
+    latest(local?: Geometry) {
+      if (local) record(start(scene, undefined, local));
+      else {
+        // Replace the undo stack only after the reviewed draft is gone.
+        if (!device.discard(null)) return false;
+        set(start(scene));
+      }
+      return true;
+    },
   };
 }

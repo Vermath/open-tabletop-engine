@@ -1,4 +1,5 @@
-import { expectEmberTable, sceneTab } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
+import { deleteTokenById, expectEmberTable, sceneTab } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { APIResponse, Locator, Page, Response } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { ChatMessage, DiceRoll } from "../../packages/core/src/index.js";
+import type { ChatMessage, DiceRoll, SceneActivationHistoryEntry } from "../../packages/core/src/index.js";
+import { sceneActivationHistoryLimit } from "../../packages/core/src/scene-activation.js";
 import {
   DND_5E_SRD_PREPARED_SPELL_CAPACITY,
   dnd5eSrdCompendium,
@@ -785,26 +787,6 @@ async function createSceneToken(page: Page, input: { name: string; x: number; y:
   );
 }
 
-async function deleteTokenById(page: Page, tokenId: string) {
-  await page.evaluate(
-    async ({ apiBaseUrl, tokenId }) => {
-      const tokenResponse = await fetch(`${apiBaseUrl}/api/v1/scenes/scn_vault_entry/tokens`, {
-        credentials: "include"
-      });
-      if (!tokenResponse.ok) throw new Error(await tokenResponse.text());
-      const token = ((await tokenResponse.json()) as Array<{ id: string; updatedAt: string }>).find((item) => item.id === tokenId);
-      if (!token) return;
-      const response = await fetch(`${apiBaseUrl}/api/v1/tokens/${tokenId}?expectedUpdatedAt=${encodeURIComponent(token.updatedAt)}`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: { "idempotency-key": `e2e-token-delete:${crypto.randomUUID()}` }
-      });
-      if (!response.ok && response.status !== 404) throw new Error(await response.text());
-    },
-    { apiBaseUrl, tokenId }
-  );
-}
-
 async function deleteActorById(page: Page, actorId: string) {
   await page.evaluate(
     async ({ apiBaseUrl, actorId }) => {
@@ -876,22 +858,6 @@ async function getNewestSceneTokenByName(page: Page, name: string): Promise<E2ET
         .sort((left: { createdAt?: string }, right: { createdAt?: string }) => String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")));
       if (!token) throw new Error(`Token ${name} not found`);
       return token;
-    },
-    { apiBaseUrl, name }
-  );
-}
-
-async function getSceneSortOrderByName(page: Page, name: string): Promise<number> {
-  return page.evaluate(
-    async ({ apiBaseUrl, name }) => {
-      const response = await fetch(`${apiBaseUrl}/api/v1/campaigns/camp_demo/scenes`, {
-        credentials: "include"
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const scenes = (await response.json()) as Array<{ name: string; sortOrder: number }>;
-      const scene = scenes.find((item) => item.name === name);
-      if (!scene) throw new Error(`Scene ${name} not found`);
-      return scene.sortOrder;
     },
     { apiBaseUrl, name }
   );
@@ -1250,16 +1216,21 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   const sceneActivationHistory = page.getByRole("region", { name: "Scene activation history" });
   await expect(sceneActivationHistory).toContainText("Activation history");
-  // Earlier journeys may already have visited other maps. Confirm the exact
-  // history served to this GM, then verify the transition below adds one row.
-  const vaultScenes = await expectJsonResponse<Array<{ id: string; activationHistory?: unknown[] }>>(
-    await page.request.get(apiBaseUrl + "/api/v1/campaigns/camp_demo/scenes", { headers: gmApiHeaders }),
-  );
-  const priorActivations = vaultScenes.find(scene => scene.id === "scn_vault_entry")?.activationHistory?.length ?? 0;
-  expect(priorActivations).toBeGreaterThanOrEqual(1);
-  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(
-    priorActivations + (priorActivations === 1 ? " activation" : " activations"),
-  );
+  // Other journeys can fill the history. Verify the exact retained rows,
+  // including a new entry when the displayed count is already at the limit.
+  const readScene = async (name: string) => {
+    const scenes = await expectJsonResponse<Array<{ id: string; name: string; sortOrder: number; activationHistory?: SceneActivationHistoryEntry[] }>>(
+      await page.request.get(apiBaseUrl + "/api/v1/campaigns/camp_demo/scenes"),
+    );
+    const scene = scenes.find(row => row.name === name);
+    if (!scene) throw new Error(`Scene ${name} not found`);
+    return scene;
+  };
+  const countLabel = (count: number) => (count === sceneActivationHistoryLimit ? "Latest " : "") +
+    count + (count === 1 ? " activation" : " activations");
+  const before = (await readScene("Vault Entry")).activationHistory ?? [];
+  expect(before.length).toBeGreaterThanOrEqual(1);
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(countLabel(before.length));
   const sceneStateComparison = page.getByRole("region", { name: "Scene state comparison" });
   await expect(sceneStateComparison).toContainText("Selected scene");
   await expect(sceneStateComparison).toContainText("Selected scene is the active player scene.");
@@ -1292,7 +1263,10 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(sceneStateComparison).toContainText("Token roster");
   await expect(sceneStateComparison).toContainText("No token roster drift");
   await expect(sceneStateComparison).toContainText("Background asset");
-  await page.getByRole("textbox", { name: "Scene search" }).fill("");
+  // Only operate on this source scene and its duplicate. Other tests create maps too.
+  await page.getByRole("textbox", { name: "Scene search" }).fill("Vault Entry");
+  await expect(sceneTab(page, "Vault Entry")).toBeVisible();
+  await expect(sceneTab(page, "Vault Entry Reorder")).toBeVisible();
   await page.getByRole("button", { name: "Select visible scenes" }).click();
   await expect(page.getByRole("status", { name: "Scene selection summary" })).toContainText("2 selected");
   await page.getByRole("textbox", { name: "Bulk scene folder" }).fill("prep/selected");
@@ -1307,23 +1281,32 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("button", { name: "Move visible scenes" }).click();
   await expect(sceneTab(page, "Vault Entry Reorder")).toContainText("prep/bulk");
   await expect(page.getByRole("textbox", { name: "Edit scene folder" })).toHaveValue("prep/bulk");
-  const reorderSortOrderBeforeMove = await getSceneSortOrderByName(page, "Vault Entry Reorder");
+  const { id: duplicateId, sortOrder: reorderSortOrderBeforeMove } = await readScene("Vault Entry Reorder");
   await expect(page.getByRole("button", { name: "Move Up" })).toBeEnabled();
   await page.getByRole("button", { name: "Move Up" }).click();
-  await expect.poll(() => getSceneSortOrderByName(page, "Vault Entry Reorder")).toBeLessThan(reorderSortOrderBeforeMove);
+  const currentOrder = async () => (await readScene("Vault Entry Reorder")).sortOrder;
+  await expect.poll(currentOrder).toBeLessThan(reorderSortOrderBeforeMove);
   await expect(page.getByRole("button", { name: "Move Down" })).toBeEnabled();
   await page.getByRole("button", { name: "Move Down" }).click();
-  await expect.poll(() => getSceneSortOrderByName(page, "Vault Entry Reorder")).toBe(reorderSortOrderBeforeMove);
+  await expect.poll(currentOrder).toBe(reorderSortOrderBeforeMove);
   await page.getByRole("button", { name: "Activate", exact: true }).click();
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
   await expect(sceneActivationHistory).toContainText("1 activation");
-  await expect(sceneActivationHistory).toContainText("previous active scn_vault_entry");
+  await expect(sceneActivationHistory).toContainText("Previous scene · Vault Entry");
+  await expect(sceneActivationHistory).not.toContainText("scn_vault_entry");
   await page.getByRole("textbox", { name: "Confirm scene delete" }).fill("Vault Entry Reorder");
   await page.getByRole("button", { name: "Delete Scene", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   await expect(statusMessage(page, "Vault Entry Reorder deleted; Vault Entry is now live")).toBeVisible();
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
-  await expect(sceneActivationHistory.locator("strong").first()).toHaveText((priorActivations + 1) + " activations");
+  const after = (await readScene("Vault Entry")).activationHistory ?? [];
+  expect(after.slice(0, -1)).toEqual(before.slice(1 - sceneActivationHistoryLimit));
+  expect(after.at(-1)).toMatchObject({ sceneId: "scn_vault_entry", source: "activate", previousActiveSceneId: duplicateId });
+  expect(before.some(entry => entry.id === after.at(-1)?.id)).toBe(false);
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(countLabel(after.length));
+  await expect(sceneActivationHistory).toContainText("Previous scene unavailable");
+  await sceneActivationHistory.getByText("Earlier activations", { exact: true }).click();
+  await expect(sceneActivationHistory.getByRole("listitem")).toHaveCount(after.length - 1);
   await closeManage(page);
 
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();
@@ -1860,8 +1843,9 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await openInspectorPanel(page, "Worlds");
     const worldAtlas = page.getByRole("region", { name: "World Atlas" });
     await expect(worldAtlas.getByRole("heading", { name: "Your worlds & scenes" })).toBeVisible();
+    // On a populated atlas only the summary is accessible until opened.
     const addWorld = worldAtlas.locator("details.lore-create-drawer").filter({
-      has: page.getByRole("textbox", { name: "New world name" })
+      has: page.getByText("Add a world", { exact: true }),
     });
     await openDetails(addWorld);
     await addWorld.getByRole("textbox", { name: "New world name" }).fill(worldName);
@@ -2178,6 +2162,7 @@ test("AI auto-apply consent is scoped to the current user and campaign", async (
 
   try {
     await page.reload();
+    await expectEmberTable(page);
     await openDetails(page.locator("details.campaign-switcher"));
     await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name: campaignName }).click();
     await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
@@ -2289,7 +2274,28 @@ test("GM can create a campaign through the setup wizard", async ({ page }) => {
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(setupImpact).toContainText("Bare Opening - 1200x800 - grid 50 - session-0");
   await expect(setupImpact).toContainText("Public handout: Bare Welcome");
-  await page.getByRole("button", { name: "Create Campaign Setup" }).click();
+
+  // Hold the new table's first read until the previous rail is gone. Focus
+  // needs to reach the replacement Prep button after the real board mounts.
+  const current = await page.evaluate(() => localStorage.getItem("otte:selectedCampaignId"));
+  const destination = (url: URL) => /^\/api\/v1\/campaigns\/[^/]+\/snapshot$/.test(url.pathname)
+    && url.pathname !== "/api/v1/campaigns/" + current + "/snapshot";
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  await routeOnce(page, destination, async route => {
+    await paused;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest(request => destination(new URL(request.url()))),
+      page.getByRole("button", { name: "Create Campaign Setup" }).click(),
+    ]);
+    await expect(page.getByText("Opening the selected table", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Prep", exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
@@ -2504,8 +2510,11 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await expect(archiveRecovery.getByLabel("Archive rollback impact confirmation")).toContainText("delete 1 records");
   await archiveRecovery.getByRole("textbox", { name: "Type operation id to confirm rollback" }).fill(selectedImportOperationId);
   await archiveRecovery.getByRole("button", { name: "Roll back this import" }).click();
-  await expect(statusMessage(page, "Archive import rolled back")).toBeVisible();
   await expect(operationPicker.locator(`option[value="${selectedImportOperationId}"]`)).toContainText("rolled_back");
+  // A transient toast can't stand in for the result after the history refresh.
+  const rollbackStatus = page.locator('aside > .status[role="status"]');
+  await expect(rollbackStatus).toBeVisible();
+  await expect(rollbackStatus).toHaveText("Archive import rolled back");
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("all");
 
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("skip_conflicts");
@@ -3326,13 +3335,27 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
   const createdFighter = await expectJsonResponse<{ actor: { id: string; name: string } }>(await fighterCreated);
   expect(createdFighter.actor.name).toBe("Fighter");
   await expect(page.getByRole("button", { name: /Fighter Fighter/ })).toBeVisible();
+
+  // Rebinding the default selection would detach Valen from the shared demo map.
+  const pawn = await createSceneToken(page, { name: "SDK training pawn", actorId: "act_valen", x: 470, y: 210, ownerUserIds: [] });
+  try {
+    await exerciseFighterSheet(page, pawn, createdFighter.actor.id);
+  } finally {
+    await deleteTokenById(page, pawn.id);
+  }
+});
+
+async function exerciseFighterSheet(page: Page, pawn: E2EToken, actorId: string) {
+  const sdkPanel = sdkRuntimePanel(page);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  await page.getByRole("button", { name: `Token ${pawn.name}` }).press("Enter");
   await openInspectorPanel(page, "Actors");
   await openActorDisclosure(selectedActorPanel(page), "Token settings");
-  const tokenActorUpdate = page.waitForResponse((response) => {
-    if (response.request().method() !== "PATCH" || !/\/api\/v1\/tokens\/[^/]+$/.test(new URL(response.url()).pathname)) return false;
-    const body = response.request().postDataJSON() as { actorId?: string };
-    return typeof body.actorId === "string";
-  });
+  await expect(page.getByRole("textbox", { name: "Token inspector name" })).toHaveValue(pawn.name);
+  const tokenActorUpdate = page.waitForResponse((response) =>
+    response.request().method() === "PATCH" && new URL(response.url()).pathname === `/api/v1/tokens/${pawn.id}`
+    && response.request().postDataJSON().actorId === actorId
+  );
   await page.getByRole("combobox", { name: "Token inspector actor" }).selectOption({ label: "Fighter" });
   await expectJsonResponse(await tokenActorUpdate);
   await expect(page.getByRole("heading", { name: "Fighter" })).toBeVisible();
@@ -3388,7 +3411,7 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
   const actorResources = actorPanel.locator(".metric-row", { hasText: "Resources" });
   await expect(actorResources).toContainText("Second Wind 2/2");
   await openActorDisclosure(actorPanel, "Actor details");
-  const fighterBeforeDamage = await getActorById(page, createdFighter.actor.id);
+  const fighterBeforeDamage = await getActorById(page, actorId);
   const fighterHpBeforeDamage = (fighterBeforeDamage.data.hp as { current: number }).current;
   await applyTypedDamage(page, fighterBeforeDamage.id, Math.max(0, fighterHpBeforeDamage - 1));
   await expect.poll(async () => ((await getActorById(page, fighterBeforeDamage.id)).data.hp as { current: number }).current).toBe(1);
@@ -3464,7 +3487,7 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
     }
   }
   expect(await getCampaignDefaultSystemId(page)).toBe(originalSystemId);
-});
+}
 
 test("GM can apply broader D&D SRD action effects from the browser", async ({ page }) => {
   test.setTimeout(600_000);

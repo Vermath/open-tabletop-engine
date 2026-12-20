@@ -6,7 +6,7 @@ import { createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./bla
 import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
-import { useWorkspaceRequests } from "./use-workspace-requests.js";
+import { useWorkspaceRequests, type RefreshWorkspace } from "./use-workspace-requests.js";
 
 const createdAt = "2026-07-17T12:00:00.000Z";
 const updatedAt = "2026-07-17T12:01:00.000Z";
@@ -21,9 +21,11 @@ function prepWorkspace() {
   const snapshotRef = { current: snapshot };
   const userId = snapshot.members[0]!.userId;
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId } };
+  const sceneSwitch = { current: undefined as { sceneId: string } | undefined };
+  const sceneDraftDirty = { current: false };
   const setStatus = vi.fn();
   const invalidateInFlightRefreshes = vi.fn();
-  const refresh = vi.fn(async () => snapshotRef.current);
+  const refresh = vi.fn<RefreshWorkspace>(async () => snapshotRef.current);
   let journal!: ReturnType<typeof useJournalActions>;
   let soundboard!: ReturnType<typeof useSoundboard>;
   function Probe() {
@@ -37,6 +39,7 @@ function prepWorkspace() {
     });
     soundboard = useSoundboard({
       seat: { store: createVisionReconciliation(), userId, sceneId }, canManage: true, mapScene: snapshot.scenes[0],
+      followLive: true, sceneSwitch, sceneDraftDirty,
       campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
@@ -44,7 +47,7 @@ function prepWorkspace() {
   renderToStaticMarkup(<Probe />);
   return {
     journal, controls: soundboard.controls, campaignId, realtimeSelectionRef, snapshotRef,
-    setStatus, invalidateInFlightRefreshes, refresh
+    setStatus, invalidateInFlightRefreshes, refresh, sceneSwitch, sceneDraftDirty
   };
 }
 
@@ -179,6 +182,65 @@ describe("journal actions", () => {
 });
 
 describe("soundboard actions", () => {
+  it("applies a cue without overtaking a newer map choice during either the command or scene load", async () => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const { controls, campaignId, realtimeSelectionRef, refresh, sceneSwitch, sceneDraftDirty } = prepWorkspace();
+    const source = realtimeSelectionRef.current.sceneId;
+    vi.spyOn(api, "apiPost").mockResolvedValue({ activated: true, playing: 1, weatherChanged: false });
+    const play = () => controls.onCue({
+      mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [],
+      scene: { sceneId: "hall", expectedUpdatedAt: updatedAt, expectedActiveSceneId: source, activate: true },
+    });
+    const pending = play();
+    sceneSwitch.current = { sceneId: "tower" };
+    await expect(pending).resolves.toBe(true);
+    expect(refresh).toHaveBeenCalledWith(campaignId, source, { syncStatus: false, selectSceneOnLoad: undefined });
+
+    sceneSwitch.current = undefined;
+    await expect(play()).resolves.toBe(true);
+    const [, target, options] = refresh.mock.calls[1]!;
+    expect(target).toBe("hall");
+    const canFollow = options!.selectSceneOnLoad!;
+    expect(canFollow()).toBe(true);
+    sceneSwitch.current = { sceneId: "tower" };
+    expect(canFollow()).toBe(false);
+    sceneSwitch.current = undefined;
+    sceneDraftDirty.current = true;
+    expect(canFollow()).toBe(false);
+  });
+
+  it("reads a superseded live destination once more without playing the cue twice", async () => {
+    const { controls, realtimeSelectionRef, snapshotRef, refresh } = prepWorkspace();
+    const source = realtimeSelectionRef.current.sceneId;
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ activated: true, playing: 1, weatherChanged: false });
+    const destination = { ...snapshotRef.current.scenes[0]!, id: "hall", active: true };
+    const arrived = { ...snapshotRef.current, scenes: [destination] };
+    refresh.mockResolvedValueOnce(arrived).mockImplementationOnce(async (_, scene, options) => {
+      expect(scene).toBe("hall");
+      expect(options?.selectSceneOnLoad?.({ ...arrived, scenes: [{ ...destination, active: false }] })).toBe(false);
+      expect(options?.selectSceneOnLoad?.(arrived)).toBe(true);
+      realtimeSelectionRef.current.sceneId = destination.id;
+      return arrived;
+    });
+    await expect(controls.onCue({
+      mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [],
+      scene: { sceneId: "hall", expectedUpdatedAt: updatedAt, expectedActiveSceneId: source, activate: true },
+    })).resolves.toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(realtimeSelectionRef.current.sceneId).toBe("hall");
+  });
+
+  it("counts a confirmed sound as played if the following read fails", async () => {
+    const { controls, refresh, setStatus } = prepWorkspace();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ activated: false, playing: 1, weatherChanged: false });
+    refresh.mockRejectedValueOnce(new Error("Read unavailable"));
+    await expect(controls.onCue({ mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [] })).resolves.toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Cue applied"));
+  });
+
   it("applies private scene sounds only to the reviewed scene revision and seat", async () => {
     const { controls, refresh, snapshotRef, realtimeSelectionRef } = prepWorkspace();
     const editor = controls.mapEditor!;
@@ -198,13 +260,40 @@ describe("soundboard actions", () => {
   it("reports failed file and link requests to the open form so it can keep the draft", async () => {
     vi.stubGlobal("window", { crypto: globalThis.crypto });
     const { controls, refresh, setStatus } = prepWorkspace();
-    vi.spyOn(api, "apiUploadAsset").mockRejectedValue(new Error("File rejected"));
+    const upload = vi.spyOn(api, "apiUploadAsset").mockRejectedValueOnce(new Error("File rejected"));
     vi.spyOn(api, "apiPost").mockRejectedValue(new Error("Link rejected"));
     const options = { kind: "music", name: "Retain me", loop: true } as const;
-    await expect(controls.onCreateTrack({ ...options, url: "unsupported:example" })).rejects.toThrow("Link rejected");
-    await expect(controls.onUploadTrack(new File(["bad"], "bad.mp3"), options)).rejects.toThrow("File rejected");
+    const accepted = vi.fn();
+    await expect(controls.onCreateTrack({ ...options, url: "unsupported:example" }, accepted)).rejects.toThrow("Link rejected");
+    await expect(controls.onUploadTrack(new File(["bad"], "bad.mp3"), options, accepted)).rejects.toThrow("File rejected");
+    const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
+    upload.mockResolvedValueOnce({ asset });
+    await expect(controls.onUploadTrack(new File(["song"], "theme.mp3"), options, accepted)).rejects.toThrow("Link rejected");
+    expect(accepted).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it.each(["link", "upload"])("retires a saved %s once before a failed track list refresh", async source => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const { controls, refresh, setStatus } = prepWorkspace();
+    const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
+    vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ id: "theme" });
+    const steps: string[] = [];
+    const accepted = () => { steps.push("accepted"); };
+    refresh.mockImplementationOnce(async () => {
+      steps.push("refresh");
+      throw new Error("Read failed");
+    });
+    const options = { name: "Theme", kind: "music", loop: true } as const;
+    const result = source === "link"
+      ? await controls.onCreateTrack({ ...options, url: asset.url }, accepted)
+      : await controls.onUploadTrack(new File(["song"], "theme.mp3"), options, accepted);
+    expect(steps).toEqual(["accepted", "refresh"]);
+    expect(result).toBe("refresh-needed");
+    expect(post).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Theme"));
   });
 
   it("toggles against the current revision even when playback changed remotely", async () => {
@@ -227,9 +316,11 @@ describe("soundboard actions", () => {
     const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
     const upload = vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({});
-    const pending = controls.onUploadTrack(new File(["song"], "theme.mp3", { type: "audio/mpeg" }), { kind: "ambient", loop: true });
+    const accepted = vi.fn();
+    const pending = controls.onUploadTrack(new File(["song"], "theme.mp3", { type: "audio/mpeg" }), { kind: "ambient", loop: true }, accepted);
     realtimeSelectionRef.current.userId = "guest";
-    await pending;
+    await expect(pending).resolves.toBeUndefined();
+    expect(accepted).not.toHaveBeenCalled();
     expect(upload).toHaveBeenCalledOnce();
     expect(post).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();

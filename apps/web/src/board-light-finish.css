@@ -57,6 +57,9 @@
   :root .vision-outline { transition: none; }
 }
 
+/* Only the live manual mask sits directly on a restricted viewer's board.
+   Reveal fades are nested, and the GM's navigator has its own lighter shade. */
+.scene-board > .vision-mask-layer > .vision-dim { fill: var(--color-black); }
 .fog-hide-feedback { fill: color-mix(in srgb, var(--color-black) 45%, transparent); }
 .fog-shade-transition { opacity: 0; }
 :root:not([data-reduced-motion="true"]) .fog-shade-transition {

@@ -21,6 +21,7 @@ test("a player opens a private handout from Catch up, confirms its edition and l
   const campaign = tableApi + "/campaigns/camp_demo";
   const headers = () => ({ "idempotency-key": randomUUID() });
   const title = "Aster’s invitation " + randomUUID().slice(0, 8);
+  const body = "اللقاء عند المرسى · Cafe\u0301\n\nMeet the ferryman";
   const library = player.getByRole("region", { name: "Handout Library" });
   const manager = page.getByRole("region", { name: "Handout Library" });
   const extra: string[] = [];
@@ -46,7 +47,7 @@ test("a player opens a private handout from Catch up, confirms its edition and l
 
     await selectInspectorPanel(page, "Handouts");
     const created = await page.request.post(campaign + "/handouts", { headers: headers(), data: {
-      title, body: "Meet the ferryman", visibility: "specific_players", visibleToUserIds: ["usr_demo_player"],
+      title, body, visibility: "specific_players", visibleToUserIds: ["usr_demo_player"],
       expectedUpdatedAt: (await (await page.request.get(campaign)).json()).updatedAt,
     } });
     expect(created.ok(), await created.text()).toBe(true);
@@ -61,9 +62,16 @@ test("a player opens a private handout from Catch up, confirms its edition and l
     };
     await manager.getByRole("button").filter({ hasText: title }).click();
     await expect(manager.getByRole("button", { name: "Copy handout link for " + title })).toBeVisible();
+    await expect(manager.getByLabel("Handout body", { exact: true })).toHaveValue(body);
     await expect(manager).toContainText("Player opens · 0 of 1");
     await (await catchUp(player)).getByRole("button").filter({ hasText: title }).click();
     await expect(library).toContainText("Meet the ferryman");
+    const lookup = library.getByLabel("Search handouts");
+    await lookup.fill("CAFÉ");
+    await expect(library.getByRole("button").filter({ hasText: title })).toBeVisible();
+    await expect(library.locator(".markdown-document p").first()).toHaveCSS("direction", "rtl");
+    await expect(library.locator(".markdown-document p").last()).toHaveCSS("direction", "ltr");
+    await lookup.clear();
     await expect(player).toHaveURL(new RegExp("/handout/" + row.id + "$"));
     await player.goto(path);
     await expect(library).toContainText("Meet the ferryman");

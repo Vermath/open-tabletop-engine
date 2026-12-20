@@ -69,8 +69,25 @@ export function useReplayDraft(seat: CampaignMemberInfo | undefined, current: Se
     draft, scope, edited: !!saved, status: device.status,
     canKeep: () => !saved || device.hasStoredCopy(),
     update: (next: ReplayDraft) => setSaved(saveReplayEdits(next, scope, audience)),
+    discard: () => !saved || device.discard(undefined),
     clear: () => device.reset(undefined),
   };
+}
+
+export interface BlockedReplayDiscard {
+  blocked: ReplayAudience;
+  discarded?: ReplayAudience;
+}
+
+/** Check an uncertain copy first. The two keys cannot be removed atomically,
+ * so report any completed removal and leave the refused editor available. */
+export function discardReplayDrafts(
+  copies: Record<ReplayAudience, Pick<ReturnType<typeof useReplayDraft>, "edited" | "canKeep" | "discard">>,
+): BlockedReplayDiscard | undefined {
+  const first = copies.gm_only.canKeep() ? "public" : "gm_only";
+  const second = first === "public" ? "gm_only" : "public";
+  if (!copies[first].discard()) return { blocked: first };
+  if (!copies[second].discard()) return { blocked: second, discarded: copies[first].edited ? first : undefined };
 }
 
 type ReplayCopy = Pick<ReturnType<typeof useReplayDraft>, "draft" | "canKeep" | "clear">;

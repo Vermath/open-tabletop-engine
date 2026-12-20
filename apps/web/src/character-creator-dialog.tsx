@@ -1,5 +1,6 @@
+import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
 import { Check, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { Dnd5eAbility, Dnd5eAbilityScoreMethod, Dnd5eStandardArrayAssignment } from "@open-tabletop/core";
 import { ApiError, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { newCreationKey, validCreationKey, type CollectionCreation } from "./creation-receipt.js";
@@ -131,6 +132,15 @@ export type CharacterCreateInput = {
   pactTomeRitualChoices?: string[];
 };
 
+export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId">;
+
+/** The rules engine derives a sheet using the template. Keep the draft's identity on this device. */
+export function characterPreviewInput(template: CharacterTemplateInfo | undefined, input: CharacterCreateInput): CharacterPreviewInput | undefined {
+  if (template?.systemId !== "dnd-5e-srd" || input.creationMode !== "level-one-srd") return;
+  const { name: _name, ownerUserId: _owner, ...rules } = input;
+  return rules;
+}
+
 export type CharacterCreatorValidationIssue = {
   step: "Class" | "Origin" | "Background" | "Finish";
   message: string;
@@ -227,8 +237,8 @@ const characterCreatorStringFields = [
   "eldritchInvocation"
 ] as const satisfies ReadonlyArray<keyof CharacterCreateInput>;
 
-export const dnd5eCreatorAbilities: readonly Dnd5eAbility[] = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
-export const dnd5eCreatorStandardArray: readonly number[] = [15, 14, 13, 12, 10, 8];
+export const dnd5eCreatorAbilities: readonly Dnd5eAbility[] = dnd5eAbilities;
+export const dnd5eCreatorStandardArray: readonly number[] = dnd5eStandardArray;
 
 export function validCreatorStandardArrayAssignment(value: unknown): value is Dnd5eStandardArrayAssignment {
   if (!isRecord(value) || Object.keys(value).length !== dnd5eCreatorAbilities.length) return false;
@@ -564,7 +574,7 @@ interface CharacterCreatorDialogProps {
   currentUserId: string;
   onClose(): void;
   onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">): Promise<void>;
-  onPreview?(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview>;
+  onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview>;
 }
 
 type CharacterCreatorStoredDraftState =
@@ -688,10 +698,14 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
   </div>;
 }
 
+type DraftCloseStep = "choose" | "failed" | "conflict";
+
 function CharacterDraftClosePrompt(props: {
+  step: DraftCloseStep;
   onContinue(): void;
   onKeep(): void;
   onDiscard(): void;
+  onLeave(): void;
 }) {
   const promptRef = useModalAccessibility<HTMLDivElement>(props.onContinue);
   return (
@@ -706,14 +720,60 @@ function CharacterDraftClosePrompt(props: {
         tabIndex={-1}
       >
         <h2 id="character-draft-close-title">Keep this character draft?</h2>
-        <p id="character-draft-close-description">Choose what happens before the creator closes.</p>
+        <p id="character-draft-close-description" role={props.step === "choose" ? undefined : "alert"}>
+          {props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
+            : props.step === "conflict" ? "Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab."
+              : "Choose what happens before the creator closes."}
+        </p>
         <div className="inline-actions">
           <button className="ghost-button" type="button" onClick={props.onContinue}>Continue editing</button>
-          <button className="ghost-button" type="button" onClick={props.onDiscard}>Discard and close</button>
-          <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
+          {props.step !== "conflict" && <button className="ghost-button" type="button" onClick={props.onDiscard}>
+            {props.step === "failed" ? "Retry discard" : "Discard and close"}
+          </button>}
+          {props.step === "choose"
+            ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
+            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>}
         </div>
       </div>
     </div>
+  );
+}
+
+function CharacterSheetPreview({ load }: { load(): Promise<CharacterCreatorRulesPreview> }) {
+  const [result, setResult] = useState<CharacterCreatorRulesPreview["derived"] | "error">();
+  // The parent keys this component by the rules. A new callback for the
+  // same choices (including a name edit) must not restart a pending request.
+  const calculate = useEffectEvent(load);
+  useEffect(() => {
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void calculate().then((preview) => {
+        if (current) setResult(preview.ok && preview.derived ? preview.derived : "error");
+      }).catch(() => {
+        if (current) setResult("error");
+      });
+    }, 180);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Reserve the same grid during calculation so the centered dialog doesn't
+  // move Create out from under a pointer when the response arrives.
+  const sheet = result === "error" ? undefined : result;
+  return (
+    <section className="creator-note standard-array-preview authoritative-character-preview" aria-label={sheet ? "Authoritative character sheet preview" : undefined}>
+      {sheet ? <strong>Authoritative derived sheet</strong>
+        : result === "error" ? <strong className="creator-error" role="alert">Sheet preview unavailable</strong>
+        : <strong role="status">Calculating sheet…</strong>}
+      <dl aria-hidden={!sheet}>
+        <div><dt>Armor Class</dt><dd>{sheet?.armorClass ?? "—"}</dd></div>
+        <div><dt>Hit Points</dt><dd>{sheet ? `${sheet.hitPoints.current}/${sheet.hitPoints.max}` : "—"}</dd></div>
+        <div><dt>Speed</dt><dd>{sheet ? `${sheet.speed} ft.` : "—"}</dd></div>
+        <div><dt>Proficiency</dt><dd>{sheet ? `+${sheet.proficiencyBonus}` : "—"}</dd></div>
+      </dl>
+    </section>
   );
 }
 
@@ -780,12 +840,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [pactTomeRitualChoices, setPactTomeRitualChoices] = useState<string[]>(initialInput?.pactTomeRitualChoices ?? []);
   const [draftTouched, setDraftTouched] = useState(Boolean(storedDraft));
   const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(storedDraft ? "saved" : "idle");
-  const [closePromptOpen, setClosePromptOpen] = useState(false);
+  const [closeStep, setCloseStep] = useState<DraftCloseStep>();
+  const closePromptOpen = Boolean(closeStep);
   const [creating, setCreating] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(storedDraft?.pending ? storedDraft : undefined);
   const [error, setError] = useState("");
-  const [rulesPreview, setRulesPreview] = useState<CharacterCreatorRulesPreview | undefined>(undefined);
-  const [rulesPreviewState, setRulesPreviewState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const originLanguageHelpId = useId();
   const classLanguageHelpId = useId();
   const draconicAncestryHelpId = useId();
@@ -804,7 +863,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       return;
     }
     if (draftTouched) {
-      setClosePromptOpen(true);
+      setCloseStep("choose");
       return;
     }
     props.onClose();
@@ -1009,56 +1068,27 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   };
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
   const draftFingerprint = JSON.stringify(draftSnapshot);
-  const rulesPreviewFingerprint = JSON.stringify({ templateId, input: draftSnapshot.input });
+  const { onPreview } = props;
+  const previewInput = stepName === "Finish" && validationIssues.length === 0
+    ? characterPreviewInput(template, draftSnapshot.input) : undefined;
 
   useEffect(() => {
     if (!draftTouched || unconfirmed) return;
     setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
   }, [draftFingerprint, store, draftTouched, unconfirmed]);
 
-  useEffect(() => {
-    if (unconfirmed || !props.onPreview || !template || stepName !== "Finish" || validationIssues.length > 0) {
-      setRulesPreview(undefined);
-      setRulesPreviewState("idle");
-      return;
-    }
-    let current = true;
-    setRulesPreviewState("loading");
-    const timer = window.setTimeout(() => {
-      void props.onPreview!(template, creationInput())
-        .then((preview) => {
-          if (!current) return;
-          setRulesPreview(preview);
-          setRulesPreviewState(preview.ok ? "ready" : "error");
-        })
-        .catch(() => {
-          if (!current) return;
-          setRulesPreview(undefined);
-          setRulesPreviewState("error");
-        });
-    }, 180);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [props.onPreview, rulesPreviewFingerprint, stepName, template?.id, validationIssues.length, unconfirmed]);
-
   function discardDraft(): void {
     const result = store.change();
-    if (result === "failed" && draftSaveStatus === "saved") {
-      setClosePromptOpen(false);
-      setError("This browser could not delete the saved copy. Keep the creator open and try again.");
-      return;
-    }
-    // A conflict belongs to a different editor. Discard this view without clearing their copy.
-    props.onClose();
+    if (result === "conflict") setDraftSaveStatus(result);
+    if (result === "failed" || result === "conflict") setCloseStep(result);
+    else props.onClose();
   }
 
   function keepDraftAndClose(): void {
     const result = store.change(draftSnapshot);
     setDraftSaveStatus(result);
     if (result !== "saved") {
-      setClosePromptOpen(false);
+      setCloseStep(undefined);
       setError("This browser could not save the character draft. The creator stayed open so your work is not lost.");
       return;
     }
@@ -1124,9 +1154,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
         aria-busy={creating || undefined}
         aria-label="Character creator"
         tabIndex={-1}
-        onInputCapture={() => setDraftTouched(true)}
-        onClickCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest(".creator-card")) setDraftTouched(true);
+        // Run after the field handler. Updating this controlled form during
+        // input capture can restore the old value before the first change.
+        onChange={() => setDraftTouched(true)}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest(".creator-card, .segmented-control button")) setDraftTouched(true);
         }}
       >
         <header className="creator-header">
@@ -1605,18 +1637,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   </dl>
                 </section>
               )}
-              {props.onPreview && rulesPreviewState === "loading" && <p className="creator-note" role="status">Calculating the authoritative character sheet…</p>}
-              {props.onPreview && rulesPreviewState === "error" && <p className="creator-error" role="alert">The authoritative sheet preview is unavailable. Review the choices or try again.</p>}
-              {rulesPreviewState === "ready" && rulesPreview?.derived && (
-                <section className="creator-note standard-array-preview authoritative-character-preview" aria-label="Authoritative character sheet preview">
-                  <strong>Authoritative derived sheet</strong>
-                  <dl>
-                    <div><dt>Armor Class</dt><dd>{rulesPreview.derived.armorClass}</dd></div>
-                    <div><dt>Hit Points</dt><dd>{rulesPreview.derived.hitPoints.current}/{rulesPreview.derived.hitPoints.max}</dd></div>
-                    <div><dt>Speed</dt><dd>{rulesPreview.derived.speed} ft.</dd></div>
-                    <div><dt>Proficiency</dt><dd>+{rulesPreview.derived.proficiencyBonus}</dd></div>
-                  </dl>
-                </section>
+              {onPreview && template && previewInput && (
+                <CharacterSheetPreview key={JSON.stringify([template.id, previewInput])} load={() => onPreview(template, previewInput)} />
               )}
               {origins && background && (classChoiceSummary.length > 0 || spellChoiceSummary.length > 0 || (speciesId === "human" && originFeat)) && (
                 <div className="creator-note">
@@ -1650,11 +1672,13 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
         </footer>
       </div>
-      {closePromptOpen && (
+      {closeStep && (
         <CharacterDraftClosePrompt
-          onContinue={() => setClosePromptOpen(false)}
+          step={closeStep}
+          onContinue={() => setCloseStep(undefined)}
           onKeep={keepDraftAndClose}
           onDiscard={discardDraft}
+          onLeave={props.onClose}
         />
       )}
     </div>

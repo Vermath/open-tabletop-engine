@@ -27,6 +27,17 @@ function browser(entries: string[]) {
 }
 
 describe("reviewing this seat's device data", () => {
+  it("includes a player author's draft in Unsent drafts without clearing any previous seat", () => {
+    const player: CampaignMemberInfo = { ...seat, role: "player", updatedAt: "issued", permissions: ["campaign.read", "journal.create"] };
+    const current = localDraftKeyForSeat("journal-create", player, "author", player.updatedAt)!;
+    const previous = localDraftKeyForSeat("journal-create", { ...player, id: "old" }, "author", player.updatedAt)!;
+    const { storage, data } = browser([current, previous]);
+    const groups = readDeviceGroups(player, apiBase, storage);
+    expect(groups).toMatchObject([{ category: "drafts", copies: [{ key: current }] }]);
+    clearDeviceGroup(groups[0]!, storage);
+    expect([...data.keys()]).toEqual([previous]);
+  });
+
   it("groups only this seat’s known keys without reading other groups, users, servers, roles or tokens", () => {
     const { campaignId, userId } = seat;
     const notes = notebookKey(seat);

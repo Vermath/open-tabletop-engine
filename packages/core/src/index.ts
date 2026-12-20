@@ -14,6 +14,7 @@ export * from "./movement-group.js";
 export * from "./movement-planner.js";
 export * from "./permissions.js";
 export * from "./proposals.js";
+export * from "./scene-activation.js";
 export * from "./scene-atmosphere.js";
 export * from "./scene-grid.js";
 export * from "./scene-levels.js";

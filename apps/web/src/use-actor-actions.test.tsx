@@ -80,7 +80,7 @@ function actionFixture() {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { actions, actor, review, choose, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef, records };
+  return { actions, actor, review, choose, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef, records, refresh };
 }
 
 afterEach(() => {
@@ -89,6 +89,15 @@ afterEach(() => {
 });
 
 describe("actor decisions", () => {
+  it("keeps the system roll confirmation when loading the result", async () => {
+    const { actions, setStatus, refresh, realtimeSelectionRef } = actionFixture();
+    vi.spyOn(api, "apiPost").mockResolvedValue({});
+    await actions.rollSystemCheck();
+    const { campaignId, sceneId } = realtimeSelectionRef.current;
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith("System roll posted");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, sceneId, { syncStatus: false });
+  });
+
   it("confirms linked effects and tracker changes before ending concentration, then offers undo", async () => {
     const { actor, actions, ally, records, notifications, review, reason, preview, revisions } = concentrationFixture();
     const combat = { id: "combat" };

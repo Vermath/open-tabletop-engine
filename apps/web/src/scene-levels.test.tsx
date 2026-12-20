@@ -89,6 +89,8 @@ describe("linked floor controls", () => {
   it("finds the same token in a fresh projection, without following late responses into another seat or scene", async () => {
     let current = true;
     let sceneId = first.id;
+    const sceneSwitch = { current: undefined as { sceneId: string } | undefined };
+    const sceneDraftDirty = { current: false };
     const moved = { ...scout, sceneId: other.id };
     const refresh = vi.fn(async () => ({ scenes: [first, other], tokens: [moved] }) as Snapshot);
     const selectScene = vi.fn(() => true);
@@ -100,7 +102,7 @@ describe("linked floor controls", () => {
       workspaceBoundRequestIsCurrent: () => current,
     } as unknown as WorkspaceRequests;
     const allowed = new Set<PermissionName>(["scene.read", "token.read", "token.move"]);
-    const controls = () => sceneLevelControls({ requests, refresh, selectScene, scenes: [entry, exit], currentSceneId: () => sceneId,
+    const controls = () => sceneLevelControls({ requests, refresh, selectScene, sceneSwitch, sceneDraftDirty, scenes: [entry, exit], currentSceneId: () => sceneId,
       createScene: async () => {}, hasPermission: (permission) => allowed.has(permission) });
     const command: SceneLevelCommand = { action: "travel", expectedUpdatedAt: first.updatedAt, linkId: link.id,
       tokens: [{ id: scout.id, expectedUpdatedAt: scout.updatedAt }] };
@@ -112,6 +114,19 @@ describe("linked floor controls", () => {
     current = false;
     await controls().onLevelCommand!(first, command);
     current = true;
+    const crossing = controls().onLevelCommand!(first, command);
+    sceneSwitch.current = { sceneId: "tower" };
+    await crossing;
+    sceneSwitch.current = undefined;
+    refresh.mockImplementationOnce(async () => {
+      sceneSwitch.current = { sceneId: "tower" };
+      return { scenes: [first, other], tokens: [moved] } as Snapshot;
+    });
+    await controls().onLevelCommand!(first, command);
+    sceneSwitch.current = undefined;
+    sceneDraftDirty.current = true;
+    await controls().onLevelCommand!(first, command);
+    sceneDraftDirty.current = false;
     sceneId = "some-other-selection";
     await controls().onLevelCommand!(first, command);
     expect(selectScene).toHaveBeenCalledTimes(1);

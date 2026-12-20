@@ -1,16 +1,36 @@
-import type { PermissionName } from "@open-tabletop/core";
+import type { MapAsset, PermissionName } from "@open-tabletop/core";
+import { Children, isValidElement, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { resolveSceneBackground } from "./scene-manager-fields.js";
+import { staleDraftPreservedMessage } from "./shared-mutation.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
 import { useSceneEditor } from "./use-scene-editor.js";
 import { useSceneLibrary } from "./use-scene-library.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
-function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" = "manage", sceneEditDirty = false) {
+function clickButton(root: ReactNode, label: string) {
+  let action: (() => Promise<void>) | undefined;
+  function visit(children: ReactNode) {
+    Children.forEach(children, (child) => {
+      if (!isValidElement<{ children?: ReactNode; disabled?: boolean; onClick?: () => Promise<void> }>(child)) return;
+      if (child.type === "button" && !child.props.disabled && Children.toArray(child.props.children).some((part) => typeof part === "string" && part.trim() === label)) {
+        action = child.props.onClick;
+      } else visit(child.props.children);
+    });
+  }
+  visit(root);
+  if (!action) throw new Error(`No enabled scene action named ${label}`);
+  return action();
+}
+
+function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" = "manage", sceneEditDirty = false, backgroundAssetId?: string) {
   const snapshot = createBlankCanvasDemoSnapshot();
   const activeScene = { ...snapshot.scenes[0]!, name: "Village", worldId: "world-one" };
   const selectedScene = { ...activeScene, id: "other", name: "Castle", worldId: "world-two", active: false, sortOrder: 7 };
+  if (backgroundAssetId) selectedScene.backgroundAssetId = backgroundAssetId;
   snapshot.scenes = [activeScene, selectedScene];
   const campaignId = activeScene.campaignId;
   const sceneId = selectedScene.id;
@@ -18,32 +38,37 @@ function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" =
   const selection = { current: { campaignId, sceneId, userId: "gm" } };
   const refresh = vi.fn(async () => snapshot);
   const setStatus = vi.fn();
-  const setSceneId = vi.fn();
+  const setSceneId = vi.fn((next: SetStateAction<string>) => {
+    selection.current.sceneId = typeof next === "function" ? next(selection.current.sceneId) : next;
+  });
+  const applySceneToSnapshot = vi.fn();
   const reportError = vi.fn();
   const onCreated = vi.fn();
   const createDemoScene = (input: DemoSceneInput) => ({ ...activeScene, ...input, id: "draft" });
   const hasPermission = (permission: PermissionName) => permissions.includes(permission);
   let creation!: ReturnType<typeof useSceneCreation>;
+  let controls!: ReactElement;
+  let requests!: ReturnType<typeof useWorkspaceRequests>;
 
   function Panels() {
-    const requests = useWorkspaceRequests(selection, snapshotRef, refresh);
+    requests = useWorkspaceRequests(selection, snapshotRef, refresh);
     const shared = {
       campaignId, sceneId, selectedScene, orderedScenes: snapshot.scenes, accessibleScenes: snapshot.scenes,
       snapshotRef, refresh, hasPermission, setStatus, setSceneId
     };
     const library = useSceneLibrary({
-      ...shared, workspaceMode: mode, selectedWorldId: "world-two", runSharedMutation: requests.runSharedMutation,
+      ...shared, workspaceMode: mode, selectedWorldId: "world-two", requests,
       selectCreatedScene: vi.fn(() => true)
     });
     const editor = useSceneEditor({
       ...shared, requests, library, blankCanvasDemoOpen: true, sceneMapPreparation: { review: vi.fn() },
-      createDemoScene, applySceneToSnapshot: vi.fn(), finishSceneBackgroundChange: vi.fn(), onGridless: vi.fn()
+      createDemoScene, applySceneToSnapshot, finishSceneBackgroundChange: vi.fn(), onGridless: vi.fn()
     });
     creation = useSceneCreation({
       selectedCampaignId: campaignId, sceneId, orderedScenes: snapshot.scenes, snapshotRef,
       sceneEditDirty, requests, refresh, blankCanvasDemoOpen: true, createDemoScene, onCreated, setStatus
     });
-    return (
+    controls = (
       <>
         {mode === "prep"
           ? library.renderSceneFilters({ mode, sceneEditDirty, reportError })
@@ -51,13 +76,33 @@ function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" =
         {mode === "manage" && editor.renderSceneEditor({ snapshot, activeScene, campaignMapAssets: [], annotationExpiryNow: Date.now(), reportError })}
       </>
     );
+    return controls;
   }
 
   const html = renderToStaticMarkup(<Panels />);
-  return { html, campaignId, selectedScene, creation, setStatus, refresh, onCreated };
+  return { html, campaignId, activeScene, selectedScene, creation, setStatus, refresh, onCreated,
+    click: (label: string) => clickButton(controls, label), selection, requests, setSceneId, applySceneToSnapshot, reportError };
 }
 
 describe("scene management", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("keeps an unavailable background selected and prevents saving a silent removal", () => {
+    const { html } = managerFixture(["scene.update"], "manage", false, "unavailable");
+    expect(html).toMatch(/<option(?=[^>]*disabled)(?=[^>]*selected)[^>]*value="unavailable"[^>]*>Unavailable background/);
+    expect(html).toContain("Choose another background or select No background.");
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+  });
+
+  it("rechecks the campaign and available maps at submission while allowing an explicit empty choice", () => {
+    const asset = { id: "art", campaignId: "table", mimeType: "image/webp" } as MapAsset;
+    expect(resolveSceneBackground([asset], "table", "art")).toBe(asset);
+    expect(resolveSceneBackground([asset], "table", "")).toBeUndefined();
+    expect(() => resolveSceneBackground([], "table", "art")).toThrow("Choose another background");
+    expect(() => resolveSceneBackground([asset], "other", "art")).toThrow("Choose another background");
+    expect(() => resolveSceneBackground([{ ...asset, lifecycle: { status: "deleted" } }], "table", "art")).toThrow("Choose another background");
+  });
+
   it("applies the world filter only in Prep and exposes scene tabs only in Manage", () => {
     const prep = managerFixture(["scene.update"], "prep");
     expect(prep.html).toContain("1 of 2 scenes");
@@ -88,7 +133,79 @@ describe("scene management", () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       name: "Scene 3", active: false, sortOrder: 4, gridType: "square", visibilityMode: "fog"
     }));
-    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft", { syncStatus: false });
+  });
+
+  it("keeps the named confirmation when refreshing after Add Scene", async () => {
+    const { creation, setStatus, refresh, campaignId } = managerFixture(["scene.create"]);
+    await creation.createScene({ source: "form" });
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith("Scene 3 created");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft", { syncStatus: false });
+  });
+
+  it("ignores a late activation after switching accounts in the same campaign", async () => {
+    const manager = managerFixture(["scene.update"]);
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...manager.selectedScene, active: true });
+    const pending = manager.click("Activate");
+    manager.selection.current.userId = "another-gm";
+    await pending;
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(manager.applySceneToSnapshot).not.toHaveBeenCalled();
+    expect(manager.setSceneId).not.toHaveBeenCalled();
+    expect(manager.setStatus).not.toHaveBeenCalled();
+    expect(manager.refresh).not.toHaveBeenCalled();
+    expect(manager.reportError).not.toHaveBeenCalled();
+  });
+
+  it("applies activation in the current campaign without taking back a newer scene selection", async () => {
+    const manager = managerFixture(["scene.update"]);
+    const activated = { ...manager.selectedScene, active: true };
+    vi.spyOn(api, "apiPatch").mockResolvedValue(activated);
+    const pending = manager.click("Activate");
+    manager.selection.current.sceneId = manager.activeScene.id;
+    await pending;
+    expect(manager.applySceneToSnapshot).toHaveBeenCalledExactlyOnceWith(activated);
+    expect(manager.selection.current.sceneId).toBe(manager.activeScene.id);
+    expect(manager.setStatus).toHaveBeenCalledExactlyOnceWith("Castle activated");
+    expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, activated.id, { syncStatus: false });
+  });
+
+  it.each(["Move Up", "Move visible scenes"])("stops %s before the next write after a workspace reset", async (button) => {
+    const manager = managerFixture(["scene.update"]);
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(manager.activeScene);
+    const pending = manager.click(button);
+    manager.requests.abortWorkspaceRequests();
+    await pending;
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+    expect(manager.refresh).not.toHaveBeenCalled();
+    expect(manager.setStatus).not.toHaveBeenCalled();
+    expect(manager.reportError).not.toHaveBeenCalled();
+  });
+
+  it.each(["Move Up", "Move visible scenes"])("finishes both writes for %s when only the selected scene changes", async (button) => {
+    const manager = managerFixture(["scene.update"]);
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValueOnce(manager.activeScene).mockResolvedValueOnce(manager.selectedScene);
+    const pending = manager.click(button);
+    manager.selection.current.sceneId = manager.activeScene.id;
+    await pending;
+    expect(patch.mock.calls.map(([path]) => path)).toEqual([manager.activeScene, manager.selectedScene].map((scene) => `/api/v1/scenes/${scene.id}`));
+    expect(manager.setSceneId).not.toHaveBeenCalled();
+    expect(manager.setStatus).toHaveBeenCalledExactlyOnceWith(button === "Move Up" ? "Castle moved up" : "Moved 2 visible scenes to Unfiled");
+    expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, manager.selectedScene.id, { syncStatus: false });
+  });
+
+  it("reports and refreshes a stale write only in its originating workspace", async () => {
+    const manager = managerFixture(["scene.update"]);
+    vi.spyOn(api, "apiPatch").mockRejectedValue(new api.ApiError("Outdated", 409, { code: "stale_write" }, ""));
+    await manager.click("Move Up");
+    expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, manager.selectedScene.id, { syncStatus: false });
+    expect(manager.reportError).toHaveBeenCalledExactlyOnceWith(new Error(staleDraftPreservedMessage));
+    const pending = manager.click("Move Up");
+    manager.selection.current.campaignId = "another-table";
+    await pending;
+    expect(manager.refresh).toHaveBeenCalledTimes(1);
+    expect(manager.reportError).toHaveBeenCalledTimes(1);
   });
 
   it("blocks every create path while edits remain unsaved", async () => {

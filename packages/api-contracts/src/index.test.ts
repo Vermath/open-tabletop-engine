@@ -139,6 +139,8 @@ describe("api contracts", () => {
     const roll = openApiSpec.components.schemas.DiceRoll;
     expect(roll.properties.requiresChatModeration).toEqual({ type: "boolean", enum: [true] });
     expect(roll.required).not.toContain("requiresChatModeration");
+    expect(roll.properties.hasPrivateChatLink).toEqual({ type: "boolean", enum: [true], readOnly: true });
+    expect(roll.required).not.toContain("hasPrivateChatLink");
   });
 
   it("publishes the same optional replay metadata for persisted and pending combat rolls without claiming a pre-roll commitment", () => {

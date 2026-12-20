@@ -79,7 +79,8 @@ test("rolls only on confirmation and keeps one verifiable result through private
     expect(privateProof.status()).toBe(404);
 
     const whisper = name + " lasts";
-    await composer(player).fill('/w "Demo GM" ' + whisper + " [[2d6]] turns.");
+    // The normal response cache skips text containing a code parameter.
+    await composer(player).fill('/w "Demo GM" ' + whisper + " [[2d6]] turns. Map ?code=harbor");
     await expect(preview(player)).toContainText("Whisper to Demo GM");
     await expect(preview(player)).toContainText("Moderators can read");
     await capture(player, info, "inline-whisper-phone");
@@ -89,8 +90,25 @@ test("rolls only on confirmation and keeps one verifiable result through private
     await player.getByRole("button", { name: "Outbox · 1 queued" }).tap();
     await expect(player.getByRole("dialog", { name: "Table outbox" })).toContainText("Inline roll · Whisper");
     await player.getByRole("button", { name: "Close outbox" }).tap();
+    // Deliver the first request to the server but lose the reply during reconnect.
+    // The second request must recover this exact whisper and roll from the game.
+    const keys: string[] = [];
+    let original: ChatMessage | undefined;
+    await player.route(chatRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      keys.push(route.request().headers()["idempotency-key"]!);
+      if (keys.length > 1) return route.continue();
+      const received = await route.fetch();
+      expect(received.ok()).toBe(true);
+      original = await received.json();
+      return route.abort("failed");
+    });
     const queued = await send(player, () => phone.setOffline(false));
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
     expect(queued).toMatchObject({ visibility: "whisper", recipientUserIds: ["usr_demo_gm"] });
+    expect(queued).toEqual(original);
+    await expect(player.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
     for (const seat of [player, page]) {
       await expect(result(seat, whisper)).toHaveCount(1, { timeout: 15_000 });
       await expect(result(seat, whisper).locator(".chat-inline-result")).toHaveText(queued.body);

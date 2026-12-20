@@ -1,3 +1,5 @@
+import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { ChevronLeft, Eye, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -132,7 +134,6 @@ export type AdvancementFlowProps = {
   actor?: Actor;
 };
 
-const dndAbilityIds = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
 const dndSpellcastingClasses = new Set(["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard"]);
 const emptyAdvancementSpellChoices = { preparedSpellIds: [] as string[], wizardSpellbookAdditions: [] as string[] };
 
@@ -171,7 +172,7 @@ export function advancementWeaponMasterySelectionStatus(info: AdvancementWeaponM
 export function advancementAbilityAllocationStatus(actor: Actor, feat: AdvancementFeatInfo, allocations: Record<string, number>): AdvancementAbilityAllocationStatus {
   const abilityPoints = Math.max(0, Math.floor(numericValue(feat.abilityPoints, 0)));
   const maximumScore = Math.max(1, Math.floor(numericValue(feat.maximumScore, 20)));
-  const allowedAbilities = feat.abilityChoices.length > 0 ? [...feat.abilityChoices] : [...dndAbilityIds];
+  const allowedAbilities = feat.abilityChoices.length > 0 ? [...feat.abilityChoices] : [...dnd5eAbilities];
   const attributes = recordValue(actor.data.attributes);
   let pointsSpent = 0;
   let allocationError: string | undefined;
@@ -551,7 +552,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     previewingRef.current = true;
     setPreviewing(true);
     const generation = requestGenerationRef.current;
-    const idempotencyKey = previewAttemptKeyRef.current || `advancement-preview:${window.crypto.randomUUID()}`;
+    const idempotencyKey = previewAttemptKeyRef.current || `advancement-preview:${browserUuid()}`;
     previewAttemptKeyRef.current = idempotencyKey;
     try {
       const preview = await props.onPreviewActor(selectedAdvancementOption.id, selectedChoices(), idempotencyKey);
@@ -581,7 +582,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     setAdvancementError("");
     setAdvancementConfirmed(false);
     const generation = requestGenerationRef.current;
-    const idempotencyKey = `advancement-draft:${window.crypto.randomUUID()}`;
+    const idempotencyKey = `advancement-draft:${browserUuid()}`;
     try {
       const draft = await props.onPreviewActor(selectedAdvancementOption.id, selectedChoices(), idempotencyKey);
       if (generation !== requestGenerationRef.current) return;
@@ -612,7 +613,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
       ...(advancementPreview?.preparation?.preparedPreviewKey || advancementPreview?.preparation?.idempotencyKey
         ? { preparedPreviewKey: advancementPreview.preparation.preparedPreviewKey ?? advancementPreview.preparation.idempotencyKey }
         : {}),
-      idempotencyKey: commitAttemptKeyRef.current || `advancement-commit:${window.crypto.randomUUID()}`
+      idempotencyKey: commitAttemptKeyRef.current || `advancement-commit:${browserUuid()}`
     };
     commitAttemptKeyRef.current = choices.idempotencyKey!;
     advancingRef.current = true;
@@ -638,7 +639,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
       if (generation !== requestGenerationRef.current) return;
       if (isStaleWriteError(error) && props.onPreviewActor) {
         commitAttemptKeyRef.current = "";
-        previewAttemptKeyRef.current = `advancement-preview:${window.crypto.randomUUID()}`;
+        previewAttemptKeyRef.current = `advancement-preview:${browserUuid()}`;
         setAdvancementConfirmed(false);
         try {
           const refreshed = await props.onPreviewActor(selectedAdvancementOption.id, selectedChoices(), previewAttemptKeyRef.current);

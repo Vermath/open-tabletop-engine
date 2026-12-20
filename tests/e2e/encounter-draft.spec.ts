@@ -37,15 +37,20 @@ test("a GM reviews a local composition and recovers one interrupted save without
     const dialog = await openBuilder(page);
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     const name = dialog.getByRole("textbox", { name: "Encounter name" });
+    const livePlan = dialog.getByRole("region", { name: "Live encounter plan" });
     const copies = () => page.evaluate(() => Object.keys(localStorage)
       .filter((key) => key.includes("otte:draft:encounter-builder:")).map((key) => localStorage.getItem(key)));
     let previews = 0;
+    let releasePreview!: () => void;
+    const waitingForPreview = new Promise<void>((resolve) => { releasePreview = resolve; });
     const requests: { id: string; revision: string; key?: string; body: string | null; replay?: string }[] = [];
     await page.route(tableRoute(url + "/systems/dnd-5e-srd/encounter-plan"), async (route) => {
       const request = route.request();
       if (request.method() !== "POST") return route.continue();
-      if (!request.postDataJSON()?.createEncounter) {
+      const data = request.postDataJSON();
+      if (!data?.createEncounter) {
         previews++;
+        if (data?.threats?.[0]?.count === 2) await waitingForPreview;
         return route.continue();
       }
       const response = await route.fetch();
@@ -60,19 +65,30 @@ test("a GM reviews a local composition and recovers one interrupted save without
     await name.fill("Mossbound sentries");
     await dialog.getByLabel("Search encounter threats").fill("Animated Armor");
     await button("Add Animated Armor from threat catalog").click();
-    await button("Increase Animated Armor count in threat catalog").click();
+    await expect(livePlan).toContainText("Animated Armor x1");
+    try {
+      await button("Increase Animated Armor count in threat catalog").click();
+      await expect(livePlan).toContainText("Calculating difficulty");
+      await expect(livePlan).not.toContainText("Animated Armor x1");
+      await expect(button("Save encounter")).toBeDisabled();
+    } finally {
+      releasePreview();
+    }
+    await expect(livePlan).toContainText("Animated Armor x2");
     await expect(button("Save encounter")).toBeEnabled();
     expect(await copies()).toHaveLength(1);
-    const previous = previews;
     await button("Close encounter builder").click();
     await page.reload();
     await expectCurrentCampaign(page, campaign.name);
+    const previous = previews;
     await openBuilder(page);
     await expect(name).toHaveValue("Mossbound sentries");
     await expect(name).toBeDisabled();
     await expect(dialog.getByRole("region", { name: "Encounter composition" })).toContainText("x2");
     await expect(button("Save encounter")).toBeDisabled();
     await expect(button("Resume draft")).toBeEnabled();
+    await expect(livePlan).not.toContainText("Calculating difficulty");
+    await expect(livePlan).not.toContainText("Animated Armor x2");
     if (process.env.OTTE_E2E_EVIDENCE === "true") {
       await page.screenshot({ path: info.outputPath("encounter-recovery.png"), animations: "disabled" });
     }

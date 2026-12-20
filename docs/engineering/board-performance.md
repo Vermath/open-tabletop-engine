@@ -26,7 +26,7 @@ Within one synchronous scene read, the host can reuse a seat's fog, light and to
 
 ## Reading the result
 
-- `over33` is the number of frames longer than 33 ms, out of `frames`. It is the headline, and the noisiest figure.
+- `over33` counts frame intervals longer than 33.4 ms, out of `frames`. It varies with input timing.
 - `longTaskMs` is time in main-thread tasks over 50 ms.
 - `canvasDraws` and `canvasDrawMs` are redraws of the map canvas.
 - A CPU profile is steadier than frame counts for judging a change to rendering code: compare the time under `performWorkOnRoot` (all React work) and under the component you changed.
@@ -78,7 +78,7 @@ Undo and redo history now lives in refs read by the keyboard handler. The moveme
 
 ## Preparing map colour before a zoom
 
-On supported browsers a short-lived worker applies the stylesheet’s colour adjustments once per map revision and seat. The board can draw the source immediately and use the prepared bitmap at the next redraw. Spatial filters, changes to the colour filter, images above 16,777,216 pixels and unavailable workers use the normal canvas path. The worker keeps the bitmap in memory.
+On supported browsers a short-lived worker applies the stylesheet’s colour adjustments once per map revision and seat. The board can draw the source immediately and use the prepared bitmap at the next redraw. Spatial filters, changes to the colour filter, images above 16,777,216 pixels and unavailable workers use the normal canvas path. The worker transfers the bitmap to the board and terminates. The board releases the bitmap when it stops using the image.
 
 Three production runs per revision used headless Chromium on the same Linux host. The 1440 × 900 viewport showed a 4096 × 3072 map. The fixture reported 301 walls, 13 lights and 50 tokens including existing features of the starting scene.
 
@@ -88,3 +88,16 @@ Three production runs per revision used headless Chromium on the same Linux host
 | With preparation, 2ad757a | 412 ms | 15 | 27.5 ms | 66.7, 33.3, 66.7 ms |
 
 The draw averages cover wheel movement after loading. They exclude the one-time worker cost. Slow frames still occurred, and the number of full redraws varied with input timing. The canvas renderer test compares the prepared result with a blocked worker at 125% and 150% zoom. It requires the mean difference across the image channels to stay below 1 on a scale of 0 to 255.
+
+## Keeping a zoomed map steady
+
+A move used to insert an “Updating” row above the board, then remove it when the host replied. In the zoomed scene test this changed the vertical scroll offset from 205 to 262 pixels during a horizontal move. The notice now sits over the map, outside the scrolling grid. Retry and Dismiss stay within reach when the view moves.
+
+The keyboard sequence in `pnpm perf:board` moves the selected token ten times. Three runs per revision on the same headless Chromium setup used the 4096 × 3072 fixture above. The order was earlier, updated, updated, earlier, earlier, updated. No tracing or CSS overrides were active.
+
+| Revision | Keyboard frame p95 per run | Intervals over 33.4 ms per run | Total measured intervals |
+| --- | --- | --- | ---: |
+| Earlier, 61272ed | 66.6, 66.7, 66.6 ms | 21, 18, 19 | 396 |
+| Updated, daed3f3 | 16.8, 16.8, 16.8 ms | 3, 0, 0 | 561 |
+
+These are animation frame intervals during keyboard movement. They do not measure network delay. Panning and wheel zoom varied across runs. `tests/e2e/board-canvas-renderer.spec.ts` separately holds a move pending, rejects it and retries from the far corner. It checks both the scroll offset and the position of the board because browser scroll anchoring can mask a layout shift.

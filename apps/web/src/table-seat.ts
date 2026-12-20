@@ -1,9 +1,10 @@
+import type { CampaignMember } from "@open-tabletop/core";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { devicePreferenceKey } from "./device-preference.js";
 import { localDraftKey } from "./local-draft-storage.js";
 
 /** A reassigned role or newly issued seat must not inherit previous drafts. */
-export function seatStorageScope(member: CampaignMemberInfo) {
+export function seatStorageScope(member: CampaignMember) {
   return [member.campaignId, member.userId, member.id, member.role, member.createdAt] as const;
 }
 

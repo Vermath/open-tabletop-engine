@@ -25,8 +25,12 @@ jobs:
         include:
           - name: Tests and cold builds
             stage: checks
+          - name: Production dependency audit
+            stage: audit
           - name: Browser journeys
             stage: browser
+          - name: Local sample and persistent table
+            stage: local-play
           - name: Runtime and recovery
             stage: runtime
           - name: Production images and SBOMs
@@ -55,12 +59,16 @@ jobs:
         if: matrix.stage == 'checks'
         run: pnpm release:smoke:checks
 
+      - name: Audit production dependencies
+        if: matrix.stage == 'audit'
+        run: pnpm security:audit
+
       - name: Build workspace dependencies
         if: matrix.stage == 'browser' || matrix.stage == 'runtime'
         run: pnpm exec turbo run build --filter=@open-tabletop/api... --filter=@open-tabletop/web...
 
       - name: Install Playwright Chromium
-        if: matrix.stage == 'browser'
+        if: matrix.stage == 'browser' || matrix.stage == 'local-play'
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run browser journeys
@@ -68,11 +76,21 @@ jobs:
         if: matrix.stage == 'browser'
         run: pnpm e2e
 
+      - name: Check the disposable sample
+        id: sample
+        if: matrix.stage == 'local-play'
+        run: pnpm sample:check
+
+      - name: Check persistent table restarts
+        id: table
+        if: matrix.stage == 'local-play'
+        run: pnpm table:check --trace retain-on-failure
+
       - name: Upload failed browser traces
-        if: failure() && steps.journeys.outcome == 'failure'
+        if: failure() && (steps.journeys.outcome == 'failure' || steps.sample.outcome == 'failure' || steps.table.outcome == 'failure')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: failed-browser-traces
+          name: failed-${{ matrix.stage }}-traces
           path: test-results/**/trace.zip
           if-no-files-found: warn
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}

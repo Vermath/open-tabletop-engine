@@ -1,6 +1,6 @@
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 
 export interface WorldWorkspace {
@@ -80,8 +80,8 @@ export function useWorldDraft<T extends object>(options: Options<T>) {
       });
     },
     reset,
-    notice: editable && <><DeviceDraftNotice status={device.status} />{creation.notice}</>,
-    discard: local && <button type="button" className="ghost-button small" disabled={busy} onClick={reset}>
+    notice: editable && <>{device.notice}{creation.notice}</>,
+    discard: local && <button type="button" className="ghost-button small" disabled={busy} onClick={() => device.discard(undefined)}>
       {stale ? "Discard draft and load latest" : "Discard draft"}
     </button>,
   };

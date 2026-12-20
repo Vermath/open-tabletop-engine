@@ -15,6 +15,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { dndCustomContentPayload, isDndCustomContentItem } from "./campaign-compendium.js";
+import { itemAudienceChange } from "./campaign-record-access.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 import { createContentItem, requireContentEditor } from "./dnd-content-items.js";
@@ -176,6 +177,7 @@ export function registerDndMonsterVariantRoutes(app: FastifyInstance, dependenci
       action: "dnd.monsterTemplate.delete",
       targetType: "item",
       event: "item.deleted",
+      ...itemAudienceChange(store, item),
       before: dndMonsterTemplateAuditSummary(item),
       after: { deleted: true },
     });

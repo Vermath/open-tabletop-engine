@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { deleteTokenById, expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -233,7 +233,9 @@ async function createSavedEncounterThroughBuilder(page: Page, input: { character
   await startCombat.click();
   const started = await response;
   expect(started.ok()).toBe(true);
-  const { combat } = await started.json() as { combat: { id: string; updatedAt: string } };
+  const { combat } = await started.json() as {
+    combat: { id: string; sceneId: string; updatedAt: string; combatants: { tokenId: string }[] };
+  };
   try {
     await expect(setup).toBeHidden({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -249,6 +251,10 @@ async function createSavedEncounterThroughBuilder(page: Page, input: { character
       headers: { authorization: "Bearer otte-cookie-session", origin: new URL(page.url()).origin, "idempotency-key": "cleanup-" + combat.id },
     }).catch(() => undefined);
     throw error;
+  } finally {
+    // This journey places a new hero and a new enemy. Remove only the two
+    // pieces named in this combat receipt, even after a failed UI check.
+    for (const { tokenId } of combat.combatants) await deleteTokenById(page, tokenId, combat.sceneId);
   }
 }
 

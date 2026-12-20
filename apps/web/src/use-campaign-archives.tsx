@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign } from "@open-tabletop/core";
 import { Download } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -147,7 +148,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
     try {
       const preview = await apiGet<ArchiveImportRollbackPreview>(`/api/v1/campaigns/${campaignId}/archive-import-operations/${operationId}/preview`);
       if (!active() || preview.id !== operationId) return;
-      rollbackIntent.current = { operationId, revision: campaign.updatedAt, key: `archive-import-rollback:${operationId}:${window.crypto.randomUUID()}` };
+      rollbackIntent.current = { operationId, revision: campaign.updatedAt, key: `archive-import-rollback:${operationId}:${browserUuid()}` };
       setArchiveImportRollbackPreview(preview);
       setStatus(preview.conflicts.length > 0 ? `Rollback review preserves ${preview.conflicts.length} changed records` : "Archive rollback review ready");
     } finally {
@@ -171,7 +172,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
       setArchiveImportRollbackPreview(undefined);
       setStatus(result.conflicts.length > 0 ? `Rollback preserved ${result.conflicts.length} changed records` : "Archive import rolled back");
       if (result.campaignUpdatedAt) {
-        await refresh(campaignId);
+        await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         await loadArchiveImportOperations();
       } else {
         await recoverDeletedArchiveImportWorkspace({ fallbackCampaignId, clearRecoveryState: () => { setArchiveImportOperations([]); setSelectedArchiveImportOperationId(""); }, selectWorkspaceContext, refreshWorkspace: (targetCampaignId, targetSceneId) => refresh(targetCampaignId, targetSceneId, { syncStatus: false }) });

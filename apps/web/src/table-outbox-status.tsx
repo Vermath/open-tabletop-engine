@@ -5,9 +5,9 @@ import type { TableOutbox } from "./table-outbox.js";
 import "./table-outbox.css";
 
 export function TableOutboxStatus({ outbox, memberNames }: { outbox: TableOutbox; memberNames: ReadonlyMap<string, string> }) {
-  const { items, legacyCount, offline, error, persisted, sending } = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot);
+  const { items, legacyCount, offline, error, persisted, sending, direct } = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot);
   const dialog = useRef<HTMLDialogElement>(null);
-  if (!items.length && !offline) return null;
+  if ((!items.length && !offline) || (direct && items.length === 1)) return null;
   const first = items[0];
   const review = !sending && (legacyCount || first?.reviewRequired || error);
   const label = review ? "Needs review" : items.length ? `${items.length} queued${persisted ? "" : " · Keep page open"}` : "Offline";

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Page, type Request, type TestInfo } from "@playwright/test";
 import type { Actor, Scene, Token } from "../../packages/core/src/types.js";
-import { openTable, test } from "./active-scene-fixture.js";
+import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi } from "./table-seats.js";
 
@@ -254,5 +254,70 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     expect(result.ok(), await result.text()).toBe(true);
     expect(result.request().postDataJSON().expectedUpdatedAt).toBe((await changed.json()).actor.updatedAt);
     expect(await result.json()).toMatchObject({ quickRoll: { metadata: { automaticFailure: true } }, roll: { total: 0 } });
+  });
+});
+
+test.describe("Action targets on the map", () => {
+  test.use({ hasTouch: true });
+  test("a player can pick a spell target without switching actors, marking or moving a token", async ({ page, activeTestScene, request }, info) => {
+    test.setTimeout(120_000);
+    const ally = await placeSceneToken(request, activeTestScene.id, {
+      name: "River scout", actorId: "act_valen", ownerUserIds: ["usr_demo_player"], x: 400,
+    });
+    await withCaster(page, info, request, activeTestScene, "cleric", async (read, route) => {
+      const caster = await read();
+      const map = page.locator(".scene-board");
+      const source = map.locator(".token.primary-selected");
+      const pick = preview(page).getByRole("button", { name: "Pick on map" });
+      const target = preview(page).getByLabel("Action target actor");
+      const cancel = page.getByRole("group", { name: "Pick an action target" }).getByRole("button", { name: "Cancel" });
+      const scout = map.getByRole("button", { name: "Target River scout" });
+      const cost = preview(page).getByLabel("Spell slot or feature");
+      const writes: string[] = [];
+      page.on("request", (r) => {
+        if (r.method() !== "GET" && r.method() !== "OPTIONS" && r.url().includes("/tokens")) writes.push(r.url());
+      });
+      await choose(page).selectOption({ label: "Healing Word Healing" });
+      await cost.selectOption("2");
+      await expect(target).toHaveValue(caster.id);
+      await pick.click();
+      await expect(cancel).toBeFocused();
+      await map.click({ position: { x: 210, y: 190 } });
+      await expect(source).toHaveAttribute("aria-label", "Target " + caster.name);
+      await scout.press("ArrowRight");
+      const changed = page.waitForResponse((r) => r.request().method() === "POST" &&
+        r.url().endsWith(route.slice(tableApi.length) + "/roll") && r.request().postDataJSON().targetActorId === ally.actorId);
+      await scout.click();
+      const response = await changed;
+      expect(response.ok(), await response.text()).toBe(true);
+      expect(response.request().postDataJSON()).toMatchObject({ commit: false, spellSlotLevel: 2 });
+      await expect(target).toHaveValue(ally.actorId!);
+      await expect(source).toHaveAttribute("aria-label", new RegExp(caster.name));
+      await expect(pick).toBeFocused();
+
+      await pick.press("Enter");
+      await page.keyboard.press("Escape");
+      await expect(target).toHaveValue(ally.actorId!);
+      await pick.click();
+      await cancel.click();
+      await expect(target).toHaveValue(ally.actorId!);
+      await pick.click();
+      await map.getByRole("button", { name: "Target " + caster.name }).press("Enter");
+      await expect(target).toHaveValue(caster.id);
+
+      await page.setViewportSize({ width: 390, height: 740 });
+      await pick.tap();
+      await expect(panel(page)).toBeHidden();
+      await scout.tap();
+      await expect(target).toHaveValue(ally.actorId!);
+      await expect(cost).toHaveValue("2");
+      expect((await read()).updatedAt).toBe(caster.updatedAt);
+      expect(writes).toEqual([]);
+
+      // A normal click must immediately select the other character again.
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await map.locator('[data-token-id="' + ally.id + '"]').click();
+      await expect(source).toHaveAttribute("data-token-id", ally.id);
+    });
   });
 });

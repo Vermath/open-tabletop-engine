@@ -19,6 +19,7 @@ interface WorkspaceAdminOptions extends SnapshotUpdates {
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "beginAppendMutation" | "completeAppendMutation">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   refresh: RefreshWorkspace;
+  invalidateInFlightRefreshes(): void;
   campaignId: string;
   currentUserId: string;
   manageCategory: ManageCategoryId;
@@ -29,7 +30,7 @@ interface WorkspaceAdminOptions extends SnapshotUpdates {
 /** Retain administration results across panel changes. Discard them on identity changes. */
 export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
   const {
-    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,
+    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh, invalidateInFlightRefreshes,
     campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
   } = options;
   const { runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = requests;
@@ -141,23 +142,61 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     );
   }
 
+  function canApplyWorkspace(current: Snapshot, next: OrganizationWorkspace) {
+    const latest = current.workspaceDefaults;
+    return current.session?.organization?.id === next.id && latest?.id === next.id && latest.updatedAt <= next.updatedAt;
+  }
+
+  function withWorkspace(current: Snapshot, next: OrganizationWorkspace) {
+    if (!canApplyWorkspace(current, next)) return current;
+    return { ...current, workspaceDefaults: next, session: current.session ? { ...current.session, organization: next } : current.session };
+  }
+
   async function updateOrganizationWorkspaceDefaults(input: Partial<OrganizationWorkspace>) {
+    const workspace = snapshot.workspaceDefaults;
+    if (!workspace || !currentAdmin() || snapshotRef.current.workspaceDefaults?.id !== workspace.id) {
+      throw new Error("Reload the workspace before changing its defaults.");
+    }
+    let confirmed: OrganizationWorkspace | undefined;
     setAdminStatus("Saving workspace defaults");
-    await runWorkspaceBoundAction(
-      (request) => {
-        const workspace = snapshotRef.current.workspaceDefaults;
-        if (!workspace) throw new Error("Reload the workspace before changing its defaults.");
-        const payload = { ...input, expectedUpdatedAt: workspace.updatedAt };
-        return updateWorkspaceDefaults(payload, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization:update:${workspace.id}`, workspace.updatedAt, payload)
-        });
-      },
-      (next) => {
-        setSnapshot((current) => ({ ...current, workspaceDefaults: next, session: current.session ? { ...current.session, organization: next } : current.session }));
-        setAdminStatus("Workspace defaults saved");
-      }
-    );
+    try {
+      await runWorkspaceBoundAction(
+        (request) => {
+          // Check the revision that the editor displayed, even if a later
+          // snapshot was received between rendering and submitting the form.
+          const payload = { ...input, expectedUpdatedAt: workspace.updatedAt };
+          return updateWorkspaceDefaults(payload, {
+            signal: request.controller.signal,
+            idempotencyKey: sharedMutationIdempotencyKey(`organization:update:${workspace.id}`, workspace.updatedAt, payload)
+          });
+        },
+        (next) => {
+          if (!currentAdmin()) return;
+          // A pending campaign read may already have fetched older session defaults.
+          invalidateInFlightRefreshes();
+          if (!canApplyWorkspace(snapshotRef.current, next)) {
+            throw new Error("Workspace defaults changed elsewhere. Review the current values before saving again.");
+          }
+          confirmed = next;
+          setSnapshot((current) => withWorkspace(current, next));
+          setAdminStatus("Workspace defaults saved");
+        }
+      );
+      return confirmed;
+    } catch (error) {
+      if (currentAdmin()) setAdminStatus("Review workspace defaults before saving again");
+      throw error;
+    }
+  }
+
+  function publishOrganizationMembers(members: OrganizationMemberInfo[], status: string, workspace?: OrganizationWorkspace) {
+    if (!currentAdmin()) return;
+    invalidateInFlightRefreshes();
+    setSnapshot((current) => {
+      if (current.session?.organization?.id !== organizationId) return current;
+      return { ...(workspace ? withWorkspace(current, workspace) : current), organizationMembers: members };
+    });
+    setAdminStatus(status);
   }
 
   async function addOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }) {
@@ -178,13 +217,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
         return { member, members, updatedWorkspace };
       },
       ({ member, members, updatedWorkspace }) => {
-        setSnapshot((current) => ({
-          ...current,
-          organizationMembers: members,
-          workspaceDefaults: updatedWorkspace,
-          session: current.session ? { ...current.session, organization: updatedWorkspace } : current.session
-        }));
-        setAdminStatus(`Organization member ${member.user.displayName} is ${member.role}`);
+        publishOrganizationMembers(members, `Organization member ${member.user.displayName} is ${member.role}`, updatedWorkspace);
       }
     );
   }
@@ -203,8 +236,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
         return { updated, members };
       },
       ({ updated, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${updated.user.displayName} is ${updated.role}`);
+        publishOrganizationMembers(members, `Organization member ${updated.user.displayName} is ${updated.role}`);
       }
     );
   }
@@ -222,8 +254,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
         return { result, members };
       },
       ({ result, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${member.user.displayName} removed; ${result.removedCampaignMemberships} campaign memberships removed`);
+        publishOrganizationMembers(members, `Organization member ${member.user.displayName} removed along with ${result.removedCampaignMemberships} campaign memberships`);
       }
     );
   }
@@ -343,7 +374,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
   async function quarantineAssetIntegrityFailures() {
     await runWorkspaceAdminAction(
       (request) => quarantineAdminAssetIntegrityFailures("Archived from admin integrity console", request.controller.signal),
-      (result) => `Archived ${result.archived} broken assets, skipped ${result.skipped}, failed ${result.failed}`,
+      (result) => `Archived ${result.archived} broken ${result.archived === 1 ? "asset" : "assets"}, skipped ${result.skipped}, failed ${result.failed}`,
       { refreshWorkspace: true }
     );
   }

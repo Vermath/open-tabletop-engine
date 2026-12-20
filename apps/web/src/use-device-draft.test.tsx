@@ -36,7 +36,7 @@ it("reads scoped drafts without auto-writing server defaults and supports memory
   expect(memory.snapshot()).toEqual({ value: "Temporary", status: "idle" });
   expect(values.size).toBe(1);
   unsubscribe();
-  first.reset("Saved", first.snapshot());
+  expect(first.reset("Saved", first.snapshot())).toBe(true);
   expect(notify).toHaveBeenCalledTimes(2);
   expect(values.size).toBe(0);
   expect(first.snapshot()).toEqual({ value: "Saved", status: "idle" });
@@ -70,7 +70,7 @@ it("does not overwrite another tab, clear a later edit, or erase a draft after s
   editor.setValue("First");
   const submitted = editor.snapshot();
   editor.setValue("Newer");
-  editor.reset("", submitted);
+  expect(editor.reset("", submitted)).toBe(false);
   expect(editor.snapshot().value).toBe("Newer");
   const other = createDeviceDraft(key, "", valid);
   other.setValue("Third");
@@ -80,7 +80,7 @@ it("does not overwrite another tab, clear a later edit, or erase a draft after s
   expect(readLocalDraft(key)).toBe("Third");
   const old = other.snapshot();
   writeLocalDraft(key, "Later copy");
-  other.reset("", old);
+  expect(other.reset("", old)).toBe(false);
   expect(readLocalDraft(key)).toBe("Later copy");
   expect(other.snapshot().status).toBe("conflict");
 });
@@ -107,7 +107,7 @@ it("warns about unavailable storage and quota without making the editor unusable
 it("shows a restored device value without publishing or writing on first render", () => {
   function Editor() {
     const [value, , device] = useDeviceDraft(key, "", valid);
-    return <><span>{value}</span><DeviceDraftNotice status={device.status} /></>;
+    return <><span>{value}</span>{device.notice}</>;
   }
   writeLocalDraft(key, "Pending");
   const before = values.get(key);
@@ -115,4 +115,48 @@ it("shows a restored device value without publishing or writing on first render"
   expect(html).toContain("Pending");
   expect(html).toContain("Draft restored from this device");
   expect(values.get(key)).toBe(before);
+});
+
+it("keeps a restored draft unreviewed through repeated blocked discards until a real edit", () => {
+  writeLocalDraft(key, "Needs review");
+  const editor = createDeviceDraft(key, "", valid);
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(editor.discard("", editor.snapshot())).toBe(false);
+    expect(editor.snapshot().blockedRemoval).toEqual({ action: "discard", restored: true });
+  }
+  editor.setValue("Reviewed");
+  expect(editor.snapshot()).toEqual({ value: "Reviewed", status: "saved" });
+});
+
+it("retires an accepted submission even if local cleanup fails and reports the remaining copy", () => {
+  const editor = createDeviceDraft(key, "", valid);
+  editor.setValue("Published");
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  expect(editor.reset("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "", status: "failed", blockedRemoval: { action: "cleanup", restored: false } });
+  expect(readLocalDraft(key)).toBe("Published");
+});
+
+it("leaves the writing visible when removal fails, and retries against only the reviewed copy", () => {
+  const editor = createDeviceDraft(key, "", valid);
+  editor.setValue("Unfinished");
+  const remove = window.localStorage.removeItem;
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  expect(editor.discard("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "Unfinished", status: "failed", blockedRemoval: { action: "discard", restored: false } });
+  expect(readLocalDraft(key)).toBe("Unfinished");
+  window.localStorage.removeItem = remove;
+  expect(editor.discard("", editor.snapshot())).toBe(true);
+  expect(editor.snapshot()).toEqual({ value: "", status: "idle" });
+  expect(readLocalDraft(key)).toBeUndefined();
+  editor.setValue("Update");
+  const submitted = editor.snapshot();
+  editor.setValue("Local change");
+  expect(editor.discard("", submitted)).toBe(false);
+  expect(editor.snapshot().value).toBe("Local change");
+  writeLocalDraft(key, "Different tab");
+  expect(editor.discard("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "Local change", status: "conflict", blockedRemoval: { action: "discard", restored: false } });
+  expect(readLocalDraft(key)).toBe("Different tab");
 });

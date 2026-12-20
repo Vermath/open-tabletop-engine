@@ -1,3 +1,4 @@
+import type { ActionMapPick } from "./action-map-target.js";
 import { frameOnBoard, type BoardFrame } from "./board-framing.js";
 import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import type { GridAlignment } from "./grid-alignment.js";
@@ -75,7 +76,7 @@ import {
   type SelectionBoxDraft, type TokenFrame, type TokenFrameOverrides,
   type TokenMovePersistenceChange, type TokenResizeHandle, type TokenSelectionOptions,
 } from "./board-token-geometry.js";
-import { scheduleTokenRecentre, tokenInteractions } from "./board-token-input.js";
+import { scheduleTokenRecentre, tokenInteractions, type KeyboardMoveFrame } from "./board-token-input.js";
 export * from "./board-token-geometry.js";
 export { tokenVisualScale, largeTokenVisualScale, tokenVisualScaleFor } from "./board-token-motion.js";
 import { BoardAuras } from "./board-auras.js";
@@ -354,7 +355,7 @@ const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedToke
   });
 });
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { actionPick?: ActionMapPick; deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -413,6 +414,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [keyboardCursorVisible, setKeyboardCursorVisible] = useState(false);
   const [keyboardStatus, setKeyboardStatus] = useState("Board ready");
   const keyboardMovePendingRef = useRef(false);
+  const keyboardMoveFrameRef = useRef<KeyboardMoveFrame | undefined>(undefined);
   const keyboardInstructionsId = useId();
   const tokenImageAssets = useMemo(() => new Map(props.assets.filter(isUsableImageAsset).map((asset) => [asset.id, asset])), [props.assets]);
   const actorById = useMemo(() => new Map(props.actors.map((actor) => [actor.id, actor])), [props.actors]);
@@ -506,17 +508,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const mapImageRef = useRef<HTMLImageElement>(null);
   const mapUrl = props.backgroundAsset && assetBlobUrl(props.backgroundAsset);
   const imageKey = props.backgroundAsset && sceneMapImageKey(props.backgroundAsset, props.scene, props.boardCurrentUserId, getSessionTransportEpoch(), props.deviceSeat);
-  const canvasLayers = useBoardCanvasLayers({
-    enabled: mapRenderer === "canvas",
-    motionPaused,
-    viewportRef,
-    boardRef,
-    imageRef: mapImageRef,
-    imageKey,
-    scene: props.scene,
-    boardWidth: boardDimensions.width,
-    boardHeight: boardDimensions.height
-  });
 
   useEffect(() => {
     setKeyboardCursor({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) });
@@ -669,6 +660,19 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       scroll: { x: viewport.scrollLeft, y: viewport.scrollTop }, viewport: size };
   }, [boardDimensions.height, boardDimensions.width, viewportSize.width, viewportSize.height, props.zoom, props.scene.id]);
 
+  // Check canvas coverage only after zoom has anchored the viewport.
+  const canvasLayers = useBoardCanvasLayers({
+    enabled: mapRenderer === "canvas",
+    motionPaused,
+    viewportRef,
+    boardRef,
+    imageRef: mapImageRef,
+    imageKey,
+    scene: props.scene,
+    boardWidth: boardDimensions.width,
+    boardHeight: boardDimensions.height
+  });
+
   useEffect(() => {
     // React registers wheel listeners as passive, which cannot stop the page from scrolling or zooming.
     const viewport = viewportRef.current;
@@ -685,12 +689,16 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(() => {
     setTokenMenu(null);
-  }, [props.scene.id, props.zoom, props.readOnly]);
+  }, [props.scene.id, props.zoom, props.readOnly, props.actionPick]);
 
-  function openTokenMenu(tokenId: string, position: ViewportPoint) {
-    if (props.readOnly || calibrationActive) return;
+  function tokenButton(tokenId: string) {
+    return boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
+  }
+
+  function openTokenMenu(tokenId: string, position: ViewportPoint, opener = tokenButton(tokenId)) {
+    if (props.actionPick || props.readOnly || props.visionPreviewLabel || calibrationActive) return;
     tokenPointer.clear();
-    tokenMenuOpenerRef.current = boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
+    tokenMenuOpenerRef.current = opener;
     setTokenMenu({ tokenId, x: position.x, y: position.y });
   }
 
@@ -830,7 +838,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const menuLamp = !props.readOnly && !props.visionPreviewLabel && lampAccess(props, tokenMenuToken, props.boardCurrentUserId, props.actors);
   const closePlanner = useCallback(() => planFor(undefined), [planFor]);
   const plannerToken = planner ? boardTokenById.get(planner) : undefined;
-  const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
+  const picking = Boolean(props.actionPick);
+  const planningEnabled = !picking && !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMovers = planningEnabled && planningSelection(props, props.selectedTokenIds, boardTokenById);
   const planLabel = selectedMovers && selectedMovers.length > 1 ? "Plan group move" : "Plan move";
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
@@ -857,26 +866,30 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (plan) planFor(token.id);
     else {
       props.onSelect(token.id);
-      boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(token.id)}"]`)?.focus({ preventScroll: true });
+      tokenButton(token.id)?.focus({ preventScroll: true });
     }
   }
 
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
 
+  const { currentKeyboardToken, currentRetryToken } = useStableHandlers({
+    currentKeyboardToken: () => keyboardGesture ? undefined : selectedViewportToken,
+    currentRetryToken: (id: string) => props.readOnly || tokenFrameOverrides[id] ? undefined : boardTokenById.get(id),
+  });
   const {
     renderedTokenFrame, nudgeToken, startTokenDrag, moveTokenDrag, cancelTokenDrag, finishTokenDrag,
     startTokenResize, moveTokenResize, cancelTokenResize, finishTokenResize,
   } = tokenInteractions({
     props, tokens, tokenPointer, activeLayerTokenIds, selectedTokenIdSet, calibrationActive, movementLocks,
-    tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef,
-    setKeyboardStatus, setKeyboardCursor, boardPoint, runAction: mutationAction.runAction,
+    tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef, keyboardMoveFrameRef,
+    setKeyboardStatus, setKeyboardCursor, currentKeyboardToken, currentRetryToken, boardPoint, runAction: mutationAction.runAction,
   });
 
   useLayoutEffect(() => {
     clearMapTouches();
     tokenPointer.clear();
     pointerSelectedTokenRef.current = null;
-  }, [tokenPointer, menuScope, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
+  }, [tokenPointer, menuScope, picking, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
     props.canResizeToken, props.annotationTool, props.fogBrushMode, props.scene.width, props.scene.height, calibrationActive]);
 
   const frame = props.boardFrame;
@@ -899,7 +912,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(() => scheduleTokenRecentre({
     selectedViewportToken: frame || zoomAnchorRef.current ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
-    scene: props.scene, renderedTokenFrame, clock: window,
+    scene: props.scene, zoom: props.zoom, keyboardMoveFrameRef, renderedTokenFrame, clock: window,
   }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken?.id,
     selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
 
@@ -930,7 +943,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       startScrollLeft: viewport.scrollLeft,
       startScrollTop: viewport.scrollTop,
       moved: false,
-      clearSelectionOnClick: !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0
+      clearSelectionOnClick: !picking && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0
     };
     setMapPanning(true);
     tokenPointer.clear();
@@ -1142,7 +1155,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     window.setTimeout(() => setLocalPings((current) => current.filter((ping) => ping.id !== localPing.id)), pingAnnotationTtlSeconds * 1000);
   }
 
-  function takeOverBoardWithPointer(): void {
+  function takeOverBoardWithPointer(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (picking) {
+      // Keep pinch and pan available, but never start a drag or change the acting selection.
+      event.stopPropagation();
+      if (!(event.target as Element).closest("[data-action-target=true]")) startMapPan(event);
+      return;
+    }
     setKeyboardCursorVisible(false);
     if (!keyboardGesture) return;
     setKeyboardGesture(null);
@@ -1182,6 +1201,20 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function handleBoardKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const gestureKind = activeKeyboardGestureKind();
+    // Some browsers never emit contextmenu for these keys. Prefer the focused
+    // piece, using the current selection only when the board itself has focus.
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      const opener = event.target;
+      if (!(opener instanceof HTMLElement)) return;
+      const tokenId = opener === event.currentTarget ? selectedViewportToken?.id : opener.dataset.tokenId;
+      if (!tokenId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || gestureKind || tokenMotion || secondaryPanRef.current) return;
+      const rect = tokenButton(tokenId)?.getBoundingClientRect();
+      if (rect) openTokenMenu(tokenId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, opener);
+      return;
+    }
     const delta = boardArrowDelta(event.key, props.scene, event.shiftKey);
     if (gestureKind === "ruler" && ruler.current) {
       if (ruler.current.key(event.key, delta, event.shiftKey)) {
@@ -1286,8 +1319,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       event.preventDefault();
       event.stopPropagation();
       // A mouse right-click opens the menu on release, so a right-drag can pan instead.
-      // Keyboard (Shift+F10, Menu key) and touch long-press open it here.
-      if (event.nativeEvent.button === 2) return;
+      // Keep native context-menu requests and long-press, but ignore an echo
+      // of the shortcut so it cannot steal focus back from the open menu.
+      if (event.nativeEvent.button === 2 || tokenMenu?.tokenId === tokenId) return;
       const rect = event.currentTarget.getBoundingClientRect();
       openTokenMenu(tokenId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     },
@@ -1356,7 +1390,28 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
   });
 
+  // Both actions remove the focused button. Let the next arrow key move the
+  // current selection without pulling the camera back to an old selection.
+  function resumeOnBoard(action: () => void) {
+    return () => {
+      const token = currentKeyboardToken();
+      const button = token && tokenButton(token.id);
+      (button ?? boardRef.current)?.focus({ preventScroll: true });
+      action();
+    };
+  }
+
   return (<>
+    <RetryableActionNotice
+      operation={mutationAction.operation}
+      onRetry={mutationAction.retryAction && resumeOnBoard(mutationAction.retryAction)}
+      onDismiss={resumeOnBoard(mutationAction.clearAction)}
+      className="scene-action-failure"
+    />
+    {props.actionPick && <div className="scene-canvas-tools action-map-pick" role="group" aria-label="Pick an action target">
+      <strong role="status" title={props.actionPick.label}>Pick a target · {props.actionPick.label}</strong>
+      <button autoFocus className="primary-button" type="button" onClick={() => props.actionPick?.finish()}>Cancel</button>
+    </div>}
     <div
       ref={viewportRef}
       className={`scene-viewport ${mapPanning ? "panning" : ""}`}
@@ -1378,14 +1433,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onContextMenu={(event) => event.preventDefault()}
     >
       {pinSelection && <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />}
-      <RetryableActionNotice
-        operation={mutationAction.operation}
-        onRetry={mutationAction.retryAction ? () => void mutationAction.retryAction?.() : undefined}
-        onDismiss={mutationAction.clearAction}
-        className="scene-action-failure"
-      />
       <p id={keyboardInstructionsId} className="sr-only">
-        {props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
+        {picking ? "Choose a highlighted token or press Tab and Enter. Escape cancels." : props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
         {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}
         {props.onBoardImages && " Drop or paste an image to preview it before placing it."}
       </p>
@@ -1403,15 +1452,20 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         role="group"
         aria-label={`${props.scene.name} ${props.readOnly ? "read-only player map" : "interactive battle map"}`}
         aria-describedby={keyboardInstructionsId}
-        aria-keyshortcuts={props.readOnly ? undefined : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}
-        tabIndex={0}
-        onKeyDown={props.readOnly ? undefined : handleBoardKeyDown}
+        aria-keyshortcuts={props.readOnly ? undefined : picking ? "Enter Space Escape" : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}
+        tabIndex={picking ? -1 : 0}
+        onKeyDown={props.readOnly || picking ? undefined : handleBoardKeyDown}
         onPointerDownCapture={takeOverBoardWithPointer}
+        onClickCapture={!picking ? undefined : (event) => {
+          event.stopPropagation();
+          const id = (event.target as Element).closest<HTMLElement>("[data-action-target=true]")?.dataset.tokenId;
+          if (id) props.actionPick?.finish(id);
+        }}
         {...boardDropEvents({
-          enabled: !props.readOnly && !props.visionPreviewLabel && !calibrationActive && !props.fogBrushMode && !props.annotationTool,
+          enabled: !picking && !props.readOnly && !props.visionPreviewLabel && !calibrationActive && !props.fogBrushMode && !props.annotationTool,
           active: dropActive, setActive: setDropActive, point: boardPoint, contains: isClientPointInsideBoard,
           images: props.onBoardImages,
-          pin: props.onSavePin ? (target, point) => selectPin({ kind: "add", target, point }) : undefined,
+          pin: !picking && props.onSavePin ? (target, point) => selectPin({ kind: "add", target, point }) : undefined,
           token: props.canDropToken ? (payload, point) => {
             void mutationAction.runAction(`Place ${payload.name ?? "token"}`, () => props.onTokenDrop(payload, point));
           } : undefined
@@ -1671,7 +1725,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         const selected = selectedTokenIdSet.has(token.id);
         const layer = tokenLayer(token);
         const activeLayerToken = activeLayerTokenIds.has(token.id);
-        const canResize = props.canResizeToken && selected && activeLayerToken && !calibrationActive && !props.fogBrushMode && !props.annotationTool;
+        const canResize = !picking && props.canResizeToken && selected && activeLayerToken && !calibrationActive && !props.fogBrushMode && !props.annotationTool;
         const linkedActor = token.actorId ? actorById.get(token.actorId) : undefined;
         const tokenHpRatio = actorHealth(linkedActor)?.ratio;
         const showTokenVitals = tokenHpRatio !== undefined && canShowVitals(linkedActor, token, props.boardCurrentUserId, props.canSeeAllVitals);
@@ -1687,6 +1741,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             layer={layer}
             layerLabel={tokenLayerLabel(layer)}
             activeLayer={activeLayerToken}
+            actionTarget={props.actionPick?.targets.has(token.id)}
             disposition={token.disposition}
             imageUrl={tokenImageAsset ? assetBlobUrl(tokenImageAsset) : undefined}
             selected={selected}
@@ -1759,7 +1814,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         smallCells={props.scene.gridType === "gridless" || props.scene.gridSize / drawingPixel < 32}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
+    {!picking && !props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
       {doors.button}
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
@@ -1815,7 +1870,7 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 
 
 export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onFogPresets?: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
-  const { open: advancedOpen, setOpen: setAdvancedOpen, ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
+  const { ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
   const runToolAction = (action: ToolAction, options: { closeAdvanced?: boolean } = {}) => {
     if (options.closeAdvanced) closeAdvancedTools();
     void Promise.resolve(action()).catch(props.onActionError);
@@ -1887,7 +1942,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         </div>
       )}
       {(props.canManageCombat || props.canRevealFog || props.canUpdateScene) && (
-        <details ref={advancedToolsRef} className="tool-more" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+        <details ref={advancedToolsRef} className="tool-more">
           <summary className="tool" title="Advanced tools" aria-label="Advanced tools">
             <Boxes size={17} /><span className="tool-more-label">More</span>
           </summary>

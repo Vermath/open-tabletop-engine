@@ -6,8 +6,8 @@ import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
 import { mediaForSnapshot } from "./media-delivery.js";
 import { tableApiBase, tableMount, tableStorageKey } from "./table-path.js";
-import { forgetOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
-import { clearOfflineSheet, reconcileOfflineSheet } from "./offline-sheet.js";
+import { offlineNotebookPointer, prepareOfflineNotebookRemoval, reconcileOfflineNotebook } from "./offline-notebook.js";
+import { offlineSheetKey, prepareOfflineSheetRemoval, reconcileOfflineSheet } from "./offline-sheet.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
 import { assetFileType } from "./map-media.js";
 import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
@@ -123,11 +123,25 @@ export function storeSession(login: SessionLoginInfo): void {
   useBrowserIdentity(login.user.id);
 }
 
+function prepareOfflineCleanup() {
+  const storedUserId = readSessionHint(sessionUserKey);
+  const userId = verifiedUserId ?? (ignoreStoredTransport ? null : storedUserId);
+  const removeShortcut = prepareOfflineNotebookRemoval(userId);
+  const removeSheet = prepareOfflineSheetRemoval(userId);
+  return {
+    userId, storedUserId,
+    remove() {
+      const notesCleared = removeShortcut();
+      const sheetCleared = removeSheet();
+      return notesCleared && sheetCleared;
+    },
+  };
+}
+
 function useBrowserIdentity(userId: string) {
   if (getSessionUserId() !== userId) {
     clearOutboxes();
-    forgetOfflineNotebook();
-    clearOfflineSheet();
+    prepareOfflineCleanup().remove();
   }
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
@@ -136,9 +150,13 @@ function useBrowserIdentity(userId: string) {
 }
 
 export function clearSession(): void {
-  clearOutboxes();
-  forgetOfflineNotebook();
-  clearOfflineSheet();
+  endSession(prepareOfflineCleanup());
+}
+
+type BlockedLogoutCleanup = { offline: boolean; outbox: boolean };
+
+function endSession(cleanup: ReturnType<typeof prepareOfflineCleanup>): BlockedLogoutCleanup {
+  const outboxCleared = clearOutboxes();
   inMemorySessionToken = "";
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
@@ -146,8 +164,22 @@ export function clearSession(): void {
   verifiedUserId = undefined;
   ignoreStoredTransport = true;
   legacySessionMigrated = true;
+  return { offline: !clearOfflineAccess(cleanup), outbox: !outboxCleared };
+}
+
+function clearOfflineAccess(cleanup: ReturnType<typeof prepareOfflineCleanup>) {
+  // A sibling tab may have signed in while the server processed logout.
+  let current: string | null;
+  try { current = localStorage.getItem(sessionUserKey); } catch { return false; }
+  if (current && current !== cleanup.userId) {
+    // A pre-existing mismatch can mean that switching accounts failed to
+    // replace the old device hints. Preserve the records and warn on logout.
+    return cleanup.userId !== null && cleanup.storedUserId === cleanup.userId;
+  }
+  const cleared = cleanup.remove();
   clearLegacyHints();
   removeSessionHint(sessionTransportKey);
+  return cleanup.userId !== null && cleared;
 }
 
 function migrateLegacySessionToken(): void {
@@ -256,7 +288,8 @@ export async function registerSession(input: { email: string; displayName: strin
   return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
-export async function logoutSession(): Promise<{ ok: boolean }> {
+export async function logoutSession(onCleanupBlocked?: (blocked: BlockedLogoutCleanup) => void): Promise<{ ok: boolean }> {
+  const cleanup = prepareOfflineCleanup();
   try {
     const response = await apiFetch(`${baseUrl}/api/v1/auth/logout`, {
       method: "POST",
@@ -264,7 +297,8 @@ export async function logoutSession(): Promise<{ ok: boolean }> {
     });
     return readApiJson<{ ok: boolean }>(response);
   } finally {
-    clearSession();
+    const blocked = endSession(cleanup);
+    if (blocked.offline || blocked.outbox) onCleanupBlocked?.(blocked);
   }
 }
 
@@ -569,7 +603,7 @@ function responseErrorMessage(body: unknown, text: string, response: Response): 
         case "host_offline":
         case "host_disconnected": return "The host is offline. Keep this tab open to save your notes.";
         case "unknown_table":
-        case "table_expired": return "This link is no longer active. Ask the host for a fresh invite.";
+        case "table_expired": return "This link is no longer active. Keep the original tab open to download your notes and draft. Ask the host for the new table address or an invitation if you haven’t joined yet.";
         case "host_response_timeout": return "The host took too long to respond. Check the table before trying again.";
         case "rate_limited":
         case "request_buffer_full":
@@ -708,6 +742,10 @@ export async function removeOrganizationMember(memberId: string, expectedUpdated
 
 export async function loadOrganizationInvites(): Promise<OrganizationInviteInfo[]> {
   return apiGet<OrganizationInviteInfo[]>("/api/v1/organization/invites");
+}
+
+export function loadCampaignInvites(campaignId: string, signal: AbortSignal): Promise<CampaignInviteInfo[]> {
+  return apiGet<CampaignInviteInfo[]>("/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/invites", { signal });
 }
 
 export async function revokeInvite(inviteId: string, expectedUpdatedAt: string, options: ApiRequestOptions & { idempotencyKey: string }): Promise<CampaignInviteInfo> {
@@ -986,20 +1024,8 @@ export interface BootstrapOwnerInfo extends SessionLoginInfo {
   scene: Scene;
 }
 
-export interface CampaignInviteInfo {
-  id: string;
-  campaignId: string;
-  email?: string;
-  role: UserRole;
-  invitedByUserId: string;
-  acceptedByUserId?: string;
-  acceptedAt?: string;
-  expiresAt: string;
-  revokedAt?: string;
-  createdAt: string;
-  updatedAt: string;
-  status: "pending" | "accepted" | "expired" | "revoked";
-}
+export type OrganizationInviteInfo = NonNullable<SessionWorkspaceResources["organizationInvites"]>[number];
+export type CampaignInviteInfo = Omit<OrganizationInviteInfo, "campaign">;
 
 export interface InviteCreateInfo {
   invite: CampaignInviteInfo;
@@ -1007,10 +1033,6 @@ export interface InviteCreateInfo {
   acceptUrl: string;
   /** Present when invite creation advances the parent campaign revision. */
   campaignUpdatedAt?: string;
-}
-
-export interface OrganizationInviteInfo extends CampaignInviteInfo {
-  campaign: Pick<Campaign, "id" | "name">;
 }
 
 export interface InviteAcceptInfo extends SessionLoginInfo {
@@ -3563,6 +3585,7 @@ export async function verifyDiceRoll(campaignId: string, rollId: string, signal?
   return apiGet<DiceRollVerification>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/rolls/${encodeURIComponent(rollId)}/verify`, { signal });
 }
 
+/** Also used during a seat change so no editor can read the preceding table. */
 export function createEmptySnapshot(): Snapshot {
   return {
     campaigns: [],
@@ -3601,7 +3624,9 @@ export function createEmptySnapshot(): Snapshot {
   };
 }
 
-export async function loadSnapshot(campaignId?: string, sceneId?: string): Promise<Snapshot> {
+export async function loadSnapshot(campaignId?: string, sceneId?: string, onCampaignSelected?: (scope: NonNullable<Snapshot["membershipScope"]>) => void): Promise<Snapshot> {
+  const shortcut = readSessionHint(offlineNotebookPointer);
+  const sheet = readSessionHint(offlineSheetKey);
   const snapshotHeaders = await sessionHeaders();
   const snapshotSessionEpoch = getSessionTransportEpoch();
   const snapshotGet = async <T,>(path: string): Promise<T> => {
@@ -3623,11 +3648,18 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       : snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => [])
   ]);
   const selectedCampaignId = campaigns.find((campaign) => campaign.id === campaignId)?.id ?? campaigns[0]?.id;
-  if (!selectedCampaignId) {
-    if (getSessionTransportEpoch() === snapshotSessionEpoch) {
-      reconcileOfflineSheet(session.user.id, campaigns);
-      reconcileOfflineNotebook(session.user.id, campaigns);
+  function reconcileOfflineCopies(snapshot?: CampaignSnapshotPayload) {
+    if (getSessionTransportEpoch() !== snapshotSessionEpoch) return;
+    // A sibling tab may have replaced either copy after this request began.
+    if (sheet && readSessionHint(offlineSheetKey) === sheet) {
+      reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, snapshot?.actors, snapshot?.members, session.memberships);
     }
+    if (shortcut && readSessionHint(offlineNotebookPointer) === shortcut) {
+      reconcileOfflineNotebook(session.user.id, campaigns, selectedCampaignId, snapshot?.members, session.memberships);
+    }
+  }
+  if (!selectedCampaignId) {
+    reconcileOfflineCopies();
     return {
       ...createEmptySnapshot(),
       session,
@@ -3639,13 +3671,16 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       assetStorage: undefined
     };
   }
+  const membershipScope = { campaignId: selectedCampaignId, userId: session.user.id, sessionEpoch: snapshotSessionEpoch };
+  // The authenticated campaign list can start a subscription. A fallback
+  // destination or a changed credential must wait for the complete snapshot.
+  if (onCampaignSelected && selectedCampaignId === campaignId && getSessionTransportEpoch() === snapshotSessionEpoch && getSessionUserId() === session.user.id) {
+    onCampaignSelected(membershipScope);
+  }
   const snapshotQuery = new URLSearchParams();
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
-  if (getSessionTransportEpoch() === snapshotSessionEpoch) {
-    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors, campaignSnapshot.members);
-    reconcileOfflineNotebook(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.members);
-  }
+  reconcileOfflineCopies(campaignSnapshot);
   const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };
   const hasBundledResources = campaignSnapshot.bundled !== undefined;
   const bundled = campaignSnapshot.bundled ?? {};
@@ -3687,7 +3722,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const sameOrigin = !baseUrl || baseUrl === globalThis.location?.origin;
   const direct = tableMount || (sameOrigin && bundled.mediaDelivery === "session");
   const [displayAssets, displayAudioTracks] = await mediaForSnapshot(campaignSnapshot.assets, audioTracks, direct ? undefined :
-    (id) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }));
+    (id, signal) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }, { signal }));
   return {
     session,
     workspaceDefaults,
@@ -3696,7 +3731,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     organizationInvites,
     campaigns,
     members,
-    membershipScope: { campaignId: selectedCampaignId, userId: session.user.id, sessionEpoch: snapshotSessionEpoch },
+    membershipScope,
     presences: campaignSnapshot.presences,
     eventSequence: campaignSnapshot.eventSequence ?? 0,
     realtimeRecovery: campaignSnapshot.realtimeRecovery ?? "refetch_snapshot_on_gap",

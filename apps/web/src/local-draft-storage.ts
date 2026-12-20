@@ -69,6 +69,9 @@ export function openDeviceCopy(key: string | undefined, storage: DraftStorage | 
     const latest = read();
     if (latest === undefined) return "failed";
     if (latest !== expected) return "conflict";
+    // A rejected write may never have left a copy to remove. Only a
+    // confirmed absence, both now and at the last read, permits this.
+    if (encoded === null && latest === null) return "idle";
     try {
       if (encoded === null) storage.removeItem(key);
       else storage.setItem(key, encoded);
@@ -77,7 +80,13 @@ export function openDeviceCopy(key: string | undefined, storage: DraftStorage | 
       return encoded === null ? "idle" : "saved";
     } catch { return "failed"; }
   }
-  return { key, initial: expected, change, unchanged: () => expected !== undefined && read() === expected };
+  // A known absence (null) is part of the baseline. When storage itself
+  // is unavailable, keep working in memory without claiming a conflict.
+  function changed() {
+    const current = read();
+    return expected !== undefined && current !== undefined && current !== expected;
+  }
+  return { key, initial: expected, change, changed, unchanged: () => expected !== undefined && read() === expected };
 }
 
 export function openDraftCopy<T>(key: string | undefined, storage?: DraftStorage) {

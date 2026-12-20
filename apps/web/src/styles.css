@@ -312,15 +312,44 @@ a[href]:focus-visible,
   box-shadow: 0 16px 40px color-mix(in srgb, var(--color-black) 42%, transparent);
 }
 
+/* Keep updates out of the scrolling grid. Adding a row above the board
+   shifts its camera on every move, including when the server replies. */
 .scene-action-failure {
-  position: sticky;
-  z-index: 9;
-  top: 8px;
-  grid-area: 1 / 1;
-  align-self: start;
-  justify-self: center;
+  position: absolute;
+  z-index: 10;
+  top: 12px;
+  inset-inline: 0;
+  margin-inline: auto;
   width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-1);
+}
+
+.initiative-strip ~ .scene-action-failure {
+  top: min(76px, 30%);
+  max-height: calc(70% - 12px);
+}
+
+.scene-action-failure[role="alert"] {
   border-color: color-mix(in srgb, var(--red) 65%, transparent);
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .scene-action-failure .admin-actions .ghost-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.scene-action-failure[role="status"] {
+  pointer-events: none;
+  animation: scene-update-delay var(--motion-slow) step-end;
+}
+
+@keyframes scene-update-delay {
+  from { opacity: 0; }
 }
 
 .workspace {
@@ -4639,6 +4668,11 @@ input {
   font-size: var(--type-control);
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.chat-body[dir="auto"] {
+  unicode-bidi: plaintext;
+  white-space: pre-line;
 }
 
 .chat-recipient-line {
@@ -12126,6 +12160,8 @@ a:focus-visible {
   gap: 3px;
 }
 
+.handout-list-item strong[dir="auto"] { text-align: start; }
+
 .handout-list-item strong,
 .handout-list-item small {
   overflow: hidden;
@@ -12201,9 +12237,12 @@ a:focus-visible {
   padding-left: 22px;
 }
 
+/* A mixed-direction list can have markers on both edges. */
+.markdown-document :is(ul, ol):has(> li:dir(rtl)) { padding-right: 22px; }
+
 .markdown-document blockquote {
   padding: 7px 10px;
-  border-left: 3px solid var(--teal);
+  border-inline-start: 3px solid var(--teal);
   color: var(--muted);
 }
 
@@ -12782,22 +12821,61 @@ a:focus-visible {
   margin: 0;
 }
 
+.character-claim-panel .claim-options:not([hidden]) { display: contents; }
+
 .claim-at-table {
+  /* Leave room for the vertical tools, including the wider touch controls. */
+  --claim-start: 132px;
   position: absolute;
   z-index: 12;
-  inset-block-start: 58px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  inset-block-start: 14px;
+  inset-inline-start: var(--claim-start);
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - var(--claim-start) - 12px);
   max-height: 28vh;
   overflow: auto;
-  justify-content: center;
-  padding: 9px 12px;
+  gap: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   background: var(--ink);
   box-shadow: var(--shadow-2);
+}
+
+.claim-at-table :is(h3, button, p) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.claim-at-table:has([aria-expanded="false"]) {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
+.table-area:has(.initiative-strip) > .claim-at-table { inset-block-start: 88px; }
+
+/* An open desktop dock has its own column. Smaller boards overlay the map. */
+@media (min-width: 1041px) {
+  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { grid-area: map; }
+}
+@media (max-width: 1040px) {
+  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { display: none; }
+}
+
+@media (max-width: 900px) {
+  .claim-at-table {
+    --claim-start: 8px;
+    inset-block-start: 68px;
+    max-height: min(28vh, max(60px, 100% - 136px));
+  }
+  .claim-at-table button { min-height: 44px; }
+  /* Leave Find token on the left and let expanded Layers use the same space. */
+  .claim-at-table:has([aria-expanded="false"]) {
+    inset-inline: auto 8px;
+    max-width: calc(100% - 72px);
+  }
 }
 
 .live-session-banner {

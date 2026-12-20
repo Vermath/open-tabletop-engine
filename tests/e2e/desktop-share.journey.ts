@@ -25,7 +25,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
   try {
     relay = await startLocalRelay(root);
     const { origin } = relay;
-    const app = await launchDesktop(profile, origin);
+    const app = await launchDesktop(profile, { localRelay: origin });
     try {
       const host = await app.firstWindow();
       host.setDefaultTimeout(15_000);

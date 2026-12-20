@@ -1,3 +1,5 @@
+import { browserUuid } from "./browser-uuid.js";
+
 /** Only the random key and replay flag go to the API, both as headers. */
 export interface CollectionCreation {
   draftKey: string;
@@ -6,7 +8,7 @@ export interface CollectionCreation {
 }
 
 export function newCreationKey(): string {
-  return "create:" + crypto.randomUUID();
+  return "create:" + browserUuid();
 }
 
 export function validCreationKey(value: unknown): value is string {

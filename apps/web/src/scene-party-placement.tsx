@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { gridMetrics, isProjectedGrid, sceneGridSize, type Actor, type Scene, type Token } from "@open-tabletop/core";
 import { Users } from "lucide-react";
 import { useMemo } from "react";
@@ -168,7 +169,7 @@ export function ScenePartyPlacementControl({
       title={title}
       aria-label={scene ? `${label} on ${scene.name}` : label}
       data-missing-party-count={missingCount}
-      onClick={() => onPlaceMissingParty(globalThis.crypto.randomUUID())}
+      onClick={() => onPlaceMissingParty(browserUuid())}
     >
       <Users size={14} aria-hidden="true" /> {label}
     </button>

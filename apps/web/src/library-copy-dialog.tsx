@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyReceipt, LibraryCopyRequest } from "@open-tabletop/api-contracts";
 import { ArrowLeft, ArrowRight, BookCopy, LibraryBig, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -108,7 +109,7 @@ export default function LibraryCopyDialog({ campaignId, campaignName, close, ref
     if (!review || !confirmed || reload) return;
     const next = attempt ?? {
       payload: { ...review.draft, fingerprint: review.preview.fingerprint, confirmRights: true as const },
-      idempotencyKey: "library-copy-" + crypto.randomUUID(),
+      idempotencyKey: "library-copy-" + browserUuid(),
     };
     void run("Copying", async (signal) => {
       let result: LibraryCopyReceipt;

@@ -73,7 +73,7 @@ export function campaignIdForScene(store: StateStore, sceneId: string): string |
   return store.state.scenes.find((scene) => scene.id === sceneId)?.campaignId;
 }
 
-function actorGrantsPrivateRead(actor: Actor | undefined, userId: string): boolean {
+function actorGrantsPrivateRead(actor: Pick<Actor, "ownerUserId" | "permissions"> | undefined, userId: string): boolean {
   return actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate") === true;
 }
 
@@ -114,16 +114,16 @@ function suppressedEquipment(actor: Actor) {
   return Array.isArray(items) ? { id: record.id, items } : undefined;
 }
 
+function suppressedByActor(actor: Actor, item: Item, marker: string): boolean {
+  const suppression = suppressedEquipment(actor);
+  return suppression?.id === marker && suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id);
+}
+
 function canReadSuppressedEquipment(store: StateStore, userId: string, item: Item): boolean {
   const marker = suppressionId(item);
   if (marker === undefined) return true;
-  return store.state.actors.some((actor) => {
-    if (actor.campaignId !== item.campaignId) return false;
-    const suppression = suppressedEquipment(actor);
-    return suppression?.id === marker &&
-      suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id) &&
-      canReadActorPrivateData(store, userId, item.campaignId, actor);
-  });
+  return store.state.actors.some((actor) => actor.campaignId === item.campaignId && suppressedByActor(actor, item, marker) &&
+    canReadActorPrivateData(store, userId, item.campaignId, actor));
 }
 
 // A public stash or shop can still contain private fields. Omit them from a
@@ -174,12 +174,27 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
 }
 
 /** Match the listing's parent check for one current item without building the whole inventory. */
+function canListItem(store: StateStore, userId: string, item: Item): boolean {
+  if (!item.actorId) return canReadSuppressedEquipment(store, userId, item);
+  const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
+  return Boolean(actor && canReadActorPrivateData(store, userId, item.campaignId, actor));
+}
+
 export function listedItemForUser(store: StateStore, userId: string, item: Item): Item | undefined {
-  if (item.actorId) {
-    const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
-    if (!actor || !canReadActorPrivateData(store, userId, item.campaignId, actor)) return undefined;
-  } else if (!canReadSuppressedEquipment(store, userId, item)) return undefined;
+  if (!canListItem(store, userId, item)) return undefined;
   return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+}
+
+/** Capture the old parent before an in-place move. Both losing and gaining
+ * readers need to reconcile links. Deletion and split stacks have no event
+ * carrying the updated source row, so refresh everyone who could read it. */
+export function itemAudienceChange(store: StateStore, item: Item, next?: Item) {
+  if (next && item.actorId === next.actorId && suppressionId(item) === suppressionId(next)) return;
+  const before = { ...item };
+  return {
+    refreshFor: (reader: string) => canCampaign(store, reader, before.campaignId, "actor.read") &&
+      canListItem(store, reader, before) !== Boolean(next && canListItem(store, reader, next)),
+  };
 }
 
 export function inventoryEventForUser(store: StateStore, userId: string, event: EngineEvent): EngineEvent | undefined {
@@ -226,6 +241,16 @@ export function canReadEncounter(store: StateStore, userId: string, encounter: E
   return canAccessPreparedScenes(store, userId, encounter.campaignId) || store.state.combats.some((combat) => combat.campaignId === encounter.campaignId && combat.active && combat.encounterId === encounter.id);
 }
 
+export function visibleEncountersForUser(store: StateStore, userId: string, campaignId: string) {
+  const encounters = store.state.encounters.filter((encounter) => encounter.campaignId === campaignId);
+  if (canAccessPreparedScenes(store, userId, campaignId)) return encounters;
+  const activeIds = new Set(store.state.combats
+    .filter((combat) => combat.campaignId === campaignId && combat.active)
+    .map((combat) => combat.encounterId));
+  return encounters.filter((encounter) => activeIds.has(encounter.id))
+    .map((encounter) => encounterPayloadForUser(store, userId, encounter));
+}
+
 export function encounterPayloadForUser(store: StateStore, userId: string, encounter: Encounter): Encounter & { redacted?: true } {
   if (canAccessPreparedScenes(store, userId, encounter.campaignId)) return encounter;
   const { difficulty: _difficulty, partyActorIds: _partyActorIds, threats: _threats, ...visible } = encounter;
@@ -246,13 +271,26 @@ function activeAudience<T extends Audience>(record: T): T {
 
 /** Calculate before changing ownership or detaching references. Both seats
  * need a fresh projection, including the one that can no longer read it. */
-export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
+export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string, nextPermissions = actor.permissions) {
   const previousOwner = actor.ownerUserId;
-  if (previousOwner === nextOwner) return;
+  if (previousOwner === nextOwner && actor.permissions === nextPermissions) return;
   const targetsActor = (entry: JournalEntry | Handout) => entry.campaignId === actor.campaignId
     && entry.visibility === "specific_characters" && entry.visibleToActorIds?.includes(actor.id);
-  if (!store.state.journals.some(targetsActor) && !store.state.handouts.some(targetsActor)) return;
-  return { refreshFor: (reader: string) => reader === previousOwner || reader === nextOwner };
+  const lore = previousOwner !== nextOwner && (store.state.journals.some(targetsActor) || store.state.handouts.some(targetsActor));
+  const inventory = store.state.items.some((item) => {
+    if (item.campaignId !== actor.campaignId) return false;
+    if (item.actorId === actor.id) return true;
+    const marker = suppressionId(item);
+    return marker !== undefined && suppressedByActor(actor, item, marker);
+  });
+  if (!lore && !inventory) return;
+  const before = { ownerUserId: previousOwner, permissions: actor.permissions };
+  const after = { ownerUserId: nextOwner, permissions: nextPermissions };
+  return { refreshFor: (reader: string) => {
+    if (lore && (reader === previousOwner || reader === nextOwner)) return true;
+    return inventory && actorGrantsPrivateRead(before, reader) !== actorGrantsPrivateRead(after, reader)
+      && canCampaign(store, reader, actor.campaignId, "actor.read") && !canCampaign(store, reader, actor.campaignId, "actor.readPrivate");
+  } };
 }
 
 function sharedWithReader(store: StateStore, userId: string, audience: Audience): boolean {
@@ -400,15 +438,22 @@ export function visibleChatHistory(store: StateStore, userId: string, campaignId
     else reader.links.set(message.rollId, [message]);
   }
   const suppressed = new Set<ChatMessage>();
-  const rolls = store.state.rolls.filter((roll) => {
+  const rolls: DiceRoll[] = [];
+  for (const roll of store.state.rolls) {
     const reader = readers.get(roll.campaignId);
-    if (!reader) return false;
+    if (!reader) continue;
     const linked = reader.links.get(roll.id);
-    if (reader.access.storedRoll(roll, linked)) return true;
+    if (reader.access.storedRoll(roll, linked)) {
+      // Chat pages and roll pages can be truncated independently. Preserve the
+      // restriction for authorized readers without changing the stored result.
+      const restricted = roll.visibility !== "whisper" && linked?.some(link =>
+        link.visibility !== "public" && link.visibility !== roll.visibility);
+      rolls.push(restricted ? { ...roll, hasPrivateChatLink: true } : roll);
+      continue;
+    }
     // Conflicting links can also carry the total in their public chat text.
     if (linked && inconsistentRollLinks(roll, linked)) for (const message of linked) suppressed.add(message);
-    return false;
-  });
+  }
   return { chat: suppressed.size ? chat.filter((message) => !suppressed.has(message)) : chat, rolls };
 }
 

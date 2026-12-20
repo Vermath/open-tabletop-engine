@@ -1,8 +1,7 @@
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
 import type { Locator, Page, Response } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
@@ -10,7 +9,6 @@ const apiPort = Number(process.env.OTTE_E2E_API_PORT ?? 4220);
 const apiBaseUrl = `http://127.0.0.1:${apiPort}`;
 const campaignId = "camp_demo";
 const systemId = "dnd-5e-srd";
-const artifactRoot = resolve(process.cwd(), "artifacts", "e2e", "full-level-three-combat");
 
 type JsonObject = Record<string, any>;
 
@@ -442,6 +440,13 @@ async function createGeneratedSceneAndMap(page: Page): Promise<{ scene: JsonObje
   const sceneResponse = await createdResponse;
   expect(sceneResponse.ok(), await sceneResponse.text()).toBeTruthy();
   const scene = await sceneResponse.json() as JsonObject;
+  expect(scene).toMatchObject({
+    id: expect.stringMatching(/\S/), campaignId, name: sceneName, active: true,
+    width: 1200, height: 800, gridType: "square", gridSize: 50,
+  });
+  const editor = panel.getByRole("form", { name: `Edit scene ${sceneName}`, exact: true });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByLabel("Edit scene name", { exact: true })).toHaveValue(sceneName);
   await expect(statusMessage(page, `${sceneName} created`)).toBeVisible();
   await closeManage(page);
 
@@ -749,7 +754,7 @@ async function verifyCharacterSheets(page: Page, actors: ActorRecord[]): Promise
     await expect(actorPanel.getByRole("region", { name: "Actor at a glance" })).toBeVisible();
     await actorPanel.getByRole("tab", { name: "Actions", exact: true }).click();
     await expect(actorPanel.getByRole("region", { name: "Actor action sheet" }).locator("article").first()).toBeVisible();
-    await page.screenshot({ path: resolve(artifactRoot, `02-sheet-${definition.templateId}.png`) });
+    await page.screenshot({ path: test.info().outputPath(`02-sheet-${definition.templateId}.png`) });
 
     evidence.push({
       actorId: actor.id,
@@ -855,7 +860,7 @@ async function placeEncounterThroughUi(page: Page, actorNames: string[]): Promis
   const combat = state.combats.find((candidate) => candidate.active)!;
   expect(combat.combatants).toHaveLength(7);
   expect(combat.combatants[combat.turnIndex]?.name).toBe(characters[0]!.name);
-  await page.screenshot({ path: resolve(artifactRoot, "03-party-and-enemies-placed.png") });
+  await page.screenshot({ path: test.info().outputPath("03-party-and-enemies-placed.png") });
   return { combat, snapshot: state };
 }
 
@@ -925,7 +930,7 @@ async function exerciseSecondWindThenAttack(
   await expect(statusMessage(page, `${fighter.name} action posted`)).toBeVisible();
   expect(attack.prepared.resolution?.action).toMatchObject({ kind: "action", ledger: { actionsUsed: 1, actionSurgeGrants: 0 } });
   expect(attack.committed.resolution?.action).toMatchObject({ kind: "action", ledger: { actionsUsed: 1, actionSurgeGrants: 0 } });
-  await page.screenshot({ path: resolve(artifactRoot, "04-r04-second-wind-then-attack.png") });
+  await page.screenshot({ path: test.info().outputPath("04-r04-second-wind-then-attack.png") });
 
   return {
     secondWind: {
@@ -1285,13 +1290,12 @@ function issueMarkdown(evidence: JsonObject): string {
     "",
     "- `evidence.json` contains actor sheets, placement IDs, exact R-04 resolver output, every damage turn, HP deltas, and final combat state.",
     "- PNG files capture the generated map, all four character sheets, party/enemy placement, R-04 completion, hostile defeat, and ended combat.",
-    "- `test-results/` contains the Playwright trace (and failure video/screenshot when applicable).",
+    "- The Playwright trace and any failure videos or screenshots are in this test's output directory.",
     "",
   ].join("\n");
 }
 
-test("generated map, four legal level-3 sheets, encounter placement, R-04, and combat completion", async ({ page }) => {
-  mkdirSync(artifactRoot, { recursive: true });
+test("generated map, four legal level-3 sheets, encounter placement, R-04, and combat completion", async ({ page }, info) => {
   const evidence: JsonObject = {
     runId: randomUUID(),
     startedAt: new Date().toISOString(),
@@ -1332,7 +1336,7 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
       backgroundAssetId: generated.scene.backgroundAssetId,
       dimensions: { width: 1200, height: 800, gridSize: 50 },
     };
-    await page.screenshot({ path: resolve(artifactRoot, "01-generated-map.png") });
+    await page.screenshot({ path: info.outputPath("01-generated-map.png") });
 
     const actorRecords: ActorRecord[] = [];
     for (const definition of characters) actorRecords.push(await createLevelThreeCharacter(page, definition));
@@ -1411,6 +1415,11 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
     const openingDistanceFt = gridDistanceFt(actorToken(playerPermissionState, fighterRecord.id), actorToken(playerPermissionState, hostileTarget.id));
     expect(openingDistanceFt, "the R-04 Greatsword Attack target must be within melee reach").toBeLessThanOrEqual(5);
     evidence.r04 = { ...(await exerciseSecondWindThenAttack(page, fighterRecord, fighterSheet, hostileTarget)), distanceFt: openingDistanceFt, maximumRangeFt: 5 };
+    // The API drives the remaining turns. Watch them on the tracker instead of
+    // asking the open sheet to preview the previous attack between revisions.
+    await openInspectorPanel(page, "Combat");
+    const combatPanel = page.locator(".inspector .panel-stack").filter({ has: page.locator(".combat-hero") });
+    await expect(combatPanel).toBeVisible();
     const healedFighter = (await snapshot(page)).actors.find((actor) => actor.id === fighterRecord.id);
     evidence.postSecondWindFighterHp = hitPoints(healedFighter);
     expect(evidence.postSecondWindFighterHp.current).toBeGreaterThan(evidence.preCombatFighterHp.current);
@@ -1510,23 +1519,26 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
       action: sneakAttackTurn?.triggeredFeatureAction,
     };
 
+    const expectFinalRound = async () => {
+      await expect(combatPanel.getByRole("heading", { name: new RegExp(`Round ${resolved.finalCombat.round}`) })).toBeVisible();
+      await expect(combatPanel).toContainText("3 defeated");
+      await expect(combatPanel.getByRole("button", { name: /Goblin Warrior \d+ Defeated - dead/ })).toHaveCount(3);
+    };
+    await expectFinalRound();
     await page.reload();
     await expectCampaignReady(page);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
     await openInspectorPanel(page, "Combat");
-    const finalPanel = page.locator(".inspector .panel-stack").filter({ has: page.locator(".combat-hero") });
-    await expect(finalPanel.getByRole("heading", { name: new RegExp(`Round ${resolved.finalCombat.round}`) })).toBeVisible();
-    await expect(finalPanel).toContainText("3 defeated");
-    await expect(finalPanel.getByRole("button", { name: /Goblin Warrior \d+ Defeated - dead/ })).toHaveCount(3);
-    await page.screenshot({ path: resolve(artifactRoot, "05-all-hostiles-defeated.png") });
+    await expectFinalRound();
+    await page.screenshot({ path: info.outputPath("05-all-hostiles-defeated.png") });
 
     const endResponse = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/api\/v1\/combats\/[^/]+$/.test(new URL(response.url()).pathname));
-    await finalPanel.getByRole("button", { name: "End combat", exact: true }).click();
-    await finalPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
+    await combatPanel.getByRole("button", { name: "End combat", exact: true }).click();
+    await combatPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
     const ended = await endResponse;
     expect(ended.ok(), await ended.text()).toBeTruthy();
-    await expect(finalPanel.getByRole("heading", { name: "No Active Combat", exact: true })).toBeVisible();
-    await page.screenshot({ path: resolve(artifactRoot, "06-combat-ended.png") });
+    await expect(combatPanel.getByRole("heading", { name: "No Active Combat", exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("06-combat-ended.png") });
     evidence.endedCombat = await ended.json();
     expect(browserErrors, "the full combat journey must not emit browser console or page errors").toEqual([]);
     evidence.status = "passed";
@@ -1543,7 +1555,7 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
         detail: `${browserErrors.length} console or page error(s) were captured. See browserErrors in evidence.json.`,
       });
     }
-    writeFileSync(resolve(artifactRoot, "evidence.json"), `${JSON.stringify(evidence, null, 2)}\n`, "utf8");
-    writeFileSync(resolve(artifactRoot, "issues.md"), issueMarkdown(evidence), "utf8");
+    writeFileSync(info.outputPath("evidence.json"), `${JSON.stringify(evidence, null, 2)}\n`, "utf8");
+    writeFileSync(info.outputPath("issues.md"), issueMarkdown(evidence), "utf8");
   }
 });

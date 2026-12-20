@@ -204,8 +204,29 @@
 .actor-catalog-actions .ghost-button:first-child { margin-right: auto; }
 .actor-catalog-actions label { width: 54px; }
 .actor-compendium .compendium-entry .actor-catalog-cost { text-align: end; }
-.actor-core-statistics { display: grid; min-width: 0; container-type: inline-size; }
-.actor-core-statistics .actor-sheet-subheading { margin-bottom: 5px; }
+.actor-core-statistics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  container-type: inline-size;
+  font-size: var(--type-body);
+  --roll-height: 34px;
+  --skills-height: max(40px, var(--roll-height));
+}
+.actor-statistics-pending { color: var(--muted); }
+.actor-statistics-pending .pending-roll {
+  display: grid;
+  align-items: center;
+  width: 36%;
+  min-height: var(--roll-height);
+}
+.actor-statistics-pending .pending-roll::after {
+  content: "";
+  height: .65em;
+  border-radius: var(--radius-s);
+  background: var(--line);
+}
+.actor-core-statistics .actor-sheet-subheading { min-height: calc(1.4 * var(--type-small)); margin-bottom: 5px; }
 .actor-core-statistics .actor-sheet-subheading strong { color: var(--paper); }
 .actor-core-statistics .metric-row {
   display: flex;
@@ -221,6 +242,11 @@
   font-size: var(--type-body);
 }
 .actor-core-statistics .metric-row > span:first-child { flex: 1; }
+/* Reserve the same width for a name and its rolls during loading and play.
+   Both columns move together when a larger font needs more than one row. */
+.actor-core-statistics .ability-row > span:first-child { flex: 1 0 min(100%, 9.5em); }
+.ability-row > :is(.ability-roll-actions, .pending-roll) { flex: 1 0 min(100%, 12.5em); }
+.ability-row .pending-roll::after { width: min(100%, 10em); }
 .ability-name { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 .ability-score {
   display: grid;
@@ -233,15 +259,14 @@
   color: var(--paper);
   font: 700 var(--type-heading)/1 var(--font-display);
 }
-.ability-roll-actions {
-  flex: 0 0 clamp(150px, 49%, 208px);
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+.actor-core-statistics .ability-roll-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
   gap: 5px;
 }
 .actor-core-statistics .metric-row .ghost-button {
-  min-height: 34px;
+  min-height: var(--roll-height);
   min-width: 0;
   padding: 4px 8px;
   gap: 5px;
@@ -254,31 +279,39 @@
   color: var(--accent-strong);
   font-variant-numeric: tabular-nums;
 }
-.actor-core-statistics .ability-roll-actions button[data-roll-mode] {
+.actor-core-statistics .ability-roll-actions .ghost-button {
+  flex: 1 1 4em;
   flex-wrap: wrap;
-  padding-inline: 4px;
+  line-height: 1.1;
+  gap: 0 4px;
+  padding: 2px 4px;
+}
+/* Preserve room for the extra dice. Let Save wrap above the formula. */
+.actor-core-statistics .ability-roll-actions button[data-full-formula] { flex: 2 1 8.5em; }
+.actor-core-statistics .ability-roll-actions button[data-roll-mode] {
+  flex-basis: max-content;
   border-color: var(--accent-border);
 }
 .ability-roll-actions button[data-roll-mode] strong { flex-basis: 100%; font-size: var(--type-small); }
 .ability-roll-actions button[data-roll-mode="automatic"] { border-style: dashed; }
 .actor-roll-reason { flex-basis: 100%; font-size: var(--type-small); line-height: 1.35; color: var(--muted); }
-.actor-core-statistics .actor-rules-trace-disclosure > summary { min-height: 40px; }
+.actor-core-statistics .actor-rules-trace-disclosure > summary { min-height: var(--skills-height); }
+/* The disclosure adds 6px of padding and a 1px border above its summary. */
+.actor-core-statistics .pending-skills { min-height: calc(var(--skills-height) + 7px); }
 .actor-core-statistics .passive-row strong { font-size: var(--type-control); }
 @container (max-width: 310px) {
   .ability-name { gap: 6px; }
   .ability-score { width: 28px; height: 30px; font-size: var(--type-title); }
   .actor-core-statistics .metric-row .ghost-button { padding-inline: 3px; }
-  .ability-roll-actions { flex-basis: 136px; }
 }
 
 @media (max-width: 600px), (pointer: coarse) {
   .actor-sidebar-summary { padding: 12px; }
+  .actor-core-statistics { --roll-height: 44px; }
   .actor-sidebar-summary .actor-identity { gap: 6px; }
   .actor-identity .icon-button.workspace-link { width: 44px; height: 44px; }
   .actor-identity .actor-sheet-open,
   .actor-sidebar-summary > .tabs .tab,
-  .actor-core-statistics .metric-row .ghost-button,
-  .actor-core-statistics .actor-rules-trace-disclosure > summary,
   .actor-compendium :is(button, input, select),
   .hp-step { min-height: 44px; }
   .actor-catalog-pages .icon-button { width: 44px; }

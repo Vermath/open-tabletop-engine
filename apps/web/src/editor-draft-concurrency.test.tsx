@@ -1,4 +1,4 @@
-import type { Encounter, Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { Encounter, JournalEntry, Scene, Token, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,10 @@ vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   return {
     ...actual,
+    useId: () => "draft-input",
+    useCallback: <T,>(fn: T) => fn,
+    useEffectEvent: <T,>(fn: T) => fn,
+    useLayoutEffect: () => undefined,
     useState: <T,>(initial: T | (() => T)) => {
       const index = hooks.cursor++;
       if (!(index in hooks.values)) hooks.values[index] = typeof initial === "function" ? (initial as () => T)() : initial;
@@ -47,6 +51,9 @@ vi.mock("react", async () => {
   };
 });
 
+vi.mock("./palette-launch.js", () => ({ usePaletteTarget: vi.fn() }));
+vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
+
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
   apiPost: hooks.apiPost,
@@ -58,10 +65,27 @@ import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./a
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { createDeviceDraft } from "./use-device-draft.js";
+import { CharacterCreatorDialog } from "./character-creator-dialog.js";
+import { characterDraftKey } from "./character-draft-store.js";
+import { ContentImportPanel } from "./content-import-panel.js";
+import { emptyImportDraft, queueImportEntry } from "./content-import-draft.js";
+import { DndCustomContentPanel } from "./dnd-custom-content-panel.js";
+import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
+import { SheetBuilder } from "./sheet-builder.js";
+import { startingPoints } from "./sheet-builder-presets.js";
 import { useEncounterDraft, type EncounterDraft } from "./encounter-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 import { HandoutEditor, HandoutLibraryPanel, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
-import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
+import { JournalEntryEditor, JournalPanel, type JournalDraft } from "./journal-panel.js";
+import { JournalCanonReview } from "./journal-canon-review.js";
+import { TokenNotesEditor } from "./token-notes-editor.js";
+import GeometryDialog from "./map-geometry/dialog.js";
+import { geometryDraft } from "./map-geometry/draft.js";
+import { useGeometryHistory } from "./map-geometry/use-geometry-history.js";
+import { MapSoundEditor } from "./map-sound-editor.js";
+import { movementDraftKey, privatePlan, useMovementDraft } from "./movement-draft.js";
+import MovementPlanner from "./movement-planner.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
@@ -206,6 +230,219 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function blockNextRemoval() {
+  vi.spyOn(window.localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("Blocked"); });
+}
+
+describe("discarding device drafts", () => {
+  const scene: Scene = { id: "bridge", campaignId: member.campaignId, createdAt: oldRevision, updatedAt: oldRevision,
+    name: "Bridge", width: 800, height: 600, gridType: "square", gridSize: 50, active: true, sortOrder: 1,
+    walls: [], lights: [], fog: [], annotations: [], metadata: {} };
+
+  it("retains map edits and undo history until Load latest removes the reviewed copy", () => {
+    const key = localDraftKeyForSeat("map-geometry", member, scene.id)!;
+    const edits = { walls: [{ id: "wall", x1: 0, y1: 0, x2: 100, y2: 0, blocksVision: true }],
+      lights: [{ id: "light", x: 50, y: 50, radius: 25, color: "#ffaa00" }] };
+    const latest = { ...scene, updatedAt: newRevision };
+    let history!: ReturnType<typeof useGeometryHistory>;
+    const view = (map: Scene) => render(() => {
+      history = useGeometryHistory(map, undefined, key);
+      return history.notice;
+    });
+    view(scene);
+    history.commit({ geometry: edits });
+    view(latest);
+    blockNextRemoval();
+    expect(history.latest()).toBe(false);
+    expect(text(view(latest))).toContain("Couldn’t remove the draft");
+    expect(history.base).toBe(scene);
+    expect(history.geometry).toEqual(edits);
+    expect(history.canUndo).toBe(true);
+    expect(readLocalDraft(key)).toMatchObject({ after: edits });
+    expect(history.latest()).toBe(true);
+    expect(text(view(latest))).toBe("");
+    expect(history.base).toBe(latest);
+    expect(history.canUndo).toBe(false);
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("keeps stale sound edits and the preview until a successful reload", () => {
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["campaign.update", "scene.read", "scene.update", "token.reveal"] };
+    const key = privateMapDraftKey("map-sounds", scene, deviceSeat)!;
+    const draft = { revision: oldRevision, selected: 0,
+      zones: [{ x: 120, y: 100, radius: 200, volume: 0.6, walls: "muffle", sound: "forge" }] };
+    writeLocalDraft(key, draft);
+    const endPreview = vi.fn();
+    const view = () => render(() => MapSoundEditor({
+      editor: { scene: { ...scene, updatedAt: newRevision }, deviceSeat, save: vi.fn() }, active: true, quiet: false,
+      busy: false, run: vi.fn(), play: vi.fn(), toggle: vi.fn(), tracks: [], endPreview, preview: vi.fn(),
+    }));
+    blockNextRemoval();
+    call(button(view(), "Reload sounds"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(readLocalDraft(key)).toEqual(draft);
+    expect(endPreview).not.toHaveBeenCalled();
+    call(button(view(), "Reload sounds"), "onClick");
+    expect(endPreview).toHaveBeenCalledOnce();
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("allows leaving the map editor without another erase attempt when storage stays blocked", () => {
+    const draftKey = localDraftKeyForSeat("map-geometry", member, scene.id)!;
+    const draft = geometryDraft(scene, { walls: [], lights: [{ id: "light", x: 50, y: 50, radius: 25, color: "#ffaa00" }] });
+    writeLocalDraft(draftKey, draft);
+    const onClose = vi.fn(), onSave = vi.fn();
+    const view = () => render(() => GeometryDialog({ scene, draftKey, tokens: [], onClose, onSave }));
+    call(field(view(), "Close walls and lights"), "onClick");
+    expect(text(view())).not.toContain("Close without deleting");
+    blockNextRemoval();
+    call(button(view(), "Discard changes"), "onClick");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text(view())).toContain("may lose changes");
+    call(button(view(), "Close without deleting"), "onClick");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(readLocalDraft(draftKey)).toEqual(draft);
+  });
+
+  it("can leave a move with a missing follower after cancellation fails to erase the saved plan", () => {
+    const tokens = ["scout", "guide"].map(id => ({ id, sceneId: scene.id, updatedAt: oldRevision } as Token));
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["token.move"] };
+    const scope = { deviceSeat, userId: member.userId, scene, eligible: [tokens[0]!], order: ["scout", "guide"], setOrder: vi.fn() };
+    const key = movementDraftKey(scope)!;
+    const plan = privatePlan(scene, tokens, false, { budgetText: "25", mode: "formation", dash: false, avoid: false, via: [] });
+    writeLocalDraft(key, plan);
+    const onClose = vi.fn(), onPersist = vi.fn();
+    const view = () => render(() => MovementPlanner({
+      ...scope, board: {} as HTMLDivElement, actors: new Map(), tokens: scope.eligible, arrowDelta: noop, onClose, onPersist,
+    }));
+    blockNextRemoval();
+    call(button(view(), "Close"), "onClick");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text(view())).toContain("may lose changes");
+    call(button(view(), "Close without deleting"), "onClick");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onPersist).not.toHaveBeenCalled();
+    expect(readLocalDraft(key)).toEqual(plan);
+  });
+
+  it("never activates a recovered route or switches leaders after a failed discard", () => {
+    const eligible = ["scout", "guide"].map(id => ({ id, sceneId: scene.id, updatedAt: oldRevision } as Token));
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["token.move"] };
+    const scope = { deviceSeat, userId: member.userId, scene, eligible, order: ["scout"], setOrder: vi.fn() };
+    const key = movementDraftKey(scope)!;
+    const plan = privatePlan(scene, eligible, false, {
+      budgetText: "25", mode: "single-file", dash: false, avoid: false, via: [], selected: { x: 100, y: 100 }
+    });
+    writeLocalDraft(key, plan);
+    let movement!: ReturnType<typeof useMovementDraft>;
+    const view = () => render(() => {
+      movement = useMovementDraft(scope, [eligible[0]!], noop);
+      return <>{movement.warning}{movement.notice(noop)}</>;
+    });
+    blockNextRemoval();
+    call(button(view(), "Discard draft"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(movement.active).toBeUndefined();
+    expect(text(view())).toContain("Resume plan");
+    expect(readLocalDraft(key)).toEqual(plan);
+    blockNextRemoval();
+    movement.setOrder(["guide"]);
+    expect(scope.setOrder).not.toHaveBeenCalled();
+    view();
+    movement.setOrder(["guide"]);
+    expect(scope.setOrder).toHaveBeenCalledWith(["guide"]);
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("retains unsent token notes through a blocked removal and remount until retry", () => {
+    Object.assign(window, { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    const drafts = new Map();
+    const update = vi.fn();
+    const token = { id: "token", sceneId: "scene", notes: "Shared", createdAt: oldRevision, updatedAt: oldRevision } as Token;
+    const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "token.read", "token.update"] };
+    const view = () => render(() => TokenNotesEditor({ token, seat, canEdit: true, demo: false, drafts, update }));
+    change(view(), "Token notes", "Still private");
+    blockNextRemoval();
+    call(button(view(), "Discard draft"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(drafts.size).toBe(1);
+    hooks.values = [];
+    expect(field(view(), "Token notes").props.value).toBe("Still private");
+    call(button(view(), "Discard draft"), "onClick");
+    expect(field(view(), "Token notes").props.value).toBe("Shared");
+    expect(drafts.size).toBe(0);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("does not claim a new journal draft was discarded until the browser removes it", () => {
+    const onCreate = vi.fn();
+    const view = () => render(() => JournalPanel({
+      campaignId: member.campaignId, currentUserId: member.userId, journals: [], actors: [], linkTargets: [],
+      members: [{ ...member, permissions: [...member.permissions, "journal.create"] }],
+      canCreate: true, canUpdate: true, canDelete: false, canReadHistory: false, canCanonReview: false,
+      onCreate, onUpdate: asyncNoop, onDelete: asyncNoop, onGenerateRecap: asyncNoop, onCanonReview: asyncNoop
+    }));
+    change(view(), "Journal body", "Unshared plans");
+    blockNextRemoval();
+    call(button(view(), "Discard journal draft"), "onClick");
+    expect(field(view(), "Journal body").props.value).toBe("Unshared plans");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(text(view())).not.toContain("Draft discarded.");
+    call(button(view(), "Discard journal draft"), "onClick");
+    expect(text(view())).toContain("Draft discarded.");
+    expect(field(view(), "Journal body").props.value).toBe("");
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a private review note until it can safely load the new revision", () => {
+    const onApply = vi.fn();
+    const journal = { title: "Bridge", canonReviewNote: "Shared with managers" } as JournalEntry;
+    const view = (revision: string) => render(() => JournalCanonReview({ journal, revision, storageKey: "review", busy: false, onApply }));
+    change(view(oldRevision), "Canon review note for Bridge", "Unsent");
+    blockNextRemoval();
+    call(button(view(newRevision), "Discard draft and load latest review"), "onClick");
+    expect(field(view(newRevision), "Canon review note for Bridge").props.value).toBe("Unsent");
+    expect(text(view(newRevision))).toContain("Couldn’t remove the draft");
+    call(button(view(newRevision), "Discard draft and load latest review"), "onClick");
+    expect(field(view(newRevision), "Canon review note for Bridge").props.value).toBe(journal.canonReviewNote);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("closes the handout editor only after a successful removal", () => {
+    const props = handoutProps();
+    props.onCancel = vi.fn();
+    const view = () => render(() => HandoutEditor(props));
+    change(view(), "Handout body", "My draft");
+    const key = localDraftKeyForSeat("handout", member, "handout-1")!;
+    blockNextRemoval();
+    call(button(view(), "Discard draft"), "onClick");
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(readLocalDraft(key)).toMatchObject({ body: "My draft" });
+    call(button(view(), "Discard draft"), "onClick");
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(readLocalDraft(key)).toBeUndefined();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it("does not close a handout editor when another tab saved a newer draft", () => {
+    const props = handoutProps();
+    props.onCancel = vi.fn();
+    const view = () => render(() => HandoutEditor(props));
+    change(view(), "Handout body", "My draft");
+    const key = localDraftKeyForSeat("handout", member, "handout-1")!;
+    const newer = { ...readLocalDraft<HandoutDraft>(key), body: "Other tab" };
+    writeLocalDraft(key, newer);
+    call(button(view(), "Discard draft"), "onClick");
+    expect(field(view(), "Handout body").props.value).toBe("My draft");
+    expect(text(view())).toContain("device copy changed");
+    expect(readLocalDraft(key)).toEqual(newer);
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+});
+
 function expectSameCreateRequest() {
   const [initial, retry] = hooks.apiPost.mock.calls;
   expect(initial?.[2]?.idempotencyKey).toBeTruthy();
@@ -272,6 +509,136 @@ it("recovers the exact handout create after a lost response without inserting an
   expect(props.onRefreshSharedState).toHaveBeenCalledOnce();
 });
 
+describe("discarding unpublished builder content", () => {
+  const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "campaign.update", "actor.create"] };
+  const campaignId = seat.campaignId;
+  const builder = { campaignId, seat, campaignUpdatedAt: oldRevision, onStatus: noop };
+  const input = (root: ReactNode, label: string) => find(root, (node) => node.props?.label === label);
+
+  // The public builder components use a seat-keyed editor for their hook state.
+  function innerEditor(element: ReactNode) {
+    const { type, props } = element as ElementNode;
+    if (typeof type !== "function") throw new Error("Expected a mounted editor");
+    return type(props);
+  }
+
+  it("holds a custom draft and the requested type until removal succeeds", () => {
+    hooks.apiGet.mockResolvedValue([]);
+    const panel = DndCustomContentPanel({ ...builder, onMutation: noop });
+    const view = () => render(() => innerEditor(panel));
+    call(input(view(), "Name"), "onChange", "Glass dragon");
+    call(input(view(), "Content type"), "onChange", "spell");
+    blockNextRemoval();
+    call(button(view(), "Confirm discard"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(input(view(), "Name").props.value).toBe("Glass dragon");
+    expect(input(view(), "Content type").props.value).toBe("monster");
+    call(button(view(), "Confirm discard"), "onClick");
+    expect(input(view(), "Content type").props.value).toBe("spell");
+    expect(text(view())).not.toContain("Discard draft");
+    expect(hooks.apiPost).not.toHaveBeenCalled();
+  });
+
+  it.each(["variant", "template"])("keeps the monster %s draft in the workshop for retry", async (kind) => {
+    hooks.apiGet.mockResolvedValue([]);
+    const panel = DndMonsterVariantPanel({ ...builder, onVariantCreated: noop, onCampaignMutation: noop });
+    const view = () => render(() => innerEditor(panel));
+    if (kind === "template") call(button(view(), "Manage templates"), "onClick");
+    const label = kind === "template" ? "Template name" : "Variant name";
+    const discard = () => call(button(view(), "Discard " + kind + " draft"), "onClick");
+    await vi.waitFor(() => expect(input(view(), label)).toBeDefined());
+    call(input(view(), label), "onChange", "Untamed");
+    blockNextRemoval();
+    discard();
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(input(view(), label).props.value).toBe("Untamed");
+    discard();
+    expect(input(view(), label).props.value).toBe("");
+    expect(hooks.apiPost).not.toHaveBeenCalled();
+  });
+
+  it("keeps the sheet and discard confirmation after a device failure", () => {
+    vi.stubGlobal("document", { body: {} });
+    const key = localDraftKeyForSeat("sheet-builder", seat)!;
+    const draft = startingPoints[0]!.draft;
+    writeLocalDraft(key, draft);
+    const panel = SheetBuilder({
+      open: true, close: noop, systems: [], canManage: true, canCreate: true,
+      context: { campaign: { id: campaignId, updatedAt: oldRevision }, seat, currentUserId: seat.userId,
+        canRegisterSystem: false, onChanged: asyncNoop, onOpenActorSheet: noop },
+    });
+    const view = () => render(() => innerEditor(panel));
+    call(button(view(), "Discard draft"), "onClick");
+    blockNextRemoval();
+    call(button(view(), "Confirm discard"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(readLocalDraft(key)).toEqual(draft);
+    call(button(view(), "Confirm discard"), "onClick");
+    expect(text(view())).not.toContain("Confirm discard");
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("leaves the final queued import in the editor until it can be removed", () => {
+    const draftKey = localDraftKeyForSeat("content-import", seat)!;
+    const draft = queueImportEntry({ ...emptyImportDraft(), name: "Hidden tower" });
+    writeLocalDraft(draftKey, draft);
+    const props: ComponentProps<typeof ContentImportPanel> = {
+      draftKey, assets: [], assetSearch: "", setAssetSearch: noop, assetFolder: "", setAssetFolder: noop, assetTags: "",
+      setAssetTags: noop, assetStatus: "", onRetryFailedAssetUpload: asyncNoop, onDismissFailedAssetUpload: noop,
+      lifecycleReason: "", setLifecycleReason: noop, onUploadAsset: asyncNoop, onSetSceneBackground: asyncNoop,
+      onPlaceAssetToken: asyncNoop, onUpdateAssetMetadata: asyncNoop, onUpdateAssetLifecycle: asyncNoop,
+      onCreateAssetDeliveryUrl: asyncNoop, imports: [], status: "", onPreview: vi.fn(asyncNoop), onAnalyzePdf: asyncNoop,
+      onApply: asyncNoop, onRollback: asyncNoop, onDelete: asyncNoop, canManage: true, canProposeAiChanges: false,
+      canCreateAsset: false, canUpdateScene: false, canCreateToken: false,
+    };
+    const view = () => render(() => ContentImportPanel(props));
+    blockNextRemoval();
+    call(button(view(), "Remove"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(text(view())).toContain("Hidden tower");
+    expect(readLocalDraft(draftKey)).toEqual(draft);
+    call(button(view(), "Remove"), "onClick");
+    expect(readLocalDraft(draftKey)).toBeUndefined();
+    expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "conflict", "empty"])("discards character creation against the reviewed device state (%s)", (reason) => {
+    const key = characterDraftKey(seat)!;
+    const onClose = vi.fn();
+    const onCreate = vi.fn(asyncNoop);
+    const view = () => render(() => innerEditor(CharacterCreatorDialog({
+      campaignId, currentUserId: seat.userId, deviceSeat: seat, members: [seat], onClose, onCreate,
+      templates: [{ id: "fighter", name: "Fighter", summary: "A martial class", systemId: "dnd-5e-srd", actorType: "character", items: [] }],
+    })));
+    if (reason === "empty") vi.spyOn(window.localStorage, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
+    call(field(view(), "Character creator"), "onChange");
+    const discard = button(view(), "Discard draft");
+    const prior = window.localStorage.getItem(key);
+    if (reason === "conflict") writeLocalDraft(key, "Other tab");
+    else blockNextRemoval();
+    call(discard, "onClick");
+    if (reason === "empty") {
+      expect(prior).toBeNull();
+      expect(window.localStorage.removeItem).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onCreate).not.toHaveBeenCalled();
+      return;
+    }
+    expect(prior).not.toBeNull();
+    if (reason === "failed") expect(window.localStorage.getItem(key)).toBe(prior);
+    const prompt = find(view(), (node) => !!node.props?.onDiscard);
+    expect(prompt.props.step).toBe(reason);
+    expect(onClose).not.toHaveBeenCalled();
+    if (reason === "failed") call(prompt, "onDiscard");
+    else {
+      expect(readLocalDraft(key)).toBe("Other tab");
+      call(prompt, "onLeave");
+    }
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
 describe("private encounter compositions", () => {
   const draftKey = localDraftKeyForSeat("encounter-builder", member, "dnd-5e-srd")!;
   const first = { name: "Watch", partyActorIds: ["rook"], threats: [{ id: "guard", count: 3 }] };
@@ -280,6 +647,20 @@ describe("private encounter compositions", () => {
     return useEncounterDraft({ actorIds: ["rook"], threats: [{ id: "guard" }], catalogReady,
       saved, busy: false, canSave: true, draftKey });
   }
+
+  it("keeps an unreviewed encounter available to retry when removal fails", () => {
+    writeLocalDraft(draftKey, first);
+    call(button(editor().discard, "Discard draft"), "onClick");
+    blockNextRemoval();
+    call(button(editor().recovery, "Confirm discard"), "onClick");
+    expect(text(editor().recovery)).toContain("Couldn’t remove the draft");
+    expect(editor().fields).toEqual(first);
+    expect(editor().ready).toBe(false);
+    expect(readLocalDraft(draftKey)).toEqual(first);
+    call(button(editor().recovery, "Confirm discard"), "onClick");
+    expect(editor().hasLocal).toBe(false);
+    expect(readLocalDraft(draftKey)).toBeUndefined();
+  });
 
   it("keeps a separate new composition when editing a saved plan and excludes links", () => {
     expect(editor().hasLocal).toBe(false);
@@ -316,6 +697,8 @@ describe("private encounter compositions", () => {
     const revised = { ...first, name: "A different tab" };
     writeLocalDraft(draftKey, revised);
     call(button(editor().recovery, "Confirm discard"), "onClick");
+    expect(text(editor().recovery)).toContain("device copy changed");
+    expect(editor().fields).toEqual(first);
     expect(readLocalDraft(draftKey)).toEqual(revised);
   });
 
@@ -340,6 +723,64 @@ describe("private encounter compositions", () => {
 });
 
 describe("session editor revision and activation safety", () => {
+  it.each([
+    { lostScenes: ["gone-scene"], lostEncounters: [] },
+    { lostScenes: [], lostEncounters: ["gone-encounter"] },
+    { lostScenes: ["gone-scene"], lostEncounters: ["gone-encounter"] },
+  ])("reviews unavailable draft links before removing only those IDs ($lostScenes, $lostEncounters)", ({ lostScenes, lostEncounters }) => {
+    const props = sessionProps();
+    props.session = undefined;
+    props.draftKey = "new-plan";
+    props.onDraftChange = vi.fn();
+    props.encounters = [{ id: "watch", name: "Night watch" }] as Encounter[];
+    const draft = {
+      ...sessionDraftFromSession(), title: "The crossing", agenda: "Approach at dusk", notes: "Bring rope",
+      scheduledFor: "2030-07-14T09:00", sceneIds: ["scene-b", ...lostScenes, "scene-a"], encounterIds: [...lostEncounters, "watch"],
+    };
+    const plan = { draft, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, requestKey: "a".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const editor = () => render(() => SessionEditor(props));
+    const blocked = editor();
+    expect(text(blocked)).toContain("Review unavailable links");
+    expect(text(blocked)).toContain("Scenes to keep · Forest camp, Old bridge");
+    expect(text(blocked)).toContain("Encounters to keep · Night watch");
+    expect(button(blocked, "Save").props.disabled).toBe(true);
+    submit(blocked);
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(props.onDraftChange).not.toHaveBeenCalled();
+    expect(readLocalDraft(props.draftKey)).toEqual(plan);
+
+    call(button(blocked, "Remove unavailable links"), "onClick");
+    expect(props.onDraftChange).toHaveBeenCalledOnce();
+    const revised = readLocalDraft<typeof plan>(props.draftKey)!;
+    expect(revised.requestKey).not.toBe(plan.requestKey);
+    expect(revised.draft).toEqual({ ...draft, sceneIds: ["scene-b", "scene-a"], encounterIds: ["watch"] });
+    expect(props.onSave).not.toHaveBeenCalled();
+    hooks.values = [];
+    const reopened = editor();
+    expect(text(reopened)).not.toContain("Review unavailable links");
+    expect(button(reopened, "Save").props.disabled).toBe(false);
+    submit(reopened);
+    expect(props.onSave).toHaveBeenCalledWith(revised.draft, expect.objectContaining({ key: "session-plan:" + revised.requestKey }));
+  });
+
+  it("preserves saved links outside the picker and accepts a draft link that becomes available again", () => {
+    const props = sessionProps();
+    props.draftKey = "edited-plan";
+    const draft = { ...sessionDraftFromSession(props.session), sceneIds: ["scene-a", "scene-b"], notes: "Keep my writing" };
+    const plan = { draft, timeZone: "UTC", requestKey: "b".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const editor = () => render(() => SessionEditor(props));
+    const scenes = props.scenes;
+    props.scenes = [];
+    expect(text(editor())).toContain("Unavailable scenes · 1");
+    props.scenes = scenes.slice(1);
+    expect(text(editor())).not.toContain("Review unavailable links");
+    expect(readLocalDraft(props.draftKey)).toEqual(plan);
+    submit(editor());
+    expect(props.onSave).toHaveBeenCalledWith(draft, expect.objectContaining({ key: "session-plan:" + plan.requestKey }));
+  });
+
   it("restores only the current plan and carries its retry key across reloads until explicit save", async () => {
     const props = sessionProps();
     props.draftKey = localDraftKey("session-plan", "campaign-1", "gm-1", "seat", "gm", oldRevision, "session-1");
@@ -511,7 +952,7 @@ describe("legacy device drafts", () => {
   it("preserves a journal edit's source revision and never silently rebases after a reload", () => {
     const props: ComponentProps<typeof JournalEntryEditor> = {
       campaignId: member.campaignId, currentUserId: member.userId, folders: [], members: [member], actors: [], linkTargets: [], busy: false,
-      onCancel: noop, onSaved: noop, onSave: vi.fn(async () => true),
+      onCancel: vi.fn(), onSaved: noop, onSave: vi.fn(async () => true),
       journal: { id: "entry", campaignId: member.campaignId, kind: "entry", title: "Original", body: "Current entry",
         visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [], tags: [], revision: 2, canonStatus: "draft",
         createdBy: member.userId, updatedBy: member.userId, createdAt: oldRevision, updatedAt: newRevision },
@@ -531,7 +972,13 @@ describe("legacy device drafts", () => {
     expect(button(stale, "Save changes").props.disabled).toBe(true);
     submit(stale);
     expect(props.onSave).not.toHaveBeenCalled();
-    call(button(stale, "Discard draft and load latest"), "onClick");
+    blockNextRemoval();
+    call(button(stale, "Discard draft"), "onClick");
+    const blocked = render(() => JournalEntryEditor(props));
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(text(blocked)).toContain("Couldn’t remove the draft");
+    expect(field(blocked, "Edit journal body").props.value).toBe("An older edit");
+    call(button(blocked, "Discard draft and load latest"), "onClick");
     const current = render(() => JournalEntryEditor(props));
     expect(field(current, "Edit journal body").props.value).toBe("Current entry");
     submit(current);
@@ -628,7 +1075,13 @@ describe("world editor revision safety", () => {
     props.campaignUpdatedAt = newRevision;
     expect(field(atlas(), "New world name").props.disabled).toBe(true);
     expect(button(atlas(), "Retry world save").props.disabled).toBe(false);
+    blockNextRemoval();
+    call(button(atlas(), "Discard draft"), "onClick");
+    expect(text(atlas())).toContain("Couldn’t remove the draft");
+    expect(field(atlas(), "New world name").props.value).toBe("Lakeshore");
+    expect(button(atlas(), "Retry world save").props.disabled).toBe(false);
     props.seat = { ...seat, id: "replacement" };
+    expect(text(atlas())).not.toContain("Couldn’t remove the draft");
     expect(field(atlas(), "New world name").props.value).toBe("");
     props.seat = seat;
     call(button(atlas(), "Edit as new"), "onClick");

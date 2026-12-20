@@ -1,6 +1,14 @@
-import type { RollableTable } from "./domain-types.js";
+import type { RollableTable, RollableTableEntry } from "./domain-types.js";
 
 export const rollableTableLimits = { rows: 100, weight: 10_000, text: 500, unique: 6, linked: 2 } as const;
+export function validResultLink(value: unknown): value is NonNullable<RollableTableEntry["link"]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { kind, id } = value as Partial<NonNullable<RollableTableEntry["link"]>>;
+  return (kind === "journal" || kind === "actor" || kind === "item")
+    && typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()
+    && Object.keys(value).length === 2;
+}
+
 export function tableResultKey({ text }: { text: string }) {
   return text.trim().normalize("NFC");
 }

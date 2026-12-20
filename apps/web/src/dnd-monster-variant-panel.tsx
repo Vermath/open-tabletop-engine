@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, CompendiumProvenance, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -7,7 +8,7 @@ import {
   baseReference, emptyTemplate, emptyVariant, monsterChoices, overrideKinds, validTemplateInput, validVariantInput,
   type OverrideFields, type TemplateInput, type VariantIdentity, type VariantInput,
 } from "./dnd-monster-draft.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 export { parseNamedFeatures };
 
@@ -412,9 +413,9 @@ function MonsterWorkshop({
             </div>
           )}
           {editing ? <small>Editing a campaign template. Unsent changes stay in this tab.</small>
-            : templateKey && newTemplate && !validTemplateInput(newTemplate)
+            : templateDevice.status === "idle" && templateKey && newTemplate && !validTemplateInput(newTemplate)
               ? <small role="status">Autosave paused. Use plain text without links and keep each field at 32,768 characters or fewer.</small>
-              : <DeviceDraftNotice status={templateDevice.status} />}
+              : templateDevice.notice}
           {staleTemplate && <p role="alert">This template changed or was removed. Choose a current template before saving.</p>}
           <div className="form-grid two-column">
             <TextInput label="Template name" value={templateDraft.name} onChange={(name) => changeTemplateDraft({ ...templateDraft, name })} required />
@@ -424,7 +425,7 @@ function MonsterWorkshop({
           <IssueList issues={issues} />
           <div className="row-actions">
             {editing ? <button className="ghost-button" type="button" disabled={Boolean(pending)} onClick={() => editTemplate()}>{newTemplate ? "Return to template draft" : "New template"}</button>
-              : newTemplate && <button className="ghost-button" type="button" disabled={Boolean(pending)} onClick={() => { templateDevice.reset(undefined); editTemplate(); }}>Discard template draft</button>}
+              : newTemplate && <button className="ghost-button" type="button" disabled={Boolean(pending)} onClick={() => { if (templateDevice.discard(undefined)) editTemplate(); }}>Discard template draft</button>}
             <button className="ghost-button" type="button" disabled={Boolean(pending || staleTemplate)} onClick={() => void previewTemplate()}>{pending === "template-preview" ? "Previewing…" : "Preview template"}</button>
             <button className="primary-button" type="button" disabled={Boolean(pending) || !reviewedTemplate} onClick={() => void saveTemplate()}>{pending === "template-save" ? "Saving…" : editing ? "Save reviewed template" : "Create reviewed template"}</button>
           </div>
@@ -433,9 +434,9 @@ function MonsterWorkshop({
 
       {!loading && !loadError && view === "variant" && (
         <div className="custom-content-form">
-          {variantKey && newVariant && !validVariantInput(newVariant)
+          {variantDevice.status === "idle" && variantKey && newVariant && !validVariantInput(newVariant)
             ? <small role="status">Autosave paused. Use plain text without links and keep each field at 32,768 characters or fewer.</small>
-            : <DeviceDraftNotice status={variantDevice.status} />}
+            : variantDevice.notice}
           {missingBase && <p role="alert">The saved base changed or was removed. Choose an available monster.</p>}
           {missingTemplate && <p role="alert">The saved template changed or was removed. Choose a current template or No template.</p>}
           <div className="form-grid two-column">
@@ -462,7 +463,9 @@ function MonsterWorkshop({
           {reviewedVariant && <VariantReview preview={reviewedVariant.result} />}
           <div className="row-actions">
             {newVariant && <button className="ghost-button" type="button" disabled={Boolean(pending)} onClick={() => {
-              variantDevice.reset(undefined); clearReview(); setBaseQuery("");
+              if (!variantDevice.discard(undefined)) return;
+              clearReview();
+              setBaseQuery("");
             }}>Discard variant draft</button>}
             <button className="ghost-button" type="button" disabled={Boolean(pending) || !selectedBase || missingTemplate} onClick={() => void previewVariant()}>{pending === "variant-preview" ? "Previewing…" : "Preview exact changes"}</button>
             <button className="primary-button" type="button" disabled={Boolean(pending) || !reviewedVariant} onClick={() => void createVariant()}>{pending === "variant-save" ? "Creating…" : "Create reviewed variant"}</button>
@@ -641,7 +644,7 @@ function monsterBaseKey(base: Pick<DndMonsterBase, "kind" | "id"> | undefined): 
 }
 
 function monsterIdempotencyKey(operation: string): string {
-  const nonce = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `dnd-monster-${operation}-${nonce}`;
 }
 

@@ -1,3 +1,4 @@
+import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import { emberVaultId, emberVaultLayout, type Actor } from "@open-tabletop/core";
 import { appendActionFormulaBonus, formatActorConditions, genericFantasyAttributeModifier, parseActorConditions } from "./actor-sheet-data.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoSystemId } from "./blank-canvas-demo.js";
@@ -16,7 +17,7 @@ export function vaultDemoChecks(actor: Actor) {
   const conditions = parseActorConditions(formatActorConditions(actor));
   const die = conditions.includes("poisoned") ? "2d20kl1" : "1d20";
   const bonus = conditions.includes("blessed") ? "+1d4" : "";
-  return ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].map((key) => ({
+  return dnd5eAbilities.map((key) => ({
     id: "ability-" + key, label: titleCaseLabel(key) + " Check",
     formula: appendActionFormulaBonus(die, genericFantasyAttributeModifier(actor, key)) + bonus,
   }));

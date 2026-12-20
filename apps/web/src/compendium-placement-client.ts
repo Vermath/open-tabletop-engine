@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, CompendiumMonsterPlacement, CompendiumMonsterPlacementInput, CompendiumPlacementHistoryResult, Scene, Token, VisionPoint } from "@open-tabletop/api-contracts";
 import { ApiError, apiPost } from "./api.js";
 import { tokenCoordinatesFromCenter } from "./scene-canvas.js";
@@ -55,7 +56,7 @@ export function compendiumPlacementActions(options: PlacementOptions) {
     if (!attempt) {
       const size = scene.gridSize || 50;
       const coordinates = tokenCoordinatesFromCenter(scene, Math.min(size, scene.width), Math.min(size, scene.height), point?.x ?? scene.width / 2, point?.y ?? scene.height / 2);
-      attempt = { sceneId: scene.id, input: { entryId, ...coordinates, expectedUpdatedAt: scene.updatedAt }, key: "monster-place:" + crypto.randomUUID() };
+      attempt = { sceneId: scene.id, input: { entryId, ...coordinates, expectedUpdatedAt: scene.updatedAt }, key: "monster-place:" + browserUuid() };
       options.attempts.set(gestureId, attempt);
     }
     const { input, key } = attempt;
@@ -81,7 +82,7 @@ export function compendiumPlacementActions(options: PlacementOptions) {
   async function change(action: MonsterPlacementHistory, direction: BoardHistoryDirection) {
     const scene = options.currentScene();
     if (!scene || scene.id !== action.sceneId || action.busy) return false;
-    const attempt = action.pending ?? { revision: scene.updatedAt, key: "monster-history:" + crypto.randomUUID() };
+    const attempt = action.pending ?? { revision: scene.updatedAt, key: "monster-history:" + browserUuid() };
     action.pending = attempt;
     action.busy = true;
     let applied = false;

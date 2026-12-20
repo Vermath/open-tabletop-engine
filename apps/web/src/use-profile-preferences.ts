@@ -1,8 +1,9 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { User } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
-import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
+import { applyProfilePreferences, applyProfileUserToSnapshot, mergePreferenceEdits, mostRecentProfileUser, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
 import { usePlayPreferences } from "./play-preferences.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.js";
@@ -64,9 +65,9 @@ export function useProfilePreferences({
     applyProfilePreferences(user, setUiTheme, setDice3dEnabled);
   }
 
-  async function savePreferences(input: ProfileUpdateInput, soundToggleVersion?: number): Promise<string> {
+  async function savePreferences(input: ProfileUpdateInput, choice: ReturnType<typeof device.current>, soundToggleVersion?: number): Promise<string> {
     const { user, preferences } = input;
-    const sync = !localDemo && (input.sync ?? device.current()?.sync ?? false);
+    const sync = !localDemo && (input.sync ?? choice?.sync ?? false);
     const displayName = input.displayName.trim();
     let account = user;
     if (localDemo) {
@@ -82,11 +83,15 @@ export function useProfilePreferences({
       savedProfileRef.current = account;
       setSnapshot((current) => applyProfileUserToSnapshot(current, account));
     }
-    const stored = !localDemo && device.set(sync ? { sync: true } : { sync: false, preferences });
+    // A completed request can update the server revision, but it cannot undo
+    // a newer opt-out or replace the other tab's local settings.
+    const changed = device.current() !== choice;
+    const stored = !localDemo && !changed && device.set(sync ? { sync: true } : { sync: false, preferences });
     const effective = device.apply(account);
     if (soundToggleVersion !== undefined) applySavedInterfaceSounds(account.id, effective.preferences?.interfaceSounds, soundToggleVersion);
     applyPreferenceRuntime(effective);
-    const status = localDemo ? "Preferences updated in this tab"
+    const status = changed ? "Kept the newer play preferences from another tab."
+      : localDemo ? "Preferences updated in this tab"
       : sync ? stored ? "Profile preferences synced" : "Profile preferences synced. Enable sync again next visit."
       : stored ? "Preferences saved on this device" : "Preferences applied in this tab. Browser storage is unavailable.";
     return status;
@@ -98,7 +103,11 @@ export function useProfilePreferences({
       if (input.user.id !== realtimeSelectionRef.current.userId) throw new Error("The signed-in account changed before the profile could be saved.");
       const account = snapshotRef.current.session?.user;
       if (account?.id !== input.user.id) throw new Error("The signed-in account changed before the profile could be saved.");
-      return savePreferences({ ...input, user: mostRecentProfileUser(account, savedProfileRef.current) }, soundToggleVersion);
+      const choice = device.current();
+      if (device.changedElsewhere()) throw new Error("Play preferences changed in another tab. Review the settings before saving again.");
+      const user = mostRecentProfileUser(account, savedProfileRef.current);
+      const preferences = mergePreferenceEdits(resolvedUserPreferences(input.user), input.preferences, resolvedUserPreferences(device.apply(user)));
+      return savePreferences({ ...input, user, preferences }, choice, soundToggleVersion);
     });
   }
 
@@ -106,19 +115,20 @@ export function useProfilePreferences({
     const signedIn = snapshotRef.current.session?.user;
     if (!signedIn) return;
     const { id } = signedIn;
-    const attemptKey = `profile-quick-preference:${id}:${globalThis.crypto.randomUUID()}`;
+    const attemptKey = `profile-quick-preference:${id}:${browserUuid()}`;
     if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...playPreferences, ...patch } });
     void runAction(label, () => profilePreferenceQueueRef.current.enqueue(id, async () => {
       const active = snapshotRef.current.session?.user;
       if (active?.id !== id || realtimeSelectionRef.current.userId !== id || (save && !save.isCurrent())) return;
       const user = mostRecentProfileUser(active, savedProfileRef.current);
+      const choice = device.current();
       const previous = resolvedUserPreferences(device.apply(user));
       const preferences = { ...previous, ...patch };
       if (save && patch.interfaceSounds) {
         preferences.interfaceSounds = { ...(previous.interfaceSounds ?? patch.interfaceSounds), enabled: patch.interfaceSounds.enabled };
       }
       try {
-        const status = await savePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: attemptKey });
+        const status = await savePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: attemptKey }, choice);
         // The account form announces its own result. Only shortcuts use the rail.
         if (status) {
           setStatus(status);

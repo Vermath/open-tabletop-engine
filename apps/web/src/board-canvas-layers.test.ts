@@ -1,8 +1,10 @@
+import type { LightSource } from "@open-tabletop/core";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, mapRendererStorageKey, preferredMapRenderer, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, drawBoardLightGlows, mapRendererStorageKey, measureCanvasUpdate, preferredMapRenderer, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { lightGlow, lightGlowBlur, lightGlowStops } from "./board-canvas-geometry.js";
 import { watchBoardImage } from "./board-map-image.js";
 import { sceneMapImageKey } from "./scene-canvas.js";
 
@@ -34,6 +36,113 @@ function stubBrowser(options: { stored?: string | null; context?: unknown; stora
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("measuring a canvas update", () => {
+  function rect(left: number, width: number, height: number) {
+    return { left, top: 0, width, height, bottom: height, right: left + width } as DOMRect;
+  }
+
+  function view() {
+    const style = vi.fn(() => ({ borderLeftWidth: "1px", borderRightWidth: "1px" }));
+    vi.stubGlobal("window", { devicePixelRatio: 1, getComputedStyle: style });
+    const viewport = { getBoundingClientRect: vi.fn(() => rect(0, 600, 400)) };
+    const bounds = vi.fn(() => rect(-1, 1202, 900));
+    const board = { getBoundingClientRect: bounds } as unknown as HTMLElement;
+    const previous = { boardWidth: 1000, rect: { left: 0, top: 0, width: 800, height: 600 } };
+    return { style, viewport, bounds, board, previous };
+  }
+
+  it("uses the anchored board and viewport measurements once when a zoom needs a full draw", () => {
+    const { style, viewport, bounds, board, previous } = view();
+    bounds.mockReturnValue(rect(-501, 1202, 900));
+    expect(measureCanvasUpdate("resize", viewport, board, 800, previous)).toMatchObject({
+      boardBounds: { left: -500, width: 1200 },
+      visible: { left: 500, top: 0, width: 600, height: 400 },
+      stretched: undefined
+    });
+    expect(style).toHaveBeenCalledTimes(1);
+    expect(bounds).toHaveBeenCalledTimes(1);
+    expect(viewport.getBoundingClientRect).toHaveBeenCalledTimes(1);
+  });
+
+  it("stretches only a covered window within the backing scale limits and still redraws at settle", () => {
+    const { viewport, bounds, board, previous } = view();
+    expect(measureCanvasUpdate("resize", viewport, board, 800, previous)?.stretched)
+      .toEqual({ left: 0, top: 0, width: 960, height: 720 });
+    expect(measureCanvasUpdate("resize", viewport, board, 200, previous)).toMatchObject({ stretched: undefined });
+    expect(measureCanvasUpdate("redraw", viewport, board, 800, previous)).toMatchObject({ stretched: undefined });
+    expect(measureCanvasUpdate("scroll", viewport, board, 800, previous)).toBeUndefined();
+    bounds.mockReturnValue(rect(-151, 1202, 900));
+    expect(measureCanvasUpdate("scroll", viewport, board, 800, previous)?.visible.left).toBe(150);
+    bounds.mockReturnValue(rect(701, 1202, 900));
+    expect(measureCanvasUpdate("resize", viewport, board, 800, previous)).toBeUndefined();
+  });
+});
+
+describe("canvas light falloff", () => {
+  function capture() {
+    const gradients: { radius: number; stops: [number, string][] }[] = [];
+    const fills: [number, string][] = [];
+    const context = {
+      createRadialGradient(_x: number, _y: number, _start: number, _cx: number, _cy: number, radius: number) {
+        const stops: [number, string][] = [];
+        gradients.push({ radius, stops });
+        return { addColorStop: (offset: number, color: string) => stops.push([offset, color]) };
+      },
+      beginPath() {}, arc() {},
+      fill() { fills.push([context.globalAlpha, context.globalCompositeOperation]); },
+    } as unknown as CanvasRenderingContext2D;
+    return { gradients, fills, context };
+  }
+
+  it("samples a single curve for the twelve equal-radius fixture lamps and none for culled or animated bounds", () => {
+    const lights = Array.from({ length: 12 }, (_, index) => ({
+      id: String(index), x: 300 + (index % 4) * 1024, y: 300 + Math.floor(index / 4) * 1024,
+      radius: 420, color: "#ffd27a"
+    }));
+    const scene = { width: 4096, height: 3072, lights };
+    const drawn = { left: 0, top: 0, width: 3400, height: 3000 };
+    const { gradients, context } = capture();
+    const samples = vi.spyOn(Math, "hypot");
+    try {
+      lightGlowStops(420, lightGlowBlur.light);
+      const oneCurve = samples.mock.calls.length;
+      samples.mockClear();
+      const offscreen = { ...lights[0]!, x: 3900, radius: 50, id: "far" };
+      lightGlow(offscreen, scene, scene.width, scene.height, drawn);
+      drawBoardLightGlows(context, { ...scene, lights: [...lights, offscreen] }, scene, drawn);
+      expect(samples).toHaveBeenCalledTimes(oneCurve);
+      expect(gradients).toHaveLength(12);
+    } finally {
+      samples.mockRestore();
+    }
+  });
+
+  it("preserves exact stops, colours, alpha and blend order across different blurs and fractional zooms", () => {
+    const first: LightSource = { id: "one", x: 120, y: 70, radius: 123.5, color: "#ff0000" };
+    const scene = { width: 800, height: 600, lights: [
+      first,
+      { ...first, id: "two", color: "#00ff00", intensity: 0.7 },
+      { ...first, id: "shade", color: "#000000", intensity: 0.3, kind: "darkness" as const },
+      { ...first, id: "edge", radius: 123.501 }
+    ] };
+    const { gradients, fills, context } = capture();
+    for (const scale of [1.25, 1.5]) {
+      const bounds = { width: scene.width * scale, height: scene.height * scale };
+      drawBoardLightGlows(context, scene, bounds, { ...bounds, left: 0, top: 0 });
+      const expected = scene.lights.map(({ radius, color, kind }) => {
+        const blur = kind === "darkness" ? lightGlowBlur.darkness : lightGlowBlur.light;
+        const channels = color === "#ff0000" ? "255, 0, 0" : color === "#00ff00" ? "0, 255, 0" : "0, 0, 0";
+        return {
+          radius: radius * scale + blur * 2.5,
+          stops: lightGlowStops(radius * scale, blur).map(({ offset, alpha }) => [offset, `rgba(${channels}, ${alpha.toFixed(4)})`])
+        };
+      });
+      expect(gradients.splice(0)).toEqual(expected);
+      expect(fills.splice(0)).toEqual([[0.18, "screen"], [0.7, "screen"], [0.3, "multiply"], [0.18, "screen"]]);
+    }
+  });
+});
 
 describe("map bitmap lifetime", () => {
   function map() {

@@ -27,6 +27,19 @@
 }
 .scene-board .token-selection-frame { border: 0; }
 .scene-board .token:has(.token-resize-corner) .token-nameplate { bottom: calc(100% + 13px); }
+/* The zoom dock sits above the map and movement tools sit at bottom left.
+   Point the active name toward the middle, clear of the resize corners. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .scene-board .token[data-phone-name] .token-nameplate { bottom: auto; top: calc(100% + 5px); }
+  .scene-board .token[data-phone-name="below"]:has(.token-resize-corner) .token-nameplate { top: calc(100% + 13px); }
+  .scene-board .token[data-phone-name="right"] .token-nameplate {
+    top: 50%;
+    left: calc(100% + 13px);
+    transform: none;
+    width: max-content;
+    max-width: min(160px, 36vw);
+  }
+}
 .scene-board .token:not(.has-image) .token-visual {
   border-radius: inherit;
   container-type: inline-size;
@@ -132,3 +145,34 @@
 /* Keep the fallback initials when the image is missing or fails to load. */
 .scene-board .token-image:not([hidden]) + .token-label,
 .scene-board .token-image[hidden] { display: none; }
+
+.scene-board .token[data-action-target="true"] {
+  cursor: crosshair;
+  outline: 2px dashed var(--accent-strong);
+  outline-offset: 3px;
+}
+.scene-board .token[data-action-target="true"]:is(:hover, :focus-visible) {
+  outline: 3px solid var(--ring);
+}
+.scene-board .token[data-action-target="false"] { pointer-events: none; }
+
+.scene-canvas-tools.action-map-pick {
+  max-width: calc(100% - 24px);
+  padding-inline-start: var(--space-3);
+  background: var(--surface-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+}
+.action-map-pick strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.action-map-pick button { min-height: 44px; flex-shrink: 0; }
+
+@media (min-width: 901px) and (max-width: 1250px) {
+  .map-play-surface > .scene-canvas-tools.action-map-pick {
+    top: 2px;
+    bottom: auto;
+    left: 118px;
+    max-width: calc(100% - 126px);
+  }
+  .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools.action-map-pick { top: 72px; }
+}

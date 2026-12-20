@@ -1,8 +1,8 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ActionContinuationTicketPicker, actorActionPreviewRevisions } from "./actor-panel.js";
-import { createActionPreviewFingerprint, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
+import { ActionContinuationTicketPicker } from "./actor-panel.js";
+import { actorActionPreviewRevisions, createActionPreviewFingerprint, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 
 const timestamp = "2026-07-17T10:00:00.000Z";
 

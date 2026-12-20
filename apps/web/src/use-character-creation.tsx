@@ -4,13 +4,15 @@ import type { CollectionCreation } from "./creation-receipt.js";
 import { characterDraftKey } from "./character-draft-store.js";
 import { apiGet, apiPost, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { systemEncounterThreatId } from "./system-actions.js";
-import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
+import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo, CharacterPreviewInput } from "./character-creator-dialog.js";
 import type { CharacterImportOutcome } from "./character-import-dialog.js";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
 import { DeferredPanel, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
 import { errorMessage } from "./sheet-format.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
+
+type ActorResult = { actor: Actor; userId: string };
 
 interface CharacterCreationOptions {
   campaignId: string;
@@ -23,7 +25,7 @@ interface CharacterCreationOptions {
   requests: Pick<WorkspaceRequests,
     "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" |
     "completeAppendMutation" | "beginWorkspaceBoundRequest" | "workspaceBoundRequestIsCurrent" |
-    "finishWorkspaceBoundRequest">;
+    "finishWorkspaceBoundRequest" | "runWorkspaceBoundAction">;
   records: Pick<ActorRecords, "applyActorToSnapshot" | "applyItemToSnapshot">;
   refresh: RefreshWorkspace;
   selectInspectorTab(tab: "actors"): void;
@@ -40,30 +42,45 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const { applyActorToSnapshot, applyItemToSnapshot } = records;
   const system = snapshot.systems.find((item) => item.id === options.activeSystemId) ?? snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
   const [characterImportOpen, setCharacterImportOpen] = useState(false);
-  const [importedActor, setImportedActor] = useState<Actor>();
-  const [createdMonster, setCreatedMonster] = useState<Actor>();
+  const [importedActor, setImportedActor] = useState<ActorResult>();
+  const [createdMonster, setCreatedMonster] = useState<ActorResult>();
   const [characterCreatorOpen, setCharacterCreatorOpen] = useState(false);
   const [characterOrigins, setCharacterOrigins] = useState<CharacterOriginsInfo | undefined>(undefined);
 
-  async function createCharacterFromTemplate(template: CharacterTemplateInfo) {
-    const payload = {
+  function currentActor(result?: ActorResult) {
+    return result?.userId === currentUserId && result.actor.campaignId === campaignId ? result.actor : undefined;
+  }
+
+  async function quickCreate(systemId: string, collection: "characters" | "monsters", payload: Record<string, string>) {
+    if (!workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) return;
+    const monster = collection === "monsters";
+    const scope = monster ? `system-monster:create:${campaignId}` : `system-character:create:${campaignId}`;
+    await requests.runWorkspaceBoundAction(async (request) => {
+      const attempt = beginAppendMutation(scope, payload);
+      const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${systemId}/${collection}`, payload,
+        { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal });
+      completeAppendMutation(scope, attempt);
+      return created.actor;
+    }, async (actor, request) => {
+      if (monster) setCreatedMonster({ actor, userId: request.userId });
+      setStatus(monster ? `${actor.name} monster created` : `${actor.name} created`);
+      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+    });
+  }
+
+  function createCharacterFromTemplate(template: CharacterTemplateInfo) {
+    return quickCreate(template.systemId, "characters", {
       templateId: template.id,
       name: template.name,
       ownerUserId: currentUserId
-    };
-    const scope = `system-character:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setStatus(`${created.actor.name} created`);
-    await refresh();
+    });
   }
 
   async function openCharacterCreator() {
     // Resolve origins BEFORE opening so the step list never reshuffles under
     // the user. Systems without an origin catalog use the template flow.
     const request = currentWorkspaceRequestIdentity();
-    if (system) {
+    if (system?.id === "dnd-5e-srd") {
       try {
         const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
         if (!workspaceIdentityIsCurrent(request)) return;
@@ -105,7 +122,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     selectInspectorTab("actors");
   }
 
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview> {
+  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview> {
     const request = currentWorkspaceRequestIdentity();
     const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
       `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
@@ -118,6 +135,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   async function importSystemCharacter(input: CharacterImportDraft & { ownerUserId: string; reviewHash: string }): Promise<CharacterImportOutcome> {
     const request = beginWorkspaceBoundRequest();
     try {
+      if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the character import.");
       if (!system) throw new Error("Choose an active rules system before importing a character.");
       const scope = `system-character:import:${request.campaignId}`;
       const attempt = beginAppendMutation(scope, input);
@@ -128,11 +146,11 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       if (!workspaceBoundRequestIsCurrent(request)) return outcome;
       applyActorToSnapshot(imported.actor);
       imported.items.forEach(applyItemToSnapshot);
-      setImportedActor(imported.actor);
+      setImportedActor({ actor: imported.actor, userId: request.userId });
       const importSuccessStatus = warnings.length > 0 ? `${imported.actor.name} imported with ${warnings.length} normalization warning${warnings.length === 1 ? "" : "s"}` : `${imported.actor.name} imported`;
       setStatus(importSuccessStatus);
       try {
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       } catch (refreshError) {
         if (workspaceBoundRequestIsCurrent(request)) setStatus(`${importSuccessStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
       }
@@ -144,16 +162,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
 
   async function createSystemMonster() {
     if (!system) return;
-    const payload = {
-      threatId: systemEncounterThreatId(system.id)
-    };
-    const scope = `system-monster:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${system.id}/monsters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setCreatedMonster(created.actor);
-    setStatus(`${created.actor.name} monster created`);
-    await refresh();
+    await quickCreate(system.id, "monsters", { threatId: systemEncounterThreatId(system.id) });
   }
 
   function renderCharacterDialogs() {
@@ -171,7 +180,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               currentUserId={currentUserId}
               onClose={() => setCharacterCreatorOpen(false)}
               onCreate={createCharacterFromCreator}
-              onPreview={previewCharacterFromCreator}
+              onPreview={characterOrigins ? previewCharacterFromCreator : undefined}
             />
           </DeferredPanel>
         )}
@@ -196,7 +205,8 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   }
 
   return {
-    importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
+    importedActor: currentActor(importedActor), createdMonster: currentActor(createdMonster),
+    setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
   };
 }

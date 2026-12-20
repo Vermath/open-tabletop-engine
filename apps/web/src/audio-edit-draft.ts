@@ -6,6 +6,7 @@ import { useDeviceDraft } from "./use-device-draft.js";
 type Named = { id: string; name: string };
 type InputCheck<T> = (value: unknown) => value is T;
 interface Draft<T> { base?: T; value: T }
+export type LibraryChange = "saved" | "removed";
 
 function only(value: unknown, allowed: string[]): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value) &&
@@ -57,17 +58,44 @@ export function saveAudioDesk(key: string, baseline: AudioDesk, next: AudioDesk,
  * changed the saved original, the existing editor offers to save a copy. */
 export function useAudioEdit<T extends Named>(key: string | undefined, check: InputCheck<T>, current: T[], limit: number) {
   const valid = (input: unknown): input is Draft<T> => validAudioEdit(input, check);
-  const [draft, write, device] = useDeviceDraft<Draft<T> | undefined>(key, undefined, valid,
+  const [stored, write, device] = useDeviceDraft<Draft<T> | undefined>(key, undefined, valid,
     (next) => valid(next) ? next : undefined);
   const [opened, begin] = useState<T>();
+  // Browse the library without unmounting the draft or opening a second
+  // writer. Only the exact edit the user left can stay folded away.
+  const [paused, pause] = useState<Draft<T>>();
+  // If the library write succeeded, retry only removing its draft. Keep the
+  // exact submitted object so a later edit cannot be hidden or discarded.
+  const [completed, setCompleted] = useState<{ draft: Draft<T>; change: LibraryChange }>();
+  const cleanup = completed && completed.draft === stored ? {
+    change: completed.change,
+    retry: device.status === "conflict" ? undefined : () => {
+      if (device.discard(undefined)) setCompleted(undefined);
+    },
+  } : undefined;
+  const draft = cleanup ? undefined : stored;
+  const browsing = !!draft && paused === draft;
   const base = draft?.base ?? (opened?.id ? opened : undefined);
   const changed = originalChanged(base, current);
   return {
-    value: draft?.value ?? opened, status: device.status, begin, changed, draftKey: draft ? key : undefined,
+    value: browsing ? undefined : draft?.value ?? opened,
+    status: cleanup ? "idle" as const : device.status, begin, changed, cleanup,
+    notice: cleanup ? null : device.notice, draftKey: draft ? key : undefined,
     full: (!base || changed) && current.length >= limit,
-    update(value: T) { write({ base, value }); },
-    close() {
-      if (draft) device.reset(undefined);
+    update(value: T) {
+      if (completed) setCompleted(undefined);
+      write({ base, value });
+    },
+    back() {
+      pause(draft);
+      begin(undefined);
+    },
+    resume: browsing ? () => pause(undefined) : undefined,
+    discard: draft && !browsing ? () => {
+      if (device.discard(undefined)) begin(undefined);
+    } : undefined,
+    finish(change: LibraryChange) {
+      if (draft && !device.discard(undefined)) setCompleted({ draft, change });
       begin(undefined);
     },
   };

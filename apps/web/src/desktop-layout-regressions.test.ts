@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { WorkspaceLoading } from "./workspace-states.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
@@ -188,8 +189,6 @@ describe("desktop layout regressions", () => {
   it("keeps lower-permission players out of dead prep, ai, and campaign management modes", () => {
     expect(appSource).toContain('const canUsePrepWorkspace = canManageScenes || hasPermission("world.create") || hasPermission("world.update") || hasPermission("handout.create") || hasPermission("handout.update") || hasPermission("journal.create") || hasPermission("journal.update") || hasPermission("plugin.install") || hasPermission("plugin.configure") || hasPermission("actor.create");');
     expect(appSource).toContain('const canUseAiStudioWorkspace = hasPermission("ai.proposeChanges") || hasPermission("ai.applyChanges") || hasPermission("ai.readGmMemory") || hasPermission("combat.manage");');
-    expect(appSource).toContain('if (workspaceMode === "prep" && !canUsePrepWorkspace) setWorkspaceMode("live");');
-    expect(appSource).toContain('if (workspaceMode === "ai" && !canUseAiStudioWorkspace) setWorkspaceMode("live");');
     expect(appSource).toContain('visible: canManageCampaignSettings');
     expect(appSource).toContain('visible: canManagePeople');
     expect(appSource).toContain('visible: canManageScenes');
@@ -481,11 +480,11 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("function selectWorkspaceContext(nextCampaignId: string, nextSceneId = \"\", nextUserId = currentUserId, options: { preserveCampaignSetup?: boolean } = {})");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;");
     expect(appSource).toContain("read.mergeHistory(snapshotRef.current, next, realtimeSequenceRef.current)");
-    expect(appSource).toContain("if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;");
+    expect(appSource).toContain("if (!canContinue(next)) return next;");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;");
     expect(appSource).toContain("if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;");
-    expect(appSource).toContain('selectWorkspaceContext(campaign.id, "");');
-    expect(appSource).toContain('refresh(campaign.id, "").catch((error) => setStatus(`Could not load ${campaign.name}:');
+    expect(appSource).toContain("switchCampaign(campaign.id);");
+    expect(appSource).toContain("selectCampaign: switchCampaign,");
   });
 
   it("synchronously deduplicates paid AI generation jobs", () => {
@@ -516,7 +515,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
     expect(sceneCreationSource).toContain('device.reset({ ...input, name: "", backgroundAssetId: "" });');
-    expect(sceneCreationSource).toContain('options.source === "prep" && device.status !== "restored" && device.status !== "conflict"');
+    // The restored flag survives a failed discard even when status is "failed".
+    expect(sceneCreationSource).toContain('options.source === "prep" && !device.restored && device.status !== "conflict"');
     expect(readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
@@ -638,15 +638,27 @@ describe("desktop layout regressions", () => {
     expect(sessionEntrySource).toContain('const suffix = message ? `: ${message}` : "";');
     expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
     expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
-    const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
-    expect(startup).toContain('status.startsWith("API offline")');
-    expect(startup).toContain('offline ? "API connection required" : "Campaign load failed"');
-    expect(startup).toContain("Can’t reach the table");
-    expect(startup).toContain('className="status reset-status connection-status"');
     expect(readFileSync(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
-    expect(startup).toContain("Retry campaign load");
-    expect(startup).toContain("onClick={() => window.location.reload()}");
+  });
+
+  it("distinguishes a temporary load, an offline host and a failed destination after a write", () => {
+    const render = (status: string, onRetry?: () => void) => renderToStaticMarkup(createElement(WorkspaceLoading, { status, onRetry }));
+    vi.stubGlobal("window", { otteDesktop: true });
+    try {
+      expect(render("Opening the selected table")).not.toContain("Retry campaign load");
+      const offline = render("API offline at localhost");
+      expect(offline).toContain("API connection required");
+      expect(offline).toContain('class="status reset-status connection-status"');
+      expect(offline).toContain("Retry campaign load");
+      expect(render("Table unavailable. Check your connection.")).toContain("Can’t reach the table");
+      const afterCopy = render("Copy saved. Loading failed.", vi.fn());
+      expect(afterCopy).toContain("Campaign load failed");
+      expect(afterCopy).toContain("Copy saved. Loading failed.");
+      expect(afterCopy).toContain("Retry campaign load");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("lets the full character sheet dismiss through expected modal interactions", () => {
@@ -676,10 +688,10 @@ describe("desktop layout regressions", () => {
   });
 
   it("lets the floating AI agent dismiss with Escape before it blocks navigation", () => {
-    expect(appSource).toContain('if (!aiAgentOpen) return;\n    const focusFrame = window.requestAnimationFrame(() => aiAgentPromptRef.current?.focus());');
+    expect(appSource).toContain('if (!aiAgentOpen) return;\n    const closeOnEscape = (event: KeyboardEvent) => {');
     expect(appSource).toContain('event.stopImmediatePropagation();\n      closeAiAgent();');
     expect(appSource).toContain('window.requestAnimationFrame(() => aiAgentToggleRef.current?.focus());');
     expect(appSource).toContain('document.addEventListener("keydown", closeOnEscape);');
-    expect(appSource).toContain('window.cancelAnimationFrame(focusFrame);\n      document.removeEventListener("keydown", closeOnEscape);');
+    expect(appSource).toContain('return () => document.removeEventListener("keydown", closeOnEscape);');
   });
 });

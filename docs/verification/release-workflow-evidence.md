@@ -175,7 +175,7 @@ Collect evidence for both workflows before final v1 acceptance:
 
 | Workflow | Required trigger | Required result | Evidence required |
 | --- | --- | --- | --- |
-| `.github/workflows/release-smoke.yml` | Pull request or `main` push for the release commit | `pnpm release:smoke` succeeds in GitHub Actions, including the live `pnpm v1:issues:check` open-issue audit | Run URL, commit SHA, branch/ref, completion time, and pass summary |
+| `.github/workflows/release-smoke.yml` | Trusted `main` push for the release commit | All Release Smoke stages pass, including the live `pnpm v1:issues:check` open-issue audit | Run URL, commit SHA, branch/ref, completion time, and pass summary |
 | `.github/workflows/docs-site.yml` | `main` push or `workflow_dispatch` after Pages is enabled, or an owner-approved equivalent publication run | Docs build succeeds and the public docs URL is reachable | Run URL, commit SHA, published HTTPS URL, completion time, and pass summary |
 
 If the release owner intentionally accepts a different hosted CI provider, record the provider, run URL, and the exact command parity with the GitHub Actions workflow.
@@ -209,7 +209,7 @@ Copy one block per workflow into the release evidence log:
 - Duration:
 - Artifact URL, if any:
 - Published URL, if docs-site deploy: https://
-- Required checks observed: include whether `pnpm release:smoke`, `pnpm v1:evidence:test`, `pnpm v1:issues:test`, and `pnpm v1:issues:check` completed successfully for release-smoke evidence.
+- Required checks observed: record the outcomes of `pnpm release:smoke:checks`, `pnpm security:audit`, `pnpm e2e`, `pnpm sample:check`, `pnpm table:check --trace retain-on-failure`, `pnpm release:smoke:runtime`, `pnpm release:smoke:packages` and the push-only `pnpm v1:issues:check` for release-smoke evidence.
 - Issues filed:
 - Blockers:
 - Notes:
@@ -221,7 +221,7 @@ The release-smoke hosted pass is acceptable only when:
 
 - The workflow run is tied to the release candidate commit checked by `pnpm v1:completion:audit` and `pnpm v1:evidence:check`, or by setting `$env:OTTE_RELEASE_COMMIT = "<full-40-character-hosted-run-commit-sha>"` before both commands if evidence docs are committed afterward.
 - The run completes successfully without rerunning with uncommitted local changes.
-- The tokenless `Run release smoke` step executes `pnpm release:smoke:offline`; release-candidate evidence must come from a trusted `main` push where the following push-only `Audit open release issues` step executes `pnpm v1:issues:check` with read-only issue access.
+- The hosted `pnpm release:smoke:offline` summary requires all six matrix stages to pass. Local play checks the disposable sample and persistent table restarts in a separate Chromium job. The production dependency audit runs independently of tests and cold builds. On a trusted `main` push, the summary also runs `Audit open release issues` with read-only issue access.
 - The hosted release-smoke output includes successful release-evidence self-tests and the push-only live open-issue P0/P1 audit. Pull-request runs are preflight evidence only because untrusted PR-controlled scripts are intentionally never given `GH_TOKEN`.
 - Any manually rerun job records the final HTTPS run attempt URL.
 

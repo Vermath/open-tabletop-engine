@@ -13,6 +13,7 @@ import browserConfig, {
   diceAssetLockOwnerIsAbandoned,
   entryChunkBudgetFailures,
   restartDevServerOnApiSourceChange,
+  sharedTableChunk,
   syncDiceBoxAssets,
   syncDiceBoxAssetsOnce,
   webManualChunk
@@ -127,6 +128,31 @@ describe("web bundle boundaries", () => {
     expect(entryChunkBudgetFailures(graph.filter(chunk => chunk.fileName !== "table.js"))).toEqual([expect.stringContaining("live workspace")]);
     expect(entryChunkBudgetFailures(graph, 3, 5)).toEqual(["index.js + table.js initial static graph is 6 bytes (budget 5)"]);
     expect(entryChunkBudgetFailures(graph, 2, 6)).toEqual(["index.js initial static graph is 3 bytes (budget 2)"]);
+  });
+
+  it("groups table helpers without pulling sign-in, offline or lazy-only modules into the table", () => {
+    const path = (name: string) => join(__dirname, name);
+    const imports = new Map([
+      [path("shared.ts"), [path("tool.tsx"), path("loop.ts")]],
+      [path("loop.ts"), [path("shared.ts")]],
+      [path("tool.tsx"), [path("App.tsx")]],
+      [path("panel.tsx"), []],
+      [path("index.html"), []],
+      [path("offline.html"), []],
+    ]);
+    const graph = {
+      getModuleInfo(id: string) {
+        const importers = imports.get(id);
+        return importers ? { importers, isEntry: id.endsWith(".html") } : null;
+      }
+    };
+    expect(sharedTableChunk(path("shared.ts"), graph)).toBe("table-support");
+    expect(sharedTableChunk(path("panel.tsx"), graph)).toBeUndefined();
+    expect(sharedTableChunk(path("App.tsx"), graph)).toBeUndefined();
+    for (const other of ["index.html", "offline.html", "unknown.ts"]) {
+      imports.set(path("loop.ts"), [path("shared.ts"), path(other)]);
+      expect(sharedTableChunk(path("shared.ts"), graph)).toBeUndefined();
+    }
   });
 
   it("keeps expensive vendor runtimes out of the application entry", () => {

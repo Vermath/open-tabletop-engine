@@ -1,3 +1,4 @@
+import { searchKey } from "./player-text.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { handoutAudience, handoutPresentationImages, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
@@ -44,11 +45,11 @@ export function parseHandoutTags(value: string): string[] {
 }
 
 export function filterHandoutLibrary(items: HandoutLibraryItem[], input: { query: string; worldId: string; read: HandoutReadFilter; userId: string }): HandoutLibraryItem[] {
-  const query = input.query.trim().toLocaleLowerCase();
+  const query = searchKey(input.query.trim());
   return items
     .filter((item) => !input.worldId || (input.worldId === "unfiled" ? !item.worldId : item.worldId === input.worldId))
     .filter((item) => input.read === "all" || (input.read === "read") === item.readByUserIds.includes(input.userId))
-    .filter((item) => !query || [item.title, item.body, ...item.tags].some((value) => value.toLocaleLowerCase().includes(query)))
+    .filter((item) => !query || [item.title, item.body, ...item.tags].some((value) => searchKey(value).includes(query)))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
@@ -270,7 +271,7 @@ export function HandoutLibraryPanel(props: {
             <label className="lore-search-field span-full">
               <Search size={14} aria-hidden="true" />
               <span className="sr-only">Search handouts</span>
-              <input aria-label="Search handouts" value={query} placeholder="Search title, text, or tags" onChange={(event) => setQuery(event.target.value)} />
+              <input dir="auto" aria-label="Search handouts" value={query} placeholder="Search title, text, or tags" onChange={(event) => setQuery(event.target.value)} />
             </label>
             <label>
               <span>World</span>
@@ -305,8 +306,8 @@ export function HandoutLibraryPanel(props: {
                   <button draggable={props.canUpdate} onDragStart={(event) => writePinDrag(event.dataTransfer, { targetType: "handout", targetId: item.id })} id={campaignSearchAnchorId("handout", item.id)} className={selectedId === item.id ? "handout-list-item active" : "handout-list-item"} type="button" aria-current={selectedId === item.id ? "true" : undefined} onClick={() => void openHandout(item)}>
                     <span className={unread ? "handout-read-dot unread" : "handout-read-dot"} aria-label={unread ? "Unread" : "Read"} />
                     <span>
-                      <strong>{item.title}</strong>
-                      <small>{visibilityLabel(item.visibility)} · {item.tags.slice(0, 2).join(" · ") || "untagged"}</small>
+                      <strong dir="auto">{item.title}</strong>
+                      <small>{visibilityLabel(item.visibility)} · <bdi>{item.tags.slice(0, 2).join(" · ") || "untagged"}</bdi></small>
                     </span>
                     <FileText size={15} aria-hidden="true" />
                   </button>
@@ -338,7 +339,7 @@ export function HandoutLibraryPanel(props: {
             {selected && props.canPresent && <PresentToPlayers campaignId={props.campaignId} members={props.members}
               target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }}
               savedPreview={<details className="handout-preview">
-                <summary>Review saved handout · {selected.title}</summary>
+                <summary>Review saved handout · <bdi>{selected.title}</bdi></summary>
                 <MarkdownDocument source={selected.body} label="Saved handout for presentation" />
                 <HandoutAssetGallery assets={handoutPresentationImages(selected, props.assets)} />
               </details>} />}
@@ -449,8 +450,7 @@ export function HandoutEditor(props: {
     await clearHandoutDraftAfterConfirmedSave(draft, props.onSave, editor.reset);
   };
   const discardDraft = () => {
-    editor.reset();
-    props.onCancel();
+    if (editor.discard()) props.onCancel();
   };
 
   return (
@@ -476,7 +476,7 @@ export function HandoutEditor(props: {
           <span>This handout changed elsewhere. Review the latest version before discarding your edits.</span>
           <details>
             <summary>Review latest saved handout</summary>
-            <p><strong>{props.item.title}</strong></p>
+            <p dir="auto"><strong>{props.item.title}</strong></p>
             <MarkdownDocument source={props.item.body} label="Latest saved handout body" />
             <p>World: {props.worlds.find((world) => world.id === props.item?.worldId)?.name ?? "Unfiled"}</p>
             <p>Audience: {visibilityLabel(props.item.visibility)}</p>
@@ -485,18 +485,18 @@ export function HandoutEditor(props: {
             <p>Tags: {props.item.tags.join(", ") || "None"}</p>
             <p>Assets: {props.assets.filter((asset) => props.item?.assetIds.includes(asset.id)).map((asset) => asset.name).join(", ") || "None"}</p>
           </details>
-          <button className="ghost-button small" type="button" disabled={props.busy} onClick={editor.reset}>Discard draft and load latest</button>
+          <button className="ghost-button small" type="button" disabled={props.busy} onClick={editor.discard}>Discard draft and load latest</button>
         </div>
       )}
       <label>
         <span>Title</span>
-        <input aria-label="Handout title" value={draft.title} readOnly={!props.canManage} disabled={locked} required onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
+        <input dir="auto" aria-label="Handout title" value={draft.title} readOnly={!props.canManage} disabled={locked} required onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
       </label>
       {props.canManage ? (
         <>
           <label>
             <span>Body</span>
-            <textarea aria-label="Handout body" value={draft.body} rows={9} disabled={locked} placeholder="Markdown-friendly handout text" onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} />
+            <textarea dir="auto" aria-label="Handout body" value={draft.body} rows={9} disabled={locked} placeholder="Markdown-friendly handout text" onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} />
           </label>
           <details className="handout-preview" open={Boolean(draft.body.trim())}>
             <summary>Rendered preview</summary>
@@ -530,7 +530,7 @@ export function HandoutEditor(props: {
       </div>
       <label>
         <span>Tags</span>
-        <input aria-label="Handout tags" value={draft.tags} readOnly={!props.canManage} disabled={locked} placeholder="lore, quest, session-3" onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} />
+        <input dir="auto" aria-label="Handout tags" value={draft.tags} readOnly={!props.canManage} disabled={locked} placeholder="lore, quest, session-3" onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} />
       </label>
 
       {draft.visibility === "specific_players" && (

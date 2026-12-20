@@ -7,7 +7,7 @@ import {
   filteredCampaignCompendiumEntries,
   compendiumProvenanceSummary,
 } from "./campaign-compendium.js";
-import { canCampaign } from "./campaign-record-access.js";
+import { canCampaign, itemAudienceChange } from "./campaign-record-access.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
@@ -204,6 +204,7 @@ export function registerCustomContentRoutes(app: FastifyInstance, dependencies: 
       action: "dnd.customContent.delete",
       targetType: "item",
       event: "item.deleted",
+      ...itemAudienceChange(store, item),
       before: dndCustomContentAuditSummary(item),
       after: { deleted: true },
     });

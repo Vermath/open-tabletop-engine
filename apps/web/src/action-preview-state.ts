@@ -1,3 +1,4 @@
+import type { Actor, Item } from "@open-tabletop/core";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 export interface ActionPreviewFingerprintInput extends ActorActionResourceInput {
@@ -163,8 +164,39 @@ export function actorActionTargets<A extends { id: string; name: string }, T ext
   return { actors, byId, shortcuts, labels, firstToken };
 }
 
+export function actorActionPreviewRevisions(
+  actors: ReadonlyArray<Actor>,
+  items: ReadonlyArray<Item>,
+  actorIds: ReadonlyArray<string | undefined>
+): { actorRevisions: Array<{ id: string; updatedAt: string }>; itemRevisions: Array<{ id: string; updatedAt: string }> } {
+  const relevantActorIds = new Set(actorIds.filter((value): value is string => Boolean(value)));
+  return {
+    actorRevisions: actors
+      .filter((actor) => relevantActorIds.has(actor.id))
+      .map((actor) => ({ id: actor.id, updatedAt: actor.updatedAt }))
+      .sort((left, right) => left.id.localeCompare(right.id)),
+    itemRevisions: items
+      .filter((item) => item.actorId && relevantActorIds.has(item.actorId))
+      .map((item) => ({ id: item.id, updatedAt: item.updatedAt }))
+      .sort((left, right) => left.id.localeCompare(right.id))
+  };
+}
+
 export function createActionPreviewFingerprint(input: ActionPreviewFingerprintInput): string {
   return JSON.stringify(stableValue(input));
+}
+
+// A single action can send separate updates for the target and the source.
+// Invalidate immediately, but only preview the latest inputs in each frame.
+export function scheduleActionPreview(start: (signal: AbortSignal) => void): () => void {
+  const controller = new AbortController();
+  const frame = window.requestAnimationFrame(() => {
+    if (!controller.signal.aborted) start(controller.signal);
+  });
+  return () => {
+    window.cancelAnimationFrame(frame);
+    controller.abort();
+  };
 }
 
 export function initialActionPreviewState<TPreview>(): ActionPreviewState<TPreview> {

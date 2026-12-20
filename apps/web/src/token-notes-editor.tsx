@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import type { UpdateInspector } from "./token-inspector-state.js";
-import { createDeviceDraft, DeviceDraftNotice, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
+import { createDeviceDraft, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
 
 const sharedLimit = 2_000;
 const draftLimit = 20_000;
@@ -120,7 +120,7 @@ export function TokenNotesEditor({ token, canEdit, seat, drafts, demo, update }:
       disabled={!canEdit} readOnly={busy} value={text} onChange={event => edit(event.target.value)} />
     <small id={hint}>{demo ? "Only in this demo tab." : "Table members who can see this token can read its saved notes. Notes stay off the projector. For private writing, use Journal → My notes."}</small>
     {canEdit && <>
-      <DeviceDraftNotice status={device.status} />
+      {device.notice}
       {over > 0 && <small role="alert" className="creator-error">Remove {over.toLocaleString()} {over === 1 ? "character" : "characters"} to save on the token. The limit is 2,000 characters.</small>}
       {error && <small role="alert" className="creator-error">{error}</small>}
       {draft && stale && <div className="token-note-review">
@@ -133,7 +133,11 @@ export function TokenNotesEditor({ token, canEdit, seat, drafts, demo, update }:
           : !matches && <button type="button" className="primary-button" disabled={busy || over > 0}
             onClick={() => void save()}>{busy ? "Saving…" : text.trim() ? "Save token notes" : "Clear token notes"}</button>}
         <button type="button" className="ghost-button" disabled={busy}
-          onClick={() => { device.reset(undefined); setError(""); input.current?.focus(); }}>
+          onClick={() => {
+            if (!device.discard(undefined)) return;
+            setError("");
+            input.current?.focus();
+          }}>
           {stale ? "Use current notes" : "Discard draft"}
         </button>
       </div>}

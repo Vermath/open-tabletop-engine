@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import type { Campaign } from "../../packages/core/src/index.js";
 import { test } from "./active-scene-fixture.js";
-import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, sceneTab, tableApi, tableSeat } from "./table-seats.js";
+import { expectImmediateEscape, selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
+import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
 
-test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene }) => {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene, browserName }) => {
+  if (browserName === "chromium") await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await tableSeat(page, "gm", "/?private=never-copy" + live.slice(1) + activeTestScene.id);
   const board = page.locator(".scene-board");
   const origin = new URL(page.url()).origin;
@@ -15,9 +17,26 @@ test("a fresh browser opens a scene link and traverses scenes with Back and Forw
   await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
   await expect(page).toHaveURL(link);
   await expect(page.locator(".scene-tabs button.scene-tab.active")).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Copy scene link" })).toBeInViewport();
-  await page.getByRole("button", { name: "Copy scene link" }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  const copy = page.getByRole("button", { name: "Copy scene link" });
+  await expect(copy).toBeInViewport();
+  await copy.click();
+  if (browserName === "chromium") {
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  } else {
+    // Firefox and WebKit cannot grant clipboard-read. Check the manual link
+    // on denial, or paste the successful native write into a local input.
+    const manual = page.getByRole("dialog", { name: "Copy scene link" });
+    await expect(manual.or(copy.filter({ hasText: "Link copied" }))).toBeVisible();
+    if (await manual.isVisible()) {
+      await expect(manual.getByRole("textbox")).toHaveValue(link);
+    } else {
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("combobox", { name: "Command palette search" });
+      await search.press("ControlOrMeta+v");
+      await expect(search).toHaveValue(link);
+    }
+    await page.keyboard.press("Escape");
+  }
   await sceneTab(page, "Vault Entry").click();
   await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
   await expect(page).toHaveURL(origin + live + "scn_vault_entry");
@@ -97,7 +116,25 @@ test("Back preserves an unsaved scene and still works after Discard", async ({ p
   await expect(page.locator(".scene-board")).toBeVisible();
 });
 
-test("Back from a second campaign restores the original authorized scene", async ({ page, request }) => {
+async function dismissCampaignList(page: Page, whileOpen?: () => Promise<void>) {
+  const switcher = page.locator("details.campaign-switcher > summary");
+  const campaigns = page.getByRole("navigation", { name: "Campaigns" });
+  await switcher.press("Enter");
+  await expect(campaigns).toBeVisible();
+  expect(await campaigns.evaluate((menu) => menu.scrollWidth <= menu.clientWidth + 1)).toBe(true);
+  await page.keyboard.press("Tab");
+  const first = campaigns.getByRole("button").first();
+  await expect(first).toBeFocused();
+  if (whileOpen) {
+    await whileOpen();
+    await expect(first).toBeFocused();
+  }
+  await page.keyboard.press("Escape");
+  await expect(campaigns).toBeHidden();
+  await expect(switcher).toBeFocused();
+}
+
+test("a slow, failed switch cannot mix two campaigns and Back restores the original scene after a retry", async ({ page, request }) => {
   const gm = { "x-user-id": "usr_demo_gm" };
   const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
   const name = "Link test " + randomUUID();
@@ -105,30 +142,122 @@ test("Back from a second campaign restores the original authorized scene", async
   expect(created.ok(), await created.text()).toBe(true);
   const { id } = await created.json();
   const api = tableApi + "/campaigns/" + id;
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
   try {
     await tableSeat(page, "gm");
     await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
     const switcher = page.locator("details.campaign-switcher > summary");
     const campaigns = page.getByRole("navigation", { name: "Campaigns" });
-    await switcher.press("Enter");
-    await expect(campaigns).toBeVisible();
-    expect(await campaigns.evaluate((menu) => menu.scrollWidth <= menu.clientWidth + 1)).toBe(true);
-    await page.keyboard.press("Tab");
-    await expect(campaigns.getByRole("button").first()).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(campaigns).toBeHidden();
-    await expect(switcher).toBeFocused();
+    await expectImmediateEscape(switcher);
+    await dismissCampaignList(page);
+    const snapshot = (url: URL) => url.pathname === "/api/v1/campaigns/" + id + "/snapshot";
+    const mixed: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/v1/campaigns/" + id + "/systems/") && pathname.includes("/actors/")) mixed.push(pathname);
+    });
+    await routeOnce(page, snapshot, async route => {
+      await paused;
+      await route.fulfill({ status: 503, json: { error: "Paused for maintenance" } });
+    });
+    await switcher.click();
+    const started = page.waitForRequest(request => snapshot(new URL(request.url())));
+    await campaigns.getByRole("button", { name, exact: true }).click();
+    await started;
+    await expect(page.getByRole("heading", { name: "Loading campaign" })).toBeVisible();
+    await expect(page.locator(".scene-board")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("otte:selectedCampaignId"))).toBe("camp_demo");
+    release();
+    await expectEmberTable(page);
+    await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
+    await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
     await switcher.click();
     await campaigns.getByRole("button", { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp("#/c/" + id + "/live"));
     await expect(campaigns).toBeHidden();
     await expect(switcher).toHaveAccessibleName("Switch campaign: " + name);
+    expect(mixed).toEqual([]);
     await page.goBack();
     await expectEmberTable(page);
     await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
   } finally {
+    release();
     const current = await (await request.get(api, { headers: gm })).json();
     const removed = await request.delete(api, { headers: headers(), params: { expectedUpdatedAt: current.updatedAt } });
     expect(removed.ok(), await removed.text()).toBe(true);
+  }
+});
+
+test("a GM keeps Prep across two owned campaigns and returns to Live as a player", async ({ page }) => {
+  await prepareTableSeat(page, "player");
+  const campaigns: Campaign[] = [];
+  let release!: () => void;
+  const readiness = new Promise<void>((resolve) => { release = resolve; });
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  async function createOwnedCampaign(label: string) {
+    const created = await page.request.post(tableApi + "/campaigns", {
+      headers: headers(), data: { name: label + " " + randomUUID().slice(0, 8), starterContent: true },
+    });
+    await expect(created).toBeOK();
+    const campaign = await created.json() as Campaign;
+    campaigns.push(campaign);
+    return campaign;
+  }
+  try {
+    const first = await createOwnedCampaign("First");
+    const second = await createOwnedCampaign("Second");
+    await page.goto("/#/c/" + first.id + "/live");
+    await expectCurrentCampaign(page, first.name);
+    const prep = page.getByRole("button", { name: "Prep", exact: true });
+    const agent = page.getByRole("button", { name: "AI Agent", exact: true });
+    const switchTo = async (name: string) => {
+      await page.locator("details.campaign-switcher > summary").click();
+      await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
+      await expectCurrentCampaign(page, name);
+    };
+    await prep.click();
+    await agent.click();
+    await expect(agent).toHaveAttribute("aria-expanded", "true");
+    const prompt = page.getByLabel("AI Agent prompt", { exact: true });
+    await expect(prompt).toBeFocused();
+    // Keep the floating panel loading while the GM opens the campaign list.
+    await routeOnce(page, tableRoute(tableApi + "/campaigns/" + second.id + "/ai/policy"), async (route) => {
+      await readiness;
+      await route.continue();
+    });
+    await switchTo(second.name);
+    await expect(prep).toHaveAttribute("aria-pressed", "true");
+    await expect(agent).toHaveAttribute("aria-expanded", "true");
+    await expect(prompt).toBeDisabled();
+    await dismissCampaignList(page, async () => {
+      release();
+      await expect(prompt).toBeEnabled();
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    });
+    await expect(agent).toHaveAttribute("aria-expanded", "true");
+    await switchTo("The Ember Vault");
+    await expect(page).toHaveURL(/#\/c\/camp_demo\/live\//);
+    await expect(prep).toHaveCount(0);
+    await expect(agent).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "AI Agent" })).toHaveCount(0);
+    await page.goBack();
+    await expectCurrentCampaign(page, second.name);
+    await expect(prep).toHaveAttribute("aria-pressed", "true");
+    await expect(agent).toHaveAttribute("aria-expanded", "false");
+
+    const manage = page.getByRole("button", { name: "Manage", exact: true });
+    await manage.click();
+    await switchTo(first.name);
+    await expect(manage).toHaveAttribute("aria-pressed", "true");
+    await dismissCampaignList(page);
+    await expect(manage).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    release();
+    for (const campaign of campaigns) {
+      await expect(await page.request.delete(tableApi + "/campaigns/" + campaign.id, {
+        headers: headers(), params: { expectedUpdatedAt: campaign.updatedAt },
+      })).toBeOK();
+    }
   }
 });

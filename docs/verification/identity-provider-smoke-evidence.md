@@ -2,7 +2,7 @@
 
 Status: v1.0 candidate verification template. This document defines the release evidence required for the live OIDC/SCIM provider sandbox pass. It is not completed evidence by itself.
 
-`pnpm identity:smoke` is optional in local development and skips when sandbox configuration is absent. A skipped run does not count as final identity-provider evidence.
+After `pnpm install --frozen-lockfile`, `pnpm identity:smoke` builds the local API and its dependencies, then runs the provider check. The check is optional in local development and skips when sandbox configuration is absent. A skipped run does not count as final identity-provider evidence.
 
 ## Required Environment
 

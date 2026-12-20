@@ -10,7 +10,7 @@ import { SceneMix } from "./scene-mix.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { privateMapDraftKey } from "./private-map-draft-key.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { MapSoundStage } from "./map-sound-stage.js";
 import "./map-sound-editor.css";
 
@@ -160,12 +160,12 @@ export function MapSoundEditor(props: Props) {
         </button>
       </div>
     </>}
-    {!stale && <DeviceDraftNotice status={device.status} />}
+    {stale ? device.removalNotice : device.notice}
     {stale && <p className="audio-warning" role="alert">This scene changed. Reload its sounds to discard your draft.</p>}
     {draft && live && !stale && <p>Map ambience is live. Saving will change what players hear.</p>}
     {draft ? <div className="audio-row audio-tools">
       <button type="button" className="ghost-button small" disabled={busy}
-        onClick={() => { endPreview(); device.reset(undefined); listen(undefined); }}>{stale ? "Reload sounds" : "Discard"}</button>
+        onClick={() => { if (device.discard(undefined)) { endPreview(); listen(undefined); } }}>{stale ? "Reload sounds" : "Discard"}</button>
       <button type="button" className="primary-button small" disabled={disabled} onClick={save}>Save map sounds</button>
     </div> : scene.active && (zone || live) ? <>
       <button type="button" className="primary-button small" disabled={disabled || (!live && !zones.some((row) => row.volume))}

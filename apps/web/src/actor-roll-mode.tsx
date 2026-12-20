@@ -52,7 +52,8 @@ export function StatisticRollButton({ roll, label, short, canRoll, onRoll }: {
   // Only shorten a plain d20. Keep extra dice and conditional roll modes visible.
   const modifier = short && !mode ? /^1d20([+-]\d+)?$/i.exec(roll.formula) : null;
   return <button type="button" className="ghost-button small" title={name} aria-label={name}
-    data-roll-mode={mode} disabled={!canRoll} onClick={() => onRoll(roll.rollId)}>
+    data-roll-mode={mode} data-full-formula={short && !modifier && !roll.automaticFailure ? true : undefined}
+    disabled={!canRoll} onClick={() => onRoll(roll.rollId)}>
     {!short && <Dices size={14} aria-hidden="true" />}
     {sourcedD20ButtonLabel(roll, short ?? roll.formula)}
     {short && !roll.automaticFailure && <strong>{modifier ? modifier[1] ?? "+0" : roll.formula}</strong>}

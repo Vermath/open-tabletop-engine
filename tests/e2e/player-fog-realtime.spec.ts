@@ -45,6 +45,9 @@ test("changing manual fog updates the player's tokens without reloading the camp
   const context = await browser.newContext({ baseURL: webOrigin, extraHTTPHeaders: { Origin: webOrigin } });
   try {
     await gmApi(page, "PATCH", path, { active: true, expectedUpdatedAt: await revise() });
+    await gmApi(page, "POST", path + "/lights", {
+      x: 300, y: 375, radius: 100, color: "#ffcc88", expectedUpdatedAt: await revise(),
+    });
     const player = await context.newPage();
     await player.goto("/");
     await player.evaluate(async (apiOrigin) => {
@@ -70,18 +73,21 @@ test("changing manual fog updates the player's tokens without reloading the camp
       const url = new URL(entry.url());
       return url.pathname === path + "/vision" && url.searchParams.get("includeTokens") === "true" && entry.ok();
     });
-    for (const action of ["hide", "undo"] as const) {
+    for (const action of ["hide", "undo light", "undo fog"] as const) {
       const response = waitForScopedVision();
       void response.catch(() => undefined);
       if (action === "hide") {
         await gmApi(page, "POST", path + "/fog", { x: 465, y: 375, radius: 55, mode: "hide", expectedUpdatedAt: await revise() });
+      } else if (action === "undo light") {
+        const updated = await gmApi<Scene>(page, "POST", path + "/undo", { expectedUpdatedAt: await revise() });
+        expect(updated.lights).toEqual([]);
       } else {
         await gmApi(page, "POST", path + "/fog/undo", { expectedUpdatedAt: await revise() });
       }
       const { visibleTokens, visibleTokenAssets } = await (await response).json() as VisionSnapshot;
-      expect(visibleTokens?.some(({ name }) => name === "Fog witness")).toBe(action === "undo");
+      expect(visibleTokens?.some(({ name }) => name === "Fog witness")).toBe(action === "undo fog");
       expect(visibleTokenAssets?.map(({ id }) => id)).not.toContain(asset.id);
-      await expect(witness).toHaveCount(action === "hide" ? 0 : 1);
+      await expect(witness).toHaveCount(action === "undo fog" ? 1 : 0);
       await expect(outside).toHaveCount(0);
     }
     const reveal = waitForScopedVision();

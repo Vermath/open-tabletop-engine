@@ -63,18 +63,18 @@ async function table() {
   const events: EngineEvent<Item>[] = [];
   socket.on("message", (raw: unknown) => {
     const message = JSON.parse(String(raw));
-    if (message.type === "item.updated") events.push(message);
+    if (message.type === "item.updated" || message.type === "item.created") events.push(message);
   });
   const read = async (userId: string, url: string) => {
     const response = await app.inject({ method: "GET", url, headers: { "x-user-id": userId } });
     expect(response.statusCode, url).toBe(200);
     return response.json();
   };
-  const act = (path: string, key: string, payload: object) =>
+  const act = (path: string, key: string, payload: object, userId = player) =>
     app.inject({
       method: "POST",
       url: base + "/dnd/" + path,
-      headers: { "x-user-id": player, "idempotency-key": key },
+      headers: { "x-user-id": userId, "idempotency-key": key },
       payload,
     });
   async function close() {
@@ -82,10 +82,57 @@ async function table() {
     client.destroy();
     await app.close();
   }
-  return { actor, merchant, stash, loot, read, act, events, close };
+  return { actor, merchant, stash, loot, store, item, read, act, events, close };
+}
+
+function expectRefresh(event: EngineEvent) {
+  expect(event.payload).toEqual({ refreshRequired: true });
+  expect(event).not.toHaveProperty("actorUserId");
+  expect(event).not.toHaveProperty("targetId");
 }
 
 describe("shared inventory projections", () => {
+  it("reconciles a split stack and both directions of a container transfer without forwarding hidden contents", async () => {
+    const { actor, stash, store, item, read, act, events, close } = await table();
+    try {
+      const gear = (id: string, extra: object) => item(id, "gear", {
+        [DND5E_INVENTORY_METADATA_KEY]: { version: 1, quantity: 1, weightLb: 1, storage: { kind: "party_stash", stashId: stash.id }, ...extra },
+      });
+      const stack = gear("coins", { quantity: 5 });
+      const container = gear("bag", { container: { capacityLb: 10 } });
+      const child = gear("key", { parentItemId: container.id });
+      store.state.items.push(stack, container, child);
+      const transfer = async (source: Item, key: string, quantity = 1) => {
+        const response = await act("inventory/items/" + source.id + "/transfer", "transfer-" + key, {
+          destination: source.actorId ? { kind: "party_stash", stashId: stash.id } : { kind: "actor", actorId: actor.id },
+          quantity, expectedUpdatedAt: source.updatedAt,
+          expectedSourceUpdatedAt: source.actorId ? actor.updatedAt : stash.updatedAt,
+          expectedDestinationUpdatedAt: source.actorId ? stash.updatedAt : actor.updatedAt,
+        }, gm);
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<{ movedItems: Item[] }>().movedItems;
+      };
+      const visible = async () => (await read(peer, base + "/items")) as Item[];
+      const changes = () => events.filter(({ targetId }) => targetId !== stash.id);
+      const split = await transfer(stack, "split", 2);
+      await expect.poll(() => changes().length).toBe(1);
+      expect(changes()[0]!.type).toBe("item.created");
+      expectRefresh(changes()[0]!);
+      const after = await visible();
+      expect(after.find(({ id }) => id === stack.id)!.data[DND5E_INVENTORY_METADATA_KEY]).toMatchObject({ quantity: 3 });
+      expect(after.some(({ id }) => id === split[0]!.id)).toBe(false);
+      await transfer(container, "pack");
+      await expect.poll(() => changes().length).toBe(3);
+      expect((await visible()).some(({ id }) => id === container.id || id === child.id)).toBe(false);
+      await transfer(container, "unpack");
+      await expect.poll(() => changes().length).toBe(5);
+      expect((await visible()).map(({ id }) => id)).toEqual(expect.arrayContaining([container.id, child.id]));
+      for (const event of changes()) expectRefresh(event);
+    } finally {
+      await close();
+    }
+  });
+
   it("withholds merchant cash from players in overview, lists, detail, snapshot, trade, retry and live events", async () => {
     const { actor, merchant, read, act, events, close } = await table();
     const check = (value: Item) => {
@@ -166,6 +213,14 @@ describe("shared inventory projections", () => {
         expect(full.lootItems[0].data[DND5E_LOOT_DATA_KEY].claimedByUserId).toBe(player);
         expect(full.partyStashItems[0].data[DND5E_LOOT_DATA_KEY].claimedByUserId).toBe(player);
       }
+      const assigned = await act("loot/" + loot.id + "/assignment", "assign-loot", {
+        action: "assign", actorId: actor.id, expectedUpdatedAt: loot.updatedAt,
+        expectedStashUpdatedAt: stash.updatedAt, expectedActorUpdatedAt: actor.updatedAt,
+      }, gm);
+      expect(assigned.statusCode, assigned.body).toBe(200);
+      await expect.poll(() => events.length).toBe(4);
+      expectRefresh(events.at(-1)!);
+      expect((await read(peer, base + "/snapshot")).items.some((entry: Item) => entry.id === loot.id)).toBe(false);
     } finally {
       await close();
     }

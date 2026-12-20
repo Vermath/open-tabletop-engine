@@ -3,7 +3,7 @@ import { MAX_MOVEMENT_GROUP, MAX_MOVEMENT_STOPS, maxMovementBudget,
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import type { PartyControl } from "./movement-party.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 export interface DraftInputs {
   budgetText: string;
@@ -79,27 +79,28 @@ export function canResumePlan(draft: MovementDraft, { scene, eligible, order, co
 
 export function useMovementDraft(scope: DraftScope & PartyControl, members: Token[], setMode: (mode: MovementGroupMode) => void) {
   const [draft, write, device] = useDeviceDraft<MovementDraft | undefined>(movementDraftKey(scope), undefined, validPrivatePlan);
-  const pending = device.status === "restored";
-  const resume = pending && draft && canResumePlan(draft, scope) ? () => {
+  // A failed removal must not activate an unreviewed route.
+  const resume = device.restored && draft && canResumePlan(draft, scope) ? () => {
     scope.setOrder(draft.members.map(({ id }) => id));
     setMode(draft.mode);
     write(privatePlan(scope.scene, draft.members.map(({ id }) => scope.eligible.find((token) => token.id === id)!), draft.combat, draft));
   } : undefined;
-  function discard() {
-    if (draft) device.reset(undefined);
-  }
+  const discard = () => !draft || device.discard(undefined);
   return {
-    active: pending ? undefined : draft,
+    active: device.restored ? undefined : draft,
     save: (inputs: DraftInputs) => write(privatePlan(scope.scene, members, Boolean(scope.combatActive), inputs)),
     discard,
-    setOrder(ids: string[]) { discard(); scope.setOrder(ids); },
+    committed() { if (draft) device.reset(undefined); },
+    setOrder(ids: string[]) { if (discard()) scope.setOrder(ids); },
+    discardBlocked: Boolean(device.removalNotice),
+    warning: (device.status === "failed" || device.status === "conflict") && device.notice,
     notice(focus: () => void) {
       if (draft && resume) return <div className="movement-actions" role="group" aria-label="Private movement draft">
         <span>Draft on this device · {draft.members.length === 1 ? "1 piece" : draft.members.length + " pieces"}</span>
         <button type="button" className="ghost-button small" onClick={() => { resume(); focus(); }}>Resume plan</button>
-        <button type="button" className="ghost-button small" onClick={() => { discard(); focus(); }}>Discard draft</button>
+        <button type="button" className="ghost-button small" onClick={() => { if (discard()) focus(); }}>Discard draft</button>
       </div>;
-      return pending || device.status === "saved" ? null : <DeviceDraftNotice status={device.status} />;
+      return null;
     },
   };
 }

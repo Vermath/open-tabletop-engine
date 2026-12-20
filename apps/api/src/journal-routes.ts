@@ -1,4 +1,4 @@
-import { canReadJournalEntry, journalLinkTargetVisibleToUser, journalPayloadForUser } from "./campaign-record-access.js";
+import { canCampaign, canReadJournalEntry, journalLinkTargetVisibleToUser, journalPayloadForUser } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, normalizeBoundedText, opaqueHeaderText } from "./route-input.js";
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { staleWriteConflict } from "./resource-revision.js";
@@ -142,7 +142,18 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
     }
     saveCampaignRecord(dependencies, userId, entry, {
       action: "journal.update", targetType: "journal", event: "journal.updated",
-      refreshFor: (reader) => canReadJournalEntry(store, reader, before) && !canReadJournalEntry(store, reader, entry),
+      refreshFor: (reader) => {
+        const couldRead = canReadJournalEntry(store, reader, before);
+        if (couldRead === canReadJournalEntry(store, reader, entry)) return false;
+        if (couldRead) return true;
+        // Sharing the journal also reveals any table shortcuts previously
+        // omitted for this reader. An isolated journal delta can't add them.
+        const manage = canCampaign(store, reader, entry.campaignId, "campaign.update");
+        return (manage || canCampaign(store, reader, entry.campaignId, "dice.roll")) &&
+          store.state.rollableTables.some(table => table.campaignId === entry.campaignId &&
+            (manage || table.visibility === "public") && table.entries.some(({ link }) =>
+              link?.kind === "journal" && link.id === entry.id));
+      },
       before, after: journalAuditSnapshot(entry)
     });
     return journalPayloadForUser(store, userId, entry);

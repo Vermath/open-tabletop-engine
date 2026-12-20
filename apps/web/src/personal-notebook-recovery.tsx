@@ -27,11 +27,11 @@ export function NotebookRecovery({ current, saved, draft, cancel, download, load
     </div>
     <div className="notebook-version">
       <strong>This tab · {draft.task ? "Task" : "Note"}</strong>
-      <p>{draft.text.trim() || "No text in this draft."}</p>
+      <p dir="auto">{draft.text.trim() || "No text in this draft."}</p>
     </div>
     <div className="notebook-version">
       <strong>{saved.draft ? "Saved draft" : "Saved copy"} · {entries}{saved.draft?.task ? " · Task" : ""}</strong>
-      <p>{saved.draft?.text.trim() || "No saved draft text."}</p>
+      <p dir="auto">{saved.draft?.text.trim() || "No saved draft text."}</p>
     </div>
     <p id={description}>{another && !saved.device
       ? "Device storage was turned off. Loading this copy clears the old entries from this tab and keeps new notes in this session."

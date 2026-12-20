@@ -1,10 +1,11 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { PartyRollChallenge, PartyRollChoice, PartyRollCreate } from "@open-tabletop/api-contracts";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiGet } from "./api.js";
 import { emptyPartyRoll, partyRollDraft, partyRules, reviewedRecipient, reviewPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 interface Props {
   draftKey?: string;
@@ -30,7 +31,7 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
 
   const { rollId, checks, eligible, selected, stale, difficultyValid, command } = reviewPartyRoll(draft, choices);
   const all = !stale && selected.length === eligible.length;
-  const update = (patch: Partial<PartyRollDraft>) => setDraft({ ...draft, rollId, ...patch, key: crypto.randomUUID() });
+  const update = (patch: Partial<PartyRollDraft>) => setDraft({ ...draft, rollId, ...patch, key: browserUuid() });
 
   return <form onSubmit={(event) => {
     event.preventDefault();
@@ -91,8 +92,8 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
     <div className="party-roll-actions">
       <button type="submit" className="primary-button" disabled={busy || !command}>Request roll</button>
       {draft.key && <button type="button" className="ghost-button small" disabled={busy}
-        onClick={() => device.reset(emptyPartyRoll())}>Discard draft</button>}
+        onClick={() => device.discard(emptyPartyRoll())}>Discard draft</button>}
     </div>
-    <DeviceDraftNotice status={device.status} />
+    {device.notice}
   </form>;
 }

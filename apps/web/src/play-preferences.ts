@@ -1,6 +1,6 @@
 import type { User, UserPreferences } from "@open-tabletop/core";
 import { useMemo, useSyncExternalStore } from "react";
-import { devicePreference } from "./device-preference.js";
+import { readDevicePreference, writeDevicePreference } from "./device-preference.js";
 import { tableStorageKey } from "./table-path.js";
 import { isUiTheme } from "./ui-theme.js";
 
@@ -24,13 +24,58 @@ export function validDeviceProfile(value: unknown): value is DeviceProfile {
     && Object.keys(choice.preferences).every((key) => ["theme", "dice3dEnabled", "reducedMotion", "chatNotifications", "interfaceSounds"].includes(key));
 }
 
+// The sync decision controls what we may send. Unlike a view preference, an
+// opt-out must take effect in other tabs, even before their storage event.
+export function playPreferenceStore(key?: string) {
+  let value = readDevicePreference(key, validDeviceProfile);
+  let stored = JSON.stringify(value);
+  let externalVersion = 0;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach(listener => listener());
+  function current() {
+    const saved = readDevicePreference(key, validDeviceProfile);
+    const encoded = JSON.stringify(saved);
+    if (stored !== encoded) {
+      stored = encoded;
+      value = saved;
+      externalVersion++;
+      notify();
+    }
+    return value;
+  }
+  function onStorage(event: StorageEvent) {
+    if (event.key === key || event.key === null) current();
+  }
+  return {
+    current, get: () => value, version: () => externalVersion,
+    set(next: DeviceProfile) {
+      value = next;
+      const saved = validDeviceProfile(next) && writeDevicePreference(key, next);
+      // When storage is blocked, keep this tab's choices in memory.
+      if (saved) stored = JSON.stringify(next);
+      notify();
+      return saved;
+    },
+    subscribe(listener: () => void) {
+      if (key && !listeners.size) window.addEventListener("storage", onStorage);
+      listeners.add(listener);
+      current();
+      return () => {
+        listeners.delete(listener);
+        if (key && !listeners.size) window.removeEventListener("storage", onStorage);
+      };
+    }
+  };
+}
+
 export function usePlayPreferences(user?: User) {
   const key = user && playPreferencesKey(user);
-  const store = useMemo(() => devicePreference<DeviceProfile | undefined>(key, undefined, validDeviceProfile), [key]);
+  const store = useMemo(() => playPreferenceStore(key), [key]);
   const choice = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const version = store.version();
   function apply(target: User) {
     const latest = store.get();
     return latest && !latest.sync && user?.id === target.id ? { ...target, preferences: latest.preferences } : target;
   }
-  return { apply, current: store.get, set: store.set, sync: choice?.sync ?? false };
+  return { apply, current: store.current, set: store.set, sync: choice?.sync ?? false, changedElsewhere: () => store.version() !== version };
 }

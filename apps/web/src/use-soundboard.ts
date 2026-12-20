@@ -1,16 +1,19 @@
 import type { AudioTrack, MapAsset, Scene, SceneMixLayer, SceneSoundZone } from "@open-tabletop/core";
 import { canPreparePrivateMap } from "./private-map-draft-key.js";
+import { canFollowScene, type SceneFollowState } from "./active-scene-state.js";
 import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
-import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
-interface SoundboardOptions {
+type TrackSave = "added" | "refresh-needed";
+
+interface SoundboardOptions extends SceneFollowState {
   campaignId: string;
   seat: AudioSeat;
   deviceSeat?: CampaignMemberInfo;
@@ -18,7 +21,6 @@ interface SoundboardOptions {
   mapAsset?: MapAsset;
   canManage?: boolean;
   followLive?: boolean;
-  sceneDraftDirty?: RefObject<boolean>;
   snapshotRef: SnapshotUpdates["snapshotRef"];
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
@@ -56,13 +58,27 @@ export function useSoundboard(options: SoundboardOptions) {
           });
         },
         async (result, request) => {
-          const canFollow = () => workspaceBoundRequestIsCurrent(request) && realtimeSelectionRef.current.sceneId === fromScene && !options.sceneDraftDirty?.current;
-          const follow = result.activated && options.followLive && canFollow() ? command.scene?.sceneId : undefined;
-          await refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined });
-          if (!workspaceBoundRequestIsCurrent(request)) return;
           completeAppendMutation(scope, attempt);
-          setStatus(result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped");
+          const target = result.activated && options.followLive ? command.scene?.sceneId : undefined;
+          const canFollow = (loaded?: Snapshot) => workspaceBoundRequestIsCurrent(request) &&
+            canFollowScene(options, fromScene, realtimeSelectionRef.current.sceneId) &&
+            (!loaded || loaded.scenes.some(scene => scene.id === target && scene.active));
+          const follow = target && canFollow() ? target : undefined;
+          const read = () => refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, {
+            syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined
+          });
+          let message = result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped";
+          try {
+            const next = await read();
+            // The cue's own broadcast can supersede a slow map preload.
+            // Retry only the read, and only while this is still the live map.
+            if (follow && follow !== fromScene && canFollow(next)) await read();
+          } catch {
+            message = "Cue applied. Reload the table to see the latest changes.";
+          }
+          if (!workspaceBoundRequestIsCurrent(request)) return;
           applied = true;
+          setStatus(message);
         }
       );
     } catch (error) {
@@ -105,20 +121,34 @@ export function useSoundboard(options: SoundboardOptions) {
     }
   }
 
-  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
+  // An acknowledged add is complete even if the subsequent read fails.
+  async function afterTrackAdded(message: string, accepted?: () => void): Promise<TrackSave> {
+    accepted?.();
+    setStatus(message);
+    try {
+      await refreshAudio(campaignId);
+      return "added";
+    } catch {
+      return "refresh-needed";
+    }
+  }
+
+  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }, accepted?: () => void) {
+    let saved: TrackSave | undefined;
     const attemptScope = "audio-track:url";
     const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
     await runWorkspaceBoundAction(
       (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-      async (_track, request) => {
+      async () => {
         completeAppendMutation(attemptScope, attempt);
-        setStatus(`Added ${input.name} to the soundboard`);
-        await refreshAudio(request.campaignId);
+        saved = await afterTrackAdded(`Added ${input.name} to the soundboard`, accepted);
       }
     );
+    return saved;
   }
 
-  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
+  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }, accepted?: () => void) {
+    let saved: TrackSave | undefined;
     const name = input.name?.trim() || audioTrackNameFromFile(file);
     const uploadScope = "asset-audio";
     const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, kind: input.kind });
@@ -142,13 +172,14 @@ export function useSoundboard(options: SoundboardOptions) {
         trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
         return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
       },
-      async (_track, request) => {
+      async () => {
+        if (!trackAttempt) return;
         completeAppendMutation(uploadScope, uploadAttempt);
-        if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-        setStatus(`Uploaded ${name} to the soundboard`);
-        await refreshAudio(request.campaignId);
+        completeAppendMutation(trackScope, trackAttempt);
+        saved = await afterTrackAdded(`Uploaded ${name} to the soundboard`, accepted);
       }
     );
+    return saved;
   }
 
   async function toggleAudioTrack(track: AudioTrack) {

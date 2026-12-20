@@ -16,14 +16,20 @@ NODE_ENV=production
 Data layout under Electron `userData`:
 
 - `desktop-web-port` (this profile’s loopback web port)
-- `data/opentabletop.sqlite`
+- `desktop-table` (marks a profile that has started successfully)
+- `data/opentabletop.sqlite` (shared game state)
+- `data/backups/` (SQLite recovery points, their manifests and paired asset snapshots)
 - `data/asset-url-signing.key` (generated once on first start and reused)
 - `uploads/`
 - `plugins/`
 - `logs/`
-- `backups/`
+- `backups/` (exported diagnostics)
 
-Electron keeps [device-only data](../api/device-storage.md) under a browser origin that includes the port. Keep the profile and its port file together. If the address is busy, close the other copy of OpenTabletop or free the port and choose **Try again**. The app never loads somebody else’s listener. If the port file is damaged, restore its original contents and retry. **Quit** leaves the saved address unchanged.
+Quit OpenTabletop before copying the entire profile to a separate disk. Keep the database, signing key, uploads, plugins, browser state, port file and markers together. Protect the copy like a signed-in computer. Ask remote players to [export their personal notes and drafts](../api/device-storage.md#back-up-or-clear-your-work) separately. See [Backup and restore](./backup-restore.md) for shared recovery points.
+
+If a restored profile has a missing or empty database, leave all files in place for the first restart. SQLite checks for an interrupted restore before the host checks the database. An established profile or an older profile with managed backups stops if the database is still missing or empty. This keeps the last good backup from being replaced by an empty campaign. Restore the complete matching copy before restarting. To intentionally start a new table, use a different empty profile.
+
+Electron keeps [device-only data](../api/device-storage.md) under a browser origin that includes the port. Keep the profile and its port file together. If the address is busy, close the other copy of OpenTabletop or free the port and choose **Try again**. The app never loads somebody else’s listener. If the port file is damaged or missing from an established profile, restore it from a backup of that profile and retry. **Quit** leaves the saved address unchanged.
 
 Older versions chose a new port at every start. Export your notes before closing an older version if possible. The first launch after upgrading establishes a stable address. It cannot automatically find copies left under older addresses. Keep a separate export when moving between profiles, machines or relay links. Campaign backups omit personal browser data.
 
@@ -57,17 +63,18 @@ The desktop validates the assigned public address against the configured relay o
 
 Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. All paths on a relay domain still share a browser origin. Operate a relay only with trusted host software, and use separate origins when tenants need isolation from one another’s scripts.
 
-Build locally:
+To package the desktop app locally, run these commands from the repository root. The `dist` script builds the app and its workspace dependencies before packaging.
 
 ```bash
-pnpm install
-pnpm --filter @open-tabletop/desktop build
+pnpm install --frozen-lockfile
 pnpm --filter @open-tabletop/desktop dist --publish never
 ```
 
+To compile without packaging, run `pnpm --filter @open-tabletop/desktop... build` after installing dependencies. The three dots include the API, web client and tunnel protocol.
+
 Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
 
-- A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
+- A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite. With retention set to one, the check removes the active database from a temporary profile, verifies the desktop host refuses to replace the database or the last backup, then restores the file and reopens the game.
 - A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 - Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
 

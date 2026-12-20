@@ -15,6 +15,8 @@ export interface RealtimePresenceEnvelope {
   type: RealtimePresenceEventType;
   campaignId: ID;
   timestamp: string;
+  /** Latest committed campaign event at subscription time, only on the initial roster. */
+  eventSequence?: number;
   presence?: CampaignPresence;
   presences?: CampaignPresence[];
 }

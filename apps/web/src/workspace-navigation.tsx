@@ -62,8 +62,7 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
   );
   return (
     campaigns.length > 1 ? (
-      <details className="campaign-switcher" ref={switcher.ref} open={switcher.open}
-        onToggle={(event) => switcher.setOpen(event.currentTarget.open)}>
+      <details className="campaign-switcher" ref={switcher.ref}>
         <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`} title={selectedCampaign?.name}>
           <Shield size={16} aria-hidden="true" />
           <span><small>Campaign</small><strong>{selectedCampaign?.name ?? "Choose campaign"}</strong></span>
@@ -273,7 +272,9 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
     };
     const observer = new ResizeObserver(measure);
     observer.observe(row.current);
-    observer.observe(measurement.current);
+    // The measuring strip is capped to the panel width. Its labels can still
+    // grow or shrink when the user changes text size or a font finishes loading.
+    measurement.current.querySelectorAll("[data-measure]").forEach(label => observer.observe(label));
     measure();
     return () => observer.disconnect();
   }, [choicesKey, chatUnreadCount]);

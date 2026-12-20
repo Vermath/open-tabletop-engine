@@ -188,3 +188,59 @@ test("play preferences stay on this device while public display names still go t
     if (writes[0]?.displayName === renamed) await rename(original);
   }
 });
+
+test("a second tab respects sync opt-out and keeps local shortcuts when saving other Account edits", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await tableSeat(page, "player");
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  const account = page.locator(".profile-preferences");
+  const sync = account.getByRole("checkbox", { name: "Sync play preferences across devices" });
+  const save = account.getByRole("button", { name: "Save profile & preferences" });
+  await sync.check();
+  await save.click();
+  await expect(account.getByRole("status")).toHaveText("Profile preferences synced");
+
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1540, height: 940 });
+  await other.goto("/");
+  const open = other.getByRole("button", { name: "Account", exact: true });
+  await open.click();
+  const form = other.locator(".profile-preferences");
+  const otherSync = form.getByRole("checkbox", { name: "Sync play preferences across devices" });
+  const theme = form.getByRole("combobox", { name: "Persisted interface theme" });
+  const motion = form.getByRole("checkbox", { name: "Reduce interface motion" });
+  const sounds = form.getByRole("checkbox", { name: "Play interface sounds" });
+  await expect(otherSync).toBeChecked();
+  const previousTheme = await theme.inputValue();
+  const nextTheme = previousTheme === "ember" ? "midnight" : "ember";
+  const nextMotion = !await motion.isChecked();
+  const nextSounds = !await sounds.isChecked();
+  await motion.setChecked(nextMotion);
+  const writes: string[] = [];
+  context.on("request", request => {
+    if (request.method() === "PATCH" && request.url().endsWith("/api/v1/auth/profile")) writes.push(request.method());
+  });
+  await sync.uncheck();
+  await save.click();
+  await expect(account.getByRole("status")).toHaveText("Preferences saved on this device");
+  await expect(otherSync).not.toBeChecked();
+  await expect(motion).toBeChecked({ checked: nextMotion });
+
+  await other.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: "Close", exact: true }).click();
+  await other.getByRole("button", { name: "Switch color theme", exact: true }).click();
+  await other.getByRole("button", { name: nextSounds ? "Unmute interface sounds" : "Mute interface sounds", exact: true }).click();
+  await open.click();
+  await expect(theme).toHaveValue(nextTheme);
+  await expect(sounds).toBeChecked({ checked: nextSounds });
+  await expect(motion).toBeChecked({ checked: nextMotion });
+  await form.getByRole("button", { name: "Save profile & preferences" }).click();
+  await expect(form.getByRole("status")).toHaveText("Preferences saved on this device");
+  await expect(account.getByRole("checkbox", { name: "Reduce interface motion" })).toBeChecked({ checked: nextMotion });
+  await other.reload();
+  await expect(form).toBeVisible({ timeout: 20_000 });
+  await expect(otherSync).not.toBeChecked();
+  await expect(theme).toHaveValue(nextTheme);
+  await expect(sounds).toBeChecked({ checked: nextSounds });
+  await expect(motion).toBeChecked({ checked: nextMotion });
+  expect(writes).toEqual([]);
+});

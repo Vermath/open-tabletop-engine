@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { JournalEntry } from "@open-tabletop/core";
 import { apiPost, type CampaignSessionInfo } from "./api.js";
 
@@ -57,7 +58,7 @@ export function sessionReportJournalPayload(session: CampaignSessionInfo): Sessi
 }
 
 export function sessionReportMutationKey(sessionId: string): string {
-  return `session-report:${sessionId}:${globalThis.crypto.randomUUID()}`;
+  return `session-report:${sessionId}:${browserUuid()}`;
 }
 
 export function prepareSessionReportAttempt(

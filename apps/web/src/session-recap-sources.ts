@@ -27,7 +27,10 @@ export function recapRolls(snapshot: RecapSources, visibility: Visibility): Dice
     linked.add(message.rollId);
     if (!visible(message.visibility) || !standalone(message)) blocked.add(message.rollId);
   }
-  const eligible = new Set(snapshot.rolls.filter((roll) => visible(roll.visibility) && !blocked.has(roll.id)
+  // Private links on imported public results can be off-page or deleted.
+  // Even a GM journal can have readers without chat moderation permission.
+  const eligible = new Set(snapshot.rolls.filter((roll) => !roll.requiresChatModeration && !roll.hasPrivateChatLink
+    && visible(roll.visibility) && !blocked.has(roll.id)
     && (visibility === "gm_only" || !/^\/(?:gmroll|gr)\s/i.test(roll.formula.trim()))
     && (!snapshot.history?.collections.chat?.truncated || linked.has(roll.id))).map((roll) => roll.id));
   return snapshot.rolls.filter((roll) => {

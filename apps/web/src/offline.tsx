@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/alegreya/wght.css";
@@ -5,10 +6,11 @@ import "@fontsource-variable/figtree/wght.css";
 import "./design-tokens.css";
 import "./offline.css";
 import { NotebookEditor } from "./personal-notebook-editor.js";
-import { activeNotebookOwner, forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
+import { forgetOfflineNotebook, offlineNotebookOwner, readOfflineNotebook } from "./offline-notebook.js";
 import { canQueueFromSheet, clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { openOutbox, outboxLimit, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
+import { readOfflineTextSize, useTextSize } from "./text-size-state.js";
 
 function OfflineApp() {
   const [card, setCard] = useState(readOfflineSheet);
@@ -16,34 +18,41 @@ function OfflineApp() {
   const [editing, setEditing] = useState<{ key: string; removed?: boolean }>();
   const closeEditor = useCallback(() => setEditing(undefined), []);
   const [online, setOnline] = useState(navigator.onLine);
+  const [size, setSize] = useState(readOfflineTextSize);
+  useTextSize(size);
   const [queued, setQueued] = useState(0);
   const [error, setError] = useState("");
   const [sheetError, setSheetError] = useState(false);
   const waiting = useRef<HTMLHeadingElement>(null);
+  const returnLink = useRef<HTMLAnchorElement>(null);
   const focusNext = useFocusAfterRender();
+  const refresh = useCallback((event?: Event) => {
+    setCard(readOfflineSheet());
+    setOnline(navigator.onLine);
+    setSize(readOfflineTextSize());
+    const key = readOfflineNotebook();
+    setNotebook(key);
+    setEditing(active => {
+      if (!active) return;
+      const owner = offlineNotebookOwner(active.key, event instanceof StorageEvent ? event : undefined);
+      if (owner === "revoked") return;
+      // Recovery never reattaches the previous editor, even if storage access returns.
+      if (active.removed || (owner === "active" && active.key === key)) return active;
+      return { ...active, removed: true };
+    });
+  }, []);
   useEffect(() => {
-    const refresh = () => {
-      setCard(readOfflineSheet());
-      setOnline(navigator.onLine);
-      const key = readOfflineNotebook();
-      setNotebook(key);
-      setEditing(active => {
-        if (!active || !activeNotebookOwner(active.key)) return undefined;
-        // Never reattach an old editor if the shortcut is added back in another tab.
-        return active.removed || active.key === key ? active : { ...active, removed: true };
-      });
-    };
     const events = ["online", "offline", "storage", "pageshow"];
     events.forEach(name => window.addEventListener(name, refresh));
     return () => events.forEach(name => window.removeEventListener(name, refresh));
-  }, []);
+  }, [refresh]);
   return (
     <>
     <main>
       <header>
         <img alt="" width={34} height={34} src="/favicon.svg" />
-        <div><strong>OpenTabletop</strong><span role="status">{online ? "Online" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
-        <a href="/">{online ? "Return to table" : "Try again"}</a>
+        <div><strong>OpenTabletop</strong><span role="status">{online ? "Local copy" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
+        <a ref={returnLink} href="/">{online ? "Return to table" : "Try again"}</a>
       </header>
       {notebook && <section className="offline-notes" aria-label="Offline notebook">
         <button type="button" onClick={() => {
@@ -52,14 +61,18 @@ function OfflineApp() {
           if (notebook === key) setEditing({ key });
         }}>My notes</button>
         <button type="button" onClick={() => {
-          if (!forgetOfflineNotebook(notebook)) setError("Couldn’t remove the shortcut. Check your browser’s storage.");
+          const removed = forgetOfflineNotebook(notebook);
+          setError(removed ? "" : "Couldn’t remove the shortcut. Check your browser’s storage.");
           setNotebook(readOfflineNotebook());
+          if (removed) focusNext(() => waiting.current ?? returnLink.current);
         }}>Remove shortcut</button>
         <p>Writing stays on this device. Removing the shortcut leaves your notes intact.</p>
       </section>}
       {error && <p role="alert">{error}</p>}
       {card ? <>
-        <Character key={JSON.stringify([card.userId, card.campaignId, card.outboxSeat, card.actorId, card.savedAt])} card={card} onCount={setQueued} />
+        {/* An update to this same seat keeps unfinished text. Legacy sheets
+            have no seat identity, so continue to isolate their revisions. */}
+        <Character key={JSON.stringify([card.userId, card.campaignId, card.outboxSeat ?? card.savedAt, card.actorId])} card={card} onCount={setQueued} />
         <footer>
           <span>Copy unfinished text first. Removing the sheet leaves queued actions in this tab.</span>
           <button type="button" onClick={() => {
@@ -76,7 +89,8 @@ function OfflineApp() {
         <p>For next time, open your character’s Stats tab and choose <b>Offline sheet</b> to save a personal copy.</p>
       </section>}
     </main>
-    {editing && <NotebookEditor key={editing.key} storageKey={editing.key} shortcutRemoved={editing.removed} close={closeEditor} />}
+    {editing && <NotebookEditor key={editing.key} storageKey={editing.key} shortcutRemoved={editing.removed}
+      onOfflineAccessLost={refresh} close={closeEditor} />}
     </>
   );
 }
@@ -85,12 +99,20 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   const { userId, campaignId, outboxSeat } = card;
   // A page restored with Back may still show actions already sent by the
   // live table. Compare against the queue we displayed, even after restore.
-  const [outbox] = useState(() => canQueueFromSheet(card) ? openOutbox(campaignId, userId, outboxSeat) : undefined);
+  const [outbox, setOutbox] = useState(() => canQueueFromSheet(card) ? openOutbox(campaignId, userId, outboxSeat) : undefined);
   const paused = card.outboxPaused || !outbox;
   const [items, setItems] = useState(outbox?.initial ?? []);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [filter, setFilter] = useState("");
+  // A sheet first opened while paused can be refreshed by the same seat.
+  // Never re-read an already open outbox over an unreviewed change.
+  useEffect(() => {
+    if (outbox || !canQueueFromSheet(card)) return;
+    const copy = openOutbox(campaignId, userId, outboxSeat);
+    setOutbox(copy);
+    setItems(copy.initial);
+  }, [card, outbox]);
   useEffect(() => onCount(paused ? 0 : items.length), [onCount, items.length, paused]);
   function save(posts: PendingPost[]) {
     if (!outbox || !canQueueFromSheet(card)) {
@@ -111,7 +133,7 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   }
   function queue(action: OutboundAction) {
     return save([...items, {
-      ...action, userId, queuedAt: Date.now(), idempotencyKey: "append:" + action.kind + ":" + crypto.randomUUID()
+      ...action, userId, queuedAt: Date.now(), idempotencyKey: "append:" + action.kind + ":" + browserUuid()
     }]);
   }
   const filtered = card.rolls.filter(roll => roll.label.toLowerCase().includes(filter.trim().toLowerCase()));

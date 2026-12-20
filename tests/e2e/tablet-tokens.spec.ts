@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Locator } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
+import { expectImmediateEscape } from "./inspector-navigation.js";
 import { capture, spread } from "./map-drawing.js";
 
 test.use({ hasTouch: true });
@@ -182,6 +183,8 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(toggle).toBeHidden();
   await expect(foreground).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
+  // The inspector can cover the map once the phone layout finishes switching.
+  await expect(page.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
   if (await button("Show scene").isVisible()) await button("Show scene").tap();
   await expect(board).toBeVisible();
   await reachable(toggle);
@@ -213,6 +216,7 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await page.touchscreen.tap(2, 2);
   await expect(foreground).toBeHidden();
   const more = page.locator(".tool-more > summary");
+  await expectImmediateEscape(more);
   await more.tap();
   await expect(page.locator(".tool-more-panel")).toBeVisible();
   await more.press("Escape");

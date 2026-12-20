@@ -85,13 +85,13 @@ describe("deployment smoke", () => {
       "turbo run build --filter=@open-tabletop/core... && pnpm --filter @open-tabletop/api exec vitest run src/deployment-smoke.test.ts",
     );
     expect(packageJson.scripts["release:smoke:offline"]).toBe(
-      "pnpm release:smoke:checks && pnpm e2e && pnpm release:smoke:runtime && pnpm release:smoke:packages",
+      "pnpm release:smoke:checks && pnpm security:audit && pnpm e2e && pnpm release:smoke:runtime && pnpm release:smoke:packages",
     );
     for (const journey of ["playwright.bootstrap.config.ts", "playwright.demo.config.ts", "pnpm e2e:web-build", "pnpm e2e:calls"]) {
       expect(packageJson.scripts.e2e).toContain(journey);
     }
     expect(packageJson.scripts["release:smoke:checks"]).toBe(
-      "pnpm v1:worktree:check && pnpm security:audit && pnpm gate:check:cold-pair && pnpm gate:diagnostics:test && pnpm gate:evidence:test",
+      "pnpm v1:worktree:check && pnpm gate:check:cold-pair && pnpm gate:diagnostics:test && pnpm gate:evidence:test",
     );
     expect(packageJson.scripts["security:audit"]).toBe(
       "node scripts/audit-production-dependencies.mjs",
@@ -195,7 +195,11 @@ describe("deployment smoke", () => {
     expect(identityWorkflow).toContain(
       "Missing required identity-smoke secrets",
     );
-    expect(identityWorkflow).toContain("pnpm identity:smoke");
+    expect(identityWorkflow).toContain("run: pnpm identity:smoke");
+    // The test imports the local API even when the smoke target is deployed.
+    expect(packageJson.scripts["identity:smoke"]).toBe(
+      "turbo run build --filter=@open-tabletop/api... && pnpm --filter @open-tabletop/api exec vitest run src/identity-smoke.test.ts",
+    );
 
     const completionAuditWorkflow = readWorkspaceFile(
       ".github/workflows/v1-completion-audit.yml",
@@ -353,10 +357,10 @@ describe("deployment smoke", () => {
       "OTTE_ASSET_CDN_BASE_URL: ${OTTE_ASSET_CDN_BASE_URL:-}",
     );
     expect(compose).toContain(
-      "curl -fsS http://127.0.0.1:9000/minio/health/live",
+      "curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:9000/minio/health/live",
     );
-    expect(compose).toContain("wget -qO- http://127.0.0.1:4000/api/v1/health");
-    expect(compose).toContain("wget -qO- http://127.0.0.1/api/v1/health");
+    expect(compose).toContain("wget -Y off -qO- http://127.0.0.1:4000/api/v1/health");
+    expect(compose).toContain("wget -Y off -qO- http://127.0.0.1/api/v1/health");
     expect(compose).toContain("condition: service_healthy");
     expect(compose).toContain('OTTE_WORKER_LEASE_POLL: "true"');
     expect(compose).toContain(

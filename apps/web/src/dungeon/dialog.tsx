@@ -1,3 +1,4 @@
+import { browserUuid } from "../browser-uuid.js";
 import type { UniversalVttImportInput } from "@open-tabletop/core";
 import { Castle, ChevronLeft, ChevronRight, Dices, Download, Flame, Moon, Waves, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -98,7 +99,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
     let attempt = retry;
     try {
       attempt ??= {
-        key: "dungeon:" + crypto.randomUUID(),
+        key: "dungeon:" + browserUuid(),
         input: {
           name: title, sourceFileName: "dungeon.uvtt", document: await encodeDungeon(art),
           expectedCampaignUpdatedAt: reviewedAt, options: { showGrid: false, visibilityMode: "dynamic" },

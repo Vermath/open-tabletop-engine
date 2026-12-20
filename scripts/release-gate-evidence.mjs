@@ -133,6 +133,17 @@ export function expectedCheckTasks(repoRoot) {
   );
 }
 
+// Read the summary printed by Turbo itself. Missing or repeated summaries
+// cannot attest that a forced run executed every task.
+export function parseCachedTaskCount(output) {
+  const lines = [
+    ...stripAnsi(output).matchAll(
+      /^\s*Cached:\s+(\d+) cached,\s+[1-9]\d* total\b/gm,
+    ),
+  ];
+  return lines.length === 1 ? Number(lines[0][1]) : null;
+}
+
 export function parseVitestTaskSummaries(output) {
   const summaries = new Map();
   let groupedPackageName;
@@ -149,12 +160,18 @@ export function parseVitestTaskSummaries(output) {
       continue;
     }
 
-    const prefixedLine = rawLine.match(/^(@?[^:\s]+):test:\s*(.*)$/);
+    const prefixedLine = trimmedLine.match(/^(@?[^:\s]+):test:\s*(.*)$/);
     const packageName = prefixedLine?.[1] ?? groupedPackageName;
     if (!packageName) continue;
     const content = (prefixedLine?.[2] ?? trimmedLine).trim();
     const summary = summaries.get(packageName) ?? {};
     let recognizedSummary = false;
+    const seed = content.match(/^Running tests with seed "(\d+)"$/);
+    if (seed) {
+      // A second runner banner, even with the same value, is ambiguous.
+      summary.reportedSeed = "reportedSeed" in summary ? null : Number(seed[1]);
+      recognizedSummary = true;
+    }
     if (/^No test files found/i.test(content)) {
       summary.testFiles = emptyCounts();
       summary.tests = emptyCounts();
@@ -361,14 +378,7 @@ export function validateReleaseGateEvidence(
   }
 
   if (document?.gate === "check") {
-    if (
-      !integer(document?.environment?.apiTestSeed) ||
-      document.environment.apiTestSeed <= 0
-    ) {
-      errors.push(
-        "environment.apiTestSeed must record the deterministic API file-order seed",
-      );
-    }
+    errors.push(...checkExecutionErrors(document));
     const expectedTasks = expectedCheckTasks(repoRoot);
     const actualByKey = new Map(tasks.map((task) => [taskKey(task), task]));
     for (const expected of expectedTasks) {
@@ -429,6 +439,40 @@ export function validateReleaseGateEvidence(
   return { ok: errors.length === 0, errors };
 }
 
+// The parent process can request an environment variable that never reaches
+// a task. Check the runner's observation in both single and paired evidence.
+export function checkExecutionErrors(document) {
+  const errors = [];
+  const requested = document.environment?.apiTestSeed;
+  const tasks = Array.isArray(document.tasks) ? document.tasks : [];
+  const api = tasks.find(
+    (task) => task?.package === "@open-tabletop/api" && task.task === "test",
+  );
+  if (!integer(requested) || requested < 1 || requested > 2_147_483_647) {
+    errors.push(
+      "environment.apiTestSeed must be an integer from 1 to 2147483647",
+    );
+  }
+  if (!integer(api?.reportedSeed) || api.reportedSeed !== requested) {
+    errors.push(
+      `API Vitest must report the requested seed ${requested} exactly once (observed ${api?.reportedSeed ?? "no unique seed"})`,
+    );
+  }
+  if (!(api?.tests?.passed > 0 && api?.testFiles?.passed > 0)) {
+    errors.push("The API test task must run at least one passing test file");
+  }
+  if (document.environment?.turboForce === true) {
+    const steps = Array.isArray(document.steps) ? document.steps : [];
+    for (const command of checkStepCommands) {
+      if (command === "pnpm e2e:typecheck") continue;
+      if (steps.find((step) => step?.command === command)?.cachedTasks !== 0) {
+        errors.push(`${command} must report zero cached tasks in a cold run`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function validateReleaseGateEvidenceSet(
   documents,
   { requiredCheckPasses = 2 } = {},
@@ -446,6 +490,7 @@ export function validateReleaseGateEvidenceSet(
     return { ok: false, errors };
   }
   const selected = checks.slice(-requiredCheckPasses);
+  for (const item of selected) errors.push(...checkExecutionErrors(item));
   if (new Set(selected.map((document) => document.commitSha)).size !== 1) {
     errors.push("check artifacts must target one commit");
   }
@@ -473,6 +518,15 @@ export function validateReleaseGateEvidenceSet(
     );
   }
   for (let index = 1; index < selected.length; index += 1) {
+    for (const name of ["tests", "testFiles"]) {
+      compareCounts(
+        selected[index].totals?.[name],
+        selected[0].totals?.[name],
+        `cold pair ${name}`,
+        errors,
+        "the first cold run",
+      );
+    }
     if (
       Date.parse(selected[index].startedAt) <
       Date.parse(selected[index - 1].completedAt)
@@ -553,11 +607,17 @@ function validateCounts(value, label, errors) {
   }
 }
 
-function compareCounts(actual, expected, label, errors) {
+function compareCounts(
+  actual,
+  expected,
+  label,
+  errors,
+  source = "per-task results",
+) {
   if (!actual || !expected) return;
   for (const field of ["total", "passed", "failed", "skipped"]) {
     if (actual[field] !== expected[field]) {
-      errors.push(`${label}.${field} does not match per-task results`);
+      errors.push(`${label}.${field} does not match ${source}`);
     }
   }
 }

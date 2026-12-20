@@ -57,6 +57,12 @@ describe("Speak as", () => {
     expect(stale).toMatch(/aria-label="Send chat command" disabled=""/);
   });
 
+  it("isolates the author, speaker, emote and recipient from surrounding text", () => {
+    const html = renderToStaticMarkup(<ChatMessageItem campaignId="vault" message={{ ...message, body: "يصل عند 7." }}
+      memberNames={new Map([["a", "יעל"], ["b", "Player 2"]])} />);
+    for (const value of ["יעל", hero.name, "يصل عند 7.", "Player 2"]) expect(html).toContain(`<bdi>${value}</bdi>`);
+  });
+
   it("keeps account attribution in history and searches the agreed name without looking up the actor", () => {
     const markup = renderToStaticMarkup(<ChatMessageItem campaignId="vault" message={message} memberNames={names}
       canEdit onEditMessage={vi.fn()} onReplyToMessage={vi.fn()} />);

@@ -8,11 +8,13 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 2. Open the web client.
 3. Use the Join form with the invite token, email, display name, and password.
 4. Confirm the session switcher shows your player name.
+5. In **Live Table**, [select or claim your character](./invite-session-guide.md#choose-your-character).
 
 ## At The Table
 
 - Use the scene tabs for the current scene.
-- Move only your owned token.
+- Focus a token you control and press the arrow keys to move it. On a larger map the view stays still for small steps near the center and follows your piece as it approaches the edge.
+- If a move fails, **Retry** checks the pieces again. If someone moved or resized one, choose **Dismiss**, check the current board and start a new move.
 - Open **Actors → Stats** to review [conditions](./markers-and-auras.md) or check nearby targets in **Token settings** when a token has an aura.
 - In D&D, choose **Review damage** beside your HP to [check defenses and temporary HP](./review-damage.md) before taking a hit.
 - Roll from the dice bar or open **Actors → Actions** to [cast a spell, choose a slot or spend a class resource](./actor-actions.md).
@@ -23,9 +25,9 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 
 ## Keep private notes
 
-Open **Journal → My notes**, or press Ctrl+K or Command+K and enter **private notes**. Type a clue or turn it into a task. Your current draft saves on this device as you type. **Token settings → Shared token notes** has a different audience. Table members who can see the token can read its saved notes. The projector omits notes.
+Open **Journal → My notes**. If Journal is hidden, look under **More**. You can also press Ctrl+K or Command+K and enter **private notes**. Type a clue or turn it into a task. By default, your draft saves on this device as you type. Check for **Draft saved on this device** before reloading. If the draft is temporary or a save failed, choose **Files → Save draft file** and keep this tab open. **Token settings → Shared token notes** has a different audience. Table members who can see the token can read its saved notes. An editor’s draft stays local until they choose **Save token notes**. The projector omits notes.
 
-On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
+On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. This removes any existing browser copy after confirmation. Temporary notes disappear on reload, closing the tab or sign-out. Download finished entries with **Save backup** and unfinished writing with **Save draft file** before leaving. Keep both files private. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
 
 ## Send a journal entry
 

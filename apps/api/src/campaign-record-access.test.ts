@@ -9,6 +9,7 @@ import {
   canReadSceneRecord,
   characterAudienceChange,
   handoutPayloadForUser,
+  itemAudienceChange,
   itemPayloadForUser,
   journalPayloadForUser,
   readableScenesForUser,
@@ -79,6 +80,22 @@ describe("campaign record visibility", () => {
     expect(visibleItemsForUser(store, player, campaignId)).toEqual([loose, attached]);
     delegated.permissions[player] = [];
     expect(visibleItemsForUser(store, player, campaignId)).toEqual([loose]);
+  });
+
+  it("avoids redundant inventory refreshes for overlapping grants and denies refreshes without an eligible reader", () => {
+    const store = fixture();
+    const actor = store.state.actors[0]!;
+    actor.permissions = { [player]: ["actor.readPrivate"], outsider: ["actor.readPrivate"] };
+    const { campaignId, systemId, createdAt, updatedAt } = actor;
+    const item = { id: "compass", campaignId, systemId, createdAt, updatedAt, actorId: actor.id, type: "gear", name: "Compass", data: {} };
+    store.state.items.push(item);
+    const change = characterAudienceChange(store, actor, gm);
+    actor.ownerUserId = gm;
+    expect(change?.refreshFor(player)).toBe(false); // Still delegated.
+    expect(change?.refreshFor(gm)).toBe(false); // Already a campaign-wide private reader.
+    expect(itemAudienceChange(store, item, { ...item, name: "New name" })).toBeUndefined();
+    expect(itemAudienceChange(store, item)?.refreshFor("outsider")).toBe(false);
+    expect(itemAudienceChange(store, { ...item, actorId: "missing" })?.refreshFor(gm)).toBe(false);
   });
 
   it("requires read permission as well as an applicable journal or handout audience", () => {

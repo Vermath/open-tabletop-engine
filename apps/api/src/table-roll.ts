@@ -3,7 +3,7 @@ import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 
 export function makeTableRoll(
-  input: Pick<DiceRoll, "campaignId" | "userId" | "formula" | "label" | "visibility">, clientSeed?: string,
+  input: Pick<DiceRoll, "campaignId" | "userId" | "formula" | "label" | "visibility"> & { id?: string }, clientSeed?: string,
 ): DiceRoll {
   const { rolled, fairness } = rollFormulaWithFairness(input.formula, { clientSeed });
   return createTimestamped("roll", { ...input, terms: rolled.terms, total: rolled.total, fairness });

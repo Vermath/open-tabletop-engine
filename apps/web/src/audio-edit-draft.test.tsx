@@ -1,10 +1,12 @@
 import type { AudioTrack } from "@open-tabletop/core";
+import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import AudioCueDesk from "./audio-cue-desk.js";
 import { cueFromPlayback, deskKey, rememberAudio, type Playlist, type TableCue } from "./audio-cues.js";
-import { cueInput, originalChanged, playlistInput, saveAudioDesk, validAudioEdit } from "./audio-edit-draft.js";
+import { cueInput, originalChanged, playlistInput, saveAudioDesk, useAudioEdit, validAudioEdit, type AudioEdit } from "./audio-edit-draft.js";
+import { createTrackDraft } from "./audio-soundboard.js";
 import { writeLocalDraft } from "./local-draft-storage.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 
@@ -25,10 +27,25 @@ function browser() {
   const items = new Map<string, string>();
   const store = {
     getItem: (name: string) => items.get(name) ?? null, setItem: (name: string, value: string) => items.set(name, value),
+    removeItem: (name: string) => items.delete(name),
   };
   vi.stubGlobal("window", { localStorage: store });
   vi.stubGlobal("localStorage", store);
   return items;
+}
+
+// Exercise successive renders of the real hook with the same device copy.
+function steps<T extends TableCue | Playlist>(
+  scope: string, check: (value: unknown) => value is T, ...actions: Array<(editor: AudioEdit<T>) => void>
+) {
+  function Probe() {
+    const [index, advance] = useState(0);
+    const editor = useAudioEdit(scope, check, [], 20);
+    const run = actions[index];
+    if (run) { run(editor); advance(index + 1); }
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
 }
 function render(deviceSeat = seat) {
   return renderToStaticMarkup(<AudioCueDesk deviceSeat={deviceSeat} storageKey={key} tracks={[song]} scenes={[]}
@@ -37,6 +54,57 @@ function render(deviceSeat = seat) {
   </AudioCueDesk>);
 }
 afterEach(() => vi.unstubAllGlobals());
+
+describe("track drafts", () => {
+  const trackKey = localDraftKeyForSeat("audio-track", seat)!;
+  const track = { name: "Evening bells", kind: "music" } as const;
+  const blank = { name: "", kind: "ambient" } as const;
+
+  it("remembers only the editable seat's name and kind, including a kind selected first", () => {
+    const items = browser();
+    const editor = createTrackDraft(seat);
+    editor.setValue({ name: "", kind: "music" });
+    expect(createTrackDraft(seat).snapshot().value).toEqual({ name: "", kind: "music" });
+    const withSource = { ...track, url: song.url, file: new File(["audio"], "private.mp3") };
+    editor.setValue(withSource);
+    expect(JSON.parse(items.get(trackKey)!).value).toEqual(track);
+    expect(createTrackDraft(seat).snapshot()).toMatchObject({ status: "restored", value: track });
+    const others: Array<CampaignMemberInfo | undefined> = [
+      undefined, { ...seat, id: "replacement" }, { ...seat, role: "player" }, { ...seat, active: false }, { ...seat, permissions: [] }
+    ];
+    for (const other of others) expect(createTrackDraft(other).snapshot().value).toEqual(blank);
+    editor.setValue(blank);
+    expect(items.has(trackKey)).toBe(false);
+  });
+
+  it("rejects stored source fields and preserves the last safe title when a link is pasted into the wrong box", () => {
+    const items = browser();
+    const editor = createTrackDraft(seat);
+    editor.setValue(track);
+    const safe = items.get(trackKey);
+    editor.setValue({ ...track, name: song.url });
+    expect(editor.snapshot().status).toBe("failed");
+    expect(items.get(trackKey)).toBe(safe);
+    writeLocalDraft(trackKey, { ...track, url: song.url });
+    expect(createTrackDraft(seat).snapshot()).toMatchObject({ status: "conflict", value: blank });
+  });
+
+  it("checks for another tab before adding and leaves a later draft intact after success", () => {
+    const items = browser();
+    writeLocalDraft(trackKey, track);
+    const first = createTrackDraft(seat);
+    const second = createTrackDraft(seat);
+    const submitted = first.snapshot();
+    expect(first.review(submitted)).toBe(true);
+    const newer = { ...track, name: "Dawn chorus" };
+    writeLocalDraft(trackKey, newer);
+    expect(second.review(second.snapshot())).toBe(false);
+    expect(second.discard(blank, second.snapshot())).toBe(false);
+    expect(first.reset(blank, submitted)).toBe(false);
+    expect(first.snapshot().value).toEqual(blank);
+    expect(JSON.parse(items.get(trackKey)!).value).toEqual(newer);
+  });
+});
 
 describe("private sound edits", () => {
   it("keeps incomplete edits while refusing invalid IDs, embedded addresses and playback settings", () => {
@@ -104,5 +172,128 @@ describe("private sound edits", () => {
     items.clear();
     expect(saveAudioDesk(key, baseline, next, editKey)).toEqual({ status: "temporary", desk: next });
     failed.mockRestore();
+  });
+
+  it("lets the GM browse while retaining a private playlist and resumes the same edit", () => {
+    const items = browser();
+    const scope = localDraftKeyForSeat("audio-playlist", seat)!;
+    writeLocalDraft(scope, { value: list });
+    const original = items.get(scope);
+    steps(scope, playlistInput,
+      (editor) => editor.back(),
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(editor.discard).toBeUndefined();
+        expect(items.get(scope)).toBe(original);
+        editor.resume!();
+      },
+      (editor) => {
+        expect(editor.value).toEqual(list);
+        expect(items.get(scope)).toBe(original);
+        editor.discard!();
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(items.has(scope)).toBe(false);
+      },
+    );
+  });
+
+  it("keeps cue edits after a blocked discard and clears them only after retry", () => {
+    const items = browser();
+    writeLocalDraft(editKey, { value: cue });
+    const original = items.get(editKey);
+    vi.spyOn(localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    steps(editKey, cueInput,
+      (editor) => editor.discard!(),
+      (editor) => {
+        expect(editor.status).toBe("failed");
+        expect(editor.value).toEqual(cue);
+        expect(items.get(editKey)).toEqual(original);
+        editor.back();
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(items.get(editKey)).toEqual(original);
+        editor.resume!();
+      },
+      (editor) => {
+        expect(editor.value).toEqual(cue);
+        editor.discard!();
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(editor.status).toBe("idle");
+        expect(items.has(editKey)).toBe(false);
+      },
+    );
+  });
+
+  it("retries only draft cleanup after saving a playlist", () => {
+    const items = browser();
+    const playlistKey = localDraftKeyForSeat("audio-playlist", seat)!;
+    writeLocalDraft(playlistKey, { value: list });
+    const next = { cues: [], playlists: [{ ...list, id: "new" }] };
+    const writes = vi.spyOn(localStorage, "setItem");
+    vi.spyOn(localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    steps(playlistKey, playlistInput,
+      (editor) => {
+        expect(saveAudioDesk(key, { cues: [], playlists: [] }, next, editor.draftKey).status).toBe("saved");
+        editor.finish("saved");
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(editor.cleanup?.change).toBe("saved");
+        expect(items.has(playlistKey)).toBe(true);
+        editor.cleanup!.retry!();
+      },
+      (editor) => {
+        expect(editor.cleanup).toBeUndefined();
+        expect(items.has(playlistKey)).toBe(false);
+        expect(JSON.parse(items.get(key)!)).toEqual(next);
+        expect(writes).toHaveBeenCalledOnce();
+      },
+    );
+  });
+
+  it("does not clear another tab's draft when retrying after a cue removal", () => {
+    const items = browser();
+    const base = { ...cue, id: "old" };
+    writeLocalDraft(editKey, { value: base, base });
+    vi.spyOn(localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    steps(editKey, cueInput,
+      (editor) => editor.finish("removed"),
+      (editor) => {
+        writeLocalDraft(editKey, { value: { ...cue, name: "Other tab" } });
+        editor.cleanup!.retry!();
+      },
+      (editor) => {
+        expect(editor.cleanup?.change).toBe("removed");
+        expect(editor.cleanup?.retry).toBeUndefined();
+        expect(items.get(editKey)).toContain("Other tab");
+      },
+    );
+  });
+
+  it("invalidates the cleanup action as soon as a new edit replaces the completed draft", () => {
+    const items = browser();
+    writeLocalDraft(editKey, { value: cue });
+    vi.spyOn(localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    let retry: (() => void) | undefined;
+    steps(editKey, cueInput,
+      (editor) => editor.finish("saved"),
+      (editor) => {
+        retry = editor.cleanup!.retry;
+        editor.update({ ...cue, name: "Another tune" });
+      },
+      (editor) => {
+        expect(editor.cleanup).toBeUndefined();
+        retry!();
+      },
+      (editor) => {
+        expect(editor.value?.name).toBe("Another tune");
+        expect(items.get(editKey)).toContain("Another tune");
+      },
+    );
   });
 });

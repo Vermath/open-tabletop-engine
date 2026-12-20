@@ -1,3 +1,4 @@
+# Keep container health checks on loopback even when the host supplies an HTTP proxy.
 services:
   minio:
     build:
@@ -13,7 +14,7 @@ services:
     volumes:
       - minio-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null"]
+      test: ["CMD-SHELL", "curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:9000/minio/health/live >/dev/null"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -100,7 +101,7 @@ services:
       - api-uploads:/app/uploads
       - api-plugins:/app/storage/plugins
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/v1/health >/dev/null"]
+      test: ["CMD-SHELL", "wget -Y off -qO- http://127.0.0.1:4000/api/v1/health >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 12
@@ -145,7 +146,7 @@ services:
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-5173}:80"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/v1/health >/dev/null"]
+      test: ["CMD-SHELL", "wget -Y off -qO- http://127.0.0.1/api/v1/health >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 12

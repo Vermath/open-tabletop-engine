@@ -4,7 +4,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { DraftPersistenceNotice } from "./draft-persistence-notice.js";
 import { inspectLocalDraft, removeLocalDraft } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 
 type LoreSubject = "Journal" | "Journal edit" | "Handout";
@@ -47,12 +47,16 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
   const { subject, member, initial, recordId, read, legacyKey, busy } = options;
   const kind = subject === "Journal" ? "journal-create" : subject === "Journal edit" ? "journal-edit" : "handout";
   const canReadPrivate = member?.permissions.includes(subject === "Handout" ? "handout.readSecret" : "journal.readSecret");
-  const key = localDraftKeyForSeat(kind, canReadPrivate ? member : undefined, ...(recordId ? [recordId] : []));
+  // A player can write a new entry for the GM without being allowed to read it
+  // afterwards. Never open a privileged or legacy copy for such an author.
+  const key = canReadPrivate ? localDraftKeyForSeat(kind, member, ...(recordId ? [recordId] : []))
+    : subject === "Journal" && member?.role === "player" && member.updatedAt && member.permissions.includes("journal.create")
+      ? localDraftKeyForSeat(kind, member, "author", member.updatedAt) : undefined;
   const [local, setLocal, device] = useDeviceDraft<RecoverableCreate<T> | undefined>(
     key, undefined, (value): value is RecoverableCreate<T> => !!read(value) && validCreateRevision(value));
   const creation = loreCreateAttempt<T>(local, initial, setLocal, subject === "Handout" && recordId === "new", busy);
   const [dismissed, setDismissed] = useState("");
-  const prior = key && !local && device.status === "idle" && dismissed !== key ? legacyDraft(options) : undefined;
+  const prior = canReadPrivate && key && !local && device.status === "idle" && dismissed !== key ? legacyDraft(options) : undefined;
   function recover() {
     if (!prior || !key || busy || legacyDraft(options)?.identity !== prior.identity) return;
     const migrated = options.migrate?.(prior.draft) ?? prior.draft;
@@ -71,14 +75,14 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
       <button type="button" className="ghost-button" disabled={busy} onClick={recover}>Recover for review</button>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setDismissed(key!)}>Skip for now</button>
     </div>
-  </details> : status === "conflict" ? <DeviceDraftNotice status={status} />
+  </details> : status === "conflict" ? device.notice
     : <DraftPersistenceNotice subject={subject} status={status} />;
   return {
     draft: local ?? initial,
     touched: !!local,
     showEditor: !!prior || !!local,
     creation,
-    notice: <>{notice}{creation.notice}</>,
+    notice: <>{device.removalNotice ?? notice}{creation.notice}</>,
     update(edit: (current: T) => T) {
       if (busy || creation.pending) return;
       setLocal((current) => {
@@ -89,5 +93,6 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
       });
     },
     reset: () => device.reset(undefined),
+    discard: () => device.discard(undefined),
   };
 }

@@ -1,4 +1,4 @@
-import type { Token, VisionSnapshot } from "@open-tabletop/core";
+import { createTimestamped, type PermissionName, type Token, type VisionSnapshot } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
@@ -7,6 +7,28 @@ const gmHeaders = { "x-user-id": "usr_demo_gm" };
 const playerHeaders = { "x-user-id": "usr_demo_player" };
 
 describe("map vision basics", () => {
+  it("identifies the scene revision on a sight-only read without granting token access", async () => {
+    const store = new MemoryStateStore();
+    const scene = store.state.scenes.find((item) => item.id === "scn_vault_entry")!;
+    const member = store.state.members.find((item) => item.campaignId === scene.campaignId && item.userId === "usr_demo_player")!;
+    member.role = "plugin";
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      campaignId: scene.campaignId, subjectType: "user" as const, subjectId: member.userId,
+      permissions: ["campaign.read", "scene.read"] as PermissionName[],
+    }));
+    const app = await buildApp({ store });
+    try {
+      const url = `/api/v1/scenes/${scene.id}/vision`;
+      const response = await app.inject({ method: "GET", url, headers: playerHeaders });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ sceneId: scene.id, userId: member.userId, sceneUpdatedAt: scene.updatedAt });
+      expect(response.json()).not.toHaveProperty("visibleTokens");
+      expect((await app.inject({ method: "GET", url: url + "?includeTokens=true", headers: playerHeaders })).statusCode).toBe(403);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("authors typed doors and windows with explicit scene permissions and open-state behavior", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

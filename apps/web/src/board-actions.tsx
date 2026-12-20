@@ -1,30 +1,47 @@
 import { Grid2X2, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./board-actions.css";
 
-/** Both board menus use the same pointer, focus and Escape dismissal. */
+/** Board menus and the campaign switcher share pointer, focus and Escape dismissal. */
 export function useBoardDisclosure<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [open, setOpen] = useState(false);
   function close(restoreFocus = false) {
-    setOpen(false);
-    if (restoreFocus) ref.current?.querySelector<HTMLElement>(":scope > :is(summary, .board-actions-toggle)")?.focus({ preventScroll: true });
+    const menu = ref.current;
+    if (!menu) return false;
+    // A summary changes .open immediately, but its toggle event is queued.
+    // Keep native disclosures browser-owned, even for a same-turn dismissal.
+    if (menu instanceof HTMLDetailsElement) {
+      if (!menu.open) return false;
+      menu.open = false;
+    } else {
+      if (!open) return false;
+      setOpen(false);
+    }
+    if (restoreFocus) menu.querySelector<HTMLElement>(":scope > :is(summary, .board-actions-toggle)")?.focus({ preventScroll: true });
+    return true;
   }
-  useEffect(() => {
-    if (!open) return;
+  useLayoutEffect(() => {
     const outside = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) close();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close(true);
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      // A menu within Manage must handle Escape before workspace shortcuts.
+      // A touch opening can leave focus on the page itself.
+      if (event.target !== document.body && !ref.current?.contains(event.target as Node)) return;
+      if (close(true)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", escape, true);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", escape, true);
     };
   }, [open]);
   return { ref, open, setOpen, close };

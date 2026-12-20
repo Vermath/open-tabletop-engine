@@ -162,6 +162,8 @@ describe("review and audience", () => {
     const roll = { campaignId: "c", id: "r", userId: "p", formula: "2d6", visibility: "public" } as DiceRoll;
     const chat = { campaignId: "c", rollId: "r", userId: "p", type: "roll", visibility: "public", recipientUserIds: [] } as unknown as ChatMessage;
     expect(repeatableRoll(roll, chat, "p")?.visibility).toBe("public");
+    expect(repeatableRoll({ ...roll, requiresChatModeration: true }, chat, "p")).toBeUndefined();
+    expect(repeatableRoll({ ...roll, hasPrivateChatLink: true }, chat, "p")).toBeUndefined();
     expect(repeatableRoll({ ...roll, visibility: "gm_only" }, chat, "p")?.visibility).toBe("gm_only");
     expect(repeatableRoll(roll, { ...chat, visibility: "gm_only" }, "p")?.visibility).toBe("gm_only");
     expect(repeatableRoll({ ...roll, formula: "/gmroll 2d6" }, chat, "p")?.visibility).toBe("gm_only");

@@ -3357,7 +3357,7 @@ export function dnd5eSrdFeatEntry(featId: string): Dnd5eSrdFeat | undefined {
   return dnd5eSrdGeneralFeats().find((feat) => feat.id === featId);
 }
 
-const dnd5eSrdAbilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+const dnd5eSrdAbilityNames: readonly string[] = DND_5E_SRD_ABILITIES;
 
 function dnd5eSrdFeatEligibilityReasons(actor: Actor, feat: Dnd5eSrdFeat, characterLevel: number): string[] {
   const reasons: string[] = [];

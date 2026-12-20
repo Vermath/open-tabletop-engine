@@ -2,15 +2,14 @@ import type { MapAsset, Scene, SceneCreationReceipt } from "@open-tabletop/core"
 import { Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiPost, type CampaignMemberInfo } from "./api.js";
-import { isMapBackground } from "./map-media.js";
 import { creationDraftKey, newSceneDraft, validNewSceneDraft } from "./scene-settings-draft.js";
 import { activeTableSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { normalizeSceneSizeValue, normalizeSceneGridSize, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
 import { readSceneMapDimensions, sceneMapNativeDimensions } from "./scene-map-preparation.js";
 import { SceneGridFields, SceneVisibilityField } from "./scene-grid-fields.js";
-import { SceneBackgroundOptions, SceneSizePresets } from "./scene-manager-fields.js";
+import { resolveSceneBackground, SceneBackgroundField, SceneSizePresets } from "./scene-manager-fields.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 
 export type DemoSceneInput = Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "active" | "metadata"> & Partial<Pick<Scene, "worldId" | "folder" | "backgroundAssetId" | "sortOrder" | "gridOrigin">>;
@@ -64,12 +63,10 @@ export function useSceneCreation(options: SceneCreationOptions) {
     const current = () => workspaceIdentityIsCurrent(request) && (blankCanvasDemoOpen ||
       (!!draftKey && draftKey === creationDraftKey(request.campaignId, activeTableSeat(snapshotRef.current, request.campaignId, request.userId))));
     if (!current()) return;
-    const useDraft = options.source === "form" || (options.source === "prep" && device.status !== "restored" && device.status !== "conflict");
+    const useDraft = options.source === "form" || (options.source === "prep" && !device.restored && device.status !== "conflict");
     const input = useDraft ? draft : newSceneDraft();
     const gridSize = normalizeSceneGridSize(input.gridSize, 50);
-    const backgroundAsset = snapshotRef.current.assets.find((asset) => asset.id === input.backgroundAssetId &&
-      asset.campaignId === request.campaignId && isMapBackground(asset));
-    if (input.backgroundAssetId && !backgroundAsset) throw new Error("Choose another background or select No background.");
+    const backgroundAsset = resolveSceneBackground(snapshotRef.current.assets, request.campaignId, input.backgroundAssetId);
     const imageDimensions = backgroundAsset && !input.customSize ? await readSceneMapDimensions(backgroundAsset) : undefined;
     if (!current()) return;
     const insertBeforeScene = options.insertBeforeScene;
@@ -105,7 +102,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
       setNewSceneActive(false);
     }
     setStatus(`${scene.name} created`);
-    await refresh(request.campaignId, scene.id);
+    await refresh(request.campaignId, scene.id, { syncStatus: false });
   }
 
   function renderSceneCreation(campaignMapAssets: MapAsset[], reportError: (error: unknown) => void, builder?: ReactNode) {
@@ -124,7 +121,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
           }}
         >
           <div className="section-title">Scene Setup</div>
-          <DeviceDraftNotice status={device.status} />
+          {device.notice}
           <div className="admin-form-grid scene-field-grid">
             <label className="span-full">
               <span>Name</span>
@@ -145,18 +142,12 @@ export function useSceneCreation(options: SceneCreationOptions) {
             <SceneGridFields mode="create" gridType={newSceneGridType} gridSize={newSceneGridSize}
               onGridTypeChange={(gridType) => edit({ gridType })} onGridSizeChange={(gridSize) => edit({ gridSize })} />
             <SceneVisibilityField mode="create" value={draft.visibilityMode} onChange={(visibilityMode) => edit({ visibilityMode })} />
-            <label className="span-full">
-              <span>Background</span>
-              <select aria-label="Scene background asset" value={newSceneBackgroundAssetId} onChange={(event) => {
-                const asset = campaignMapAssets.find((candidate) => candidate.id === event.target.value);
+            <SceneBackgroundField mode="create" assets={campaignMapAssets} value={newSceneBackgroundAssetId}
+              missing={missing} onChange={(backgroundAssetId) => {
+                const asset = campaignMapAssets.find((candidate) => candidate.id === backgroundAssetId);
                 const dimensions = asset ? sceneMapNativeDimensions(asset) : undefined;
-                edit({ ...dimensions, backgroundAssetId: event.target.value, customSize: false });
-              }}>
-                {missing && <option disabled value={newSceneBackgroundAssetId}>Unavailable background</option>}
-                <SceneBackgroundOptions campaignMapAssets={campaignMapAssets} />
-              </select>
-              {missing && <small role="alert">Choose another background or select No background.</small>}
-            </label>
+                edit({ ...dimensions, backgroundAssetId, customSize: false });
+              }} />
           </div>
           <SceneSizePresets
             mode="create"
@@ -174,7 +165,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
             <Plus size={16} /> Add Scene
           </button>
           {device.status !== "idle" && <button className="ghost-button" type="button" disabled={pending}
-            onClick={() => { device.reset(newSceneDraft()); setNewSceneActive(false); }}>Discard new scene draft</button>}
+            onClick={() => { if (device.discard(newSceneDraft())) setNewSceneActive(false); }}>Discard new scene draft</button>}
         </form>
       </details>
     );

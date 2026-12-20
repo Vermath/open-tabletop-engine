@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { recapRolls } from "./session-recap-sources.js";
 import { generateSessionRecapBody, sessionRecapJournalPayload, sessionRecapNaturalTwentyCount, sessionRecapScope, sessionRecapWindowStart, type SessionRecapSnapshot } from "./session-recap.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
@@ -110,6 +111,40 @@ describe("session recap", () => {
     expect(journalPanelSource).toContain("Generate campaign activity recap");
     expect(journalPanelSource).toContain("Generate Session ${recapSession.number} recap");
     expect(appSource).toContain("onGenerateRecap");
+  });
+
+  it("omits results and rerolls with deleted or off-page private links even when a public link survives", () => {
+    const at = "2026-07-17T11:00:00.000Z";
+    const row = { campaignId: "camp", userId: "gm", createdAt: at, updatedAt: at, visibility: "public" } as const;
+    const roll = (id: string, total: number): SessionRecapSnapshot["rolls"][number] => ({
+      ...row, id, formula: "1d20", total, terms: [{ type: "die", sides: 20, results: [total] }],
+    });
+    const ordinary = roll("ordinary", 7);
+    const snapshot: SessionRecapSnapshot = {
+      actors: [], tokens: [], journals: [], combats: [], combatAudit: [],
+      chat: ["ordinary", "protected", "offpage"].map(rollId => ({
+        ...row, id: "remaining-" + rollId, type: "roll" as const, body: "Roll total", rollId, recipientUserIds: [],
+      })),
+      rolls: [
+        ordinary,
+        { ...roll("protected", 19), requiresChatModeration: true },
+        { ...roll("unlinked", 18), requiresChatModeration: true },
+        { ...roll("offpage", 17), hasPrivateChatLink: true },
+        { ...roll("reroll", 20), heroicInspiration: {
+          kind: "reroll", actorId: "hero", originalRollId: "protected", selectedTermIndex: 0,
+          selectedResultIndex: 0, originalResult: 19, replacementResult: 20,
+        } },
+      ],
+    };
+    for (const audience of ["public", "specific_players", "specific_characters", "gm_only"] as const) {
+      expect(recapRolls(snapshot, audience)).toEqual([ordinary]);
+      const { body } = sessionRecapJournalPayload(snapshot, audience, new Date(at));
+      expect(body).toContain("Highest: 1d20 = 7");
+      expect(body).not.toContain("Roll total");
+      expect(recapRolls({
+        ...snapshot, history: { limit: 3, collections: { chat: { total: 4, returned: 3, truncated: true } } },
+      }, audience)).toEqual([ordinary]);
+    }
   });
 
   it.each(["public", "specific_players", "specific_characters"] as const)("uses only public sources for %s summaries", (audience) => {

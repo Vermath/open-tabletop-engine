@@ -11,6 +11,7 @@ import { chatSpeakers, reviewSpeaker } from "./chat-speaker.js";
 import type { CollectionCreation } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
+import { tableLinkIndex, type TableSources } from "./rollable-table-links.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
 import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
@@ -27,6 +28,7 @@ interface TableChatOptions extends SnapshotUpdates {
   currentUserId: string;
   deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
+  tableSources?: TableSources;
   actors?: Snapshot["actors"];
   members?: Snapshot["members"];
   diceFormula: string;
@@ -68,6 +70,9 @@ export function useTableChat(options: TableChatOptions) {
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId, speakAs, whisperTo } = sameSeat(draft) ? draft : empty;
   const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
+  const { journals, items, rollableTables } = options.tableSources ?? {};
+  const tableLinks = useMemo(() => journals && items ? tableLinkIndex(seat, options.actors, { journals, items, rollableTables }) : undefined,
+    [seat, options.actors, journals, items, rollableTables]);
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
   const privateReply = replyId && replyTarget?.visibility !== "public";
@@ -142,6 +147,20 @@ export function useTableChat(options: TableChatOptions) {
     setStatus(`Saved ${formula} for this demo tab`);
   }
 
+  async function reconcilePost(result: ChatMessage | DiceRoll, controller: AbortController, syncStatus: boolean) {
+    // HTTP can finish before React commits the matching socket event. Give
+    // the event a short grace period, then reconcile missing or partial data.
+    if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
+      if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
+      if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      if (receivedPost(snapshotRef.current, result)) {
+        if (syncStatus) setStatus("Synced");
+        return;
+      }
+    }
+    await refreshTable(syncStatus);
+  }
+
   async function send(origin: Origin, action: OutboundAction, demoLabel = "Table roll") {
     assertCurrent();
     const fromChat = origin === "chat-command";
@@ -163,7 +182,16 @@ export function useTableChat(options: TableChatOptions) {
     const scope = action.kind === "chat" ? "chat:create" : `dice-roll:${origin}`;
     await runWorkspaceBoundAction(async ({ controller }) => {
       const attempt = beginAppendMutation(scope, { userId: currentUserId, data: action.data });
-      const result = await outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal });
+      const savedText = fromChat && action.kind === "chat" && (device.status === "saved" || device.status === "restored");
+      const result = await outbox.post(action, {
+        idempotencyKey: attempt.idempotencyKey, signal: controller.signal,
+        ...(savedText && { takeDraft() {
+          // Keep the text in the open editor. Never put a rejected post
+          // back over newer writing in this tab or on this device.
+          if (!device.discard(draft)) throw new Error("The device draft changed or could not be cleared. Review the message before retrying.");
+          return () => setDraft(current => current === draft ? { ...draft } : current);
+        } }),
+      });
       completeAppendMutation(scope, attempt);
       return result;
     }, async (result, { controller }) => {
@@ -176,17 +204,7 @@ export function useTableChat(options: TableChatOptions) {
         }
         setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
       }
-      // HTTP can finish before React commits the matching socket event. Give
-      // the event a short grace period, then reconcile missing or partial data.
-      if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
-        if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
-        if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-        if (receivedPost(snapshotRef.current, result)) {
-          if (action.kind === "chat") setStatus("Synced");
-          return;
-        }
-      }
-      await refreshTable(action.kind === "chat");
+      await reconcilePost(result, controller, action.kind === "chat");
     });
   }
 
@@ -310,7 +328,7 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
+    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount, tableLinks,
     speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
     whisperTo, onWhisperTo: draftKey && seat?.active ? chooseWhisper : undefined,
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
@@ -338,10 +356,28 @@ export function useTableChat(options: TableChatOptions) {
       requireCampaign();
       const creation = mutation.kind === "create" ? mutation.creation : undefined;
       checkCreation("table", creation);
-      let createdId: string | undefined;
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation, (id) => { createdId = id; }),
-        (update) => { checkCreation("table", creation); apply(update); onApplied?.(createdId); }
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
+        async (result, { controller }) => {
+          if ("draw" in result) {
+            const current = activeTableSeat(snapshotRef.current, campaignId, currentUserId);
+            if (!current?.permissions.includes("chat.read") ||
+                (result.draw.visibility === "gm_only" && !current.permissions.includes("campaign.update"))) return;
+            const stillHere = () => !controller.signal.aborted && workspaceRequestIsCurrent(campaignId, currentUserId);
+            try {
+              // A replay may match a stale local row if we missed a deletion while disconnected.
+              if (result.replayed) await refreshTable(true);
+              else await reconcilePost(result.draw, controller, true);
+            } catch {
+              if (stillHere()) setStatus("Draw confirmed. Refresh the page to check chat before drawing again.");
+            }
+            if (stillHere()) onApplied?.();
+            return;
+          }
+          checkCreation("table", creation);
+          apply(result.update);
+          onApplied?.(result.createdId);
+        }
       );
     }
   } satisfies Partial<ChatRailProps>;

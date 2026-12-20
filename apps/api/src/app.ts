@@ -54,6 +54,7 @@ import {
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
+import { registerEncounterRoutes } from "./encounter-routes.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
 import { canStageEncounter, validateEncounterStaging } from "./encounter-staging.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
@@ -65,7 +66,6 @@ import {
   characterTemplatesForSystem,
   compendiumEntriesForSystem,
   encounterThreatsForSystem,
-  encounterPlanForSystem,
   systemQuickRolls,
   systemActionFormula,
   useSystemAction,
@@ -103,11 +103,13 @@ import {
   visibleItemsForUser,
   listedItemForUser,
   inventoryEventForUser,
+  itemAudienceChange,
   canReadItemPrivateData,
   canReadItemPrivateDataById,
   itemPayloadForUser,
   canReadEncounter,
   encounterPayloadForUser,
+  visibleEncountersForUser,
   canReadHandout,
   handoutPayloadForUser,
   canReadJournalEntry,
@@ -133,7 +135,9 @@ import { validSoundZones } from "@open-tabletop/core";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
-import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
+import { changedFogHash, reviewFogUndo } from "./scene-fog-undo.js";
+import { idempotencyContextSymbol, matchesStoredBody, requestBodyHash, type IdempotencyContext } from "./request-body-identity.js";
+import { replayCachedTablePost } from "./table-post.js";
 import { supportsCreationCheck } from "./creation-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { matchesCampaignRevisions, ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -143,7 +147,7 @@ import { campaignCharacterClaimRoster, characterClaimOption } from "./character-
 import { createTemplateItems } from "./character-portability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
+import { appendSceneActivationHistory, isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -332,7 +336,6 @@ import {
   spendDnd5eSrdHeroicInspiration,
   summarizeActor,
   type CharacterTemplate,
-  type EncounterThreatSelection,
   type RulesActionResolutionResult,
   type RulesSaveOutcome,
   type Dnd5eSrdTacticalMindCheck,
@@ -350,7 +353,6 @@ import {
 } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration } from "@open-tabletop/system-sdk";
-import type { SystemManifest } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
   DND5E_INVENTORY_METADATA_KEY,
@@ -471,7 +473,7 @@ import { registerTableRulesRoutes } from "./table-rules-routes.js";
 import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
-import { visibleRollableTables } from "./rollable-tables.js";
+import { tableForUser, visibleRollableTables } from "./rollable-tables.js";
 import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayBody, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
@@ -670,7 +672,6 @@ type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregr
 type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
-type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
 type AiMemoryPatchBody = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy">> & { worldId?: string | null; subject?: string | null; confidence?: number | null; status?: AiMemoryFactStatus; expectedUpdatedAt: string };
 interface StructuredSessionRecap {
   playerRecap: string;
@@ -682,7 +683,6 @@ interface StructuredSessionRecap {
   characterNotes: string[];
   prepSuggestions: string[];
 }
-type NormalizedEncounterPatch = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "worldId" | "systemId" | "partyActorIds" | "threats">>;
 type NormalizedAiMemoryPatch = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy" | "worldId" | "subject" | "confidence" | "status">>;
 interface StructuredEncounterDesign {
   name: string;
@@ -803,7 +803,6 @@ const DEFAULT_WORKSPACE_SCENE_HEIGHT = 800;
 const DEFAULT_WORKSPACE_GRID_SIZE = 50;
 
 const readPreparedPreview = createPreparedPreviewReader(idempotencyAuthorizationHash);
-const idempotencyContextSymbol = Symbol("otte.idempotencyContext");
 const idempotencyReplaySymbol = Symbol("otte.idempotencyReplay");
 const idempotencySaveScopeSymbol = Symbol("otte.idempotencySaveScope");
 const idempotencyFlightSymbol = Symbol("otte.idempotencyFlight");
@@ -824,15 +823,6 @@ const operationsRequestStartedAtSymbol = Symbol("otte.operationsRequestStartedAt
 const legacyUserHeaderAuditScopes = new AsyncLocalStorage<Set<string>>();
 
 const campaignPermissionTemplates: Record<CampaignPermissionTemplateId, CampaignPermissionTemplate> = { standard: { id: "standard", grants: [] }, player_authoring: { id: "player_authoring", grants: [{ role: "player", permissions: ["actor.create", "journal.create", "token.create"] }] }, ai_assisted: { id: "ai_assisted", grants: [{ role: "player", permissions: ["ai.use", "ai.proposeChanges"] }] }, assistant_ops: { id: "assistant_ops", grants: [{ role: "assistant_gm", permissions: ["chat.moderate", "plugin.install", "plugin.configure"] }] } };
-
-interface IdempotencyContext {
-  key: string;
-  method: string;
-  path: string;
-  userId?: string;
-  requestHash: string;
-  authorizationHash: string;
-}
 
 interface IdempotencyIdentity {
   userId: string;
@@ -2682,7 +2672,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const previouslyConnected = hub.countMatching({ campaignId, userId }) > 0;
     const client: RealtimeClient = { campaignId, userId, sessionId: session?.id, connectedAt, lastSeenAt: connectedAt, activeSceneId, isOpen: () => socket.readyState === socket.OPEN, send: (data: string) => socket.send(data), close: () => socket.close() };
     hub.add(client);
-    socket.send(JSON.stringify({ channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt, presences: campaignPresence(campaignId, userId) } satisfies RealtimePresenceEnvelope));
+    // Take the sequence after subscribing. Any newer write will also be sent
+    // to this socket. Joining the roster never increments the campaign sequence.
+    socket.send(JSON.stringify({
+      channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt,
+      eventSequence: campaign?.eventSequence ?? 0, presences: campaignPresence(campaignId, userId)
+    } satisfies RealtimePresenceEnvelope));
     const joinedPresence = presenceForUser(campaignId, userId)!;
     broadcastPresence({ channel: "presence", type: previouslyConnected ? "presence.updated" : "presence.joined", campaignId, timestamp: connectedAt, presence: joinedPresence });
     socket.on("message", (raw) => {
@@ -3903,7 +3898,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const vision = visionSnapshotForUser(store, viewerId, campaignId, scene, cache);
       return viewerId === userId ? vision : withoutDoorActions(vision);
     };
-    if (!request.query.includeTokens) return view();
+    if (!request.query.includeTokens) return { ...view(), sceneUpdatedAt: scene.updatedAt };
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
     const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, { sceneId: scene.id }, cache);
@@ -4176,7 +4171,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (requestedBackgroundAssetId && !canSetSceneBackground(store, userId!, campaignId, requestedBackgroundAssetId)) {
       return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
-    if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update");
+    if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update", body.fog);
     const { worldId: _worldId, backgroundAssetId: _backgroundAssetId, folder: _folder, expectedUpdatedAt: _expectedUpdatedAt, ...sceneFields } = body;
     const patch: Partial<Scene> = { ...sceneFields };
     if (body.soundZones?.length === 0) patch.soundZones = undefined;
@@ -4227,28 +4222,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    const undoState = scene.sceneEditHistory?.at(-1)?.state;
-    if (undoState && !canCampaign(store, userId, campaignId, "token.reveal")) {
-      if (JSON.stringify(scene.fog) !== JSON.stringify(undoState.fog)) return forbidden(reply, "Undoing fog changes requires token.reveal permission");
+    const edit = scene.sceneEditHistory?.at(-1);
+    if (!edit) return badRequest(reply, "No scene edits available to undo");
+    const undoState = edit.state;
+    if (!canCampaign(store, userId, campaignId, "token.reveal")) {
+      if (edit.fogAfterHash) return forbidden(reply, "Undoing fog changes requires token.reveal permission");
       const previous = undoState.annotations;
       const privateState = (annotations: SceneAnnotation[]) => annotations.filter((annotation) => !sceneAnnotationIsPublic(annotation));
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
-    if (undoState && undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
-    if (undoState && JSON.stringify(undoState.sceneMix ?? []) !== JSON.stringify(scene.sceneMix ?? [])) {
+    if (undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
+    if (JSON.stringify(undoState.sceneMix ?? []) !== JSON.stringify(scene.sceneMix ?? [])) {
       if (!canManageSceneMix(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore a scene mix.");
       if (undoState.sceneMix && !sceneMixAvailable(store, campaignId, undoState.sceneMix)) return conflict(reply, mixSourceError);
     }
-    if (undoState && !canManageSceneSecrets(store, userId, campaignId) &&
+    if (!canManageSceneSecrets(store, userId, campaignId) &&
         JSON.stringify(undoState.soundZones ?? []) !== JSON.stringify(scene.soundZones ?? [])) return forbidden(reply, "Only a GM can restore map sounds.");
-    if (undoState && !doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
+    if (!doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
         JSON.stringify(undoState.walls) !== JSON.stringify(scene.walls)) return forbidden(reply, "Only a GM can restore player door settings.");
-    if (undoState && scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
-    if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
-    const undone = undoSceneEdit(scene, store.state.tokens);
-    if (!undone) return badRequest(reply, "No scene edits available to undo");
+    if (scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
+    if (!canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
+    const fogUndo = reviewFogUndo(scene, edit);
+    if ("error" in fogUndo) return conflict(reply, fogUndo.error);
+    undoSceneEdit(scene, edit, store.state.tokens, fogUndo.restore);
     resetChangedSurface(store.state, scene);
-    appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: undone.id, kind: undone.kind, at: undone.at } });
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: edit.id, kind: edit.kind, at: edit.at } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4524,7 +4522,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.mode !== undefined && body.mode !== "replace" && body.mode !== "append") return badRequest(reply, "Choose append or replace");
     const mode = body.mode ?? "append";
     if (mode === "append" && scene.fog.length + preset.regions.length > MAX_SCENE_FOG_REGIONS) return badRequest(reply, "Appending this preset would exceed the map's fog limit");
-    captureSceneEditSnapshot(scene, userId, "scene.fogPreset.apply");
+    captureSceneEditSnapshot(scene, userId, "scene.fogPreset.apply", mode === "replace" ? preset.regions : [...scene.fog, ...preset.regions]);
     const removedRegions = mode === "replace" ? scene.fog.map(cloneFogRegion) : [];
     if (mode === "replace") {
       for (const region of removedRegions) {
@@ -5356,7 +5354,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (validationError) return badRequest(reply, validationError);
     }
     const previousUpdatedAt = actor.updatedAt;
-    const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId);
+    const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId, patch.permissions);
     const updatedAt = nextRevisionTimestamp(actor.updatedAt);
     Object.assign(actor, patch, { updatedAt });
     if (uniqueDndManagedRoots.length > 0) {
@@ -5685,8 +5683,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       if (!canUpdateCampaign) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D item fields");
     }
+    const candidateItem = { ...item, actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: nextItemData };
     if ((request.body.data !== undefined || request.body.type !== undefined) && item.systemId === DND_5E_SRD_SYSTEM_ID) {
-      const candidateItem = { ...item, actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: nextItemData };
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdItemManagedData(candidateItem), Boolean(manualOverrideReason.value));
       if (validationError) return badRequest(reply, validationError);
     }
@@ -5699,7 +5697,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (item.systemId === DND_5E_SRD_SYSTEM_ID && nextItemType === "spell" && isRecord(nextItemData) && (item.data.classSpell === true || nextItemData.classSpell === true) && nextItemData.prepared !== item.data.prepared) {
       return badRequest(reply, "Rules-managed D&D class spell preparation requires a reviewed preview and apply");
     }
-    assertDeclarativeSystemRecord(store.state, "items", { ...structuredClone(item), actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: request.body.data ?? structuredClone(item.data) });
+    assertDeclarativeSystemRecord(store.state, "items", structuredClone(candidateItem));
+    const audienceChange = itemAudienceChange(store, item, candidateItem);
     if (request.body.name !== undefined) item.name = request.body.name;
     if (request.body.type !== undefined) item.type = request.body.type;
     if (request.body.actorId !== undefined) item.actorId = nextActorId;
@@ -5717,7 +5716,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (nextActor && nextActor.id !== actor?.id) {
       broadcast(createEvent({ campaignId: nextActor.campaignId, type: "actor.updated", targetId: nextActor.id, payload: nextActor }));
     }
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
+    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }), audienceChange);
     return itemPayloadForUser(store, userId, item, [actor?.id, nextActor?.id]);
   });
 
@@ -5736,7 +5735,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.state.items.splice(index, 1);
     appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "item.delete", targetType: "item", targetId: item.id, before: item, after: { deleted: true } });
     store.save();
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.deleted", actorUserId: userId, targetId: item.id, payload: item }));
+    broadcast(createEvent({ campaignId: item.campaignId, type: "item.deleted", actorUserId: userId, targetId: item.id, payload: item }), itemAudienceChange(store, item));
     return item;
   });
 
@@ -5819,132 +5818,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     workspaceIdForRequest: (userId, headers) => organizationWorkspaceRecordForRequest(store, userId, headers).id
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/encounters", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const activeEncounterIds = new Set(store.state.combats.filter((combat) => combat.campaignId === request.params.campaignId && combat.active && combat.encounterId).map((combat) => combat.encounterId!));
-    return store.state.encounters.filter((item) => item.campaignId === request.params.campaignId && (canAccessPreparedScenes(store, userId, request.params.campaignId) || activeEncounterIds.has(item.id))).map((encounter) => encounterPayloadForUser(store, userId, encounter));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<Encounter> }>("/api/v1/campaigns/:campaignId/encounters", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "combat.manage");
-    if (allowed !== true) return allowed;
-    const normalized = normalizeEncounterPatch(store, request.params.campaignId, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const encounter = createTimestamped("enc", { campaignId: request.params.campaignId, worldId: normalized.value.worldId, systemId: normalized.value.systemId, name: normalized.value.name!, summary: normalized.value.summary!, tokenIds: normalized.value.tokenIds ?? [], difficulty: normalized.value.difficulty, partyActorIds: normalized.value.partyActorIds, threats: normalized.value.threats }) satisfies Encounter;
-    store.state.encounters.push(encounter);
-    const campaign = advanceCampaignAggregateRevision(store, encounter.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: encounter.campaignId, action: "encounter.create", targetType: "encounter", targetId: encounter.id, after: encounter });
-    store.save();
-    broadcast(createEvent({ campaignId: encounter.campaignId, type: "encounter.created", actorUserId: userId, targetId: encounter.id, payload: encounter }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return encounterPayloadForUser(store, userId, encounter);
-  });
-
-  app.get<{ Params: { encounterId: string } }>("/api/v1/encounters/:encounterId", async (request, reply) => {
-    const encounter = store.state.encounters.find((item) => item.id === request.params.encounterId);
-    if (!encounter) return notFound(reply, "Encounter not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, encounter.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadEncounter(store, userId, encounter)) return notFound(reply, "Encounter not found");
-    return encounterPayloadForUser(store, userId, encounter);
-  });
-
-  app.patch<{ Params: { encounterId: string }; Body: EncounterPatchBody }>("/api/v1/encounters/:encounterId", async (request, reply) => {
-    const encounter = store.state.encounters.find((item) => item.id === request.params.encounterId);
-    if (!encounter) return notFound(reply, "Encounter not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, encounter.campaignId, "combat.manage");
-    if (allowed !== true) return allowed;
-    const normalized = normalizeEncounterPatch(store, encounter.campaignId, request.body ?? {}, false, encounter);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const before = { ...encounter, tokenIds: [...encounter.tokenIds], partyActorIds: encounter.partyActorIds ? [...encounter.partyActorIds] : undefined, threats: encounter.threats?.map((threat) => ({ ...threat })) };
-    Object.assign(encounter, normalized.value, { updatedAt: nextRevisionTimestamp(encounter.updatedAt) });
-    appendServerAuditLog(store, userId, { campaignId: encounter.campaignId, action: "encounter.update", targetType: "encounter", targetId: encounter.id, before, after: encounter });
-    store.save();
-    broadcast(createEvent({ campaignId: encounter.campaignId, type: "encounter.updated", actorUserId: userId, targetId: encounter.id, payload: encounter }));
-    return encounter;
-  });
-
-  app.delete<{ Params: { encounterId: string } }>("/api/v1/encounters/:encounterId", async (request, reply) => {
-    const index = store.state.encounters.findIndex((item) => item.id === request.params.encounterId);
-    const encounter = store.state.encounters[index];
-    if (!encounter) return notFound(reply, "Encounter not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, encounter.campaignId, "combat.manage");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const changedAt = nowIso();
-    const previouslyActive = store.state.combats.some((combat) => combat.campaignId === encounter.campaignId && combat.active && combat.encounterId === encounter.id);
-    store.state.encounters.splice(index, 1);
-    const updatedCombats = store.state.combats.filter((combat) => combat.campaignId === encounter.campaignId && combat.encounterId === encounter.id);
-    for (const combat of updatedCombats) {
-      combat.encounterId = undefined;
-      combat.updatedAt = changedAt;
-    }
-    const updatedSessions = store.state.campaignSessions.filter((session) => session.campaignId === encounter.campaignId && session.encounterIds.includes(encounter.id));
-    for (const session of updatedSessions) {
-      if (!session.encounterIds.includes(encounter.id)) continue;
-      session.encounterIds = session.encounterIds.filter((id) => id !== encounter.id);
-      session.updatedAt = changedAt;
-      session.updatedBy = userId;
-    }
-    appendServerAuditLog(store, userId, { campaignId: encounter.campaignId, action: "encounter.delete", targetType: "encounter", targetId: encounter.id, before: encounter, after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: encounter.campaignId, type: "encounter.deleted", actorUserId: userId, targetId: encounter.id, payload: { ...encounter, previouslyActive } }));
-    for (const combat of updatedCombats) {
-      broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
-    }
-    for (const session of updatedSessions) {
-      broadcast(createEvent({ campaignId: session.campaignId, type: "campaign.session.updated", actorUserId: userId, targetId: session.id, payload: session }));
-    }
-    return encounter;
-  });
-
-  app.get<{ Params: { campaignId: string; systemId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/encounter-threats", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    return encounterThreatsForSystem(system.id);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/systems/:systemId/encounter-plan", async (request, reply) => {
-    const rawBody = request.body ?? {};
-    const createEncounter = isRecord(rawBody) && rawBody.createEncounter === true;
-    const permission: PermissionName = createEncounter ? "combat.manage" : "campaign.read";
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, permission);
-    if (allowed !== true) return allowed;
-    if (createEncounter) {
-      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Encounter creation requires an Idempotency-Key header");
-      const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-      if (!campaign) return notFound(reply, "Campaign not found");
-      const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: isRecord(rawBody) ? rawBody.expectedUpdatedAt : undefined, current: campaign, label: "Campaign" });
-      if (revision !== true) return revision;
-    }
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    const normalizedBody = normalizeSystemEncounterPlanBody(store, request.params.campaignId, system, rawBody);
-    if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
-    const body = normalizedBody.value;
-    const party = partyActorsForSystem(store, request.params.campaignId, system.id, body.partyActorIds);
-    const plan = encounterPlanForSystem(system.id, party, body.threats);
-    if (!body.createEncounter) return { plan };
-    const normalized = normalizeEncounterPatch(store, request.params.campaignId, { name: body.name?.trim() || `${system.name} ${titleCase(plan.difficulty)} Encounter`, summary: plan.summary, tokenIds: [], difficulty: plan.difficulty, systemId: system.id, partyActorIds: party.map((actor) => actor.id), threats: plan.threats.map((threat) => ({ id: threat.id, count: threat.count })) }, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const encounter = createTimestamped("enc", { campaignId: request.params.campaignId, systemId: normalized.value.systemId, name: normalized.value.name!, summary: normalized.value.summary!, tokenIds: normalized.value.tokenIds ?? [], difficulty: normalized.value.difficulty, partyActorIds: normalized.value.partyActorIds, threats: normalized.value.threats }) satisfies Encounter;
-    store.state.encounters.push(encounter);
-    const campaign = advanceCampaignAggregateRevision(store, encounter.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: encounter.campaignId, action: "encounter.create", targetType: "encounter", targetId: encounter.id, after: encounter });
-    store.save();
-    broadcast(createEvent({ campaignId: encounter.campaignId, type: "encounter.created", actorUserId: userId, targetId: encounter.id, payload: encounter }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return { plan, encounter };
-  });
+  registerEncounterRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/combats", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
@@ -16081,98 +15955,6 @@ function rawPatchManualOverrideReason(value: unknown): { ok: true; value?: strin
   return { ok: true, value: normalized || undefined };
 }
 
-function normalizeEncounterPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false, existing?: Encounter): { ok: true; value: NormalizedEncounterPatch } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Encounter body must be a JSON object" };
-  const patch: NormalizedEncounterPatch = {};
-  if (create || "name" in rawBody) {
-    const name = normalizeBoundedText(rawBody.name ?? "New Encounter", 200);
-    if (!name) return { ok: false, error: "Encounter name must be 1-200 characters" };
-    patch.name = name;
-  }
-  if (create || "summary" in rawBody) {
-    const summary = normalizeBoundedText(rawBody.summary ?? "", 20_000);
-    if (summary === undefined) return { ok: false, error: "Encounter summary must be no longer than 20000 characters" };
-    patch.summary = summary;
-  }
-  if ("difficulty" in rawBody) {
-    if (rawBody.difficulty !== undefined && rawBody.difficulty !== null && typeof rawBody.difficulty !== "string") return { ok: false, error: "Encounter difficulty must be a string" };
-    patch.difficulty = typeof rawBody.difficulty === "string" ? rawBody.difficulty.trim() || undefined : undefined;
-  }
-  if (create || "tokenIds" in rawBody) {
-    const tokenIds = normalizedStringIds(rawBody.tokenIds, 500);
-    if (!tokenIds) return { ok: false, error: "Encounter tokenIds must be an array of non-empty strings" };
-    if (tokenIds.some((id) => !store.state.tokens.some((token) => token.id === id && campaignIdForToken(store, id) === campaignId))) {
-      return { ok: false, error: "Encounter tokenIds must reference tokens in the same campaign" };
-    }
-    patch.tokenIds = tokenIds;
-  }
-  if ("worldId" in rawBody) {
-    if (rawBody.worldId !== null && rawBody.worldId !== undefined && (typeof rawBody.worldId !== "string" || !store.state.worlds.some((world) => world.id === rawBody.worldId && world.campaignId === campaignId))) {
-      return { ok: false, error: "Encounter worldId must reference a world in the same campaign" };
-    }
-    patch.worldId = typeof rawBody.worldId === "string" ? rawBody.worldId : undefined;
-  }
-  if ("systemId" in rawBody) {
-    if (typeof rawBody.systemId !== "string" || rawBody.systemId.trim().length === 0) return { ok: false, error: "Encounter systemId must be a non-empty string" };
-    const systemId = rawBody.systemId.trim();
-    if (!findRegisteredSystem(store.state, systemId)) return { ok: false, error: "Encounter systemId must reference a registered system" };
-    if (!hasSystemRuntimeCapability(systemId, "encounter-builder")) return { ok: false, error: "Encounter systemId must support encounter building" };
-    patch.systemId = systemId;
-  }
-  const nextSystemId = patch.systemId ?? existing?.systemId;
-  if ("partyActorIds" in rawBody) {
-    if (!nextSystemId) return { ok: false, error: "Encounter partyActorIds require systemId" };
-    const partyActorIds = normalizedEncounterPartyActorIds(store, campaignId, nextSystemId, rawBody.partyActorIds);
-    if (!partyActorIds.ok) return partyActorIds;
-    patch.partyActorIds = partyActorIds.value;
-  }
-  if ("threats" in rawBody) {
-    if (!nextSystemId) return { ok: false, error: "Encounter threats require systemId" };
-    const threats = normalizedEncounterThreatSelections(rawBody.threats, nextSystemId);
-    if (!threats.ok) return threats;
-    patch.threats = threats.value;
-  }
-  if (patch.systemId && existing?.systemId && patch.systemId !== existing.systemId) {
-    const retainedParty = patch.partyActorIds ?? existing.partyActorIds;
-    if (retainedParty) {
-      const normalized = normalizedEncounterPartyActorIds(store, campaignId, patch.systemId, retainedParty);
-      if (!normalized.ok) return normalized;
-    }
-    const retainedThreats = patch.threats ?? existing.threats;
-    if (retainedThreats) {
-      const normalized = normalizedEncounterThreatSelections(retainedThreats, patch.systemId);
-      if (!normalized.ok) return normalized;
-    }
-  }
-  return { ok: true, value: patch };
-}
-
-function normalizeSystemEncounterPlanBody(store: StateStore, campaignId: string, system: SystemManifest, rawBody: unknown): { ok: true; value: { partyActorIds?: string[]; threats: EncounterThreatSelection[]; createEncounter: boolean; name?: string } } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Encounter plan body must be a JSON object" };
-  if (rawBody.createEncounter !== undefined && typeof rawBody.createEncounter !== "boolean") return { ok: false, error: "createEncounter must be a boolean" };
-  if (rawBody.name !== undefined && typeof rawBody.name !== "string") return { ok: false, error: "Encounter name must be a string" };
-  const name = typeof rawBody.name === "string" ? normalizeBoundedText(rawBody.name, 200) : undefined;
-  if (typeof rawBody.name === "string" && name === undefined) return { ok: false, error: "Encounter name must be no longer than 200 characters" };
-  let partyActorIds: string[] | undefined;
-  if (rawBody.partyActorIds !== undefined) {
-    const normalized = normalizedEncounterPartyActorIds(store, campaignId, system.id, rawBody.partyActorIds);
-    if (!normalized.ok) return normalized;
-    partyActorIds = normalized.value;
-  }
-  const threats = normalizedEncounterThreatSelections(rawBody.threats, system.id);
-  if (!threats.ok) return threats;
-  return { ok: true, value: { partyActorIds, threats: threats.value, createEncounter: rawBody.createEncounter === true, name } };
-}
-
-function normalizedEncounterPartyActorIds(store: StateStore, campaignId: string, systemId: string, value: unknown): { ok: true; value: string[] } | { ok: false; error: string } {
-  const actorIds = normalizedStringIds(value, 100);
-  if (!actorIds) return { ok: false, error: "Encounter partyActorIds must be an array of non-empty strings" };
-  if (actorIds.some((id) => !store.state.actors.some((actor) => actor.id === id && actor.campaignId === campaignId && actor.systemId === systemId && actor.type === "character"))) {
-    return { ok: false, error: "Encounter partyActorIds must reference character actors from the same campaign and system" };
-  }
-  return { ok: true, value: actorIds };
-}
-
 function normalizeAiMemoryPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false): { ok: true; value: NormalizedAiMemoryPatch } | { ok: false; error: string } {
   if (!isRecord(rawBody)) return { ok: false, error: "AI memory body must be a JSON object" };
   const patch: NormalizedAiMemoryPatch = {};
@@ -17268,6 +17050,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     }
     if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
+    if (replayCachedTablePost(store, request, reply, record)) return true;
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);
     // A seat's permissions may be unchanged while a GM has since hidden
@@ -17278,6 +17061,11 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
     let responseBody: unknown = replayBody;
+    // A record can change audience independently of a saved table or seat.
+    if (record.userId && (request.routeOptions.url === "/api/v1/campaigns/:campaignId/rollable-tables" ||
+        request.routeOptions.url === "/api/v1/campaigns/:campaignId/rollable-tables/:tableId") && record.responseBody.includes('"link":')) {
+      responseBody = tableForUser(store, record.userId, JSON.parse(record.responseBody));
+    }
     if (record.userId && (sceneData || creatureData || undoData || vitalsData)) {
       const parsed = JSON.parse(record.responseBody);
       responseBody = creatureData && Array.isArray(parsed?.actors) && Array.isArray(parsed?.records)
@@ -19936,10 +19724,10 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
     chat: history?.chat ?? [],
     rolls: history?.rolls ?? [],
-    rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
+    rollableTables: canDice || canManage ? visibleRollableTables(store, campaignId, userId, canManage) : [],
     cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
-    encounters: store.state.encounters.filter((encounter) => encounter.campaignId === campaignId && (canViewPrep || store.state.combats.some((combat) => combat.campaignId === campaignId && combat.active && combat.encounterId === encounter.id))),
+    encounters: visibleEncountersForUser(store, userId, campaignId),
     combats: store.state.combats.filter((combat) => combat.campaignId === campaignId).map((combat) => combatPayloadForUser(store, userId, combat)),
     proposals: visibleProposalsForUser(store.state, userId, campaignId, permissions),
     memory: canMemory
@@ -19989,17 +19777,16 @@ function cloneSceneEditableState(scene: Scene): SceneEditableState {
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
-function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string): void {
+function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string, nextFog?: FogPresetRegion[]): void {
   const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: cloneSceneEditableState(scene), ...(userId ? { byUserId: userId } : {}) };
+  const hash = changedFogHash(scene.fog, nextFog);
+  if (hash) snapshot.fogAfterHash = hash;
   scene.sceneEditHistory = [...(scene.sceneEditHistory ?? []), snapshot].slice(-SCENE_EDIT_HISTORY_LIMIT);
 }
 
-function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undefined {
-  const history = scene.sceneEditHistory ?? [];
-  const last = history[history.length - 1];
-  if (!last) return undefined;
+function undoSceneEdit(scene: Scene, last: SceneEditSnapshot, tokens: Token[], restoreFog: boolean): void {
   if (exceedsSceneVisionBudget(last.state.walls, last.state.lights, tokens, scene.id)) throw new SceneVisionBudgetError();
-  scene.sceneEditHistory = history.slice(0, -1);
+  scene.sceneEditHistory = scene.sceneEditHistory?.slice(0, -1);
   const restored = structuredClone(last.state);
   scene.worldId = restored.worldId;
   scene.name = restored.name;
@@ -20015,7 +19802,7 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.soundZones = restored.soundZones;
   scene.sceneMix = restored.sceneMix;
   scene.folder = restored.folder;
-  scene.fog = restored.fog;
+  if (restoreFog) scene.fog = restored.fog;
   scene.walls = restored.walls;
   scene.lights = restored.lights;
   // An older snapshot can predate a crossing, deletion or token replacement.
@@ -20027,7 +19814,6 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.coverOverrides = (restored.coverOverrides ?? []).filter((cover) => present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
   scene.metadata = restored.metadata;
   scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
-  return last;
 }
 
 function publicSceneEditHistory(scene: Scene): Array<Pick<SceneEditSnapshot, "id" | "at" | "byUserId" | "kind">> {
@@ -20554,13 +20340,6 @@ function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset):
 
 function compareScenesForDisplay(left: Scene, right: Scene): number {
   return left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt) || left.name.localeCompare(right.name);
-}
-
-function appendSceneActivationHistory(scene: Scene, input: { activatedAt: string; activatedByUserId?: string; previousActiveSceneId?: string; deactivatedSceneIds: string[]; source: "create" | "activate" }) {
-  const history = scene.activationHistory ?? [];
-  history.push({ id: createId("sact"), sceneId: scene.id, activatedAt: input.activatedAt, activatedByUserId: input.activatedByUserId, previousActiveSceneId: input.previousActiveSceneId, deactivatedSceneIds: input.deactivatedSceneIds, source: input.source });
-  if (history.length > 20) history.splice(0, history.length - 20);
-  scene.activationHistory = history;
 }
 
 function activateSceneForCampaignSession(store: StateStore, scene: Scene, userId: string, activatedAt: string): void {
@@ -22276,11 +22055,6 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
     const { id, name, version, compatibleCore, capabilities } = system;
     return [{ id, name, version, compatibleCore, capabilities }];
   });
-}
-
-function partyActorsForSystem(store: StateStore, campaignId: string, systemId: string, actorIds?: string[]): Actor[] {
-  const selectedIds = actorIds === undefined ? undefined : new Set(actorIds);
-  return store.state.actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === systemId && actor.type === "character" && (!selectedIds || selectedIds.has(actor.id)));
 }
 
 function titleCase(value: string): string {

@@ -1,11 +1,11 @@
 import { tokenRestorePayload } from "./token-restore.js";
 import type { Scene, Token, TokenFaceCommand, TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
-import { replaceTokenFaces, sameTokenFaces, tokenFaceState, type PrivateTokenFaces, type TokenFaceState } from "./token-face-state.js";
+import { replaceTokenFaces, sameTokenFaces, tokenFaceState, type TokenFaceState } from "./token-face-state.js";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import type { BoardHistoryAction, BoardHistoryDirection, ReviewedMove, UndoBoardMove } from "./board-history.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
-import type { TokenFrame, TokenMovePersistenceChange } from "./scene-canvas.js";
+import { checkTokenFrame, type TokenFrame, type TokenMovePersistenceChange } from "./board-token-geometry.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -37,8 +37,16 @@ export function useBoardSync(options: BoardSyncOptions) {
     workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
   } = requests;
   const boardSyncQueueRef = useRef(Promise.resolve());
+  const rejected = useRef(new WeakSet<BoardHistoryAction>());
   const moving = useRef(new Map<string, Promise<unknown>>());
   const changingFace = useRef(new Map<string, Promise<unknown>>());
+
+  // A newer move can reach the table over the socket before our HTTP receipt.
+  // In that case roll back the preview and keep its obsolete origin out of undo.
+  function checkConfirmation(confirmed: Token) {
+    const current = latestAuthoritativeToken(confirmed.id);
+    if (current && current.updatedAt > confirmed.updatedAt) checkTokenFrame(confirmed, current);
+  }
 
   async function move(changes: TokenMovePersistenceChange[], recordTokenMoveAction: (changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) => UndoBoardMove | undefined) {
     if (changes.length === 0) return;
@@ -59,17 +67,23 @@ export function useBoardSync(options: BoardSyncOptions) {
       const art = changingFace.current.get(token.id);
       if (art) await art;
     }
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+    const review = changes[0]!.review;
+    // A resolved planner move clears its private draft. Ordinary drags
+    // already drop stale results silently when the seat changes.
+    function cancelledMove() {
+      if (review) throw new DOMException("The move was not confirmed.", "AbortError");
+      return undefined;
+    }
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return cancelledMove();
     const sceneId = changes[0]!.token.sceneId;
     const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
     if (!scene) throw new Error("Scene is unavailable for token movement");
     // Preserve the exact scene and token revisions shown in the review.
-    const review = changes[0]!.review;
     const payload: TokenMoveBatchRequest = {
       expectedSceneUpdatedAt: scene.updatedAt,
       ...review,
       changes: changes.map(({ token, position }) => {
-        const latest = review ? token : latestAuthoritativeToken(token.id, token)!;
+        const latest = review ? token : checkTokenFrame(token, latestAuthoritativeToken(token.id));
         return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
       }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
     };
@@ -77,7 +91,9 @@ export function useBoardSync(options: BoardSyncOptions) {
     for (const { token } of changes) moving.current.set(token.id, pending);
     try {
       const confirmed = await pending;
-      if (confirmed) return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
+      if (!confirmed) return cancelledMove();
+      if (!review) confirmed.tokens.forEach(checkConfirmation);
+      return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
     } finally {
       for (const { token } of changes) if (moving.current.get(token.id) === pending) moving.current.delete(token.id);
     }
@@ -117,11 +133,14 @@ export function useBoardSync(options: BoardSyncOptions) {
     await runWorkspaceBoundAction(
       async (request) => {
         if (!latestAuthoritativeToken(token.id, token)?.updatedAt) await boardSyncQueueRef.current;
-        const latest = latestAuthoritativeToken(token.id, token)!;
+        const latest = checkTokenFrame(token, latestAuthoritativeToken(token.id));
         const payload = { ...frame, expectedUpdatedAt: latest.updatedAt };
         return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:resize:${token.id}`, latest.updatedAt, payload) });
       },
-      (updated) => applyTokensToSnapshot([updated])
+      (updated) => {
+        applyTokensToSnapshot([updated]);
+        checkConfirmation(updated);
+      }
     );
   }
 
@@ -160,39 +179,52 @@ export function useBoardSync(options: BoardSyncOptions) {
     finally { changingFace.current.delete(id); }
   }
 
-  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest, faces?: PrivateTokenFaces[]) {
+  async function createTokensOnServer(action: Extract<BoardHistoryAction, { tokens: Token[] }>, request: WorkspaceBoundRequest) {
     const sceneRevisions = new Map<string, Scene>();
-    for (const token of tokens) {
+    const confirmed: Token[] = [];
+    for (const token of action.tokens) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
       const scene = sceneRevisions.get(token.sceneId) ?? await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      const tokenFaces = faces?.find((set) => set.tokenId === token.id)?.faces;
+      const tokenFaces = action.faces?.find((set) => set.tokenId === token.id)?.faces;
       const payload = { ...tokenRestorePayload(token), ...(tokenFaces ? { tokenFaces } : {}), expectedUpdatedAt: scene.updatedAt };
       const created = await apiPost<Token>(`/api/v1/scenes/${token.sceneId}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:restore:${token.id}`, scene.updatedAt, payload) });
       if (!workspaceBoundRequestIsCurrent(request)) return;
+      if (created.id !== token.id || created.sceneId !== token.sceneId || !created.updatedAt) {
+        throw new Error("The saved token did not match this board change.");
+      }
+      confirmed.push(created);
       applyTokensToSnapshot([created]);
       const updatedScene = await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
       sceneRevisions.set(token.sceneId, updatedScene);
       if (workspaceBoundRequestIsCurrent(request) && updatedScene.updatedAt > (snapshotRef.current.scenes.find((item) => item.id === updatedScene.id)?.updatedAt ?? "")) applySceneToSnapshot(updatedScene);
     }
+    // Optimistic removal takes these pieces out of the snapshot before the
+    // next DELETE. Keep the actual creation receipts for that inverse.
+    action.tokens = confirmed;
   }
 
   async function deleteTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
     for (const token of tokens) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
+      const latest = token.updatedAt ? token : checkTokenFrame(token, latestAuthoritativeToken(token.id));
       await apiDelete<Token>(`/api/v1/tokens/${token.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:delete:${token.id}`, latest.updatedAt, {}) });
     }
   }
 
-  function enqueueBoardSync(task: (request: WorkspaceBoundRequest) => Promise<void>) {
+  function persist(action: BoardHistoryAction, direction: BoardHistoryDirection, onFailure: (action: BoardHistoryAction) => void) {
     if (blankCanvasDemoOpen) return;
     const request = beginWorkspaceBoundRequest();
     const previous = boardSyncQueueRef.current;
     const run = previous.catch(() => undefined).then(async () => {
-      if (workspaceBoundRequestIsCurrent(request)) await task(request);
+      // A quick undo can already be queued when the original write fails.
+      if (workspaceBoundRequestIsCurrent(request) && !rejected.current.has(action)) {
+        await persistBoardHistoryAction(action, direction, request);
+      }
     });
     boardSyncQueueRef.current = run.catch((error) => {
       if (!workspaceBoundRequestIsCurrent(request)) return;
+      rejected.current.add(action);
+      onFailure(action);
       reportError(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
       refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
     }).finally(() => finishWorkspaceBoundRequest(request));
@@ -218,7 +250,7 @@ export function useBoardSync(options: BoardSyncOptions) {
       return;
     }
 
-    await createTokensOnServer(action.tokens, request, action.faces);
+    await createTokensOnServer(action, request);
   }
 
   return {
@@ -231,10 +263,6 @@ export function useBoardSync(options: BoardSyncOptions) {
     persistSceneCanvasTokenResize,
     flush: () => boardSyncQueueRef.current,
     reset() { boardSyncQueueRef.current = Promise.resolve(); moving.current.clear(); changingFace.current.clear(); },
-    create(tokens: Token[], faces?: PrivateTokenFaces[]) { enqueueBoardSync((request) => createTokensOnServer(tokens, request, faces)); },
-    remove(tokens: Token[]) { enqueueBoardSync((request) => deleteTokensOnServer(tokens, request)); },
-    replay(action: BoardHistoryAction, direction: BoardHistoryDirection) {
-      enqueueBoardSync((request) => persistBoardHistoryAction(action, direction, request));
-    }
+    persist
   };
 }

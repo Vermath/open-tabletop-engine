@@ -81,6 +81,16 @@ async function fixture() {
     rollId: "roll_preview_private_link",
   }) satisfies ChatMessage);
   store.state.chat.push(createTimestamped("msg", {
+    id: "msg_preview_player_gm_channel",
+    campaignId,
+    sceneId,
+    userId: playerId,
+    type: "plain",
+    body: "PREVIEW_SECRET_PLAYER_GM_CHANNEL",
+    visibility: "gm_only",
+    recipientUserIds: [],
+  }) satisfies ChatMessage);
+  store.state.chat.push(createTimestamped("msg", {
     id: "msg_preview_player_to_gm",
     campaignId,
     sceneId,
@@ -192,8 +202,10 @@ describe("read-only player preview", () => {
     expect(snapshot.vision).toEqual(playerSnapshot.vision);
     expect(snapshot.handouts).toEqual(playerSnapshot.handouts);
     expect(snapshot.chat).toEqual(playerSnapshot.chat.filter((message: ChatMessage) => ["msg_preview_public", "msg_preview_whisper", "msg_preview_player_to_gm"].includes(message.id)));
-    expect(playerSnapshot.chat.map((message: ChatMessage) => message.id)).toContain("msg_preview_other_player_whisper");
-    expect(snapshot.chat.map((message: ChatMessage) => message.id)).not.toContain("msg_preview_other_player_whisper");
+    for (const id of ["msg_preview_other_player_whisper", "msg_preview_player_gm_channel"]) {
+      expect(playerSnapshot.chat.map((message: ChatMessage) => message.id)).toContain(id);
+      expect(snapshot.chat.map((message: ChatMessage) => message.id)).not.toContain(id);
+    }
     expect(response.body).not.toContain("PREVIEW_PRIVATE_PLAYER_CONVERSATION");
     for (const forbidden of ["user", "members", "presences", "rolls", "bundled", "memory", "journals", "worldRecords", "items", "proposals"]) expect(snapshot).not.toHaveProperty(forbidden);
     expect(snapshot.selectedSceneId).toBe(sceneId);

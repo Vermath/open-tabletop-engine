@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectReadablePrimaryHover, selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
+import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const collection = tableApi + "/campaigns/camp_demo/card-decks";
 
@@ -242,12 +244,35 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await expect(player.hand).toHaveCount(3);
     const left = await gm.hand.first().getAttribute("aria-label");
     const right = await player.hand.first().getAttribute("aria-label");
+    const promptField = gm.dialog.getByRole("textbox", { name: "Prompt" });
+    const storedPrompt = () => page.evaluate((id) => {
+      const entry = Object.entries(localStorage).find(([key]) =>
+        key.includes("otte:draft:deck:") && key.endsWith(":round:" + encodeURIComponent(id) + ":public"));
+      return entry ? JSON.parse(entry[1]).value : null;
+    }, deckId);
     const start = async () => {
-      await gm.button("Blind round").click();
-      await gm.dialog.getByRole("textbox", { name: "Prompt" }).fill(prompt);
       await gm.button("Start blind round").click();
       await expect(player.dialog.getByRole("heading", { name: prompt })).toBeVisible();
+      await expect.poll(storedPrompt).toBeNull();
     };
+    await gm.button("Blind round").click();
+    await promptField.fill(prompt);
+    await expect(gm.dialog.getByText("Draft saved on this device.")).toBeVisible();
+    expect(await storedPrompt()).toBe(prompt);
+    await page.reload();
+    await expectEmberTable(page);
+    await selectInspectorPanel(page, "Chat");
+    await gm.open();
+    await gm.deck.selectOption(deckId);
+    await gm.button("Blind round").click();
+    await expect(gm.dialog.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(promptField).toHaveValue(prompt);
+    const snapshot = await page.request.get(collection);
+    await expect(snapshot).toBeOK();
+    const liveDeck = (await snapshot.json()).find((entry: { id: string }) => entry.id === deckId);
+    expect(liveDeck).toBeDefined();
+    expect(JSON.stringify(liveDeck)).not.toContain(prompt);
+    await expect(player.dialog).not.toContainText(prompt);
     await start();
     await player.button("Answer with " + right).click();
     await expect(gm.dialog.getByText("1 answer in")).toBeVisible();
@@ -255,6 +280,9 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await gm.button("Cancel round").click();
     await gm.button("Cancel and keep all hands").click();
     await expect(player.hand).toHaveCount(3);
+    await gm.button("Blind round").click();
+    await expect(promptField).not.toHaveValue(prompt);
+    await promptField.fill(prompt);
     await start();
     await Promise.all([gm.button("Answer with " + left).click(), player.button("Answer with " + right).click()]);
     await expect(gm.dialog.getByText("2 answers in")).toBeVisible();
@@ -287,9 +315,134 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await gm.button("Clear scores").click();
     await gm.button("Confirm clear").click();
     await expect(player.dialog.getByRole("group", { name: "Story points" })).toHaveCount(0);
-    await gm.remove();
+
+    const privatePrompt = "Who has the cellar key?";
+    await gm.button("Blind round").click();
+    await promptField.fill(privatePrompt);
+    await gm.button("Close round setup").click();
+    expect(await storedPrompt()).toBe(privatePrompt);
+    await gm.button("Edit deck").click();
+    await gm.button("Delete deck").click();
+    await gm.dialog.getByText("Review private drafts on this device (1)").click();
+    await expect(gm.dialog.getByLabel("Public deck prompt")).toHaveValue(privatePrompt);
+    await expect(player.dialog).not.toContainText(privatePrompt);
+    const clear = gm.dialog.getByRole("checkbox", { name: "Also clear these drafts from this device" });
+    await expect(clear).not.toBeChecked();
+    await clear.check();
+    await gm.button("Keep deck").click();
+    expect(await storedPrompt()).toBe(privatePrompt);
+    await gm.button("Delete deck").click();
+    await expect(clear).not.toBeChecked();
+    await clear.check();
+    await gm.button("Confirm deletion").click();
+    await expect(gm.button("Confirm deletion")).toHaveCount(0);
+    await expect.poll(storedPrompt).toBeNull();
   } finally {
     await phone.close();
+  }
+});
+
+test("a GM resumes deck edits on reload and clears only confirmed saves or deletions", async ({ page, request }) => {
+  test.setTimeout(80_000);
+  const gm = cards(page);
+  const headers = () => ({ "x-user-id": "usr_demo_gm", "idempotency-key": randomUUID() });
+  const name = "Heirlooms " + randomUUID().slice(0, 6);
+  const card = { name: "The Lantern", symbol: "flame", text: "See in the dark.", copies: 2 };
+  const design = { name, back: "indigo", visibility: "gm_only", allowPlayerDraw: false, contents: { kind: "custom", cards: [card] } };
+  const created = await request.post(collection, { headers: headers(), data: design });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { id, updatedAt } = await created.json();
+  const live = async () => (await (await request.get(collection, { headers: headers() })).json()).find((row: { id: string }) => row.id === id);
+  const stored = () => page.evaluate((deckId) => {
+    const entry = Object.entries(localStorage).find(([key]) =>
+      key.includes("otte:draft:deck:") && key.endsWith(":edit:" + encodeURIComponent(deckId)));
+    return entry ? JSON.parse(entry[1]).value : null;
+  }, id);
+  const blockNextClear = () => blockNextDraftRemoval(page, "deck", id);
+  const title = gm.dialog.getByLabel("Deck name", { exact: true });
+  const text = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
+  async function edit() {
+    await selectInspectorPanel(page, "Chat");
+    await gm.open();
+    await gm.deck.selectOption(id);
+    await gm.button("Edit deck").click();
+  }
+  try {
+    await tableSeat(page, "gm");
+    await edit();
+    const newName = name + " revised";
+    const newText = "Follow the lights to the hidden harbor.";
+    await title.fill(newName);
+    await text.fill(newText);
+    await expect(gm.dialog.getByText("Draft saved on this device.")).toBeVisible();
+    const input = { ...design, name: newName, contents: { kind: "custom", cards: [{ ...card, text: newText }] } };
+    expect(await stored()).toEqual({ input, expectedUpdatedAt: updatedAt });
+    await page.reload();
+    await expectEmberTable(page);
+    await edit();
+    await expect(gm.dialog.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(title).toHaveValue(newName);
+    await expect(text).toHaveValue(newText);
+    expect(await live()).toMatchObject(design);
+
+    await routeOnce(page, tableRoute(collection + "/" + id + "/actions"), (route) =>
+      route.fulfill({ status: 400, json: { error: "Deck save rejected" } }));
+    await gm.button("Save deck").click();
+    await expect(gm.dialog.getByRole("alert")).toBeVisible();
+    expect(await stored()).toEqual({ input, expectedUpdatedAt: updatedAt });
+    await gm.button("Save deck").click();
+    await expect(gm.dialog.getByText("Deck saved", { exact: true })).toBeVisible();
+    expect(await live()).toMatchObject(input);
+    await expect.poll(stored).toBeNull();
+
+    await gm.button("Edit deck").click();
+    await gm.dialog.getByRole("spinbutton", { name: "Copies" }).fill("");
+    await gm.dialog.getByText("Import cards or paste a list", { exact: true }).click();
+    await gm.dialog.getByRole("textbox", { name: "Card list" }).fill(Array.from({ length: 200 }, (_, i) => "Card " + i).join("\n"));
+    await expect(gm.button("Add to draft")).toBeDisabled();
+    await expect(gm.button("Replace draft cards")).toBeEnabled();
+    await blockNextClear();
+    await gm.button("Discard draft").click();
+    await expect(gm.dialog.getByRole("alert")).toContainText("Couldn’t remove the draft from this device");
+    await expect(gm.dialog.getByRole("spinbutton", { name: "Copies" })).toHaveValue("");
+    expect(await stored()).toMatchObject({ input: { contents: { cards: [{ ...card, text: newText, copies: 0 }] } } });
+    await gm.button("Discard draft").click();
+    await expect(gm.button("Edit deck")).toBeVisible();
+    expect(await stored()).toBeNull();
+
+    // A host success and a device failure have different recovery actions.
+    const finalName = name + " final";
+    await gm.button("Edit deck").click();
+    await title.fill(finalName);
+    await blockNextClear();
+    await gm.button("Save deck").click();
+    await expect(gm.dialog.getByRole("alert")).toContainText("Deck saved on the host. Could not clear the local draft.");
+    expect(await stored()).toMatchObject({ input: { name: finalName } });
+    const saved = await live();
+    expect(saved.name).toBe(finalName);
+    await gm.button("Edit deck").click();
+    await expect(gm.button("Save deck")).toBeDisabled();
+    await gm.button("Discard draft").click();
+    await expect(gm.button("Edit deck")).toBeVisible();
+    expect(await stored()).toBeNull();
+    expect((await live()).updatedAt).toEqual(saved.updatedAt);
+
+    await gm.button("Edit deck").click();
+    await title.fill(name + " unsaved");
+    await gm.button("Delete deck").click();
+    await gm.button("Keep deck").click();
+    expect(await stored()).toMatchObject({ input: { name: name + " unsaved" } });
+    await gm.button("Delete deck").click();
+    await gm.button("Confirm deletion").click();
+    await expect(gm.button("Confirm deletion")).toHaveCount(0);
+    await expect.poll(stored).toBeNull();
+    expect(await live()).toBeUndefined();
+  } finally {
+    const remaining = await live();
+    if (remaining) {
+      const removed = await request.delete(collection + "/" + id, { headers: headers(), params: { expectedUpdatedAt: remaining.updatedAt } });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
   }
 });
 
@@ -344,6 +497,18 @@ test("custom cards carry symbols, effects and copies with locked live settings a
   await expect(gm.dialog.getByLabel("Deck name")).toHaveValue(name + " draft");
   await gm.button("Cancel").click();
   await gm.button("Edit deck").click();
+  await expect(gm.dialog.getByText("Draft restored from this device.")).toBeVisible();
+  await expect(gm.button("Save deck")).toBeDisabled();
+  await expect(gm.button("Delete deck")).toBeDisabled();
+  const exporting = page.waitForEvent("download");
+  await gm.button("Download draft JSON").click();
+  expect(JSON.parse(await readFile(await (await exporting).path(), "utf8"))).toEqual({
+    name: name + " draft", back: "jade", visibility: "gm_only", allowPlayerDraw: true,
+    contents: { kind: "custom", cards: [{ name: "The Compass", symbol: "star", copies: 2, text: "Choose the road that leads home." }] },
+  });
+  await gm.button("Discard draft").click();
+  await gm.button("Edit deck").click();
+  await expect(gm.dialog.getByLabel("Deck name")).toHaveValue(name);
   await expect(gm.dialog.getByLabel("Deck visibility")).toBeEnabled();
   await gm.dialog.getByLabel("Deck visibility").selectOption("public");
   await gm.dialog.getByLabel("Players can draw their own cards").uncheck();

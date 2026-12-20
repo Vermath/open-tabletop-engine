@@ -99,6 +99,26 @@ describe("physics dice stage config", () => {
     expect(diceBoxMock.instances[0]?.roll).toHaveBeenCalledWith("1d6@4");
     expect(diceBoxStatus()).toBe("ready");
   });
+
+  it("clears revoked faces immediately without clearing an unrelated newer cast", async () => {
+    vi.resetModules();
+    const stage = await import("./dice-box-stage.js");
+    vi.stubGlobal("document", {
+      getElementById: () => ({}),
+      createElement: () => ({ getContext: () => ({ getExtension: () => null }) })
+    });
+    const first = stage.castPhysicsDiceWhenReady(testCastPlan());
+    await vi.waitFor(() => expect(diceBoxMock.instances).toHaveLength(1));
+    diceBoxMock.resolveInitialize();
+    await expect(first).resolves.toBe(true);
+    const box = diceBoxMock.instances[0]!;
+    await stage.castPhysicsDiceWhenReady({ ...testCastPlan(), rollId: "newer" });
+    stage.clearRevokedPhysicsDice(id => id === "newer");
+    expect(box.clearDice).not.toHaveBeenCalled();
+    stage.clearRevokedPhysicsDice(() => false);
+    stage.clearRevokedPhysicsDice(() => false);
+    expect(box.clearDice).toHaveBeenCalledTimes(1);
+  });
 });
 
 function testCastPlan(): DiceCastPlan {

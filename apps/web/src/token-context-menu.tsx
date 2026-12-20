@@ -77,9 +77,10 @@ export function TokenContextMenu(props: { tokenName: string; position: { x: numb
   }, [props.onClose, props.closing]);
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    // The board selection may be a different token. Keep shortcuts inside the menu.
+    event.stopPropagation();
     if (event.key === "Escape" || event.key === "Tab") {
       if (event.key === "Escape") event.preventDefault();
-      event.stopPropagation();
       // Tab continues native navigation from the opener; Escape stays on the token.
       props.onClose(true);
       return;
@@ -95,7 +96,6 @@ export function TokenContextMenu(props: { tokenName: string; position: { x: numb
       -1;
     if (nextIndex < 0) return;
     event.preventDefault();
-    event.stopPropagation();
     items[nextIndex]?.focus();
   }
 

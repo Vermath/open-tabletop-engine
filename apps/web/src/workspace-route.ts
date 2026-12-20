@@ -26,6 +26,19 @@ function isIdentifier(value: string) {
   return /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,199}$/.test(value);
 }
 
+/** Resolve the first request before rendering a remembered table. The API still
+ * selects from this account's campaigns and the history hook checks the target. */
+export function initialWorkspaceSelection(
+  launch: { campaignId?: string; sceneId?: string },
+  saved: { campaignId: string; sceneId: string },
+  location: Address
+) {
+  const link = !launch.campaignId && isWorkspaceAddress(location) ? parseWorkspaceHash(location.hash) : undefined;
+  const campaignId = launch.campaignId ?? link?.campaignId ?? saved.campaignId;
+  const sceneId = launch.sceneId ?? link?.sceneId ?? (saved.campaignId === campaignId ? saved.sceneId : "");
+  return { campaignId, sceneId };
+}
+
 /** #/c/:campaignId/:workspace[/:sceneId][/:kind/:id] */
 export function parseWorkspaceHash(hash: string): WorkspaceRoute | undefined {
   if (!hash.startsWith("#/c/") || hash.length > 1024) return;
@@ -66,23 +79,31 @@ export function workspaceSharePath(campaignId: string, kind: "scene" | "actor" |
   return hash ? tableRoot + hash : "";
 }
 
-interface WorkspaceAccess {
+interface WorkspacePermissions {
+  canUsePrepWorkspace: boolean;
+  canUseAiStudioWorkspace: boolean;
+}
+
+export function canOpenWorkspace(mode: WorkspaceMode, permissions: WorkspacePermissions) {
+  if (mode === "prep") return permissions.canUsePrepWorkspace;
+  if (mode === "ai") return permissions.canUseAiStudioWorkspace;
+  return true;
+}
+
+interface WorkspaceAccess extends WorkspacePermissions {
   campaignId: string;
   campaigns: readonly { id: string }[];
   accessibleScenes: readonly { id: string; campaignId: string }[];
   actors: readonly { id: string; campaignId: string }[];
   journals: readonly { id: string; campaignId: string }[];
   handouts?: readonly { id: string; campaignId: string }[];
-  canUsePrepWorkspace: boolean;
-  canUseAiStudioWorkspace: boolean;
 }
 
 /** Compare only with the current seat's filtered snapshot. Never fetch a record named in a URL. */
 export function resolveWorkspaceRoute(route: WorkspaceRoute, access: WorkspaceAccess): "campaign" | "open" | "denied" {
   if (!access.campaigns.some((campaign) => campaign.id === route.campaignId)) return "denied";
   if (route.campaignId !== access.campaignId) return "campaign";
-  if (route.workspace === "prep" && !access.canUsePrepWorkspace) return "denied";
-  if (route.workspace === "ai" && !access.canUseAiStudioWorkspace) return "denied";
+  if (!canOpenWorkspace(route.workspace, access)) return "denied";
   const visible = (record: { id: string; campaignId: string }, id?: string) =>
     record.campaignId === route.campaignId && record.id === id;
   if (route.sceneId && !access.accessibleScenes.some((scene) => visible(scene, route.sceneId))) return "denied";

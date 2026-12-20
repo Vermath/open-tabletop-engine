@@ -2,6 +2,7 @@ import {
   canCampaign,
   canUpdateActorForUser,
   actorPayloadForUser,
+  itemAudienceChange,
   itemPayloadForUser,
 } from "./campaign-record-access.js";
 import { normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -360,6 +361,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       if (action === "assign" && loot.status === "assigned") return conflict(reply, "Loot is already assigned");
       if (action === "release" && loot.status !== "claimed")
         return conflict(reply, "Only a claimed loot item can be released");
+      let audienceChange: ReturnType<typeof itemAudienceChange>;
       const changedAt = nextRevisionTimestamp(
         [item.updatedAt, stash.updatedAt, actor.updatedAt].sort().at(-1)!,
       );
@@ -376,6 +378,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
           { kind: "actor", actorId: actor.id },
           { clearParent: true },
         );
+        audienceChange = itemAudienceChange(store, item, moved);
         item.actorId = moved.actorId;
         item.data = { ...moved.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
         appendServerAuditLog(store, userId, {
@@ -425,6 +428,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
           targetId: item.id,
           payload: item,
         }),
+        audienceChange,
       );
       return {
         item,

@@ -12,7 +12,7 @@ import {
 } from "./dice-macro-state.js";
 import { activeHotbarPage, hotbarPagePrefix, readHotbar, writeHotbar, type HotbarPage } from "./personal-hotbar-state.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import "./dice-macro.css";
 
 interface PanelProps {
@@ -164,7 +164,7 @@ export function DiceMacroPanel(props: PanelProps) {
     setStatus(message);
     setScreen(next);
   }
-  function leave(destination: "close" | "back", decision?: "keep" | "discard") {
+  function leave(destination: "close" | "back", decision?: "keep" | "discard" | "leave") {
     if (props.busy) return;
     if (edits && !decision && (!stale || current)) return setDiscard(destination);
     if (decision === "keep" && !device.hasStoredCopy()) {
@@ -172,7 +172,11 @@ export function DiceMacroPanel(props: PanelProps) {
       setDraftMissing(true);
       return setError("The saved draft changed or storage is unavailable. Keep editing or copy your work before closing.");
     }
-    if (decision === "discard") device.reset(undefined);
+    if (decision === "discard" && !device.discard(undefined)) {
+      setError("");
+      setDraftMissing(false);
+      return;
+    }
     if (destination === "close") props.onClose();
     else navigate({ kind: "library" });
   }
@@ -219,12 +223,16 @@ export function DiceMacroPanel(props: PanelProps) {
             await props.onInvite!(current, prompt);
             props.onClose();
           })} />}
-        {screen.kind === "edit" && !draftMissing && <DeviceDraftNotice status={device.status} />}
+        {screen.kind === "edit" && !draftMissing && device.notice}
         {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDraftMissing(false); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
-            // Retire this draft on acceptance but keep its fields visible while the library refreshes.
-            await props.onSave(update, draftKey ? () => device.reset(edits) : undefined);
+            // Keep the fields visible while the library refreshes, even after clearing the saved draft.
+            let cleared = !draftKey;
+            await props.onSave(update, () => {
+              if (draftKey) cleared = device.reset(edits);
+            });
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
+            if (!cleared) setError("A draft may still be on this device. Review it before saving another macro.");
           })} />}
         {invitationId && <div className="macro-result"><small>Table invitation</small><p>{props.invitation?.body}</p></div>}
         {screen.kind === "review" && <DiceMacroReview {...props} source={screen.source.scope === "inline" ? screen.source : current!}
@@ -234,11 +242,16 @@ export function DiceMacroPanel(props: PanelProps) {
     </div>
     {error && <p className="macro-error" role="alert">{error}</p>}
     {discard && <div className="macro-discard" role="alert">
-      <p>Discard unsaved changes?</p>
+      <p>{device.status === "failed" || device.status === "conflict"
+        ? "Leaving drops unsaved changes. Copy them first."
+        : "Discard unsaved changes?"}</p>
       <button className="ghost-button" type="button" onClick={() => setDiscard(undefined)}>Keep editing</button>
       {!draftMissing && (device.status === "saved" || device.status === "restored") &&
         <button className="ghost-button" type="button" onClick={() => leave(discard, "keep")}>Keep draft</button>}
-      <button className="ghost-button" type="button" onClick={() => leave(discard, "discard")}>Discard</button>
+      {(device.status === "failed" || device.status === "conflict") &&
+        <button className="ghost-button" type="button" onClick={() => leave(discard, "leave")}>Leave without deleting</button>}
+      {device.status !== "conflict" &&
+        <button className="ghost-button" type="button" onClick={() => leave(discard, "discard")}>Discard</button>}
     </div>}
   </dialog>, document.body);
 }

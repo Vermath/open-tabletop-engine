@@ -1,3 +1,4 @@
+import { routeOnce } from "./route-once.js";
 import { expectEmberTable } from "./table-seats.js";
 import { expect, test } from "@playwright/test";
 import type { CompendiumMonsterPlacement } from "../../packages/core/src/types.js";
@@ -33,12 +34,12 @@ test("place a compendium monster by keyboard and drag, retry a lost response, an
   await expect(button).toBeEnabled();
 
   let committed: CompendiumMonsterPlacement | undefined;
-  await page.route(matcher, async (route) => {
+  await routeOnce(page, matcher, async (route) => {
     const response = await route.fetch();
     expect(response.ok(), await response.text()).toBe(true);
     committed = await response.json() as CompendiumMonsterPlacement;
     await route.abort("failed");
-  }, { times: 1 });
+  });
   await button.dragTo(board, { targetPosition: { x: 130, y: 160 } });
   const retry = page.getByRole("alert").filter({ hasText: "Place Aboleth failed" }).getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();

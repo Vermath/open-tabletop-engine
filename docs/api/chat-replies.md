@@ -15,9 +15,13 @@ The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rol
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
+**Player view → Chat** shows the part of the player’s chat that you can preview. It includes public messages and private posts you sent or that named you as a recipient. A player’s GM-channel message or roll can appear in both your regular chats and still be absent from the preview. Moderation access alone does not put that post in the preview.
+
 ## Whisper to a group
 
 In **Live Table → Chat**, choose the lock beside the message box, **Whisper recipients**. Check one or more members, then choose **Use recipients**. Review the names at the message box before sending. People with the same display name have their account IDs beside their names. The sender, selected recipients and **chat moderators** can read the message, its recipient list and any linked inline roll.
+
+The host saves sent whispers in campaign chat. For a reminder that stays in your browser, use [Journal → My notes](device-storage.md).
 
 Search **Chat log** by a recipient’s current display name. Matching names are highlighted in the whispers you can read. Search only uses messages already loaded on this device. Export still downloads your authorized history regardless of search filters.
 
@@ -41,6 +45,8 @@ Check the exact name and audience in the preview before sending. Everyone who ca
 **Show dice** and **Hide dice** remember your choice separately for short chat panes, full phone chat and wide layouts. Opening rollable tables or making room for a phone reply temporarily hides the tray. In **Account → On this device**, clear **View and play settings** to reset the tray layout, recent public formulas and your deck and table selections.
 
 Unsent plain public text returns after a reload on the same device, account, campaign and seat. Check the restored text before sending. Opening chat never posts a draft or rolls bracketed dice. Clearing the text or sending it removes the saved draft.
+
+When you send a saved public draft, the tab first tries to keep a receipt for that exact message and your choice to roll or send the brackets as text. If you reload while the host is answering, open **Chat → Outbox** in the same tab. **Needs review** means the host may already have accepted it. Check the conversation before retrying. **Retry first action** uses the original receipt. Retyping it makes a new post. If tab storage is blocked, check the conversation before sending any restored text.
 
 Messages can contain up to 4,096 characters after chat commands and surrounding whitespace are removed. Plain public drafts save up to 20,000 characters, including whitespace. If you paste more, the editor keeps the full text in this tab and leaves the last device copy intact. Shorten it before closing the tab to resume autosave. Oversized messages stay out of the outbox.
 
@@ -66,3 +72,5 @@ For a [queued message or roll](device-storage.md#review-a-pending-message-or-rol
 To speak in character, include `expectedUserId`, an explicit `visibility` and `speakAs: { actorId, expectedActorUpdatedAt }` in `POST /api/v1/chat/messages`. The server checks the same-campaign actor, active membership, ownership or GM role, and current read and update permissions. A stale actor revision returns 409 before any inline roll. Retry a lost response with the same body and idempotency key. Use a new key after a fresh review.
 
 The response, live event, export and archive carry only `speakerName` alongside the original `userId`. Display both. The name must be a single trimmed line of up to 120 characters without control or bidirectional formatting characters. The chat record contains no actor reference or portrait. Replies address the sending user, even after a character changes owners.
+
+For a lost response to `POST /api/v1/chat/messages` or `POST /api/v1/dice/roll`, retry the same request with the same key and session. For new posts, the server checks the saved message and roll even after the short-term response cache expires. A replay returns the current authorized record with `Idempotency-Replayed: true`. If the post was removed, the input changed or the session can no longer confirm the attempt, check the table before deciding to send again. A fresh key requests a new post or roll. Posts made by older versions with random IDs still rely on their original cached receipt.

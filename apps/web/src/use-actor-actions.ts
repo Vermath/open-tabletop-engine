@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, DiceRoll, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import { useRef, useState, type RefObject } from "react";
@@ -69,7 +70,7 @@ export function useActorActions(options: ActorActionOptions) {
       },
       async (_result, request) => {
         setStatus("System roll posted");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }
@@ -99,7 +100,7 @@ export function useActorActions(options: ActorActionOptions) {
             commit: false
           }, {
             signal: request.controller.signal,
-            idempotencyKey: `dnd-action-preview:${window.crypto.randomUUID()}`
+            idempotencyKey: `dnd-action-preview:${browserUuid()}`
           });
           if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };
           const review = actorActionConsequenceReview(actor.name, prepared, {
@@ -115,7 +116,7 @@ export function useActorActions(options: ActorActionOptions) {
             expectedUpdatedAt: actor.updatedAt
           }, {
             signal: request.controller.signal,
-            idempotencyKey: `dnd-action-commit:${window.crypto.randomUUID()}`
+            idempotencyKey: `dnd-action-commit:${browserUuid()}`
           });
         },
         async (used, request) => {
@@ -181,7 +182,7 @@ export function useActorActions(options: ActorActionOptions) {
         const path = "/api/v1/actors/" + encodeURIComponent(actor.id) + "/concentration/end";
         const post = (payload: Dnd5eSrdConcentrationEndInput) => apiPost<Dnd5eSrdConcentrationEndResult>(path, payload, {
           signal: request.controller.signal,
-          idempotencyKey: "concentration-end:" + globalThis.crypto.randomUUID()
+          idempotencyKey: "concentration-end:" + browserUuid()
         });
         const prepared = await post({ prepare: true, reason });
         if (!workspaceBoundRequestIsCurrent(request) || !isCurrent()) return;
@@ -250,7 +251,7 @@ export function useActorActions(options: ActorActionOptions) {
       isCurrent, endConcentration, choose: consequenceReview.choose,
       currentActor: (id) => snapshotRef.current.actors.find((actor) => actor.id === id),
       prepare: (body) => apiPost<PreparedTypedDamageResponse>(path + "/rules-preview", body, {
-        signal: request.controller.signal, idempotencyKey: "template-damage-preview:" + globalThis.crypto.randomUUID()
+        signal: request.controller.signal, idempotencyKey: "template-damage-preview:" + browserUuid()
       })
     });
     const review = typedDamageConsequenceReview({
@@ -266,7 +267,7 @@ export function useActorActions(options: ActorActionOptions) {
       ...(preparation.combatUpdatedAt ? { expectedCombatUpdatedAt: preparation.combatUpdatedAt } : {})
     }, {
       signal: request.controller.signal,
-      idempotencyKey: `template-damage-commit:${globalThis.crypto.randomUUID()}`
+      idempotencyKey: `template-damage-commit:${browserUuid()}`
     });
     if (workspaceBoundRequestIsCurrent(request)) applyTypedDamageResult(applied, false);
     return applied;

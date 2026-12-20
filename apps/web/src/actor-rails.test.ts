@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ActorRailList, actorRailRow } from "./actor-rail-list.js";
-import { actorForSelection, actorRoster, rosterVitals } from "./actor-rails";
+import { actorForSelection, actorRoster, canExportCharacter, canReadActorSheet, rosterVitals } from "./actor-rails";
 
 function actor(input: Partial<Actor> & Pick<Actor, "id" | "name">): Actor {
   const { id, name, ...rest } = input;
@@ -46,6 +46,23 @@ function token(input: Partial<Token> & Pick<Token, "id" | "sceneId" | "name">): 
 }
 
 describe("actor rails", () => {
+  it("requires a readable projection and actor access, including for explicitly shared sheets", () => {
+    const hero = actor({ id: "knight", name: "Casey", ownerUserId: "owner", permissions: { ally: ["actor.readPrivate"] } });
+    for (const canRead of [canReadActorSheet, canExportCharacter]) {
+      expect(canRead(hero, "owner", ["actor.read"])).toBe(true);
+      expect(canRead(hero, "ally", ["actor.read"])).toBe(true);
+      expect(canRead(hero, "gm", ["actor.read", "actor.readPrivate"])).toBe(true);
+      expect(canRead(hero, "ally", ["actor.readPrivate"])).toBe(false);
+      expect(canRead(hero, "other", ["actor.read", "actor.updateOwned", "token.update"])).toBe(false);
+      expect(canRead(hero, "owner")).toBe(false);
+      const publicHero = { ...hero, redacted: true };
+      expect(canRead(publicHero, "owner", ["actor.read", "actor.readPrivate"])).toBe(false);
+    }
+    const npc = { ...hero, type: "monster" as const };
+    expect(canReadActorSheet(npc, "owner", ["actor.read"])).toBe(true);
+    expect(canExportCharacter(npc, "owner", ["actor.read"])).toBe(false);
+  });
+
   it("preserves explicit actor selection and fallbacks when no token is selected", () => {
     const actors = [
       actor({ id: "act_other_system", name: "Other System", systemId: "other-system" }),

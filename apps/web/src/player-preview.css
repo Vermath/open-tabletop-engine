@@ -15,8 +15,8 @@
 .player-preview-map .scene-canvas { margin: auto; }
 .player-preview-map .token { cursor: default; }
 .player-preview-content { flex: 1; min-height: 0; overflow: auto; padding: 20px; }
-.player-preview-content article { background: color-mix(in srgb, var(--color-white) 1.96%, transparent); border: 1px solid color-mix(in srgb, var(--color-white) 7.06%, transparent); border-radius: var(--radius-m); padding: 12px 16px; margin-bottom: 12px; }
-.player-preview-content article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.player-preview-content article { background: color-mix(in srgb, var(--color-white) 1.96%, transparent); border: 1px solid color-mix(in srgb, var(--color-white) 7.06%, transparent); border-radius: var(--radius-m); padding: 12px 16px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.player-preview-content article p { white-space: pre-wrap; }
 .player-preview-content article img { max-width: 100%; max-height: 300px; object-fit: contain; }
 .player-preview-notice { flex: 1; display: grid; align-content: center; justify-content: center; text-align: center; padding: 24px; overflow-wrap: anywhere; }
 .player-preview-footer { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid color-mix(in srgb, var(--color-white) 7.06%, transparent); margin: 0; padding-block: 10px; }

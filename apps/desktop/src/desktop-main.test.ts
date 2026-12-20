@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const startup = vi.hoisted(() => ({
   startApi: vi.fn(),
   onWebBind: vi.fn(),
   showMessageBox: vi.fn(),
+  showErrorBox: vi.fn(),
   quit: vi.fn(),
   closeApi: vi.fn(),
   closeWeb: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("electron", () => ({
     exit: startup.exit,
     quit: startup.quit,
   },
-  dialog: { showMessageBox: startup.showMessageBox },
+  dialog: { showMessageBox: startup.showMessageBox, showErrorBox: startup.showErrorBox },
   BrowserWindow: class extends EventEmitter {
     webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn() };
     constructor() { super(); startup.createWindow(this); startup.events.push("window"); }
@@ -192,12 +193,102 @@ describe("desktop runtime startup", () => {
   it("remembers the exact web origin when the same profile starts again", async () => {
     await import("./main.js");
     await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(1));
+    expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({ requireExistingSqlite: false }));
+    expect(existsSync(join(startup.profile, "desktop-table"))).toBe(true);
     vi.resetModules();
     await import("./main.js");
     await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(2));
+    expect(startup.startApi).toHaveBeenLastCalledWith(expect.objectContaining({ requireExistingSqlite: true }));
     expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
     expect(startup.loadURL.mock.calls).toEqual([[startup.webUrl], [startup.webUrl]]);
     expect(startup.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing", "empty"])("protects a legacy desktop profile before opening a window when its database is %s", async kind => {
+    const data = join(startup.profile, "data");
+    const db = join(data, "opentabletop.sqlite");
+    const backups = join(data, "backups");
+    const pair = join(backups, "opentabletop-2026-10-29T07-15-30-126Z.sqlite");
+    mkdirSync(backups, { recursive: true });
+    if (kind === "empty") writeFileSync(db, ""); // No markers or backups on this older installation.
+    else writeFileSync(pair, "last recovery point");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    startup.startApi.mockRejectedValueOnce(new Error("Incomplete table folder. Restore the database."));
+
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.exit).toHaveBeenCalledWith(1));
+    expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({ requireExistingSqlite: true }));
+    expect(startup.showErrorBox).toHaveBeenCalledWith(expect.stringContaining("reopen"), expect.stringContaining("restore"));
+    expect(startup.createWindow).not.toHaveBeenCalled();
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(existsSync(join(startup.profile, "desktop-table"))).toBe(false);
+    expect(existsSync(join(startup.profile, "desktop-table-starting"))).toBe(false);
+    if (kind === "empty") expect(statSync(db).size).toBe(0);
+    else {
+      expect(existsSync(db)).toBe(false);
+      expect(readFileSync(pair, "utf8")).toBe("last recovery point");
+    }
+  });
+
+  it.each(["intact", "recovering"])("marks a legacy profile only after the API opens its %s database", async state => {
+    const { desktopDataPaths, shutdownDesktopResources } = await import("./desktop-runtime.js");
+    const { startDesktopHost } = await import("./local-host.js");
+    const paths = desktopDataPaths(startup.profile);
+    const backups = join(paths.dataDir, "backups");
+    mkdirSync(backups, { recursive: true });
+    if (state === "intact") writeFileSync(paths.sqlitePath, "existing table");
+    else writeFileSync(join(backups, "opentabletop-2026-10-29T07-15-30-126Z.sqlite"), "recovery point");
+    startup.startApi.mockImplementationOnce(async (options: ApiRuntimeOptions) => {
+      expect(options.requireExistingSqlite).toBe(true);
+      expect(existsSync(join(paths.root, "desktop-table"))).toBe(false);
+      // During a restore the live file can be absent until the store handles its journal.
+      if (state === "recovering") writeFileSync(paths.sqlitePath, "restored by SQLite");
+      return { url: startup.apiUrl, close: startup.closeApi };
+    });
+    const host = await startDesktopHost(paths, join(startup.profile, "web"), async () => false);
+    expect(host).toBeDefined();
+    await shutdownDesktopResources(host!);
+    expect(readFileSync(paths.sqlitePath, "utf8")).toBe(state === "intact" ? "existing table" : "restored by SQLite");
+    expect(existsSync(join(paths.root, "desktop-table"))).toBe(true);
+  });
+
+  it("resumes a known interrupted first start even when it left an empty database", async () => {
+    const { desktopDataPaths, shutdownDesktopResources } = await import("./desktop-runtime.js");
+    const { startDesktopHost } = await import("./local-host.js");
+    const paths = desktopDataPaths(startup.profile);
+    const backups = join(paths.dataDir, "backups");
+    mkdirSync(backups, { recursive: true });
+    writeFileSync(join(backups, "unrelated.sqlite"), "other file");
+    const start = () => startDesktopHost(paths, join(startup.profile, "web"), async () => false);
+    startup.startApi.mockImplementationOnce(async () => {
+      writeFileSync(paths.sqlitePath, "");
+      throw new Error("First start interrupted");
+    });
+    await expect(start()).rejects.toThrow("First start interrupted");
+    expect(existsSync(join(paths.root, "desktop-table"))).toBe(false);
+    expect(existsSync(join(paths.root, "desktop-table-starting"))).toBe(true);
+    const host = await start();
+    expect(host).toBeDefined();
+    await shutdownDesktopResources(host!);
+    expect(startup.startApi).toHaveBeenNthCalledWith(1, expect.objectContaining({ requireExistingSqlite: false }));
+    expect(startup.startApi).toHaveBeenNthCalledWith(2, expect.objectContaining({ requireExistingSqlite: false }));
+    expect(readdirSync(backups)).toEqual(["unrelated.sqlite"]);
+    expect(existsSync(join(paths.root, "desktop-table-starting"))).toBe(false);
+    expect(existsSync(join(paths.root, "desktop-table"))).toBe(true);
+  });
+
+  it("releases both listeners when the profile marker cannot be completed", async () => {
+    const { desktopDataPaths } = await import("./desktop-runtime.js");
+    const { startDesktopHost } = await import("./local-host.js");
+    const paths = desktopDataPaths(startup.profile);
+    startup.startApi.mockImplementationOnce(async () => {
+      rmSync(join(paths.root, "desktop-table-starting"));
+      return { url: startup.apiUrl, close: startup.closeApi };
+    });
+    await expect(startDesktopHost(paths, join(paths.root, "web"), async () => false)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.closeApi).toHaveBeenCalledOnce();
+    expect(startup.webOptions?.apiBaseUrl).toBeUndefined();
   });
 
   it("closes the unclaimed listener when another first launch saves its port", async () => {
@@ -208,6 +299,24 @@ describe("desktop runtime startup", () => {
     expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
     expect(startup.closeWeb).toHaveBeenCalledOnce();
     expect(startup.events).toEqual(["web", "web", "api", "window", "load"]);
+  });
+
+  it.each([false, true])("never assigns a new origin to a completed profile with no port file (restore %s)", async restore => {
+    const path = join(startup.profile, "desktop-web-port");
+    writeFileSync(join(startup.profile, "desktop-table"), "OpenTabletop desktop table 1\n");
+    if (restore) startup.showMessageBox.mockImplementationOnce(async () => {
+      writeFileSync(path, "43127\n");
+      return { response: 0 };
+    });
+    await import("./main.js");
+    await vi.waitFor(() => expect(restore ? startup.loadURL : startup.quit).toHaveBeenCalledOnce());
+    expect(startup.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringMatching(/desktop-web-port.*backup.*private notes/),
+      buttons: ["Try again", "Quit"],
+    }));
+    expect(startup.onWebBind.mock.calls).toEqual(restore ? [[43127]] : []);
+    expect(startup.startApi).toHaveBeenCalledTimes(restore ? 1 : 0);
+    expect(existsSync(path)).toBe(restore);
   });
 
   it("only retries the saved address after explicit confirmation", async () => {

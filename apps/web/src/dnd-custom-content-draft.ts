@@ -1,3 +1,4 @@
+import { dnd5eAbilities as abilityNames } from "@open-tabletop/api-contracts/domain-types";
 import type { ContentImportLicense } from "@open-tabletop/core";
 import { plainBuilderText } from "./builder-device-draft.js";
 import { builderText, formatList, monsterSizes, only, parseList, parseNamedFeatures, unparsedLines } from "./dnd-builder-inputs.js";
@@ -22,7 +23,7 @@ export interface DndCustomContentIssue {
   message: string;
 }
 
-export const abilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
+export { abilityNames };
 export const schools = ["abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation"];
 export const itemCategories = ["weapon", "armor", "adventuring-gear", "tool", "consumable", "treasure"];
 export const featCategories = ["origin", "general", "fighting-style", "epic-boon"];

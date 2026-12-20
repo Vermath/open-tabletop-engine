@@ -1,4 +1,5 @@
-import { expectEmberTable } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
+import { expectEmberTable, waitForTokenGlide } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -290,6 +291,222 @@ test("lights blend against the board background on mapless and letterboxed board
   const letterboxed = await openScene(page, updated);
   await expect(letterboxed.locator(".scene-map")).toHaveCSS("clip-path", "inset(100%)");
   await expectBlendedGlows(letterboxed);
+});
+
+async function expectPieceCentered(piece: Locator) {
+  await expect.poll(() => piece.evaluate(node => {
+    const view = node.closest(".scene-viewport")!;
+    const box = view.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    return Math.max(
+      Math.abs(rect.left + rect.width / 2 - box.left - view.clientWidth / 2),
+      Math.abs(rect.top + rect.height / 2 - box.top - view.clientHeight / 2),
+    );
+  })).toBeLessThan(2);
+}
+
+async function selectZoomedScout(page: Page) {
+  await login(page);
+  const { scene } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+  await page.getByRole("button", { name: /^Reset battle map zoom from / }).click();
+  const zoomIn = page.getByRole("button", { name: "Zoom battle map in", exact: true });
+  for (let step = 0; step < 4; step += 1) await zoomIn.click();
+  await piece.click();
+  await expect(piece).toHaveAttribute("aria-pressed", "true");
+  // Selection schedules a camera update for the next frame.
+  await expectPieceCentered(piece);
+  return { board, piece, scene };
+}
+
+test("move feedback stays in reach without displacing a zoomed map", async ({ page }) => {
+  const { board, piece, scene } = await selectZoomedScout(page);
+  const camera = () => board.evaluate(node => {
+    const viewport = node.closest(".scene-viewport")!;
+    return { scroll: viewport.scrollTop, top: node.getBoundingClientRect().top };
+  });
+  const start = await camera();
+  expect(start.scroll).toBeGreaterThan(100);
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await routeOnce(page, `**${path}`, async route => {
+    await pending;
+    await route.abort("failed");
+  });
+
+  const notice = page.locator(".scene-action-failure");
+  try {
+    await piece.press("ArrowRight");
+    await expect(notice).toHaveAttribute("role", "status");
+    // Check both the scroll offset and the picture. Some browsers compensate
+    // for inserted rows by scrolling and others move the picture instead.
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    expect(await camera()).toEqual(start);
+  } finally {
+    release();
+  }
+  await expect(notice).toHaveAttribute("role", "alert");
+  expect(await camera()).toEqual(start);
+  await board.evaluate(node => {
+    const view = node.closest(".scene-viewport")!;
+    view.scrollTo({ left: view.scrollWidth, top: view.scrollHeight, behavior: "instant" });
+  });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const moved = page.waitForResponse(response => response.request().method() === "POST"
+    && new URL(response.url()).pathname === path);
+  await notice.getByRole("button", { name: "Retry" }).click();
+  expect((await moved).ok()).toBe(true);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
+  await expect(piece).toBeFocused();
+});
+
+test("retry respects a newer token move from the table", async ({ page }) => {
+  await login(page);
+  const { scene, token } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  const x = () => piece.evaluate(element => parseFloat(element.style.left));
+  const original = await x();
+  const attempts: number[] = [];
+  await page.route(`**${path}`, route => {
+    attempts.push(route.request().postDataJSON().changes[0].x);
+    return attempts.length === 1 ? route.abort("failed") : route.continue();
+  });
+  await piece.press("ArrowRight");
+  const alert = page.locator('.scene-action-failure[role="alert"]');
+  await expect(alert).toBeVisible();
+  expect(await x()).toBe(original);
+
+  // A second client moves left while the first still offers Retry.
+  const other = { tokenId: token.id, expectedUpdatedAt: token.updatedAt, x: token.x - 100, y: token.y };
+  await api(page, "POST", path, { expectedSceneUpdatedAt: scene.updatedAt, changes: [other] });
+  await expect.poll(x).toBeLessThan(original);
+  const confirmed = await x();
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(alert).toContainText("A token changed");
+  expect(attempts).toHaveLength(1);
+  expect(await x()).toBe(confirmed);
+
+  // A fresh step starts at the confirmed position and still works.
+  await alert.getByRole("button", { name: "Dismiss" }).click();
+  await expect(piece).toBeFocused();
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === "POST");
+  await page.keyboard.press("ArrowRight");
+  expect((await saved).ok()).toBe(true);
+  expect(attempts).toEqual([token.x + 50, other.x + 50]);
+  expect(await x()).toBeGreaterThan(confirmed);
+  expect(await x()).toBeLessThan(original);
+});
+
+test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {
+  const { board, piece, scene } = await selectZoomedScout(page);
+  const place = (fraction: number) => piece.evaluate((element, position) => {
+    const view = element.closest(".scene-viewport")!;
+    const rect = element.getBoundingClientRect();
+    const box = view.getBoundingClientRect();
+    view.scrollBy({
+      left: rect.left + rect.width / 2 - box.left - box.width * position,
+      top: rect.top + rect.height / 2 - box.top - box.height / 2, behavior: "instant"
+    });
+  }, fraction);
+  const view = () => piece.evaluate(element => {
+    const scroller = element.closest(".scene-viewport")!;
+    const rect = element.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    return { left: scroller.scrollLeft, fraction: (rect.left + rect.width / 2 - box.left) / box.width };
+  });
+  const stepRight = async () => {
+    const moved = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === `/api/v1/scenes/${scene.id}/tokens/move`);
+    await piece.press("ArrowRight");
+    expect((await moved).ok()).toBe(true);
+    await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
+    // Camera follow is scheduled for the frame after the server confirms a move.
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await waitForTokenGlide(piece);
+  };
+
+  await place(0.5);
+  const start = await view();
+  expect(start.fraction).toBeCloseTo(0.5, 1);
+  await stepRight();
+  const middle = await view();
+  expect(middle.left).toBe(start.left);
+  expect(middle.fraction).toBeGreaterThan(start.fraction);
+
+  await place(0.8);
+  expect((await view()).fraction).toBeCloseTo(0.8, 1);
+  await stepRight();
+  await expectPieceCentered(piece);
+  if (await board.getAttribute("data-map-renderer") === "dom") {
+    // Browsers without canvas filters use the image at full board size.
+    const image = board.locator("img.scene-map");
+    await expect(image).toBeInViewport();
+    await expect(image).toHaveCSS("clip-path", "none");
+    expect(await image.evaluate(node => {
+      const surface = node.closest(".scene-board")!;
+      return node.clientWidth === surface.clientWidth && node.clientHeight === surface.clientHeight;
+    })).toBe(true);
+  } else {
+    await expectCanvasCoversView(board);
+  }
+});
+
+test("one centered high-zoom wheel step keeps the anchor and redraws the map once", async ({ page }) => {
+  test.setTimeout(120_000);
+  await login(page);
+  await page.setViewportSize({ width: 1920, height: 1200 });
+  const { scene } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  await expect(board.locator(".board-map-canvas")).toHaveAttribute("data-draws-lights");
+  const reset = page.getByRole("button", { name: /^Reset battle map zoom from / });
+  await reset.click();
+  await expect(reset).toHaveAccessibleName("Reset battle map zoom from 100%");
+  const zoomIn = page.getByRole("button", { name: "Zoom battle map in", exact: true });
+  for (let step = 0; step < 15; step += 1) await zoomIn.click();
+  await expect(reset).toHaveAccessibleName("Reset battle map zoom from 475%");
+  await (await board.elementHandle())!.waitForElementState("stable");
+
+  // Force a fresh window around the centre, independent of the last toolbar
+  // click's stretch or the initial token selection.
+  const viewport = page.locator(".scene-viewport");
+  await viewport.evaluate((view) => view.scrollTo({ left: 0, top: 0, behavior: "instant" }));
+  await expectCanvasCoversView(board);
+  const corner = (await canvasState(board))!;
+  const pointer = await viewport.evaluate((view) => {
+    const rect = view.getBoundingClientRect();
+    const map = view.querySelector(".scene-board")!.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+    view.scrollBy({ left: map.left + map.width / 2 - x, top: map.top + map.height / 2 - y, behavior: "instant" });
+    return { x, y };
+  });
+  await page.mouse.move(pointer.x, pointer.y);
+  await expect.poll(async () => (await canvasState(board))!.draws).toBeGreaterThan(corner.draws);
+  await expectCanvasCoversView(board);
+  const before = (await canvasState(board))!;
+  const start = (await board.boundingBox())!;
+  const u = (pointer.x - start.x) / start.width, v = (pointer.y - start.y) / start.height;
+  expect(Math.abs(u - 0.5) * start.width).toBeLessThanOrEqual(1);
+  expect(Math.abs(v - 0.5) * start.height).toBeLessThanOrEqual(1);
+
+  // At this scale the anchor moves farther than the canvas margin. A draw
+  // at the old scroll position would need a second one after anchoring.
+  await page.mouse.wheel(0, -160);
+  await expect.poll(async () => {
+    const state = (await canvasState(board))!;
+    return state.board.width > before.board.width && state.draws > before.draws &&
+      Math.abs(state.width - state.viewport.width - 2 * canvasMargin) <= 2;
+  }, { message: "full redraw after the wheel step" }).toBe(true);
+  await expectCanvasCoversView(board);
+  const end = (await board.boundingBox())!;
+  expect((end.width - start.width) * u).toBeGreaterThan(canvasMargin);
+  expect(Math.abs(end.x + u * end.width - pointer.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(end.y + v * end.height - pointer.y)).toBeLessThanOrEqual(2);
+  expect((await canvasState(board))!.draws - before.draws).toBe(1);
 });
 
 test("the canvas stays the size of the view while zooming and panning, and token moves do not redraw it", async ({ page }) => {

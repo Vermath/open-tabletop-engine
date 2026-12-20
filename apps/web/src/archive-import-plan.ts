@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { blankCanvasDemoCampaignId } from "./blank-canvas-demo.js";
 import { campaignArchiveTargetId, type CampaignImportResult } from "./content-import-data.js";
@@ -27,7 +28,7 @@ export type ReviewedArchive = {
 
 // Upper bound accepted by the JSON import server, including non-default limits.
 const maxJsonSize = 256 * 1024 * 1024;
-export const importKey = () => `archive-import:${window.crypto.randomUUID()}`;
+export const importKey = () => `archive-import:${browserUuid()}`;
 
 export function describeArchive(input: unknown): ArchiveSource {
   const archive = recordValue(input);

@@ -196,6 +196,41 @@ export function addArchiveRecordsById(
   return true;
 }
 
+const tableLinkCollections = { actor: "actors", item: "items", journal: "journals" } as const;
+
+// Legacy and unique draws refer to one table. Mixed draws also depend on
+// the other definitions, in the order they appear in the result.
+function drawnTableIds(message: EngineState["chat"][number]) {
+  if (!message.rollableTableId) return [];
+  const ids = [message.rollableTableId];
+  for (const { tableId } of message.tableDraws ?? []) {
+    if (tableId !== message.rollableTableId) ids.push(tableId);
+  }
+  return ids;
+}
+
+/** Table links are optional shortcuts. A table never pulls private target records into an export. */
+function scopedRollableTables(data: EngineState, idMap?: ReadonlyMap<string, string>) {
+  if (!data.rollableTables?.some((table) => table.entries.some((entry) => entry.link))) return data.rollableTables;
+  const targets = {
+    actor: new Map(data.actors.map((record) => [record.id, record.campaignId])),
+    item: new Map(data.items.map((record) => [record.id, record.campaignId])),
+    journal: new Map(data.journals.map((record) => [record.id, record.campaignId])),
+  };
+  return data.rollableTables.map((table) => ({
+    ...table,
+    entries: table.entries.map(({ link, ...row }) => {
+      if (!link || !Object.hasOwn(targets, link.kind) || targets[link.kind].get(link.id) !== table.campaignId) return row;
+      return { ...row, link: { kind: link.kind, id: idMap?.get(link.id) ?? link.id } };
+    }),
+  }));
+}
+
+function archiveWithScopedTableLinks(archive: CampaignArchive): CampaignArchive {
+  const rollableTables = scopedRollableTables(archive.data);
+  return rollableTables === archive.data.rollableTables ? archive : { ...archive, data: { ...archive.data, rollableTables } };
+}
+
 /**
  * Adds records directly referenced by the records already present in `data`.
  * This is deliberately a forward-reference closure: selecting a world does not
@@ -204,6 +239,7 @@ export function addArchiveRecordsById(
  */
 export function closeArchiveRecordDependencies(data: EngineState, source: EngineState): Set<ExportSelectableArchiveCollection> {
   const explicitTracks = new Set(data.audioTracks.map((track) => track.id));
+  const tableCampaigns = new Map(source.rollableTables?.map((table) => [table.id, table.campaignId]));
   const addedCollections = new Set<ExportSelectableArchiveCollection>();
   const add = (collection: ExportSelectableArchiveCollection, ids: Iterable<string>) => {
     const changed = addArchiveRecordsById(data, source, collection, ids);
@@ -313,7 +349,13 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     ].filter((id): id is string => Boolean(id));
     changed = add("rolls", rollIds) || changed;
 
-    changed = add("rollableTables", data.chat.flatMap((record) => record.rollableTableId ? [record.rollableTableId] : [])) || changed;
+    const tableIds = new Set<string>();
+    for (const message of data.chat) {
+      for (const tableId of drawnTableIds(message)) {
+        if (tableCampaigns.get(tableId) === message.campaignId) tableIds.add(tableId);
+      }
+    }
+    changed = add("rollableTables", tableIds) || changed;
     changed = add("cardDecks", data.chat.flatMap((record) => record.cardDeckId ? [record.cardDeckId] : [])) || changed;
 
     const messageIds = data.chat.map((record) => record.replyToMessageId).filter((id): id is string => Boolean(id));
@@ -355,6 +397,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
   }
   // Selecting a map includes its audio files without starting the source table's mix on import.
   data.audioTracks = data.audioTracks.map((track) => explicitTracks.has(track.id) ? track : quietTrack(track));
+  data.rollableTables = scopedRollableTables(data);
   return addedCollections;
 }
 
@@ -366,7 +409,7 @@ export function archiveForExportScope(
   archive: CampaignArchive,
   options: CampaignArchiveExportOptions
 ): { ok: true; archive: CampaignArchive; dependencyWarnings: string[] } | { ok: false; error: string; notFound?: boolean } {
-  if (options.scope === "campaign") return { ok: true, archive, dependencyWarnings: [] };
+  if (options.scope === "campaign") return { ok: true, archive: archiveWithScopedTableLinks(archive), dependencyWarnings: [] };
   if (options.scope === "selected_collections") {
     const collections = options.collections ?? [];
     const data = emptyState();
@@ -925,7 +968,9 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   for (const preset of state.fogPresets.filter((preset) => preset.campaignId === campaignId)) addDependency("scenes", preset.sourceSceneId, "fogPresets", preset.id, "sourceSceneId");
   for (const message of state.chat.filter((entry) => entry.campaignId === campaignId)) {
     addDependency("scenes", message.sceneId, "chat", message.id, "sceneId");
-    addDependency("rollableTables", message.rollableTableId, "chat", message.id, "rollableTableId");
+    for (const id of drawnTableIds(message)) {
+      addDependency("rollableTables", id, "chat", message.id, id === message.rollableTableId ? "rollableTableId" : "tableDraws.tableId");
+    }
   }
   for (const actor of state.actors.filter((actor) => actor.campaignId === campaignId)) {
     const controlledCreature = isRecord(actor.data.dnd5eControlledCreature) && actor.data.dnd5eControlledCreature.status === "active" ? actor.data.dnd5eControlledCreature : undefined;
@@ -1178,13 +1223,14 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
 }
 
 export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "assets_only" | "selected_collections", collections: OperatorSelectableArchiveCollection[]): CampaignArchive {
-  if (scope === "all") return archive;
+  if (scope === "all") return archiveWithScopedTableLinks(archive);
   const data = emptyState();
   for (const collection of collections) {
     (data[collection] as Array<{ id: string }>) = archive.data[collection] as Array<{ id: string }>;
   }
   const includeAssetFiles = collections.includes("assets");
   if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
+  data.rollableTables = scopedRollableTables(data);
   return {
     ...archive,
     data,
@@ -1320,8 +1366,24 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   for (const [index, set] of data.tokenFaceSets.entries()) {
     set.faces.forEach((face, i) => { remappedData.tokenFaceSets[index]!.faces[i]!.label = face.label; });
   }
+  // The definition may have been deleted. Keep its receipts grouped under a
+  // fresh ID without binding them to another record or inventing a table.
+  const tableIds = new Map(data.rollableTables.map((table, index) => [table.id, remappedData.rollableTables[index]!.id]));
+  function copiedTableId(id: string) {
+    const current = tableIds.get(id);
+    if (current) return current;
+    const historical = createId("tbl");
+    tableIds.set(id, historical);
+    return historical;
+  }
   for (const [index, message] of data.chat.entries()) {
-    if (message.speakerName) remappedData.chat[index]!.speakerName = message.speakerName;
+    const copy = remappedData.chat[index]!;
+    if (message.speakerName) copy.speakerName = message.speakerName;
+    if (message.rollableTableId) {
+      copy.body = message.body;
+      copy.rollableTableId = copiedTableId(message.rollableTableId);
+      if (message.tableDraws) copy.tableDraws = message.tableDraws.map((draw) => ({ ...draw, tableId: copiedTableId(draw.tableId) }));
+    }
   }
   for (const [index, board] of data.tableRules.entries()) {
     remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
@@ -1331,7 +1393,7 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
   // Package identities live outside the campaign-record ID namespace. Restore
   // only known domain fields; retain historical remapping inside arbitrary data.
-  for (const [index, table] of data.rollableTables.entries()) {
+  for (const [index, table] of scopedRollableTables(data, idMap).entries()) {
     Object.assign(remappedData.rollableTables[index]!, { name: table.name, entries: table.entries, category: table.category, visibility: table.visibility });
   }
   // A card name or description can happen to equal a campaign record ID.
@@ -2002,15 +2064,25 @@ export function archiveReferenceProtection(
       validateMany(handout.campaignId, "assets", handout.assetIds, `Handout ${handout.id}`);
     if (error) return { ok: false, error };
   }
+  for (const table of archive.data.rollableTables ?? []) {
+    for (const { link } of table.entries) {
+      if (!link) continue;
+      const error = validateReference(table.campaignId, tableLinkCollections[link.kind], link.id, `Rollable table ${table.id}`, false);
+      if (error) return { ok: false, error };
+    }
+  }
   for (const message of archive.data.chat) {
     const error =
       validateReference(message.campaignId, "scenes", message.sceneId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rolls", message.rollId, `Chat message ${message.id}`) ??
-      validateReference(message.campaignId, "rollableTables", message.rollableTableId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "cardDecks", message.cardDeckId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "diceMacros", message.macroInvite?.macroId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "chat", message.replyToMessageId, `Chat message ${message.id}`, false);
     if (error) return { ok: false, error };
+    for (const tableId of drawnTableIds(message)) {
+      const reference = validateReference(message.campaignId, "rollableTables", tableId, `Chat message ${message.id}`, false);
+      if (reference) return { ok: false, error: reference };
+    }
   }
   for (const encounter of archive.data.encounters) {
     let error =

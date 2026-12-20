@@ -5,6 +5,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as 
 import { memo, useId } from "react";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { previewFrame, tokenPosition, useTokenMotion, type TokenMotion } from "./board-token-motion.js";
+import { watchPhoneName } from "./phone-token-name.js";
 import { formatNumber } from "./sheet-format.js";
 import "./board-token.css";
 
@@ -47,6 +48,7 @@ export interface BoardTokenProps {
   layer: TokenLayer;
   layerLabel: string;
   activeLayer: boolean;
+  actionTarget?: boolean;
   disposition: Token["disposition"];
   imageUrl: string | undefined;
   selected: boolean;
@@ -101,14 +103,20 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
     health && "Health " + health,
   ].filter(Boolean).join(". ");
   const conditionDescription = summary ? descriptionId : undefined;
-  const hint = props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove
+  const picking = props.actionTarget !== undefined;
+  const phoneName = props.primarySelected && !props.readOnly && !conditionEntries.length && position.top + position.height <= 50
+    ? position.left + position.width <= 50 ? "right" : "below"
+    : undefined;
+  const hint = picking ? (props.actionTarget ? "Choose as action target" : "Unavailable for this action") : props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove
     ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions";
   return (
     <button
       className={`token layer-${props.layer} ${props.activeLayer ? "active-layer" : "inactive-layer"} ${props.disposition} ${props.imageUrl ? "has-image" : ""} ${props.selected ? "selected" : ""} ${props.primarySelected ? "primary-selected" : ""} ${props.targeted ? "targeted" : ""} ${props.auraCount ? "has-aura" : ""} ${props.dragging ? "dragging" : ""} ${isCurrentTurn ? "turn-current" : ""} ${isNextTurn ? "turn-next" : ""} ${hpRatio !== undefined && hpRatio <= 0 ? "down" : hpRatio !== undefined && hpRatio <= 0.5 ? "bloodied" : ""}`}
       data-turn-state={props.turnState}
       data-token-id={id}
-      aria-haspopup={props.readOnly ? undefined : "menu"}
+      data-action-target={props.actionTarget}
+      data-phone-name={phoneName}
+      aria-haspopup={picking || props.readOnly ? undefined : "menu"}
       style={{
         left: `${position.left}%`,
         top: `${position.top}%`,
@@ -117,16 +125,16 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         pointerEvents: props.calibrationActive ? "none" : undefined,
         "--token-tint": tokenTint(id),
       } as CSSProperties}
-      aria-label={`${props.layerLabel} token ${props.name}${props.elevation !== 0 ? ` at ${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground` : ""}${turnStateLabel ? `, ${turnStateLabel}` : ""}`}
+      aria-label={props.actionTarget ? `Target ${props.name}` : `${props.layerLabel} token ${props.name}${props.elevation !== 0 ? ` at ${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground` : ""}${turnStateLabel ? `, ${turnStateLabel}` : ""}`}
       aria-pressed={props.selected}
       aria-describedby={[props.describedBy, conditionDescription].filter(Boolean).join(" ")}
-      aria-keyshortcuts={props.canMove && !props.movementLocked ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : undefined}
-      tabIndex={props.calibrationActive || props.readOnly ? -1 : undefined}
-      aria-disabled={props.readOnly || undefined}
+      aria-keyshortcuts={picking ? undefined : props.canMove && !props.movementLocked ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : undefined}
+      tabIndex={props.actionTarget === false || props.calibrationActive || props.readOnly ? -1 : undefined}
+      aria-disabled={props.actionTarget === false || props.readOnly || undefined}
       title={summary ? summary + "\n" + hint : hint}
       onContextMenu={(event) => handlers.contextMenu(id, event)}
       onClick={(event) => handlers.click(id, event)}
-      onKeyDown={props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}
+      onKeyDown={picking || props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}
       onPointerDown={(event) => handlers.pointerDown(id, event)}
       onPointerMove={(event) => handlers.pointerMove(id, event)}
       onPointerUp={(event) => handlers.pointerUp(id, event)}
@@ -137,7 +145,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
         <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
       </span>
-      <span className="token-nameplate" aria-hidden="true">
+      <span className="token-nameplate" aria-hidden="true" ref={props.primarySelected && !props.readOnly ? watchPhoneName : undefined}>
         {props.name}
         {props.auraCount ? <small className="token-aura-count" title={props.auraDescription} aria-hidden={props.auraDescription ? true : undefined}>{props.auraCount}</small> : null}
       </span>

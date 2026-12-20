@@ -56,18 +56,15 @@ export function createRealtimeHandlers(input: RealtimeHandlersInput): RealtimeHa
   };
 
   const scheduleReconcile = (scope: RealtimeReconcileScope) => {
-    if (scope === "snapshot") {
-      pendingReconcileScopes.clear();
-      pendingReconcileScopes.add("snapshot");
-    } else if (!pendingReconcileScopes.has("snapshot")) {
-      pendingReconcileScopes.add(scope);
-    }
+    // A full read covers every scope. Keep its original deadline even if
+    // token movement continues throughout a scene change.
+    if (pendingReconcileScopes.has("snapshot")) return;
+    if (scope === "snapshot") pendingReconcileScopes.clear();
+    pendingReconcileScopes.add(scope);
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      const scopes = pendingReconcileScopes.has("snapshot")
-        ? (["snapshot"] satisfies RealtimeReconcileScope[])
-        : [...pendingReconcileScopes];
+      const scopes = [...pendingReconcileScopes];
       pendingReconcileScopes.clear();
       const task = input.reconcile ? input.reconcile(scopes) : input.refresh();
       task.catch(input.onRefreshError);

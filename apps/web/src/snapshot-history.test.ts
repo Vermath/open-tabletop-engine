@@ -31,7 +31,8 @@ describe("chat and dice arriving during a campaign read", () => {
     next.scenes[0]!.name = "Freshly loaded scene";
     next.chat = [message("edit"), message("delete")];
     const draw: ChatMessage = {
-      ...message("draw"), type: "system", body: "A silver key", rollableTableId: "loot"
+      ...message("draw"), type: "system", body: "A silver key", rollableTableId: "loot",
+      tableDraws: [{ tableId: "loot", tableUpdatedAt: at, entryIndex: 2, ticket: 7, ticketCount: 9 }]
     };
     const edited = { ...message("edit"), body: "Revised text", updatedAt: "2026-07-01T12:01:00.000Z" };
     const linked: ChatMessage = { ...message("result"), type: "roll", rollId: roll.id };

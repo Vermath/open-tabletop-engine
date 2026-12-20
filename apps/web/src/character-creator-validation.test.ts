@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  characterPreviewInput,
   validateCharacterCreatorInput,
   type CharacterCreateInput,
   type CharacterOriginsInfo
@@ -163,6 +164,19 @@ function humanInput(overrides: Partial<CharacterCreateInput> = {}): CharacterCre
 }
 
 describe("character creator client validation", () => {
+  it("keeps the draft name and owner out of D&D previews without changing any rules choices", () => {
+    const input = humanInput();
+    const { name, ownerUserId, ...rules } = input;
+    expect(characterPreviewInput(template, input)).toEqual(rules);
+    expect(characterPreviewInput(template, { ...input, name: "Another draft", ownerUserId: "other" })).toEqual(rules);
+    expect(input).toMatchObject({ name, ownerUserId });
+    expect(characterPreviewInput(template, { name, ownerUserId })).toBeUndefined();
+  });
+
+  it.each(["generic-fantasy", "stellar-frontiers", "mystic-noir"])("skips D&D previews for %s templates", (systemId) => {
+    expect(characterPreviewInput({ ...template, systemId }, humanInput())).toBeUndefined();
+  });
+
   it("allows the complete guided path", () => {
     expect(validateCharacterCreatorInput({ template, origins, value: humanInput() })).toEqual([]);
   });

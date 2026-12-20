@@ -186,3 +186,45 @@ test("a player's messages follow them to a second browser but private notes and 
     await other.close();
   }
 });
+
+test("the map stays usable while drawing settings load and scene comparison waits for Manage", async ({ page }) => {
+  const downloads: string[] = [];
+  page.on("request", request => {
+    const section = new URL(request.url()).pathname.match(/\/assets\/(annotation-settings|scene-comparison-panel)-[\w-]+\.js$/)?.[1];
+    if (section) downloads.push(section);
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const panel = page.getByRole("region", { name: "Annotation layers and history" });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/assets/annotation-settings-*.js", async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto("/");
+    await button("Run as GM").click();
+    await expectEmberTable(page);
+    await expect(button("Drawing")).toBeVisible();
+    expect(downloads).toEqual([]);
+
+    await button("Drawing").click();
+    await expect(panel.getByRole("status")).toContainText("Loading annotation settings");
+    await expect.poll(() => downloads).toEqual(["annotation-settings"]);
+    await button("Close annotation settings").click();
+    await expect(panel).toBeHidden();
+    await button("Select").click();
+    await expect(button("Select")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    release();
+  }
+
+  await button("Drawing").click();
+  await expect(panel.getByRole("group", { name: "Drawing tools" })).toBeVisible();
+  await button("Select").click();
+  expect(downloads).toEqual(["annotation-settings"]);
+  await button("Manage").click();
+  await page.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: /^Scenes\b/ }).click();
+  await expect(page.getByRole("region", { name: "Scene state comparison" })).toBeVisible();
+  expect(downloads).toEqual(["annotation-settings", "scene-comparison-panel"]);
+});

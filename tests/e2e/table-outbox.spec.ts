@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { expectEmberTable, tableSeat } from "./table-seats.js";
+import { temporaryChat } from "./chat-fixture.js";
+import { expectCurrentCampaign, expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
 test("an older tab queue needs approval for each action and a replaced seat stays isolated", async ({ page }, info) => {
@@ -119,4 +120,65 @@ test("a lost roll response replays the server receipt without a second result", 
   expect(results[0]).toBe(results[1]);
   await expect(page.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+});
+
+test("reloading during an online inline send leaves one reviewable receipt and no duplicate draft or roll", async ({ page, browser }) => {
+  test.setTimeout(75_000);
+  const name = "Beacon " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, name);
+  const player = await browser.newPage({ reducedMotion: "reduce" });
+  try {
+    await campaign.invitePlayer(player);
+    await campaign.openPanel(player, "Chat");
+    const keys: string[] = [];
+    player.on("request", request => {
+      if (request.method() === "POST" && request.url().endsWith("/chat/messages")) keys.push(request.headers()["idempotency-key"]!);
+    });
+    const sent = () => player.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/chat/messages"));
+    // Deliver the real write and its live echo. Withhold only the sender's
+    // acknowledgement until this document is replaced, without a fetch error.
+    await player.evaluate(() => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (args[1]?.method === "POST" && response.url.endsWith("/chat/messages")) {
+          // Finish the browser's read so the test can verify the host's
+          // message and roll. Hold the result back from the app only.
+          await response.arrayBuffer();
+          return new Promise<Response>(() => {});
+        }
+        return response;
+      };
+    });
+    const input = player.getByRole("textbox", { name: "Chat message" });
+    const text = "I see [[1d6]] lights.";
+    await input.fill(text);
+    const [first] = await Promise.all([sent(), input.press("Control+Enter")]);
+    expect(first.ok()).toBe(true);
+    const post = await first.json();
+    expect(post.rollId).toBeTruthy();
+    const result = player.locator(".chat-inline-result").filter({ hasText: post.body });
+    await expect(result).toHaveCount(1);
+    await expect(input).toHaveValue(text);
+
+    await player.reload();
+    await expectCurrentCampaign(player, name);
+    await selectInspectorPanel(player, "Chat");
+    await expect(input).toHaveValue("");
+    await player.getByRole("button", { name: "Outbox · Needs review" }).click();
+    const dialog = player.getByRole("dialog", { name: "Table outbox" });
+    await expect(dialog).toContainText("Inline roll · Everyone");
+    await expect(dialog).toContainText(text);
+    expect(keys).toHaveLength(1);
+    const [retry] = await Promise.all([sent(), dialog.getByRole("button", { name: "Retry first action" }).click()]);
+    expect(retry.ok()).toBe(true);
+    expect(await retry.json()).toMatchObject({ id: post.id, rollId: post.rollId, body: post.body });
+    await expect(dialog).toHaveCount(0);
+    await expect(result).toHaveCount(1);
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
 });

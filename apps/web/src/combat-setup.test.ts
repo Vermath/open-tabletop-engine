@@ -125,7 +125,7 @@ describe("combat setup", () => {
     expect(combatSource).not.toContain("initiative: initiative ?? 0");
     expect(appSource).not.toContain("initiative: 20 - index");
     expect(combatSource).not.toContain("initiative: 20 - index");
-    expect(dialogSource).toContain("combat-start:${globalThis.crypto.randomUUID()}");
+    expect(dialogSource).toContain("combat-start:${browserUuid()}");
     expect(dialogSource).toContain("{ ...validation.submission, idempotencyKey }");
     expect(dialogSource).toContain("Only checked tokens join combat");
     expect(dialogSource).toContain("Board selections are prechecked");

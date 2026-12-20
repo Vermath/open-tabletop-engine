@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Dnd5eSrdTypedDamageApplyRequest, Dnd5eSrdTypedDamageApplyResult } from "@open-tabletop/api-contracts";
 import type { Actor } from "@open-tabletop/core";
 import { Check, ShieldAlert } from "lucide-react";
@@ -133,7 +134,7 @@ function DamageEditor({ actor, actors, campaignId, scope, prefill, onDiscardPref
   }
 
   async function previewDamage(plan: DamagePlan, signal: AbortSignal) {
-    const idempotencyKey = previewKey.current ||= "typed-damage-preview:" + globalThis.crypto.randomUUID();
+    const idempotencyKey = previewKey.current ||= "typed-damage-preview:" + browserUuid();
     const result = await apiPost<PreparedTypedDamageResponse>(apiRoute(plan.actorId) + "/rules-preview", plan.request, { signal, idempotencyKey });
     if (signal.aborted) return;
     const ids = [plan.actorId, ...(plan.request.targetActorIds ?? [])];
@@ -169,7 +170,7 @@ function DamageEditor({ actor, actors, campaignId, scope, prefill, onDiscardPref
     const preparation = review?.preview.preparation;
     if (!review || !confirmed || !ready || !preparation) return;
     void request("apply", async (signal) => {
-      const idempotencyKey = commitKey.current ||= "typed-damage-commit:" + globalThis.crypto.randomUUID();
+      const idempotencyKey = commitKey.current ||= "typed-damage-commit:" + browserUuid();
       const payload: Dnd5eSrdTypedDamageApplyRequest = {
         preparedPreviewKey: preparation.preparedPreviewKey,
         expectedActorUpdatedAt: preparation.actorUpdatedAt,
