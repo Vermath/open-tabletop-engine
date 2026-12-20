@@ -75,7 +75,8 @@ describe("ActorLoadoutPanel", () => {
     );
 
     expect(html).toContain("Actor loadout sheet");
-    expect(html).toContain("Always available");
+    expect(html).toContain("1 outside capacity");
+    expect(html).toContain("Ancestral Blessing · Always prepared");
     expect(html).toContain("Attuned");
     expect(html).toContain("Unattune");
     expect(html).toContain("D&amp;D spell preparation");
