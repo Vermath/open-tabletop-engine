@@ -30,7 +30,8 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await manage.getByRole("button", { name: /Preferences/ }).click();
   await manage.getByLabel("Profile display name").fill("Private guide");
   await manage.getByRole("button", { name: "Save profile & preferences" }).click();
-  await expect(manage.getByText("Preferences saved in this tab.")).toBeVisible();
+  await expect(manage.getByRole("status")).toHaveText("Preferences updated in this tab");
+  await expect(manage.getByLabel("Profile display name")).toHaveValue("Private guide");
   await manage.getByRole("button", { name: /^Campaign/ }).click();
   const download = manage.getByRole("button", { name: "Download campaign" });
   await editor.fill(name);
