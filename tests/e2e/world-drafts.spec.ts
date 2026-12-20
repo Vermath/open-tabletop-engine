@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type APIResponse, type Page } from "@playwright/test";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { remountInspectorPanel, selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
@@ -78,8 +78,7 @@ test("World Atlas recovers private records and connections on this device withou
     await connect.getByRole("combobox", { name: "From", exact: true }).selectOption(secret.id);
     await connect.getByRole("combobox", { name: "To", exact: true }).selectOption(destination.id);
     await connect.getByRole("textbox", { name: "Notes", exact: true }).fill(note);
-    await selectInspectorPanel(page, "Journal");
-    await selectInspectorPanel(page, "Worlds");
+    await remountInspectorPanel(page, "Worlds", "Journal");
     await expect(connect).toContainText("Draft restored from this device");
     await expect(connect.getByRole("textbox", { name: "Notes", exact: true })).toHaveValue(note);
     await expect(connect.getByRole("combobox", { name: "From", exact: true })).toHaveValue(secret.id);
