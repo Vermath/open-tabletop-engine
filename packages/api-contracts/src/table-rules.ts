@@ -4,6 +4,7 @@ import {
   type GameRuleTrigger, type RuleBinding, type RuleProgram, type RuleRollReceipt, type StoredRuleUse,
 } from "./rule-program.js";
 export * from "./rule-program.js";
+export * from "./dnd-table-rules.js";
 import type { Combatant, ID, Timestamps } from "./domain-types.js";
 import type { TableSound } from "./audio-cue.js";
 

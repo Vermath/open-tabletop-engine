@@ -353,20 +353,32 @@ export function evaluateDnd5eSrdEffectSchedules(
   };
 }
 
-export function combatEnvironmentMechanicDue(
-  mechanic: CombatEnvironmentMechanic,
-  combat: Pick<Combat, "round" | "turnIndex" | "combatants">
-): boolean {
-  if (!mechanic.enabled || mechanic.schedule.timing === "manual" || combat.round < mechanic.schedule.startsAtRound) return false;
-  if ((combat.round - mechanic.schedule.startsAtRound) % mechanic.schedule.intervalRounds !== 0) return false;
-  if (mechanic.lastTriggeredRound === combat.round) return false;
-  if (mechanic.schedule.timing === "round_start") return combat.turnIndex === 0;
-  if (mechanic.schedule.timing === "round_end") return combat.turnIndex === Math.max(0, combat.combatants.length - 1);
-  if (mechanic.schedule.initiativeCount === undefined) return false;
+type EnvironmentTurn = Pick<Combat, "round" | "turnIndex" | "combatants">;
+
+/** Use the live initiative order. The first qualifying turn includes ties.
+ * If the count is below the whole roster the reminder belongs at round end.
+ * Defeated seats are skipped by the tracker, so cannot own a boundary. */
+export function combatEnvironmentTiming(
+  mechanic: CombatEnvironmentMechanic, combat: EnvironmentTurn,
+): "before" | "after" | undefined {
+  const { timing, startsAtRound, intervalRounds, initiativeCount } = mechanic.schedule;
+  if (!mechanic.enabled || timing === "manual" || combat.round < startsAtRound ||
+      (combat.round - startsAtRound) % intervalRounds !== 0 || mechanic.lastTriggeredRound === combat.round) return;
   const current = combat.combatants[combat.turnIndex];
-  if (!current || current.initiative > mechanic.schedule.initiativeCount) return false;
-  const previous = combat.turnIndex > 0 ? combat.combatants[combat.turnIndex - 1] : undefined;
-  return !previous || previous.initiative > mechanic.schedule.initiativeCount;
+  if (!current || current.defeated) return;
+  if (timing === "round_start") {
+    return combat.turnIndex === combat.combatants.findIndex((row) => !row.defeated) ? "before" : undefined;
+  }
+  if (timing === "initiative_count") {
+    if (initiativeCount === undefined) return;
+    const next = combat.combatants.findIndex((row) => !row.defeated && row.initiative <= initiativeCount);
+    if (next >= 0) return combat.turnIndex === next ? "before" : undefined;
+  } else if (timing !== "round_end") return;
+  return combat.combatants.slice(combat.turnIndex + 1).some((row) => !row.defeated) ? undefined : "after";
+}
+
+export function combatEnvironmentMechanicDue(mechanic: CombatEnvironmentMechanic, combat: EnvironmentTurn): boolean {
+  return combatEnvironmentTiming(mechanic, combat) !== undefined;
 }
 
 function addUpcastDice(baseFormula: string, upcastFormula: string | undefined, levels: number): string {
@@ -435,7 +447,7 @@ export function previewDnd5eSrdSpellHelper(input: Dnd5eSrdSpellHelperPreviewInpu
       ...base,
       supported: true,
       automation: "schedule_template",
-      summary: `${formula} radiant damage when a manually selected creature enters or starts its turn in the beam.`,
+      summary: `${formula} radiant damage on a failed save when the beam appears, moves over a creature, or a creature enters or ends its turn there.`,
       rolls: [...new Set(input.targetActorIds)].map((targetActorId) => ({
         label: "Moonbeam damage",
         formula,
@@ -445,10 +457,10 @@ export function previewDnd5eSrdSpellHelper(input: Dnd5eSrdSpellHelperPreviewInpu
       scheduleTemplates: [...new Set(input.targetActorIds)].map((targetActorId) => ({
         targetActorId,
         label: "Moonbeam",
-        schedule: { timing: "start_turn", anchorActorId: targetActorId, nextRound: currentRound, intervalRounds: 1, remainingTriggers: 10, expiresAtRound: currentRound + 10 }
+        schedule: { timing: "end_turn", anchorActorId: targetActorId, nextRound: currentRound, intervalRounds: 1, remainingTriggers: 10, expiresAtRound: currentRound + 10 }
       })),
-      manualSteps: ["Select creatures only when they enter the beam or start their turn there.", "Move the beam manually; this helper does not infer geometry.", "Resolve the Constitution save before applying damage."],
-      warnings: ["Once-per-turn entry tracking remains a DM adjudication because token movement can be interrupted or undone."]
+      manualSteps: ["Check targets on appearance, entry, movement over a creature and the end of its turn. Save only once per creature per turn.", "On a later turn a Magic action can move the beam up to 60 feet. This schedule does not infer geometry.", "Resolve the Constitution save for half damage. On a failure, revert a shape-shifted creature and prevent further shape-shifting until it leaves."],
+      warnings: ["This schedule is only an end-of-turn reminder. Check occupancy and previous saves for this turn during DM adjudication."]
     };
   }
 

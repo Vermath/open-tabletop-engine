@@ -46,6 +46,8 @@ const inventory = {
   "compendium-placement-routes.ts": [0, 2],
   "dnd-monster-variant-routes.ts": [2, 6],
   "area-spell-routes.ts": [0, 1],
+  "combat-zone-routes.ts": [0, 1],
+  "opportunity-attack-routes.ts": [0, 1],
   "party-roll-routes.ts": [1, 2],
   "player-preview-routes.ts": [1, 0],
   "scene-delegation-routes.ts": [1, 1],

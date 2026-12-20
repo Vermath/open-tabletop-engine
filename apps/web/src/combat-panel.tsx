@@ -8,7 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { actorCombatResource } from "./actor-sheet-data.js";
 import type { Dnd5eSrdLegendaryActionUse } from "@open-tabletop/core";
 import type { LegendaryChoices, SpendLegendary } from "./legendary-action-client.js";
-import { LegendaryChoicesEditor, LegendaryStrikeReview, legendaryTargets } from "./legendary-action-review.js";
+import { LegendaryChoicesEditor, LegendaryStrikeReview, legendaryAuditLabel, legendaryTargets } from "./legendary-action-review.js";
+import { EnvironmentReminder } from "./combat-environment.js";
 import { AdvancedCombatMechanics } from "./advanced-combat-mechanics.js";
 import { errorMessage, formatDateTime, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -122,6 +123,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               })}
             </section>
           )}
+          {props.canManage && <EnvironmentReminder combat={props.combat} />}
           <LegendaryTracker panel={props} combat={props.combat}
             key={JSON.stringify([props.campaignId, props.currentUserId, props.combat.id, props.combat.round, activeCombatant?.id])} />
           <CombatRosterControls
@@ -318,6 +320,12 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             </section>
           )}
           <AdvancedCombatMechanics
+            key={JSON.stringify([props.combat.id, props.currentUserId, props.dndSeat?.id, props.dndSeat?.updatedAt, props.canManage])}
+            dndSeat={props.dndSeat}
+            environmentDamage={props.canManage && props.canAdjustVitals && props.dndSeat ? {
+              scope: { viewerId: props.currentUserId, sceneId: props.sceneId, tokens: props.tokens, manageAll: true },
+              onApplied: props.onTypedDamageApplied, onEndConcentration: props.onEndConcentration,
+            } : undefined}
             campaignId={props.campaignId}
             combat={props.combat}
             actors={props.actors}
@@ -334,11 +342,11 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             {props.auditLogs.length === 0 ? (
               <div className="empty-state compact">No combat audit entries loaded.</div>
             ) : (
-              props.auditLogs.slice(-5).reverse().map((entry) => (
+              props.auditLogs.slice(0, 5).map((entry) => (
                 <article className="operator-item admin-item" key={entry.id}>
                   <strong>{entry.action}</strong>
                   <span>{formatDateTime(entry.createdAt)}</span>
-                  <p>{combatAuditLabel(entry)}</p>
+                  <p>{combatAuditLabel(entry, props.actors)}</p>
                 </article>
               ))
             )}
@@ -391,7 +399,8 @@ function LegendaryTracker({ panel, combat }: { panel: Parameters<typeof CombatPa
   const closing = combat.turnPresentation?.legendaryAction;
   if (!prompts.length && !closing && !receipts.length) return null;
   const card = (prompt: CombatLegendaryActionPrompt) => <LegendaryActionPromptCard
-    key={prompt.id} combat={combat} prompt={prompt} actors={panel.actors}
+    key={JSON.stringify([prompt.id, prompt.maximumUses, prompt.inLairUses, prompt.options, prompt.strikes])}
+    combat={combat} prompt={prompt} actors={panel.actors}
     canSpend={panel.canManageLegendaryActions} disabledReason={panel.legendaryActionsDisabledReason}
     onSpend={panel.onSpendLegendaryAction}
     onStrike={(use) => setReceipts((current) => [...current.filter((row) => row.id !== use.id), use])}
@@ -721,8 +730,9 @@ export function boundedCombatCounter(value: string): number {
 }
 
 
-export function combatAuditLabel(entry: AuditLog): string {
+export function combatAuditLabel(entry: AuditLog, actors: Actor[] = []): string {
   const after = entry.after && typeof entry.after === "object" ? (entry.after as Record<string, unknown>) : {};
+  if (entry.action === "combat.legendaryActionSpent") return legendaryAuditLabel(after, actors);
   const round = typeof after.round === "number" ? after.round : undefined;
   const combatants = typeof after.combatantCount === "number" ? after.combatantCount : undefined;
   const defeated = typeof after.defeatedCount === "number" ? after.defeatedCount : undefined;

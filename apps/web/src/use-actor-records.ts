@@ -1,7 +1,8 @@
-import type { Actor, Combat, Item } from "@open-tabletop/core";
+import type { Actor, Combat, Dnd5eSrdSpellPreparationMutationResult, Item } from "@open-tabletop/core";
 import { useRef, type RefObject } from "react";
 import { ApiError } from "./api.js";
-import { changesRealtimeRecord, upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { changesRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords } from "./realtime-snapshot-delta.js";
+import { ownedSpell } from "./spellbook/spells.js";
 import { recordValue } from "./sheet-format.js";
 import type { SnapshotUpdates, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -12,6 +13,21 @@ interface ActorRecordOptions extends SnapshotUpdates {
 }
 
 export type ActorRecords = ReturnType<typeof useActorRecords>;
+
+/** Append only reviewed new class grants. A delayed response must not
+ * recreate a removed character or restore a previously owned spell. */
+export function mergePreparedSpells<T extends { actors: Actor[]; items: Item[] }>(
+  current: T, { actor, items, plan }: Dnd5eSrdSpellPreparationMutationResult
+): T {
+  const known = current.actors.find((entry) => entry.id === actor.id && entry.campaignId === actor.campaignId);
+  if (!known || known.updatedAt > actor.updatedAt || actor.id !== plan.actorId) return current;
+  const allowed = new Set(current.items.filter((entry) => ownedSpell(actor, entry)).map((entry) => entry.id));
+  for (const change of plan.changes) if (change.grant) allowed.add(change.itemId);
+  const spells = items.filter((entry) => allowed.has(entry.id) && ownedSpell(actor, entry));
+  const next = upsertNewestRealtimeRecords(current.items, spells);
+  const actors = upsertNewestRealtimeRecord(current.actors, actor);
+  return next === current.items && actors === current.actors ? current : { ...current, actors, items: next };
+}
 
 /** Actor, item and combat results may arrive from the sheet, realtime or a stale write response. */
 export function useActorRecords(options: ActorRecordOptions) {
@@ -74,6 +90,16 @@ export function useActorRecords(options: ActorRecordOptions) {
     setSnapshot((current) => ({ ...current, combats: upsertNewestRealtimeRecord(current.combats, combat) }));
   }
 
+  function applyPreparedSpells(result: Dnd5eSrdSpellPreparationMutationResult) {
+    const { actor } = result;
+    if (actor.campaignId !== realtimeSelectionRef.current.campaignId ||
+        !snapshotRef.current.actors.some((entry) => entry.id === actor.id && entry.campaignId === actor.campaignId) ||
+        latestAuthoritativeActor(actor).updatedAt > actor.updatedAt) return;
+    invalidateInFlightRefreshes();
+    actorSheetAuthoritativeRef.current.set(actor.id, actor);
+    setSnapshot((current) => mergePreparedSpells(current, result));
+  }
+
   function applyItemToSnapshot(item: Item) {
     if (item.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
@@ -85,7 +111,7 @@ export function useActorRecords(options: ActorRecordOptions) {
 
   return {
     applyActorToSnapshot, applyActorHpToSnapshot, latestAuthoritativeActor, applyItemToSnapshot,
-    applyCombatToSnapshot, reconcileStaleWriteConflict,
+    applyCombatToSnapshot, applyPreparedSpells, reconcileStaleWriteConflict,
     forgetActor(actorId: string) { actorSheetAuthoritativeRef.current.delete(actorId); },
     clearActorRecords() { actorSheetAuthoritativeRef.current.clear(); }
   };

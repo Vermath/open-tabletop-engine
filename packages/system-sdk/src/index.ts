@@ -34,14 +34,14 @@ import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicS
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
-import { applyDnd5eSrdStandardActionUse, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import { dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, type Dnd5eSrdD20Automation } from "./dnd-roll-mode.js";
 import { DND_5E_SRD_ARMOR_CLASS_INTENT_KEY, DND_5E_SRD_ARMOR_CLASS_REVIEW_KEY, classifyDnd5eSrdStoredArmorClass, dnd5eSrdArmorClassOverrideIntent, dnd5eSrdArmorClassReview, dnd5eSrdArmorClassSheetData } from "./dnd-armor-class-intent.js";
 import { dnd5eSrdActiveRageEffect, dnd5eSrdIsRageWeapon, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
 import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryPreflight, dnd5eSrdWeaponMasteryRollModeSources, dnd5eSrdWeaponMasterySpeedPenalty, resolveDnd5eSrdWeaponMastery, type Dnd5eSrdWeaponMasteryResolution, type Dnd5eSrdWeaponMasteryUse } from "./dnd-weapon-mastery.js";
-import { createDnd5eSrdDerivedStats } from "./dnd-derived-stats.js";
+import { createDnd5eSrdDerivedStats, dnd5eSrdStealthArmor } from "./dnd-derived-stats.js";
 import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
 import { characterScoreIssue, pointBuyCost, type CharacterScores, type CharacterPreviewDetails } from "@open-tabletop/api-contracts/character-scores";
 import { dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
@@ -1194,7 +1194,7 @@ export function genericFantasyQuickRolls(actor: Actor, items: Item[] = []): Quic
 export function dnd5eSrdQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
   const abilities = dnd5eSrdAbilityKeys();
   const saves = savingThrowInputs(actor, items);
-  const skills = skillCheckInputs(actor);
+  const skills = skillCheckInputs(actor, items);
   return [
     ...abilities.map((ability) => dnd5eSrdAbilityCheck(actor, ability)),
     ...abilities.map((ability) => savingThrowDetails(actor, ability, saves).roll),
@@ -2749,7 +2749,7 @@ function dnd5eSrdD20SourceLabel(sourceId: string): string {
   return dnd5eSrdCompendiumEntry(sourceId)?.name ?? titleCaseWords(sourceId);
 }
 
-function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = []): Dnd5eSrdD20Automation {
+function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = [], equipmentDisadvantageSources?: string[]): Dnd5eSrdD20Automation {
   const conditions = normalizeConditionRecords(actor.data.conditions);
   const effects = dnd5eSrdConditionEffects(conditions);
   const conditionAdvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "advantage");
@@ -2771,6 +2771,7 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
     conditionAdvantageSources: conditionAdvantageSources.map(dnd5eSrdD20SourceLabel),
     conditionDisadvantageSources: conditionDisadvantageSources.map(dnd5eSrdD20SourceLabel),
     featureAdvantageSources,
+    equipmentDisadvantageSources,
     automaticFailureSources,
     exhaustionLevel
   });
@@ -2893,19 +2894,22 @@ function savingThrowDetails(actor: Actor, ability: string, inputs: ReturnType<ty
   return { roll, automation: conditionRoll, abilityBonus, saveProficiency, statBlockBonus };
 }
 
-export function dnd5eSrdSkillCheck(actor: Actor, skillId: string): QuickRoll {
-  return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor)).roll;
+export function dnd5eSrdSkillCheck(actor: Actor, skillId: string, items: Item[] = []): QuickRoll {
+  return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor, items)).roll;
 }
 
 export function dnd5eSrdPerception(actor: Actor) {
-  const { roll, numericModifier } = skillCheckDetails(actor, dnd5eSrdSkillDefinition("perception"), skillCheckInputs(actor));
-  return { roll, passive: 10 + numericModifier };
+  const { roll, numericModifier, automation } = skillCheckDetails(actor, dnd5eSrdSkillDefinition("perception"), skillCheckInputs(actor));
+  const base = 10 + numericModifier;
+  const adjustment = automation.d20Mode === "normal" ? 0 : automation.d20Mode === "advantage" ? 5 : -5;
+  return { roll, base, adjustment, passive: base + adjustment };
 }
 
-function skillCheckInputs(actor: Actor) {
+function skillCheckInputs(actor: Actor, items: Item[] = []) {
   const proficiency = dnd5eSrdProficiencyBonus(actor);
   return {
     proficiency,
+    stealthArmor: dnd5eSrdStealthArmor(actor, items),
     trained: dnd5eSrdSkillProficienciesForClass(stringValue(actor.data.class), actor.data.skillProficiencies),
     expertise: dnd5eSrdSkillProficienciesFromExplicit(actor.data.skillExpertise),
     jackOfAllTrades: dnd5eSrdHasJackOfAllTrades(actor) ? Math.floor(proficiency / 2) : 0
@@ -2919,7 +2923,9 @@ function skillCheckDetails(actor: Actor, skill: Dnd5eSrdSkill, inputs: ReturnTyp
   const statBlockBonus = dnd5eSrdExactMonsterSkillBonus(actor, skill.id);
   const jackOfAllTradesBonus = statBlockBonus === undefined && proficiencyMultiplier === 0 ? inputs.jackOfAllTrades : 0;
   const baseBonus = statBlockBonus ?? abilityBonus + proficiencyContribution + jackOfAllTradesBonus;
-  const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability, skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : []);
+  const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability,
+    skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : [],
+    skill.id === "stealth" && inputs.stealthArmor ? ["Equipped armor"] : undefined);
   const skillRoll = skill.id === "athletics" && dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
   const metadata = skillRoll.metadata || jackOfAllTradesBonus > 0 || statBlockBonus !== undefined
     ? { ...skillRoll.metadata, ...(jackOfAllTradesBonus > 0 ? { feature: "Jack of All Trades", bonus: jackOfAllTradesBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
@@ -7407,7 +7413,8 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
+    data: { ...actor.data, ...armorClassData, passivePerception: dnd5eSrdPerception(actor).passive,
+      effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     ...(spellClasses.length ? { spellClasses } : {}),
     conditions: dnd5eSrdActorConditions(actor)
@@ -7633,12 +7640,14 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     };
   });
 
-  const skills = skillCheckInputs(actor);
+  const skills = skillCheckInputs(actor, actorItems);
   const skillCalculations = dnd5eSrdSkills().map((skill) => {
     const { roll, automation, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, jackOfAllTrades, numericModifier } =
       skillCheckDetails(actor, skill, skills);
     const terms: CalculationTerm[] = [
       d20Term(automation),
+      ...(skill.id === "stealth" && skills.stealthArmor
+        ? [{ label: "Stealth disadvantage", formula: "Disadvantage", source: itemSource(skills.stealthArmor.id) }] : []),
       ...(statBlockBonus !== undefined
         ? [{ label: `${skill.label} stat-block skill bonus`, signedValue: statBlockBonus, source: monsterStatBlockSource }]
         : [
@@ -7672,7 +7681,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
       ...perception.input.terms.filter((term) => term.label !== "d20 roll mode")
     ],
     flags: perceptionMode
-      ? { ambiguous: true, reasons: [`Active Perception rolls currently use ${perceptionMode}; this passive score does not guess an additional roll-mode adjustment.`] }
+      ? { ambiguous: true, reasons: [`This is the base score. The sheet applies +5 for advantage or −5 for disadvantage unless the GM sets a fixed score. Current mode is ${perceptionMode}.`] }
       : {}
   };
 
@@ -8024,6 +8033,11 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       reason
     });
   };
+  const weapon = metadata.attackType === "weapon" && input.roll.id.endsWith("-attack");
+  const nick = dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery);
+  if (weapon && rolls.length > 1 && (nick || actionKind !== "action") && !blocked) {
+    blocked = { code: "attack_limit", reason: "Choose one target for this additional attack." };
+  }
   if ((options.reactionUse || actionKind === "reaction") && !blocked) {
     const reactionResult = dnd5eSrdApplyReactionUse(actorData, input.actor.id, input.roll.id, input.combat, now);
     actorData = reactionResult.data;
@@ -8037,8 +8051,17 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     if (bonusActionResult.blocked) blocked = bonusActionResult.blocked;
   }
 
-  if (actionKind === "action" && !blocked && !dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery)) {
-    const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now);
+  if (actionKind === "action" && !blocked && !nick && input.combat) {
+    // Cleave supplies a distinct secondary strike, not a second ordinary attack.
+    const cleave = options.weaponMastery?.use && stringValue(metadata.mastery)?.toLowerCase() === "cleave"
+      && rolls.slice(1).some((roll) => roll.targetActorId === options.weaponMastery?.secondaryTargetActorId);
+    const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now, {
+      attacksPerAction: dnd5eSrdAttacksPerAction(input.actor),
+      attempts: rolls.length - (cleave ? 1 : 0),
+      weapon,
+      loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
+      magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
+    });
     actorData = actionResult.data; actionLedger = actionResult.ledger;
     auditEvents.push(...actionResult.auditEvents);
     if (actionResult.blocked) blocked = actionResult.blocked;
@@ -8052,8 +8075,17 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   }
   if (options.consumeResources && !blocked && !itemContinuation && input.roll.id !== DND_5E_SRD_TACTICAL_MIND_ROLL_ID) {
     try {
-      usage = useDnd5eSrdAction({ ...input.actor, data: actorData }, items, input.roll.id, options);
+      usage = useDnd5eSrdAction({ ...input.actor, data: actorData }, items, input.roll.id, options, weapon ? rolls.length : 1);
       actorData = cloneJsonRecord(usage.data);
+      // Only actual casts count, never slot conversions, recovery or free uses.
+      const castsSpell = requestedItem?.type === "spell" || input.roll.id === DND_5E_SRD_DIVINE_SMITE_ROLL_ID ||
+        input.roll.id === DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID || input.roll.id === DND_5E_SRD_WILD_COMPANION_ROLL_ID;
+      if (castsSpell && usage.consumed.some(({ type }) => type === "spellSlot" || type === "pactSlot")) {
+        const cast = applyDnd5eSrdSlotCast(actorData, input.actor.id, input.combat);
+        actorData = cast.data;
+        actionLedger = cast.ledger;
+        blocked = cast.blocked;
+      }
       for (const updatedItem of usage.items) itemUpdates.set(updatedItem.id, updatedItem);
     } catch (error) {
       blocked = {
@@ -8067,6 +8099,15 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     actorData = actionSurge.data; actionLedger = actionSurge.ledger;
     auditEvents.push(...actionSurge.auditEvents);
     if (actionSurge.blocked) blocked = actionSurge.blocked;
+  }
+  if (blocked && (blocked.code === "spell_slot_cast" || blocked.code === "action_surge_already_used" ||
+      blocked.code === "action_surge_out_of_turn" || blocked.code === "resource_unavailable")) {
+    // A failed spend must not preview a consumed action, ammunition or hit ticket.
+    actorData = cloneJsonRecord(input.actor.data);
+    actionLedger = input.combat ? dnd5eSrdTurnActionLedger(actorData, input.combat, input.actor.id) : undefined;
+    usage = undefined;
+    itemUpdates.clear();
+    auditEvents.length = 0;
   }
   if (!blocked) {
     const rage = resolveDnd5eSrdRageLifecycle({ actor: { ...input.actor, data: actorData }, items, roll: { id: input.roll.id, metadata }, targetActorIds: targetInputs.map((target) => target.actor.id), combat: input.combat, now });
@@ -8600,7 +8641,7 @@ function dnd5eSrdApplyReactionUse(
         code: "reaction.used",
         actorId,
         rollId,
-        message: "Reaction marked as used for this combat round",
+        message: "Reaction used until the start of this actor’s next turn",
         data: { combatId, round }
       }
     ]
@@ -9673,7 +9714,7 @@ function applyGenericFantasyActionSideEffects(data: Record<string, unknown>, ite
   return { ...data, conditions: keptConditions };
 }
 
-export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}): SystemActionUseResult {
+export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}, attackCount = 1): SystemActionUseResult {
   const requestedItem = actionItemForRoll(actor, items, rollId, ["spell", "item"]);
   if (requestedItem && dnd5eInventoryItem(requestedItem) && !dnd5eInventoryMetadata(requestedItem).quantity) {
     throw new Error(`${requestedItem.name} has no remaining uses`);
@@ -10385,11 +10426,11 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     usage.consumed.push({ type: "resource", key: requestedItem.id, label: `${requestedItem.name} charges`, amount: chargeCost, remaining: dnd5eGearUses(charged)!.current });
   }
   if (requestedItem && rollId === `item-${requestedItem.id}-attack`) {
-    const stack = dnd5eAttackAmmunition(requestedItem, items);
+    const stack = dnd5eAttackAmmunition(requestedItem, items, attackCount);
     if (stack) {
       if (!actionItems.some((item) => item.id === stack.id)) throw new Error(`${stack.name} is not available for this attack`);
       usage.items.push(stack);
-      usage.consumed.push({ type: "itemQuantity", key: stack.id, label: stack.name, amount: 1, remaining: dnd5eInventoryMetadata(stack).quantity });
+      usage.consumed.push({ type: "itemQuantity", key: stack.id, label: stack.name, amount: attackCount, remaining: dnd5eInventoryMetadata(stack).quantity });
     }
   }
   return { ...usage, systemId: DND_5E_SRD_SYSTEM_ID };

@@ -29,6 +29,9 @@ async function encounter() {
     })),
   });
   store.state.combats.push(combat);
+  // Invalid bodies restore the last durable snapshot before the next request.
+  store.save();
+  store.flush();
   const app = await buildApp({ store, rateLimit: { enabled: false } });
   const url = "/api/v1/combats/" + combat.id;
   const post = (payload: object, key = randomUUID(), user = gm, endpoint = "/dnd/settlement") =>
@@ -108,7 +111,7 @@ describe("reviewed encounter rewards", () => {
   });
 
   it("protects private monster XP, rejects extra data and keeps changes scoped to a reviewed request", async () => {
-    const { app, combat, post, preview } = await encounter();
+    const { app, combat, post, preview, store } = await encounter();
     try {
       const input = { action: "preview", expectedUserId: player, expectedUpdatedAt: combat.updatedAt, split: {} };
       const denied = await post(input, randomUUID(), player);
@@ -119,7 +122,9 @@ describe("reviewed encounter rewards", () => {
       expect((await post({ ...commit, split: { totalXp: -1 } })).statusCode).toBe(400);
       expect((await post({ ...commit, split: { items: [{ name: "Bad", weightLb: 1, quantity: 1, data: {} }] } })).statusCode).toBe(400);
       expect((await post({ ...commit, expectedUpdatedAt: "2025-01-01T00:00:00.000Z" })).statusCode).toBe(409);
-      expect(combat.rewards).toBeUndefined();
+      const live = store.state.combats.find((row) => row.id === combat.id)!;
+      expect(live.rewards).toBeUndefined();
+      expect(store.state.actors.find((actor) => actor.id === "Mira")!.data.xp).toBe(280);
     } finally { await app.close(); }
   });
 });

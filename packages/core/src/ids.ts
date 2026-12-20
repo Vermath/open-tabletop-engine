@@ -7,3 +7,8 @@ export function createId(prefix: string): string {
 export function nowIso(): string {
   return new Date().toISOString();
 }
+
+export function createTimestamped<T extends object>(prefix: string, data: T): T & { id: string; createdAt: string; updatedAt: string } {
+  const now = nowIso();
+  return { id: createId(prefix), createdAt: now, updatedAt: now, ...data };
+}

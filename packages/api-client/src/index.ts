@@ -27,6 +27,7 @@ import type { DetectionReview, DetectionCommand } from "@open-tabletop/api-contr
 export type { DetectionReview, DetectionCommand, DetectionObserver, DetectionResult, DetectionPassive, DetectionCheck } from "@open-tabletop/api-contracts";
 export type { CharacterAdvancementEntry, CharacterAdvancementHistory, UndoCharacterAdvancement, CharacterDuplicatePreview, DuplicateCharacter, CharacterChangeReceipt } from "@open-tabletop/api-contracts";
 export type { EncounterRewardCommand, EncounterRewardPreview, EncounterTreasure, EncounterSplit } from "@open-tabletop/api-contracts";
+export type { CombatZone, CombatZoneCommand, CombatZoneReceipt } from "@open-tabletop/api-contracts";
 export type { AreaSpell, AreaSpellAim, AreaSpellCommand, AreaSpellReceipt, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellResult } from "@open-tabletop/api-contracts";
 export type { OpportunityAttack, OpportunityCommand, OpportunityMode, OpportunityOption, OpportunityReceipt, OpportunityReview, OpportunityResult, OpportunityPass } from "@open-tabletop/api-contracts";
 export type { PartyRollChallenge, PartyRollChoice, PartyRollClose, PartyRollCreate, PartyRollRequest } from "@open-tabletop/api-contracts";
@@ -48,7 +49,7 @@ import type {
   CampaignMember,
   CampaignSession,
   EncounterRewardCommand, EncounterRewardPreview,
-  AreaSpell, AreaSpellCommand, AreaSpellReceipt,
+  AreaSpell, AreaSpellCommand, AreaSpellReceipt, CombatZone, CombatZoneCommand, CombatZoneReceipt,
   OpportunityAttack, OpportunityCommand, OpportunityReceipt,
   PartyRollRequest,
   PartyRollChoice,
@@ -706,6 +707,7 @@ export interface CampaignSnapshot {
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
   areaSpells?: AreaSpell[];
+  combatZones?: CombatZone[];
   opportunityAttacks?: OpportunityAttack[];
   tableRules?: TableRules;
   tokenFaceSets?: TokenFaceSet[];
@@ -1170,7 +1172,7 @@ export interface CombatEnvironmentMechanicWriteInput {
   visibility?: CombatEnvironmentMechanic["visibility"];
   enabled?: boolean;
   schedule?: CombatEnvironmentMechanic["schedule"];
-  options?: Array<{ id?: string; name: string; description: string }>;
+  options?: Array<Omit<CombatEnvironmentMechanic["options"][number], "id"> & { id?: string }>;
   expectedUpdatedAt: string;
 }
 
@@ -3119,6 +3121,10 @@ export class OpenTabletopClient {
 
   async encounterRewards(combatId: string, command: EncounterRewardCommand, idempotencyKey: string): Promise<EncounterRewardPreview> {
     return this.post(routes.encounterRewards(combatId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async combatZone(campaignId: string, command: CombatZoneCommand, idempotencyKey: string): Promise<CombatZoneReceipt> {
+    return this.post(routes.combatZones(campaignId), command, { "Idempotency-Key": idempotencyKey });
   }
 
   async areaSpell(campaignId: string, command: AreaSpellCommand, idempotencyKey: string): Promise<AreaSpellReceipt> {

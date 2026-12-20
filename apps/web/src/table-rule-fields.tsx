@@ -69,7 +69,7 @@ export function CountField({ value, change, label, min = 1, max = 999 }: Labelle
   </label>;
 }
 
-function NameField({ value, change, label, choices }: Labelled<string> & { choices: string[] }) {
+function NameField({ value, change, label, choices }: Labelled<string> & { choices: readonly string[] }) {
   const id = useId();
   return <label>{label}
     <input type="text" required list={id} maxLength={64} value={value} onChange={(e) => change(e.target.value)} />

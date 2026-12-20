@@ -27,16 +27,17 @@ function Result({ check }: { check: DetectionResult }) {
     {roll ? <small>{roll.formula}{!!roll.faces.length && " · Dice " + roll.faces.join(", ")} · {formatDateTime(check.checkedAt)}</small>
       : <small>Set by the GM · {formatDateTime(check.checkedAt)}</small>}
     {!!roll?.sources.length && <small>{roll.sources.join(" · ")}</small>}
+    {check.spent && <small>{check.spent === "bonusAction" ? "Bonus Action spent" : "Action spent"}</small>}
   </>;
 }
 
-const matched = { passive: "Passive", search: "Search", both: "Passive and Search" };
+const matched = { passive: "Passive meets DC", search: "Search meets DC", both: "Passive and Search meet DC" };
 
 function Observer({ row }: { row: DetectionObserver }) {
   return <li className="detection-observer" data-match={!!row.noticedBy}>
     <header>
       <strong>{row.name}</strong>
-      <b>{row.noticedBy ? matched[row.noticedBy] + " meet" + (row.noticedBy === "both" ? "" : "s") + " DC" : "Below DC"}</b>
+      <b>{row.noticedBy ? matched[row.noticedBy] : "Below DC"}</b>
     </header>
     <div><Score score={row.passive} />
       {row.search && <span> · Search {row.search.total}</span>}
@@ -95,7 +96,7 @@ export function DetectionChecks({ review, token, disabled, onCommand, updateToke
       <Eye size={20} aria-hidden="true" />
       <div><Score score={review.passive} /></div>
     </div>
-    <p>{canJudge ? "GM review. Private checks stay between you and the character owner."
+    <p>{canJudge ? "Only GMs and the character owner see these checks."
       : "Only you and the GM see your checks. The GM decides what you notice."}</p>
     <div className="detection-actions">
       {(["hide", "search"] as const).map(action => {
@@ -126,26 +127,52 @@ export function DetectionChecks({ review, token, disabled, onCommand, updateToke
         </section>;
       })}
     </div>
-    <p>Check cover and sight with the GM before hiding. Rolling again replaces that check. Map visibility only changes by GM choice.</p>
+    {review.turn && <details key={review.revision} className="detection-ruling">
+      <summary>Round {review.turn.round} · Spend an action with a check</summary>
+      <div className="detection-matches">
+        <p>The buttons above only roll. The choices here also mark the turn cost on the sheet. Clearing a check won’t refund it.</p>
+        {review.turn.actionBlocked ? <p>{review.turn.actionBlocked}</p> : <div className="admin-actions">
+          {(!manual || canJudge) && <button className="ghost-button" type="button" disabled={disabled}
+            onClick={() => onCommand({ action: "hide", spend: "action", revision })}>Spend Action and Hide</button>}
+          <button className="ghost-button" type="button" disabled={disabled}
+            onClick={() => onCommand({ action: "search", spend: "action", revision })}>Spend Action and Search</button>
+        </div>}
+        {review.turn.cunningAction && (!manual || canJudge) && (review.turn.cunningAction.blocked
+          ? <p>{review.turn.cunningAction.blocked}</p>
+          : <button className="ghost-button" type="button" disabled={disabled}
+            onClick={() => onCommand({ action: "hide", spend: "bonusAction", revision })}>Cunning Action · Spend Bonus Action and Hide</button>)}
+      </div>
+    </details>}
+    <p>{canJudge ? "Check cover and sight before allowing Hide. Rerolls replace the last check."
+      : "Check cover and sight with the GM before hiding. Rerolls replace the last check. Only a GM can hide a piece on the map."}</p>
     {canJudge && <>
-      <form className="detection-manual" onSubmit={event => {
-        event.preventDefault();
-        if (!disabled) onCommand({ action: "setDc", dc: Number(fixed), revision });
-      }}>
-        <label>Fixed Hide DC
-          <input type="number" inputMode="numeric" min={1} max={40} required value={fixed} onChange={event => setFixed(event.target.value)} />
-        </label>
-        <button type="submit" className="ghost-button" disabled={disabled}>{hide ? "Replace Hide DC" : "Set Hide DC"}</button>
-        <small>Use a GM ruling for a staged threat. Setting the DC replaces its Hide roll.</small>
-      </form>
+      {dc !== undefined && <details className="detection-ruling">
+        <summary>When does Invisible apply?</summary>
+        <p>Confirm cover or heavy obscurement and that enemies can’t see the creature. For a successful Hide, apply Invisible on the sheet if needed.
+          Check special senses before using attack modifiers.</p>
+        <p>End Hide when found, after an attack roll, a loud noise or a spell with a verbal component. Remove Invisible separately if no other effect grants it.</p>
+      </details>}
+      <details key={hide?.checkedAt ?? "new"} open={!hide} className="detection-ruling">
+        <summary>{hide ? "Change the DC" : "Stage a hidden threat"}</summary>
+        <form className="detection-manual" onSubmit={event => {
+          event.preventDefault();
+          if (!disabled) onCommand({ action: "setDc", dc: Number(fixed), revision });
+        }}>
+          <label>Fixed Hide DC
+            <input type="number" inputMode="numeric" min={1} max={40} required value={fixed} onChange={event => setFixed(event.target.value)} />
+          </label>
+          <button type="submit" className="ghost-button" disabled={disabled}>{hide ? "Replace Hide DC" : "Set Hide DC"}</button>
+          <small>A fixed DC replaces any Hide roll. Map visibility stays the same.</small>
+        </form>
+      </details>
       {!!review.matches?.length && <section className="detection-matches" aria-label="Hiding pieces in reach of this score">
         <h3>{token.name} meets these DCs</h3>
-        {review.matches.map((row, i) => <p key={i}><strong>{row.name}</strong> · DC {row.dc} · {matched[row.noticedBy]}</p>)}
+        {review.matches.map((row, i) => <p key={i}><strong>{row.name}</strong> · {matched[row.noticedBy]} {row.dc}</p>)}
         <small>Select a hiding piece to check its sight lines and decide what to disclose.</small>
       </section>}
       {review.observers && <section className="detection-observers" aria-label="Other observers">
-        <h3>Who could notice {token.name}?</h3>
-        <p>A tie meets the DC. Check line of sight, light and hearing before disclosing anything. A player’s map combines sight from all their pieces.</p>
+        <h3>Other observers</h3>
+        <p>A tie meets the DC. Consider hearing and light. A player’s map combines their pieces’ sight.</p>
         {review.observers.length ? <ul>{review.observers.map((row, i) => <Observer row={row} key={i} />)}</ul>
           : <p>No other conscious D&amp;D pieces on this map.</p>}
       </section>}

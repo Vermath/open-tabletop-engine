@@ -31,7 +31,7 @@ describe("character tools", () => {
       <CharacterTools actor={record} seat={seat} sheet={{}} items={[]} onCharacterChange={async () => {}} />,
     );
     expect(render(player)).toContain("Level history");
-    expect(render(player)).toContain("Print sheet");
+    expect(render(player)).toContain("Print character");
     expect(render(player)).not.toContain("Duplicate");
     expect(render({ ...player, permissions: ["actor.read", "actor.create"] })).toContain("Duplicate");
     expect(render({ ...player, active: false })).toBe("");

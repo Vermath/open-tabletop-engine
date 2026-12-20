@@ -73,6 +73,12 @@ function isArmorOrShieldData(data: JsonRecord): boolean {
   return isArmorData(data) || isShieldData(data);
 }
 
+/** Worn armor can hinder Stealth even when the unarmored AC is higher. */
+export function dnd5eSrdStealthArmor(actor: Actor, items: Item[]) {
+  return items.find(item => item.actorId === actor.id && itemQuantity(item) > 0 &&
+    item.data.equipped !== false && isArmorData(item.data) && item.data.stealthDisadvantage === true);
+}
+
 export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDependencies) {
   const equippedItemNumericBonus = (
     actor: Actor,

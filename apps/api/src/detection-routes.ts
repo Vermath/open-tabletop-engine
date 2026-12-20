@@ -8,6 +8,7 @@ import {
   type DetectionVisibility, type ProjectedSight,
 } from "./detection.js";
 import { rollDetection } from "./detection-skills.js";
+import { detectionTurn, spendDetectionAction } from "./detection-turn.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { isRecord, opaqueHeaderText } from "./route-input.js";
@@ -25,6 +26,8 @@ function validCommand(value: unknown): value is DetectionCommand {
   if (!isRecord(value) || typeof value.revision !== "string" || !value.revision) return false;
   if (value.action === "setDc") return Object.keys(value).length === 3 && typeof value.dc === "number" &&
     Number.isInteger(value.dc) && value.dc >= 1 && value.dc <= 40;
+  if ("spend" in value) return Object.keys(value).length === 3 && (value.action === "hide" || value.action === "search") &&
+    (value.spend === "action" || (value.action === "hide" && value.spend === "bonusAction"));
   return Object.keys(value).length === 2 && typeof value.action === "string" &&
     ["hide", "search", "endHide", "endSearch"].includes(value.action);
 }
@@ -50,7 +53,8 @@ export function registerDetectionRoutes(app: FastifyInstance, deps: Dependencies
     const access = detectionAccess(store, seat, tokenId, isTokenVisibleToUser);
     if (!access) return { response: notFound(reply, "Choose an available D&D character on this map.") };
     const current = currentDetection(store, access);
-    return { access, current, review: detectionReview(store, access, current) };
+    const turn = detectionTurn(store, access);
+    return { access, current, turn, review: detectionReview(store, access, current, turn) };
   }
 
   app.get<{ Params: Params }>("/api/v1/campaigns/:campaignId/tokens/:tokenId/detection", async (request, reply) => {
@@ -81,6 +85,9 @@ export function registerDetectionRoutes(app: FastifyInstance, deps: Dependencies
     }
     if (action !== "endHide" && action !== "endSearch" && suspended(store, campaignId)) return conflict(reply, "Resume the table to check again.");
 
+    const spend = "spend" in command ? command.spend : undefined;
+    const cost = spend && data.turn?.[spend];
+    if (spend && !cost?.data) return conflict(reply, cost?.blocked ?? "This action is unavailable on the current turn.");
     const record: StoredDetection = current ? { ...current } : createTimestamped("detect", {
       campaignId, tokenId: token.id, actorId: actor.id, sceneId: scene.id, binding: detectionBinding(store, access),
     });
@@ -93,17 +100,19 @@ export function registerDetectionRoutes(app: FastifyInstance, deps: Dependencies
     else if (action === "setDc") record.hide = { checkedAt: record.updatedAt, total: command.dc };
     else {
       try {
-        record[action] = rollDetection(action === "hide" ? review.stealth : review.perception, record.updatedAt);
+        record[action] = { ...rollDetection(action === "hide" ? review.stealth : review.perception, record.updatedAt), ...(spend && { spent: spend }) };
       } catch {
         return conflict(reply, "Review the skill formula and its overrides before rolling again.");
       }
     }
 
+    if (spend && cost?.data) spendDetectionAction(store, access, review.revision, spend, cost.data);
     store.state.detectionChecks = store.state.detectionChecks.filter(row => row.tokenId !== token.id);
     store.state.detectionChecks.push(record);
     store.save();
     const playerCheck = !access.canJudge && (action === "hide" || action === "search");
-    broadcast(createEvent({ campaignId, type: "detection.updated", targetId: token.id, actorUserId: access.userId, payload: { playerCheck } }));
+    broadcast(createEvent({ campaignId, type: "detection.updated", targetId: token.id, actorUserId: access.userId,
+      payload: { playerCheck, refreshSheet: Boolean(spend) } }));
     // No private results in replay receipts, public chat, or ordinary roll history.
     return { updated: true };
   });

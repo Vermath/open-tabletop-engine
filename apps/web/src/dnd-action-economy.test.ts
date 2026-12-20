@@ -70,7 +70,7 @@ function authoritativeOpenHandRollIds(actor: Actor): string[] {
 describe("D&D standard Action economy UI", () => {
   it("states the exact Action Surge consequence", () => {
     expect(actorActionOptions(fighter, []).find((action) => action.rollId === "feature-action-surge")?.description)
-      .toBe("Action Surge: spend one use and grant exactly one additional Action this turn");
+      .toBe("Action Surge: spend one use and grant exactly one additional Action this turn, except the Magic action");
   });
 
   it("keeps the authoritative Action ledger in the exact prepared-action review", () => {

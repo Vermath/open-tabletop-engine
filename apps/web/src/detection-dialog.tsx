@@ -14,7 +14,7 @@ import "./detection-dialog.css";
 type Props = DetectionToolsProps & { onClose(): void };
 type Submission = { body: DetectionCommand; key: string };
 
-export default function DetectionDialog({ seat, scene, token, actors, items, tokens, updateToken, onClose }: Props) {
+export default function DetectionDialog({ seat, scene, token, actors, items, tokens, combat, updateToken, onCharacterChange, onClose }: Props) {
   const title = useId();
   const dialog = useModalAccessibility<HTMLDivElement>(onClose);
   const path = "/api/v1/campaigns/" + encodeURIComponent(seat.campaignId) + "/tokens/" + encodeURIComponent(token.id) + "/detection";
@@ -61,7 +61,7 @@ export default function DetectionDialog({ seat, scene, token, actors, items, tok
       setLoading(false);
     });
     return () => controller.abort();
-  }, [path, refresh, context]);
+  }, [path, refresh, context, combat?.id, combat?.updatedAt]);
 
   async function submit(command: Submission) {
     if (saving.current) return;
@@ -71,6 +71,10 @@ export default function DetectionDialog({ seat, scene, token, actors, items, tok
     setRetry(undefined);
     try {
       await apiPost(path, command.body, { idempotencyKey: command.key });
+      if (live.current && "spend" in command.body && command.body.spend) {
+        try { await onCharacterChange?.(); }
+        catch { if (live.current) setError("Action spent. Refresh the table to see the updated turn."); }
+      }
     } catch (cause) {
       if (!live.current) return;
       if (!(cause instanceof ApiError) || cause.status >= 500) setRetry(command);

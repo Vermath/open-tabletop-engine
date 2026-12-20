@@ -4,6 +4,7 @@ import type {
 import { useState } from "react";
 import type { EndConcentration } from "./concentration-review.js";
 import type { LegendaryChoices } from "./legendary-action-client.js";
+import { recordValue } from "./sheet-format.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 
 export function legendaryTargets(combat: Combat, sourceId: string, actors: Actor[]) {
@@ -106,4 +107,27 @@ export function LegendaryStrikeReview({ use, actors, viewerId, sceneId, tokens, 
       {hit ? "Close without applying damage" : "Close result"}
     </button>
   </article>;
+}
+
+// Recover the GM's roll in the audit even if the tab closed before the
+// response arrived. History is informational and never reapplies damage.
+export function legendaryAuditLabel(use: Record<string, unknown>, actors: Actor[]): string {
+  const strike = recordValue(use.strike);
+  const name = (id: unknown) => actors.find((actor) => actor.id === id)?.name;
+  const parts = [
+    typeof use.round === "number" ? "Round " + use.round : undefined,
+    name(use.actorId),
+    typeof use.optionName === "string" ? use.optionName : undefined,
+    typeof use.remainingUses === "number" ? use.remainingUses + " left" : undefined,
+  ];
+  if (typeof strike.total === "number" && typeof strike.armorClass === "number") {
+    parts.push(name(strike.targetActorId), strike.total + " vs AC " + strike.armorClass,
+      strike.criticalHit ? "Critical hit" : strike.hit ? "Hit" : "Miss");
+    if (Array.isArray(strike.components)) {
+      for (const part of strike.components.map(recordValue)) {
+        if (typeof part.amount === "number" && typeof part.damageType === "string") parts.push(part.amount + " " + part.damageType);
+      }
+    }
+  }
+  return parts.filter(Boolean).join(" · ");
 }

@@ -1821,6 +1821,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     partyRollRequests: 0,
     detectionChecks: 0,
     areaSpells: 0,
+    combatZones: 0,
     opportunityAttacks: 0,
     tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
     tableTools: 0,

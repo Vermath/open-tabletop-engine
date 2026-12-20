@@ -36,7 +36,7 @@ function Tools({ seat, ...props }: Options) {
   return (
     <div role="group" aria-label="Character tools" className="admin-actions">
       <button className="ghost-button small" type="button" onClick={() => setTool("print")} disabled={!props.sheet}>
-        <Printer size={14} aria-hidden="true" /> Print sheet
+        <Printer size={14} aria-hidden="true" /> Print character
       </button>
       {props.sheet?.kind !== "declarative-v1" && <button className="ghost-button small" type="button" onClick={() => setTool("history")}>
         <History size={14} aria-hidden="true" /> Level history

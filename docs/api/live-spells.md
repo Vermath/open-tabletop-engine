@@ -1,0 +1,30 @@
+# Spells at the table
+
+Open **Actors → Spellbook** on a private D&D character sheet. The header shows slots left, including Pact Magic. Check each class’s spell attack bonus and save DC, then find a spell by name, school, level or damage type. On a phone, choose a spell to read its details and use **All spells** to return to your search.
+
+## Cast a spell
+
+1. Choose the action you need. An attack and its damage can be separate rolls. Review the base dice, casting time, range and concentration.
+2. Choose an available resource. A higher slot can increase dice or targets. The sheet keeps an empty base slot selected until you choose what to spend. A prepared ritual, or a Wizard’s eligible unprepared ritual in their spellbook, can take 10 extra minutes to cast without a slot. Track the time and materials at the table.
+3. Select **Preview in Actions** and check the target, final formula and resource use. The preview spends nothing. Check **Consume action resources** before you confirm. For supported areas, **Cast on map** opens the separate [area spell review](area-spells.md).
+
+A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
+
+## Change prepared spells
+
+Select **Prepare spells** in Spellbook or open **Loadout**. Choose when the change was earned. The editor does not perform the rest or level gain.
+
+- After a Long Rest, a Cleric or Druid can change multiple spells. A Paladin or Ranger can replace one. Browse the class list to add a new eligible spell, then uncheck an old one if you are at capacity.
+- A Wizard prepares spells from the recorded spellbook. For classes that change spells on a class level, use [advancement](character-progression.md) to acquire new ones.
+- Each class has its own capacity and spell level limit. Cantrips and always-prepared spells use no preparation capacity. A high shared slot alone does not allow a higher-level choice.
+
+Select **Preview preparation**. Resolve any blockers, check the exact additions and removals, then confirm and choose **Apply prepared spells**. A newly added spell stays on your sheet when you unprepare it. An incomplete imported or custom spell may need GM review.
+
+## Client integration
+
+Use the private actor path `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd/actors/{actorId}`. Preparation requires update authority, private read access and a separate `Idempotency-Key` for each request. Reuse the same key only when retrying the same request.
+
+- `GET sheet` can include `spellClasses` with limits, timing and `canChooseClassSpells`. Use the current quick roll’s `metadata.ritualSource` and `metadata.pactSlotLevel` to offer eligible casting choices.
+- `POST spell-preparation/preview` accepts `expectedActorUpdatedAt`, `expectedItemUpdatedAt` for every owned spell, `timing` (`long-rest` or `class-level`) and `selectedSpellIds` for the complete desired list of ordinary owned spells. Optional `newClassSpells` contains `{ className, compendiumEntryId }` pairs from allowed Long Rest lists. New entries appear under `changes[].grant`. They have no stored item revision yet.
+- `POST spell-preparation/apply` takes only `preparedPreviewKey` and the same expected revisions. The server rechecks eligibility, timing, capacity and the precise changes before updating the character and spell items together. If revisions conflict, fetch the updated sheet and preview again.
+- For `POST roll`, send one eligible casting choice per action. Use `spellSlotLevel` for a slot, `usePactSlot` for a separate Pact Magic pool, `useFreeResource` for a feature cast, or `ritualCast` for a ritual. A single-class Warlock uses the fixed Pact Magic level automatically. Reviewed actions bind the choice before final confirmation.

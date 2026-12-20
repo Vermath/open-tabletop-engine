@@ -53,7 +53,9 @@ export function spellAction(store: StateStore, actor: Actor, items: Item[], item
     if (!slots.includes(slot)) throw new AreaSpellError("Choose an eligible slot at or above the spell's level.");
     const options = slot === "pact" ? { usePactSlot: true } : slot ? { spellSlotLevel: slot } : {};
     const formula = systemActionFormula(actor, items, rollId, options, context) ?? roll!.formula;
-    const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula }, combat, now,
+    // Interrupting a concentration spell spends the Action but never starts its effects.
+    const metadata = spend ? roll!.metadata : { ...roll!.metadata, concentration: false };
+    const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources: spend && level > 0 } });
     if (action.blocked) throw new AreaSpellError(action.blocked.reason);
     if (action.action.kind !== (counter ? "reaction" : "action") || action.itemUpdates.length ||
@@ -75,7 +77,7 @@ function condition(actor: Actor, ...ids: string[]) {
   return dnd5eSrdActorConditions(actor).some(row => ids.includes(row.id));
 }
 
-export function hasEvasion(actor: Actor, profile: AreaSpellProfile) {
+export function hasEvasion(actor: Actor, profile: Pick<AreaSpellProfile, "ability" | "half">) {
   return profile.ability === "dexterity" && profile.half &&
     (dnd5eSrdClassLevel(actor, "Rogue") >= 7 || dnd5eSrdClassLevel(actor, "Monk") >= 7) &&
     !condition(actor, "incapacitated", "paralyzed", "petrified", "stunned", "unconscious");
@@ -85,7 +87,7 @@ function sources(value: unknown) {
   return Array.isArray(value) ? value.filter((s): s is string => typeof s === "string") : [];
 }
 
-export function spellSave(store: StateStore, actor: Actor, items: Item[], ability: string, spellId: string): QuickRoll {
+export function spellSave(store: StateStore, actor: Actor, items: Item[], ability: string, spellId?: string): QuickRoll {
   const base = dnd5eSrdSavingThrow(actor, ability, items);
   if (base.metadata?.automaticFailure) return base;
   const context = calculationOverrideContextForActor(store, actor, items);
@@ -97,7 +99,7 @@ export function spellSave(store: StateStore, actor: Actor, items: Item[], abilit
   const stats = isRecord(monster.statBlock) ? monster.statBlock : {};
   const advantage = sources(base.metadata?.advantageSources);
   const disadvantage = sources(base.metadata?.disadvantageSources);
-  if (Array.isArray(stats.traits) && stats.traits.some(entry => isRecord(entry) && entry.name === "Magic Resistance")) {
+  if (spellId && Array.isArray(stats.traits) && stats.traits.some(entry => isRecord(entry) && entry.name === "Magic Resistance")) {
     advantage.push("Magic Resistance");
   }
   if (spellId === "shatter" && /^construct\b/i.test(String(stats.creatureType ?? actor.data.creatureType))) {

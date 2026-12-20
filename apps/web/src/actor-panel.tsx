@@ -1,4 +1,6 @@
-import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
+import { dnd5eAbilities, type Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts/domain-types";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
+import { SpellbookLauncher } from "./spellbook/launcher.js";
 import { ActionMapTarget, type ActionMapPick } from "./action-map-target.js";
 import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
@@ -41,7 +43,8 @@ import { useModalAccessibility } from "./modal-accessibility.js";
 import { HeroicInspirationCard } from "./heroic-inspiration-card.js";
 import { RulesSupportBoundaryNotice, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionForAction, weaponMasteryUseForSelection, type Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
-import { actorActionPreviewRequiresInput, additionalActionWarnings, type ActorActionResolutionPreview } from "./actor-action-review.js";
+import { ActorTurnActions } from "./actor-turn-actions.js";
+import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { AreaSpellLauncher } from "./area-spells/launcher.js";
@@ -60,7 +63,7 @@ import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 
-type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; spells?: Item[]; data?: Record<string, unknown> };
+type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; spells?: Item[]; spellClasses?: Dnd5eSrdSpellClass[]; data?: Record<string, unknown> };
 const bundledActorSheetSystems = new Set(["dnd-5e-srd", "generic-fantasy", "stellar-frontiers", "mystic-noir"]);
 
 type RulesSaveOutcome = "success" | "failure";
@@ -303,6 +306,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const [actionPreviewRollId, setActionPreviewRollId] = useState("");
   const [resourceDraft, setResourceDraft] = useState<ActorResourceDraft>();
   const actionSetupRef = useRef<HTMLSelectElement>(null);
+  const actionRegion = useRef<HTMLElement>(null);
+  const focusAction = useFocusAfterRender();
+  const [preparationTrigger, setPreparationTrigger] = useState<HTMLButtonElement>();
   const [actionSaveOutcomes, setActionSaveOutcomes] = useState<Record<string, RulesSaveOutcome>>({});
   const [actionEffectChoice, setActionEffectChoice] = useState("");
   const [preferredActionContinuationId, setPreferredActionContinuationId] = useState("");
@@ -326,6 +332,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const deleteDialogRef = useModalAccessibility<HTMLDivElement>(() => setDeleteDialogOpen(false), { enabled: deleteDialogOpen, initialFocusRef: deleteConfirmRef });
   const actorDeleteDialogRef = useModalAccessibility<HTMLDivElement>(() => setActorDeleteDialogOpen(false), { enabled: actorDeleteDialogOpen, initialFocusRef: actorDeleteConfirmRef });
   const sheetSpells = currentSheet?.kind === undefined ? currentSheet?.spells : undefined;
+  const spellClasses = currentSheet?.kind === undefined ? currentSheet?.spellClasses : undefined;
   const sheetItems = useMemo(() => actorSheetItems(props.actor, props.items, sheetSpells), [props.actor, props.items, sheetSpells]);
   const previewActorItems = useMemo(() => props.actor ? sheetItems.filter((item) => item.actorId === props.actor?.id) : [], [sheetItems, props.actor?.id]);
   const actorQuickRolls = currentSheet?.kind === undefined ? currentSheet?.quickRolls : undefined;
@@ -349,7 +356,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const selectedActionContinuation = actionPreviewContinuationSelection(availableActionContinuations, preferredActionContinuationId);
   const selectedActionContinuationId = selectedActionContinuation?.continuationId;
   const actionContinuationSelectionRequired = availableActionContinuations.length > 1 && !selectedActionContinuation;
-  const resourceScope = JSON.stringify([props.currentUserId, actionDraftScopeKey, selectedPreviewAction?.rollId, selectedActionContinuationId]);
+  const costScope = (rollId?: string, continuationId?: string) => JSON.stringify([props.currentUserId, actionDraftScopeKey, rollId, continuationId]);
+  const resourceScope = costScope(selectedPreviewAction?.rollId, selectedActionContinuationId);
   const resourcePlan = actorActionResourcePlan(props.actor, previewActorItems, selectedPreviewAction?.rollId, actionConsumeResources,
     resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation,
     actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId));
@@ -398,6 +406,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     setResourceDraft({ scope: resourceScope, value });
     setActionSaveOutcomes({});
   };
+  const openSpellAction = (rollId: string, value?: string) => {
+    selectActionPreview(rollId, false);
+    setResourceDraft(value ? { scope: costScope(rollId), value } : undefined);
+    setPreferredActionContinuationId("");
+    setActionSaveOutcomes({});
+    setActionEffectChoice("");
+    setSheetView("actions");
+    focusAction(() => actionSetupRef.current ?? actionRegion.current);
+  };
   const selectActionTarget = (actorId: string): void => {
     if (actorId === actionTargetActorId || !targets.byId.has(actorId)) return;
     invalidateActionPreview();
@@ -430,6 +447,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   useEffect(() => {
     setStoredActionDraft((current) => actorActionDraftForScope(current, actionDraftScopeKey, props.actor?.id ?? ""));
     setActionPreviewRollId("");
+    setPreparationTrigger(undefined);
     setResourceDraft(undefined);
     setActionSaveOutcomes({});
     setActionEffectChoice("");
@@ -1119,7 +1137,16 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
           ))}
           {deviceSeat && readableActor && props.token && props.scene && <DetectionTools
             seat={deviceSeat} actor={readableActor} token={props.token} scene={props.scene} actors={props.actors} tokens={props.tokens}
-            items={props.items} updateToken={props.canUpdateToken ? props.updateToken : undefined} />}
+            combat={props.combat} items={props.items} updateToken={props.canUpdateToken ? props.updateToken : undefined}
+            onCharacterChange={props.onCharacterChange} />}
+          {readableActor?.systemId === "dnd-5e-srd" && !demoActor && !adversary &&
+            (spells.length > 0 || spellClasses?.some((entry) => entry.canChooseClassSpells)) &&
+            <SpellbookLauncher key={actorSheetScope} actor={readableActor}
+              spells={spells} classes={spellClasses} catalog={props.compendiumEntries}
+              quickRolls={coreStatisticsLoading ? undefined : actorQuickRolls} error={sheetError} onRetry={() => setSheetRefresh((value) => value + 1)}
+              combat={props.combat} targetActorId={actionTargetActorId} consume={actionConsumeResources}
+              onAction={props.canUseAction ? openSpellAction : undefined}
+              onPrepare={props.canUpdateActor ? (opener) => { setPreparationTrigger(opener); setSheetView("loadout"); } : undefined} />}
         </div>
       </section>}
       {standardSheet && readableActor && <DndHomebrewRules key={actorSheetScope} actor={readableActor} items={actorItems} />}
@@ -1177,6 +1204,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               </section>
             )}
             <section className="actor-sheet-section" aria-label="Full sheet actions">
+              {readableActor && <ActorTurnActions actor={readableActor} combat={props.combat} />}
               {actionOptions.length === 0 && <div className="empty-state compact">No actions available.</div>}
               {rollActions.length > 0 && (
                 <>
@@ -1358,10 +1386,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               changeActorAttunement={props.changeActorAttunement}
               assignItemToActor={props.assignItemToActor}
               onSpellPreparationApplied={props.onSpellPreparationApplied}
+              spellPreparation={{ classes: spellClasses, catalog: props.compendiumEntries, trigger: preparationTrigger,
+                onFocused: () => setPreparationTrigger(undefined) }}
             />
         )}
         {sheetView === "actions" && (
-          <section className="operator-section actor-actions" aria-label="Actor action sheet">
+          <section className="operator-section actor-actions" aria-label="Actor action sheet" ref={actionRegion} tabIndex={-1}>
+            <ActorTurnActions actor={props.actor} combat={props.combat} />
             {actionOptions.length === 0 ? (
               <div className="empty-state compact">No system actions are currently available.</div>
             ) : (
@@ -1396,10 +1427,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                     </div>}
                     {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
                   </div>
-                  {actionPreview?.action?.ledger && (
+                  {actionPreview?.action?.ledger && !actionPreview.blocked && (
                     <div className="operator-row tool-call-row">
-                      <span>Action availability</span>
-                      <strong>{Math.max(0, 1 + actionPreview.action.ledger.actionSurgeGrants - actionPreview.action.ledger.actionsUsed)} remaining this turn</strong>
+                      <span>After this action</span>
+                      <strong>{turnAllowance(actionPreview.action.ledger).after}</strong>
                     </div>
                   )}
                   {previewContinuation.continuationId && (

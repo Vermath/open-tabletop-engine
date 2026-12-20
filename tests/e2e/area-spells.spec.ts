@@ -139,12 +139,13 @@ test("a player upcasts Fireball on the map and a GM reviews hidden targets, adju
   expect((await guard.read()).data.hp).toMatchObject({ current: 40 });
   await review.getByRole("button", { name: "Apply results" }).click();
   await expect(review.getByRole("region", { name: "Applied spell" })).toContainText("vulnerability");
-  await expect(aim).toContainText("Check chat");
+  await expect(aim).toContainText(/check chat.*receipt/i);
+  await expect(aim.getByRole("button", { name: "Withdraw spell" })).toHaveCount(0);
   expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 }, level3: { current: 2 } });
   expect((await guard.read()).data.hp).toMatchObject({ current: 36 });
   expect((await hidden.read()).data.hp).toMatchObject({ current: 0 });
   const log = await json<Array<{ body: string }>>(player.request.get(tableApi + "/chat/messages", { params: { campaignId: spellTable.campaignId } }));
-  expect(log.at(-1)?.body).toMatch(/Fireball.*24 fire.*Gatekeeper/);
+  expect(log.at(-1)?.body).toMatch(/Fireball.*24 fire.*spent.*0 left.*Gatekeeper/);
   expect(log.at(-1)?.body).not.toMatch(/shadow|physical dice|HP|vulnerability/i);
   await review.getByRole("button", { name: "Back to table" }).click();
   await gm.getByRole("button", { name: "Undo last D&D rules change" }).click();

@@ -2,6 +2,7 @@ import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebre
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "./dnd-class-levels.js";
+import { eligibleRitual } from "./spellbook/spells.js";
 import { numericValue, recordValue, slugId, stringValue, titleCaseLabel } from "./sheet-format.js";
 
 function tokenLayer(token?: Pick<Token, "layer">): Token["layer"] {
@@ -332,6 +333,9 @@ export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[];
     .filter((roll) => roll.id.startsWith("skill-"))
     .map((roll) => ({ ...actorCoreStatisticRoll(roll), label: roll.label.replace(/ Check$/i, "") }));
   const passives = passiveSkillIds.flatMap((passive) => {
+    if (passive.id === "passive-perception" && typeof data.passivePerception === "number" && Number.isFinite(data.passivePerception)) {
+      return [{ id: passive.id, label: passive.label, value: data.passivePerception }];
+    }
     const skill = quickRolls.find((roll) => roll.id === passive.skillRollId);
     const modifier = skill ? rollFormulaModifier(skill.formula) : undefined;
     return skill && modifier !== undefined ? [{ id: passive.id, label: passive.label, value: 10 + modifier }] : [];
@@ -705,7 +709,7 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
       const metadata = recordValue(roll.metadata);
       const source = stringValue(metadata.sourceItemId);
       const item = source ? available.get(source) : undefined;
-      if (!item || !dnd5eSrdItemActionIsAvailable(actor, item, metadata.ritualCastable === true) || options.has(roll.id) ||
+      if (!item || !dnd5eSrdItemActionIsAvailable(actor, item, eligibleRitual(actor, item, metadata)) || options.has(roll.id) ||
           roll.id !== "spell-" + source + "-effect" || metadata.sourceItemType !== "spell") continue;
       const details = [roll.formula === "0" ? undefined : roll.formula, stringValue(metadata.range), stringValue(metadata.duration)];
       options.set(roll.id, { rollId: roll.id, label: roll.label, description: details.filter(Boolean).join(" · ") || "Spell effect" });
@@ -757,7 +761,7 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
     });
   }
   if (dnd5eSrdHasActionSurge(actor)) {
-    options.push({ rollId: "feature-action-surge", label: "Action Surge", description: "Action Surge: spend one use and grant exactly one additional Action this turn" });
+    options.push({ rollId: "feature-action-surge", label: "Action Surge", description: "Action Surge: spend one use and grant exactly one additional Action this turn, except the Magic action" });
   }
   if (dnd5eSrdHasTacticalMind(actor)) {
     options.push({ rollId: "feature-tactical-mind-bonus", label: "Tactical Mind Bonus", description: "Tactical Mind Bonus: 1d10; spends Second Wind" });

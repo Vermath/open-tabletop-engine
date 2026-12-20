@@ -16,6 +16,7 @@ export interface DetectionPassive {
 export interface DetectionResult {
   checkedAt: string;
   total: number;
+  spent?: "action" | "bonusAction";
   /** A GM-set DC has no fabricated dice or formula. */
   roll?: DetectionCheck & { faces: number[] };
 }
@@ -36,6 +37,8 @@ export interface DetectionReview {
   revision: string;
   canRoll: boolean;
   canJudge: boolean;
+  /** Only on this piece's visible turn. No other combatants or turn order. */
+  turn?: { round: number; actionBlocked?: string; cunningAction?: { blocked?: string } };
   stealth: DetectionCheck;
   perception: DetectionCheck;
   passive: DetectionPassive;
@@ -48,7 +51,9 @@ export interface DetectionReview {
 }
 
 export type DetectionCommand =
-  | { action: "hide" | "search" | "endHide" | "endSearch"; revision: string }
+  | { action: "hide"; revision: string; spend?: "action" | "bonusAction" }
+  | { action: "search"; revision: string; spend?: "action" }
+  | { action: "endHide" | "endSearch"; revision: string }
   | { action: "setDc"; dc: number; revision: string };
 
 /** One live record per piece on this host. Never included in portable archives. */
@@ -77,7 +82,7 @@ const passive = {
 const checked = {
   type: "object", required: ["checkedAt", "total"],
   properties: {
-    checkedAt: text, total: score,
+    checkedAt: text, total: score, spent: { ...text, enum: ["action", "bonusAction"] },
     roll: { type: "object", required: ["formula", "sources", "faces"], properties: { ...check.properties, faces: { type: "array", items: score } } },
   },
 } as const;
@@ -87,7 +92,15 @@ export const detectionSchemas = {
     oneOf: [
       {
         type: "object", additionalProperties: false, required: ["action", "revision"],
-        properties: { action: { ...text, enum: ["hide", "search", "endHide", "endSearch"] }, revision: text },
+        properties: { action: { ...text, enum: ["endHide", "endSearch"] }, revision: text },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "revision"],
+        properties: { action: { ...text, enum: ["hide"] }, revision: text, spend: { ...text, enum: ["action", "bonusAction"] } },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "revision"],
+        properties: { action: { ...text, enum: ["search"] }, revision: text, spend: { ...text, enum: ["action"] } },
       },
       {
         type: "object", additionalProperties: false, required: ["action", "revision", "dc"],
@@ -100,6 +113,12 @@ export const detectionSchemas = {
     properties: {
       revision: text, canRoll: flag, canJudge: flag, stealth: check, perception: check, passive, hide: checked, search: checked,
       dc: score, remainingObservers: { type: "integer", minimum: 0 },
+      turn: {
+        type: "object", required: ["round"], properties: {
+          round: { type: "integer" }, actionBlocked: text,
+          cunningAction: { type: "object", properties: { blocked: text } },
+        },
+      },
       matches: {
         type: "array", items: {
           type: "object", required: ["name", "dc", "noticedBy"],

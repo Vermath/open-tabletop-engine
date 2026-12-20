@@ -148,6 +148,8 @@ export type {
   AreaSpellCommand,
   AreaSpellReceipt,
   StoredAreaSpell,
+  CombatZone,
+  StoredCombatZone,
   OpportunityAttack,
   OpportunityCommand,
   OpportunityReceipt,

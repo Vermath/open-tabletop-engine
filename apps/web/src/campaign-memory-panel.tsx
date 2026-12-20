@@ -2,7 +2,7 @@ import type { AiMemoryFact, AiMemoryFactStatus, AiMemoryFactType, Visibility } f
 import { Brain, Check, History, Plus, RefreshCw, Save, Search, Shield, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 

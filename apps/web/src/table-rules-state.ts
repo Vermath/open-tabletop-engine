@@ -1,5 +1,5 @@
 import type { Actor, Item, Scene } from "@open-tabletop/core";
-import { gameRuleTriggerProblem, ruleProgramProblem } from "@open-tabletop/api-contracts/table-rules";
+import { dndTableRuleProblem, gameRuleTriggerProblem, ruleProgramProblem } from "@open-tabletop/api-contracts/table-rules";
 import type {
   TableClock, TableRule, TableRuleAction, TableRuleDraft, TableRuleTrigger, TableRules,
 } from "@open-tabletop/api-contracts";
@@ -86,6 +86,11 @@ export function ruleProblem(draft: TableRuleDraft, { scenes, clocks, actors, ite
     const issue = ruleProgramProblem(game);
     if (issue) return issue;
     if (game.actorId && !actors?.some((row) => row.id === game.actorId)) return "Select an available recipient.";
+    const recipient = game.actorId ?? (game.target === "source" && trigger.kind === "game" ? trigger.actorId : undefined);
+    if (actors?.some((actor) => (!recipient || actor.id === recipient) && actor.systemId === "dnd-5e-srd")) {
+      const problem = dndTableRuleProblem(game);
+      if (problem) return problem;
+    }
     if (trigger.kind !== "game" && trigger.kind !== "area") {
       if (game.target !== "actor") return "Select a fixed character for this trigger.";
       if (game.cost || game.steps.some((step) => "until" in step && step.until === "sourceStart")) {

@@ -6,10 +6,10 @@ import { itemDisplayLabel, itemEquippedLabel, itemPreparedLabel } from "./actor-
 import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
-import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { gearDrop, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
 import { GearControls, GearSummary } from "./dnd-gear-controls.js";
-import { DndSpellPreparationPanel } from "./dnd-spell-preparation-panel.js";
+import { DndSpellPreparationPanel, type SpellPreparationOptions } from "./dnd-spell-preparation-panel.js";
 
 import { loadoutFilters, type ActorLoadoutFilter } from "./actor-sheet-preferences.js";
 
@@ -40,6 +40,7 @@ export interface ActorLoadoutPanelProps {
   updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>;
   changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>;
   assignItemToActor(item: Item, actor: Actor, quantity?: number): Promise<void>;
+  spellPreparation?: SpellPreparationOptions;
   onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void;
 }
 
@@ -74,14 +75,17 @@ export function ActorLoadoutPanel(props: ActorLoadoutPanelProps) {
     .filter((item) => (item.actorId === actor.id || !item.actorId) && item.systemId === actor.systemId)
     .map((item) => [item.id, item.updatedAt])) : "", [actor.id, actor.systemId, items, Boolean(commerce)]);
   if (!commerce) return <LoadoutItems {...props} />;
-  return <LazyDndInventoryCommercePanel
-    {...commerce}
-    campaignId={actor.campaignId}
-    actor={actor}
-    canUpdateActor={props.canUpdateActor}
-    revision={revision}
-    renderLoadout={(gear) => <LoadoutItems {...props} gear={gear} />}
-  />;
+  // The inspector and its Spellbook trigger stay mounted while the inventory loads.
+  return <DeferredPanel label="Loadout">
+    <LazyDndInventoryCommercePanel
+      {...commerce}
+      campaignId={actor.campaignId}
+      actor={actor}
+      canUpdateActor={props.canUpdateActor}
+      revision={revision}
+      renderLoadout={(gear) => <LoadoutItems {...props} gear={gear} />}
+    />
+  </DeferredPanel>;
 }
 
 function LoadoutItems({
@@ -100,6 +104,7 @@ function LoadoutItems({
   updateItemData,
   changeActorAttunement,
   assignItemToActor,
+  spellPreparation,
   onSpellPreparationApplied,
 }: ActorLoadoutPanelProps & { gear?: DndGearContext }) {
   const actor = gear?.overview.actor ?? sheetActor;
@@ -334,11 +339,12 @@ function LoadoutItems({
           )}
         </div>
       </div>
-      {actor.systemId === "dnd-5e-srd" && actorSpellsExist(magic) && (
+      {actor.systemId === "dnd-5e-srd" && (actorSpellsExist(magic) || spellPreparation?.classes?.some((entry) => entry.canChooseClassSpells)) && (
         <DndSpellPreparationPanel
+          {...spellPreparation}
           campaignId={actor.campaignId}
-          actor={actor}
-          items={items}
+          actor={sheetActor}
+          items={sheetItems}
           canUpdateActor={canUpdateActor}
           onApplied={onSpellPreparationApplied}
         />

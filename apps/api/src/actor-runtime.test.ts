@@ -1,7 +1,7 @@
 import { emptyState, type Actor, type CalculationOverride } from "@open-tabletop/core";
 import * as sdk from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
-import { calculationOverrideContextForActor, systemQuickRollsForStore, systemSheetForStore } from "./actor-runtime.js";
+import { calculationOverrideContextForActor, systemCastingRequestError, systemQuickRollsForStore, systemSheetForStore } from "./actor-runtime.js";
 import { createTemplateItems } from "./character-portability.js";
 import { MemoryStateStore } from "./store.js";
 import { advancementOptionsForActor, applySystemCondition, characterTemplatesForSystem, systemActionFormula } from "./system-catalog.js";
@@ -18,6 +18,20 @@ function character(systemId: string) {
 }
 
 describe("bundled actor runtime", () => {
+  it("keeps the legacy upper cap for a formula-only roll without silently changing a reviewed or applied slot", () => {
+    const check = (options: Record<string, unknown>) => systemCastingRequestError("dnd-5e-srd", {
+      rollId: "spell-healing-word-healing", spellSlotLevel: 99999999, ...options
+    });
+    expect(check({})).toBeUndefined();
+    expect(check({ consumeResources: false, applyEffect: false })).toBeUndefined();
+    for (const request of [
+      { consumeResources: true }, { applyEffect: true }, { prepare: true }, { preparedPreviewKey: "bound" },
+      { continuationId: "attack" }, { weaponMastery: { use: true } }, { spellSlotLevel: 0 }, { spellSlotLevel: 2.5 },
+    ]) expect(check(request)).toContain("from 1 to 9");
+    expect(check({ spellSlotLevel: 9, prepare: true, consumeResources: true })).toBeUndefined();
+    expect(check({ useFreeResource: true })).toContain("one casting resource");
+  });
+
   it.each([
     { systemId: "dnd-5e-srd", sheet: sdk.dnd5eSrdSheet, advance: sdk.dnd5eSrdAdvancementOptions, condition: sdk.applyDnd5eSrdCondition, id: "blessed" },
     { systemId: "generic-fantasy", sheet: sdk.genericFantasySheet, advance: sdk.genericFantasyAdvancementOptions, condition: sdk.applyGenericFantasyCondition, id: "poisoned" },

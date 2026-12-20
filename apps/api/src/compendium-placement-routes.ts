@@ -44,6 +44,7 @@ function pairInUse(state: EngineState, pair: Pair) {
   return collections.some((records) => records.some((record) =>
     record.campaignId === campaignId && record.id !== pair.actor.id && referencesPair(record, pair)))
     || state.tokenFaceSets.some((set) => set.tokenId === pair.token.id)
+    || state.detectionChecks.some((row) => row.tokenId === pair.token.id && (row.hide || row.search))
     || state.tokens.some((token) => token.id !== pair.token.id && sceneIds.has(token.sceneId) && referencesPair(token, pair))
     || campaignScenes.some((scene) => referencesPair(scene.coverOverrides, pair) || referencesPair(scene.annotations, pair));
 }
@@ -125,6 +126,7 @@ export function registerCompendiumPlacementRoutes(app: FastifyInstance, deps: De
         return problem(reply, 409, "The placed monster has changed or is in use");
       }
       store.state.tokens = store.state.tokens.filter((token) => token.id !== pair.token.id);
+      store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.tokenId !== pair.token.id);
       store.state.actors = store.state.actors.filter((actor) => actor.id !== pair.actor.id);
     } else {
       const lastChange = [...store.state.auditLogs].reverse().find((log) => log.targetType === "monster_placement" && log.targetId === receipt.id);

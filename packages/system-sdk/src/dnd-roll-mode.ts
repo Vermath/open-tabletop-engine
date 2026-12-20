@@ -23,6 +23,7 @@ export interface Dnd5eSrdD20AutomationSources {
   conditionAdvantageSources: readonly string[];
   conditionDisadvantageSources: readonly string[];
   featureAdvantageSources?: readonly string[];
+  equipmentDisadvantageSources?: readonly string[];
   automaticFailureSources?: readonly string[];
   exhaustionLevel?: number;
 }
@@ -63,7 +64,8 @@ export function dnd5eSrdD20AutomationFromSources(input: Dnd5eSrdD20AutomationSou
   const failures = uniqueSources(input.automaticFailureSources ?? []);
   const exhaustionLevel = Math.max(0, Math.floor(input.exhaustionLevel ?? 0));
   const conditionMode = combineDnd5eSrdD20RollMode(input.conditionAdvantageSourceIds, input.conditionDisadvantageSourceIds);
-  const combined = combineDnd5eSrdD20RollMode([...features, ...input.conditionAdvantageSources], input.conditionDisadvantageSources);
+  const combined = combineDnd5eSrdD20RollMode([...features, ...input.conditionAdvantageSources],
+    [...input.conditionDisadvantageSources, ...(input.equipmentDisadvantageSources ?? [])]);
   const modifier = exhaustionLevel * -2;
   const metadata: Record<string, unknown> = {};
   const conditionSources = uniqueSources([...input.conditionAdvantageSourceIds, ...input.conditionDisadvantageSourceIds, ...failures, ...(exhaustionLevel > 0 ? ["exhaustion"] : [])]);

@@ -1,11 +1,10 @@
 import {
-  ruleDurationNames, ruleEventNames, ruleTargetNames, type GameRuleTrigger, type RuleDuration,
+  ruleEventNames, ruleTargetNames, type GameRuleTrigger, type RuleDuration,
   type RulePredicate, type RuleProgram, type RuleStep, type TableRuleDraft, type TableRuleTrigger,
 } from "@open-tabletop/api-contracts/table-rules";
 import type { RuleSources } from "./table-rules-state.js";
 
-export const conditionChoices = ["blinded", "charmed", "deafened", "frightened", "grappled", "invisible", "poisoned", "prone", "restrained"];
-export const damageChoices = ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"];
+export { dndRuleConditions as conditionChoices, dndRuleDamageTypes as damageChoices } from "@open-tabletop/api-contracts/table-rules";
 export const tests: Record<RulePredicate["kind"], string> = {
   defense: "Damage defense", condition: "Condition", hp: "HP threshold", resource: "Resource available", area: "Map position",
 };
@@ -74,9 +73,11 @@ export function ruleSourceName(trigger: TableRuleTrigger) {
   return trigger.kind === "game" ? ruleEventNames[trigger.event] : undefined;
 }
 export function durationChoices(source: boolean) {
-  if (source) return ruleDurationNames;
-  const { sourceStart: _source, ...choices } = ruleDurationNames;
-  return choices;
+  const common = {
+    targetStart: "Recipient’s turn starts", targetEnd: "Recipient’s turn ends",
+    roundStart: "Next round starts", combatEnd: "Combat ends",
+  };
+  return source ? { sourceStart: "Source’s next turn", ...common } : common;
 }
 export function recipientChoices(source: boolean) {
   return source ? ruleTargetNames : { actor: ruleTargetNames.actor };

@@ -3,7 +3,7 @@ import { ArrowLeft, CalendarDays, ChartPie, CircleCheck, Hand, History, Pause, T
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { watchTableVisibility } from "./page-visibility.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
 import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";

@@ -30,6 +30,12 @@ describe("rollFormulaModifier", () => {
 });
 
 describe("actorCoreStatistics", () => {
+  it("honors a live passive score independently of the active Perception roll", () => {
+    const stats = actorCoreStatistics({ ...sheet, data: { ...sheet.data, passivePerception: 18 } });
+    expect(stats.passives).toContainEqual({ id: "passive-perception", label: "Passive Perception", value: 18 });
+    expect(stats.skills.find(skill => skill.rollId === "skill-perception")?.formula).toBe("1d20+3");
+  });
+
   it("derives abilities, saves, initiative, speed, passives, and skills from the authoritative sheet payload", () => {
     const stats = actorCoreStatistics(sheet);
     expect(stats.abilities).toEqual([

@@ -336,7 +336,8 @@ describe("server-owned D&D standard Action ledger", () => {
       name: "Spiritual Weapon",
       data: { level: 2, action: "bonus", damageFormula: "1d8+@spellcasting", damageType: "force", spellAttack: true, spellcastingAbility: "wisdom", prepared: true },
     }) satisfies Item;
-    store.state.items.push(spell);
+    const actionSpell = { ...spell, id: "itm_ledger_second_spell", data: { ...spell.data, action: "Action" } };
+    store.state.items.push(spell, actionSpell);
     const app = await buildApp({ store });
     const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
 
@@ -363,6 +364,9 @@ describe("server-owned D&D standard Action ledger", () => {
       expect(damageReplay.statusCode).toBe(409);
       expect(damageReplay.json().message).toContain("unused matching predecessor");
 
+      const secondSpell = await prepare(app, route, "spell-economy-second-slot", { rollId: `spell-${actionSpell.id}-attack`, consumeResources: true });
+      expect(secondSpell.statusCode).toBe(409);
+      expect(secondSpell.json().message).toContain("already cast a spell with a slot");
       const ordinaryAttack = await prepare(app, route, "spell-economy-ordinary-attack", { rollId: attackRollId });
       expect(ordinaryAttack.statusCode).toBe(200);
       expect(ordinaryAttack.json().resolution.action).toMatchObject({ kind: "action", ledger: { actionsUsed: 1 } });
@@ -433,6 +437,16 @@ describe("server-owned D&D standard Action ledger", () => {
       expect(firstReplay.headers["idempotency-replayed"]).toBe("true");
       expect(store.state.actors.find((candidate) => candidate.id === actor.id)!.updatedAt).toBe(firstRevision);
 
+      // At level five a second weapon roll continues the Attack action. Two stale
+      // previews cannot both commit that final attack.
+      const second = await prepare(app, route, "action-ledger-second", { rollId: attackRollId });
+      const concurrent = await prepare(app, route, "action-ledger-tab", { rollId: attackRollId });
+      expect(second.statusCode, second.body).toBe(200);
+      expect(concurrent.statusCode, concurrent.body).toBe(200);
+      expect(second.json().resolution.action.ledger).toMatchObject({ actionsUsed: 1, uses: [{ attack: { used: 2, limit: 2 } }] });
+      expect((await commit(app, route, "action-ledger-second", second.json())).statusCode).toBe(200);
+      expect((await commit(app, route, "action-ledger-tab", concurrent.json())).statusCode).toBe(409);
+
       const exhausted = await prepare(app, route, "action-ledger-exhausted", { rollId: attackRollId });
       expect(exhausted.statusCode).toBe(409);
       expect(exhausted.json().message).toContain("Standard Action already used");
@@ -450,6 +464,13 @@ describe("server-owned D&D standard Action ledger", () => {
       expect(extraPrepared.json().resolution.action.ledger).toMatchObject({ actionsUsed: 2, actionSurgeGrants: 1 });
       const extraCommitted = await commit(app, route, "action-ledger-extra", extraPrepared.json() as PreparedActionBody);
       expect(extraCommitted.statusCode).toBe(200);
+
+      const fourthAttack = await prepare(app, route, "action-ledger-fourth", { rollId: attackRollId });
+      expect(fourthAttack.statusCode, fourthAttack.body).toBe(200);
+      expect(fourthAttack.json().resolution.action.ledger).toMatchObject({
+        actionsUsed: 2, actionSurgeGrants: 1, uses: [{ attack: { used: 2, limit: 2 } }, { attack: { used: 2, limit: 2 } }],
+      });
+      expect((await commit(app, route, "action-ledger-fourth", fourthAttack.json())).statusCode).toBe(200);
 
       const third = await prepare(app, route, "action-ledger-third", { rollId: attackRollId });
       expect(third.statusCode).toBe(409);

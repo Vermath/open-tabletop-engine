@@ -8,17 +8,13 @@ import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 
 export type { CampaignSearchResult, CampaignSearchResultType } from "@open-tabletop/core";
 
+export { campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchDestination } from "./campaign-search-navigation.js";
 export interface CampaignSearchInput {
   query: string;
   type: CampaignSearchResultType | "all";
   worldId: string;
   limit?: number;
   offset?: number;
-}
-
-export interface CampaignSearchDestination {
-  workspace: "live" | "prep";
-  tab: "actors" | "compendium" | "worlds" | "handouts" | "journal" | "memory" | "chat" | "combat";
 }
 
 export const campaignSearchPageSize = 50;
@@ -37,16 +33,6 @@ export function appendCampaignSearchPage(current: CampaignSearchResult[], page: 
     results.push(result);
   }
   return { results, hasMore: page.length === pageSize };
-}
-
-const renderedCampaignSearchAnchorTypes = new Set<CampaignSearchResultType>(["journal", "handout", "memory", "chat", "roll"]);
-
-export function campaignSearchAnchorId(type: CampaignSearchResultType, id: string): string {
-  return `campaign-search-${type}-${encodeURIComponent(id)}`;
-}
-
-export function campaignSearchTypeHasRenderedAnchor(type: CampaignSearchResultType): boolean {
-  return renderedCampaignSearchAnchorTypes.has(type);
 }
 
 export function campaignSearchItemActorId(items: Array<{ id: string; actorId?: string }>, itemId: string): string | undefined {
@@ -78,17 +64,6 @@ export function campaignSearchPath(campaignId: string, input: CampaignSearchInpu
 
 export function campaignSearchTypeLabel(type: CampaignSearchResultType): string {
   return campaignSearchTypeOptions.find((option) => option.id === type)?.label.replace(/s$/, "") ?? type;
-}
-
-export function campaignSearchDestination(type: CampaignSearchResultType): CampaignSearchDestination {
-  if (type === "compendium") return { workspace: "live", tab: "compendium" };
-  if (type === "world") return { workspace: "prep", tab: "worlds" };
-  if (type === "scene" || type === "actor" || type === "item") return { workspace: "prep", tab: "actors" };
-  if (type === "journal") return { workspace: "prep", tab: "journal" };
-  if (type === "handout") return { workspace: "live", tab: "handouts" };
-  if (type === "memory") return { workspace: "prep", tab: "memory" };
-  if (type === "encounter") return { workspace: "live", tab: "combat" };
-  return { workspace: "live", tab: "chat" };
 }
 
 export function campaignSearchMatchLabel(match: CampaignSearchMatchKind): string {

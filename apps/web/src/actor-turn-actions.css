@@ -1,0 +1,24 @@
+.actor-turn-actions {
+  display: grid;
+  gap: 6px;
+  padding-block: 6px;
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+.actor-turn-actions > div,
+.actor-turn-actions dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.actor-turn-actions :is(dl, dd, p) {
+  margin: 0;
+}
+.actor-turn-actions dd {
+  color: var(--paper);
+  font-family: var(--font-mono);
+}
+.actor-turn-actions p strong {
+  color: var(--accent-strong);
+}

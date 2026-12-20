@@ -1,6 +1,6 @@
 import { Eye } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
-import type { Actor, Item, Scene, Token } from "@open-tabletop/core";
+import type { Actor, Combat, Item, Scene, Token } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
 import { canReadActorSheet } from "./actor-rails.js";
 import { seatStorageScope } from "./table-seat.js";
@@ -16,12 +16,14 @@ export interface DetectionToolsProps {
   tokens: Token[];
   actors: Actor[];
   items: Item[];
+  combat?: Combat;
   updateToken?: UpdateInspector;
+  onCharacterChange?(): Promise<unknown>;
 }
 
 export function DetectionTools(props: DetectionToolsProps) {
   const { seat, actor, token, scene } = props;
-  if (!seat.active || seat.campaignId !== actor.campaignId || scene.campaignId !== actor.campaignId ||
+  if (!seat.active || seat.userId !== seat.user.id || seat.campaignId !== actor.campaignId || scene.campaignId !== actor.campaignId ||
     scene.id !== token.sceneId || actor.id !== token.actorId || actor.systemId !== "dnd-5e-srd" ||
     !canReadActorSheet(actor, seat.userId, seat.permissions) || !seat.permissions.includes("token.read")) return null;
   const owner = seat.role === "player" && actor.ownerUserId === seat.userId && seat.permissions.includes("actor.updateOwned");

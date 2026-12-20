@@ -1,16 +1,14 @@
-import type { AreaSpell, AreaSpellReceipt } from "@open-tabletop/api-contracts";
+import type { AreaSpell, AreaSpellCommand, AreaSpellReceipt } from "@open-tabletop/api-contracts";
 import { WandSparkles, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, apiPost, getSessionTransportEpoch } from "../api.js";
-import { browserUuid } from "../browser-uuid.js";
-import { errorMessage } from "../sheet-format.js";
+import { useRulesReviewCommand } from "../use-rules-review-command.js";
 import { SpellAim } from "./aim.js";
 import { pendingReactions, type SpellLaunch } from "./launcher.js";
 import { SpellOutcome } from "./outcome.js";
 import { SpellInvitations } from "./reactions.js";
 import { SpellReview } from "./review.js";
-import type { CastTable, SendSpell } from "./types.js";
+import type { CastTable } from "./types.js";
 import "./spell.css";
 
 interface Props {
@@ -23,10 +21,6 @@ interface Props {
 export default function AreaSpellDialog({ table, pending, launch, close }: Props) {
   const { seat, snapshot } = table;
   const dialog = useRef<HTMLDialogElement>(null);
-  const request = useRef<AbortController>(null);
-  const retry = useRef<{ identity: string; key: string }>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [done, setDone] = useState<{ receipt: AreaSpellReceipt; entry?: AreaSpell }>();
   const [selected, select] = useState(() => launch
     ? pending.find(row => row.mine)?.id : (pending.find(row => pendingReactions(row)) ?? pending[0])?.id);
@@ -38,47 +32,15 @@ export default function AreaSpellDialog({ table, pending, launch, close }: Props
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
-    return () => {
-      request.current?.abort();
-      element?.close();
-    };
+    return () => element?.close();
   }, []);
 
-  async function send(command: SendSpell, accepted?: () => void) {
-    if (request.current) return;
-    const epoch = getSessionTransportEpoch();
-    const controller = new AbortController();
-    request.current = controller;
-    const current = () => !controller.signal.aborted && epoch === getSessionTransportEpoch();
-    setBusy(true);
-    setError("");
-    try {
-      const body = { ...command, expectedUserId: seat.userId };
-      const identity = JSON.stringify(body);
-      if (retry.current?.identity !== identity) retry.current = { identity, key: "area-spell:" + browserUuid() };
-      const path = "/api/v1/campaigns/" + encodeURIComponent(seat.campaignId) + "/area-spells";
-      const receipt = await apiPost<AreaSpellReceipt>(path, body, { idempotencyKey: retry.current.key, signal: controller.signal });
-      if (!current()) return;
-      retry.current = undefined;
-      accepted?.();
-      select(receipt.id);
-      if (receipt.undo) table.onUndo(receipt.undo);
-      if (receipt.status === "applied" || receipt.status === "countered" || receipt.status === "cancelled") {
-        setDone({ receipt, entry });
-      }
-      try { await table.refresh(); }
-      catch { if (current()) setError("Saved. Reopen the table to refresh the results."); }
-    } catch (cause) {
-      if (!current()) return;
-      setError(errorMessage(cause));
-      if (cause instanceof ApiError && [403, 404, 409].includes(cause.status)) {
-        await table.refresh().catch(() => undefined);
-      }
-    } finally {
-      request.current = null;
-      if (current()) setBusy(false);
+  const { busy, error, setError, send } = useRulesReviewCommand<AreaSpellCommand, AreaSpellReceipt>(table, "area-spells", receipt => {
+    select(receipt.id);
+    if (receipt.status === "applied" || receipt.status === "countered" || receipt.status === "cancelled") {
+      setDone({ receipt, entry });
     }
-  }
+  });
 
   return createPortal(<dialog ref={dialog} className="spell-dialog" aria-label="Area spells" aria-modal="true"
     onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => event.stopPropagation()}>

@@ -1,3 +1,4 @@
+import { dnd5eAmmunitionBundle } from "@open-tabletop/api-contracts/dnd-gear";
 import { COMPENDIUM_CATALOG_WINDOW_SIZE, compendiumCatalogWindow } from "./compendium-catalog-window.js";
 import { isPlaceableMonster, MonsterPlacementButton } from "./monster-placement-button.js";
 import type {
@@ -390,6 +391,7 @@ export function CompendiumPanel({
               const quantity = normalizedQuantity(quantities[entry.id]);
               const purchaseCost = numericCost(entry.data.costGp) * quantity;
               const purchasable = systemId === "dnd-5e-srd" && entry.type !== "condition" && numericCost(entry.data.costGp) >= 0;
+              const bundle = purchasable ? dnd5eAmmunitionBundle(entry.data) : 1;
               const updateState = compendiumEntryUpdateState(selectedActor, items, entry);
               const pending = pendingEntryId === entry.id;
               const canImportEntry = !entry.id.startsWith("srd-monster:");
@@ -419,12 +421,13 @@ export function CompendiumPanel({
                   </dl>
                   {entry.data.builderSchemaVersion === "1.0.0" && ["class", "subclass", "species", "background", "feat"].includes(entry.type) &&
                     <p>Import adds a reference item. To use these rules for a character, choose Build or update a character under Campaign builders.</p>}
+                  {bundle > 1 && <p>{numericCost(entry.data.costGp)} gp per pack of {bundle} · {bundle * quantity} shots in this purchase</p>}
                   <div className="compendium-entry-actions">
                     {isPlaceableMonster(entry) && <MonsterPlacementButton entry={entry} sceneId={sceneId} onPlace={onPlaceMonster} />}
                     {canImportEntry && <>
                       {purchasable && (
                         <label>
-                          Quantity
+                          {bundle > 1 ? "Packs" : "Quantity"}
                           <input
                             aria-label={`${entry.name} purchase quantity`}
                             type="number"

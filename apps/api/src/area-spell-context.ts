@@ -8,6 +8,7 @@ import { spellCompendiumId } from "./actor-spells.js";
 import { areaSpellSeat, mayProposeSpell, ownsSpell, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
 import { AreaSpellError, fallen, hasEvasion, spellAction, spellSave, validateSpellSheet } from "./area-spell-actions.js";
 import type { CreatureSight } from "./creature-sight.js";
+import { concentrationOn, roomForZone } from "./combat-zone-state.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { isRecord } from "./route-input.js";
@@ -67,9 +68,9 @@ function counterspell(
   return best;
 }
 
-function dependencyRevision(
+export function dependencyRevision(
   actors: Map<string, Actor>, inventory: Map<string, Item[]>, participants: Set<string>,
-  review: AreaSpellReview, options: InvitedSeat[], combat?: Combat,
+  review: unknown, options: InvitedSeat[], combat?: Combat,
 ) {
   // Include off-map recipients of a concentrating target's effects in the
   // guard, even though those characters will never make an area save.
@@ -87,6 +88,18 @@ function dependencyRevision(
   return hashStableJson({ sheets, combat: combat && [combat.id, combat.updatedAt], review, options });
 }
 
+export function areaSheets({ state }: StateStore, campaignId: string) {
+  const actors = new Map(state.actors.filter(row => row.campaignId === campaignId && row.systemId === "dnd-5e-srd").map(row => [row.id, row]));
+  const inventory = new Map<string, Item[]>();
+  for (const item of state.items) {
+    if (item.campaignId !== campaignId || !item.actorId || !actors.has(item.actorId)) continue;
+    const items = inventory.get(item.actorId) ?? [];
+    items.push(item);
+    inventory.set(item.actorId, items);
+  }
+  return { actors, inventory };
+}
+
 export type AreaSpellContext = ReturnType<typeof prepareAreaSpell>;
 
 /** Rebuilt on the server both before rolling and before spending anything.
@@ -98,17 +111,10 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   if (!scene || !canReadSceneRecord(store, userId, scene)) throw new AreaSpellError("This map is unavailable.", 403);
   const tokens = state.tokens.filter(row => row.sceneId === scene.id && row.actorId && row.layer !== "map");
   const casterToken = tokens.find(row => row.id === aim.casterTokenId);
-  const actors = new Map(state.actors.filter(row => row.campaignId === campaignId && row.systemId === "dnd-5e-srd").map(row => [row.id, row]));
+  const { actors, inventory } = areaSheets(store, campaignId);
   const caster = casterToken?.actorId && actors.get(casterToken.actorId);
   if (!caster || !casterToken || !mayProposeSpell(store, seat, caster) || !visible(store, userId, campaignId, casterToken)) {
     throw new AreaSpellError("Select a caster you control on this map.", 403);
-  }
-  const inventory = new Map<string, Item[]>();
-  for (const item of state.items) {
-    if (item.campaignId !== campaignId || !item.actorId || !actors.has(item.actorId)) continue;
-    const items = inventory.get(item.actorId) ?? [];
-    items.push(item);
-    inventory.set(item.actorId, items);
   }
   const items = inventory.get(caster.id) ?? [];
   const spell = items.find(row => row.id === aim.spellItemId);
@@ -123,9 +129,20 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const active = state.combats.filter(row => row.campaignId === campaignId && row.active);
   if (active.length > 1) throw new AreaSpellError("Resolve duplicate active combats first.", 409);
   const combat = active[0];
+  if (profile.id === "moonbeam") {
+    const rules = caster.data.rulesEngine;
+    if (!combat) throw new AreaSpellError("Start initiative to track Moonbeam once per turn.");
+    if (!roomForZone(store, combat)) throw new AreaSpellError("Finish a watched area before starting another.");
+    if (isRecord(rules) && isRecord(rules.concentration) && Object.keys(rules.concentration).length) {
+      throw new AreaSpellError("End the caster's current concentration before placing Moonbeam.");
+    }
+  }
   validateSpellSheet(caster, items);
   const action = spellAction(store, caster, items, spell, combat);
   const use = action.use(aim.slot, now);
+  if (profile.id === "moonbeam" && (!use.actor || !concentrationOn(use.actor, spell.id))) {
+    throw new AreaSpellError("This spell must start Moonbeam concentration before it can stay on the map.");
+  }
   const map = areaSpellMap(scene, casterToken, profile, aim.point, tokens);
   if (!map) throw new AreaSpellError(spellMapProblem(scene, profile) ?? "Aim away from the caster to set a direction.");
   const review: AreaSpellReview = {

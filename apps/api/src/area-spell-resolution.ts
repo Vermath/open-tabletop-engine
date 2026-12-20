@@ -1,5 +1,5 @@
 import type {
-  AreaSpellCheck, AreaSpellImpact, AreaSpellResult, AreaSpellRulings, AreaSpellSave, AreaSpellTarget,
+  AreaSpellCheck, AreaSpellImpact, AreaSpellReview, AreaSpellResult, AreaSpellRulings, AreaSpellSave, AreaSpellTarget,
 } from "@open-tabletop/api-contracts";
 import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredAreaSpell } from "@open-tabletop/core";
 import { dnd5eSrdCoverBonus, type SystemActionConsumption } from "@open-tabletop/system-sdk";
@@ -21,17 +21,22 @@ export interface AreaResolution {
 
 /** Cache each actual die by its job in this cast. Changing a cover ruling or
  * checking the result after a restart must not generate a different save. */
-function castDice(entry: StoredAreaSpell, userId: string, applyingReview: boolean) {
+export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, userId: string, applyingReview: boolean, refreshChanged = false) {
   const dice = [...entry.dice];
   const used: DiceRoll[] = [];
-  function roll(key: string, actor: Actor, formula: string, label: string) {
+  function roll(key: string, actor: Actor | undefined, formula: string, label: string) {
     let record = dice.find(row => row.key === key);
-    if (record && record.roll.formula !== formula) throw changedSpell();
+    if (record && record.roll.formula !== formula) {
+      if (applyingReview || !refreshChanged) throw changedSpell();
+      // An explicit new review of a stale hazard uses the current bonuses.
+      dice.splice(dice.indexOf(record), 1);
+      record = undefined;
+    }
     if (!record) {
       if (applyingReview) throw changedSpell();
       const { rolled, fairness } = rollFormulaWithFairness(formula);
       const value: DiceRoll = createTimestamped("roll", {
-        campaignId: entry.campaignId, actorId: actor.id, userId, formula, label: label.slice(0, 160),
+        campaignId: entry.campaignId, actorId: actor?.id, userId, formula, label: label.slice(0, 160),
         terms: rolled.terms, total: rolled.total, fairness, visibility: "whisper" as const,
       });
       record = { key, roll: value };
@@ -50,12 +55,15 @@ function check(dc: number, manual: AreaSpellSave | "sculpt" | undefined, automat
   return { passed: total >= dc, dc, total };
 }
 
-function validateRulings(entry: StoredAreaSpell, rulings: AreaSpellRulings) {
-  const { review } = entry;
+type DamageReview = Pick<AreaSpellReview, "damageType" | "formula" | "dc" | "ability" | "targets">;
+
+export function validateRulings(review: DamageReview & Partial<AreaSpellReview>, rulings: AreaSpellRulings) {
   const targets = rulings.targets ?? [];
   const counters = rulings.counters ?? [];
+  const offers = review.counters ?? [];
+  if (!review.aim && (counters.length || rulings.allowPosition)) throw new AreaSpellError("Only saves and damage can change on a triggered area.");
   if (review.manualReason) throw new AreaSpellError(review.manualReason);
-  if ((review.blocked || review.distance > review.range + 1e-7) && !rulings.allowPosition) {
+  if ((review.blocked || (review.distance ?? 0) > (review.range ?? 0) + 1e-7) && !rulings.allowPosition) {
     throw new AreaSpellError("The chosen point is blocked or out of range. Move it or record a GM ruling.");
   }
   if (new Set(targets.map(row => row.actorId)).size !== targets.length ||
@@ -66,12 +74,12 @@ function validateRulings(entry: StoredAreaSpell, rulings: AreaSpellRulings) {
     throw new AreaSpellError("A creature can only attempt one reaction.");
   }
   for (const field of counters) {
-    const option = review.counters.find(row => row.actorId === field.actorId);
+    const option = offers.find(row => row.actorId === field.actorId);
     if (!option?.slots.includes(field.slot) || (option.player && option.choice !== field.slot)) {
       throw new AreaSpellError("Choose a ready reaction using the exact slot offered by that player.");
     }
   }
-  if (targets.filter(row => row.save === "sculpt").length > review.level + 1 ||
+  if (targets.filter(row => row.save === "sculpt").length > (review.level ?? 0) + 1 ||
       targets.some(row => row.save === "sculpt" && !review.targets.some(target => target.actorId === row.actorId && target.sculpt))) {
     throw new AreaSpellError("Sculpt Spells only protects visible creatures other than the caster, up to 1 + spell level.");
   }
@@ -82,7 +90,7 @@ function validateRulings(entry: StoredAreaSpell, rulings: AreaSpellRulings) {
       throw new AreaSpellError("Clear saves and damage for spared or fully covered targets.");
     }
   }
-  const skipped = review.counters.some(row => row.player && row.choice !== "pass" &&
+  const skipped = offers.some(row => row.player && row.choice !== "pass" &&
     !counters.some(selected => selected.actorId === row.actorId));
   const override = rulings.allowPosition || rulings.damage !== undefined || counters.some(row => row.save) ||
     targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration);
@@ -93,9 +101,9 @@ function validateRulings(entry: StoredAreaSpell, rulings: AreaSpellRulings) {
   }
 }
 
-function afterSave(context: AreaSpellContext, target: AreaSpellTarget, raw: number, saved: boolean) {
+function afterSave(half: boolean, target: AreaSpellTarget, raw: number, saved: boolean) {
   if (target.evasion) return saved ? 0 : Math.floor(raw / 2);
-  if (saved) return context.profile.half || context.potent ? Math.floor(raw / 2) : 0;
+  if (saved) return half ? Math.floor(raw / 2) : 0;
   return raw;
 }
 
@@ -105,8 +113,8 @@ export function resolveAreaSpell(
   store: StateStore, userId: string, entry: StoredAreaSpell, context: AreaSpellContext,
   rulings: AreaSpellRulings, now: string, applyingReview = false,
 ): AreaResolution {
-  validateRulings(entry, rulings);
-  const { caster, inventory, reactors, review, actors, combat } = context;
+  validateRulings(entry.review, rulings);
+  const { caster, inventory, reactors, review } = context;
   const { roll, used, dice } = castDice(entry, userId, applyingReview);
   const result: AreaSpellResult = { countered: false, attempts: [], impacts: [] };
   const changed = new Map<string, Actor>();
@@ -130,40 +138,53 @@ export function resolveAreaSpell(
   spend(caster.id, result.countered ? context.action.use(review.aim.slot, now, false) : context.use);
   let tracker: Combat | undefined;
   if (!result.countered) {
-    const damage = rulings.damage ?? roll("damage", caster, review.formula, entry.spellName + " · " + review.damageType);
-    if (!Number.isSafeInteger(damage) || damage < 0 || damage > 9999) throw new AreaSpellError("Review the spell damage roll or supply a whole amount.");
-    result.damage = damage;
-    const hits: DamageBatchHit[] = [];
-    const checks = new Map<string, Pick<AreaSpellImpact, "save" | "cover" | "incoming">>();
-    for (const target of review.targets) {
-      const { actorId } = target;
-      const actor = actors.get(actorId)!;
-      const ruling = rulings.targets?.find(row => row.actorId === actorId);
-      const cover = ruling?.cover ?? target.cover;
-      if (ruling?.exclude || cover === "total") continue;
-      validateSpellSheet(actor, inventory.get(actorId) ?? []);
-      const bonus = review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
-      const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>
-        roll("save:" + actorId, actor, target.saveFormula, entry.spellName + " · " + actor.name + " save") + bonus);
-      const incoming = ruling?.damage ?? (ruling?.save === "sculpt" ? 0 : afterSave(context, target, damage, save.passed));
-      checks.set(actorId, { save, cover, incoming });
-      hits.push({ actorId, components: [{ damageType: review.damageType, amount: incoming }], concentration: ruling?.concentration });
-    }
-    const state = { ...store.state, actors: store.state.actors.map(actor => changed.get(actor.id) ?? actor) };
-    const batch = resolveDamageBatch({
-      state, hits, campaignId: entry.campaignId, combat, now,
-      rollSave: (actor, save) => roll("focus:" + actor.id, actor, save.formula, entry.spellName + " · " + actor.name + " concentration"),
-    });
-    for (const actor of batch.actors) changed.set(actor.id, actor);
-    tracker = batch.combat;
-    result.impacts = batch.outcomes.map(hit => ({
-      actorId: hit.actorId, ...checks.get(hit.actorId)!, damage: hit.totalDamage, defense: hit.components[0]!.defense,
-      hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
-      ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
-      ...(hit.concentration && { concentration: hit.concentration }),
-      ...(hit.linkedActorIds && { linkedActorIds: hit.linkedActorIds }),
-    }));
+    const outcome = resolveAreaDamage(store, entry, context, rulings, changed, roll, now, context.profile.half || context.potent);
+    result.damage = outcome.damage;
+    result.impacts = outcome.impacts;
+    tracker = outcome.combat;
   }
   if (applyingReview && hashStableJson(result) !== hashStableJson(entry.review.result)) throw changedSpell();
   return { result, costs, actors: [...changed.values()], combat: tracker, used, dice };
+}
+
+/** Shared consequences for the original cast and later combat-area contacts.
+ * A hazard has no caster. Never attribute those damage dice to a recipient. */
+export function resolveAreaDamage(
+  store: StateStore, entry: Pick<StoredAreaSpell, "campaignId" | "spellName">,
+  context: Pick<AreaSpellContext, "actors" | "inventory" | "combat"> & { review: DamageReview; caster?: Actor },
+  rulings: AreaSpellRulings, changed: Map<string, Actor>, roll: ReturnType<typeof castDice>["roll"], now: string, half: boolean,
+) {
+  const { actors, inventory, combat, review } = context;
+  const damage = rulings.damage ?? roll("damage", context.caster, review.formula, entry.spellName + " · " + review.damageType);
+  if (!Number.isSafeInteger(damage) || damage < 0 || damage > 9999) throw new AreaSpellError("Review the spell damage roll or supply a whole amount.");
+  const hits: DamageBatchHit[] = [];
+  const checks = new Map<string, Pick<AreaSpellImpact, "save" | "cover" | "incoming">>();
+  for (const target of review.targets) {
+    const { actorId } = target;
+    const actor = actors.get(actorId)!;
+    const ruling = rulings.targets?.find(row => row.actorId === actorId);
+    const cover = ruling?.cover ?? target.cover;
+    if (ruling?.exclude || cover === "total") continue;
+    validateSpellSheet(actor, inventory.get(actorId) ?? []);
+    const bonus = review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
+    const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>
+      roll("save:" + actorId, actor, target.saveFormula, entry.spellName + " · " + actor.name + " save") + bonus);
+    const incoming = ruling?.damage ?? (ruling?.save === "sculpt" ? 0 : afterSave(half, target, damage, save.passed));
+    checks.set(actorId, { save, cover, incoming });
+    hits.push({ actorId, components: [{ damageType: review.damageType, amount: incoming }], concentration: ruling?.concentration });
+  }
+  const state = { ...store.state, actors: store.state.actors.map(actor => changed.get(actor.id) ?? actor) };
+  const batch = resolveDamageBatch({
+    state, hits, campaignId: entry.campaignId, combat, now,
+    rollSave: (actor, save) => roll("focus:" + actor.id, actor, save.formula, entry.spellName + " · " + actor.name + " concentration"),
+  });
+  for (const actor of batch.actors) changed.set(actor.id, actor);
+  const impacts = batch.outcomes.map(hit => ({
+    actorId: hit.actorId, ...checks.get(hit.actorId)!, damage: hit.totalDamage, defense: hit.components[0]!.defense,
+    hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
+    ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
+    ...(hit.concentration && { concentration: hit.concentration }),
+    ...(hit.linkedActorIds && { linkedActorIds: hit.linkedActorIds }),
+  }));
+  return { damage, impacts, combat: batch.combat };
 }

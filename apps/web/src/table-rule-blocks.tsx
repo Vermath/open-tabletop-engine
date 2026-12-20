@@ -57,7 +57,7 @@ export function RuleProgramEditor({ trigger, sources, game, change }: BlockProps
     {cost && <p>The source pays once if at least one character qualifies.</p>}
     {needsCombat && <p>This rule needs an active combat turn.{game.limit !== "none" && source && " Each source has its own limit."}</p>}
     <div className="rule-heading">
-      <strong>If {predicates.length ? "all tests pass" : "needed"}</strong>
+      <strong>{predicates.length ? "If all tests pass" : "Filter recipients"}</strong>
       <button type="button" className="ghost-button small" disabled={predicates.length >= ruleMaxTests}
         onClick={() => patch({ predicates: [...predicates, newTest("defense", sources)] })}>
         <Plus size={14} aria-hidden="true" />Add test

@@ -41,11 +41,11 @@ test("the owner prints a level, the GM copies it once and undoes the original wi
       await expectCurrentCampaign(page, table);
       await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
       await page.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
-      await expect(tool(page, "Print sheet")).toBeEnabled();
+      await expect(tool(page, "Print character")).toBeEnabled();
     }
     await Promise.all([open(gm), open(player)]);
     await expect(tool(player, "Duplicate")).toHaveCount(0);
-    await tool(player, "Print sheet").click();
+    await tool(player, "Print character").click();
     const paper = player.getByRole("article", { name: "Printable character" });
     await expect(paper).toContainText("Monk 2");
     await expect(paper).toContainText("Dexterity");
@@ -94,7 +94,7 @@ test("the owner prints a level, the GM copies it once and undoes the original wi
     await history(gm).getByRole("button", { name: "Confirm undo" }).click();
     await expect(history(gm)).toContainText("Advancement undone");
     await close(gm);
-    await tool(player, "Print sheet").click();
+    await tool(player, "Print character").click();
     await expect(paper).toContainText("Monk 1");
     await close(player);
     await open(gm, true);

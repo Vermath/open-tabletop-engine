@@ -57,9 +57,12 @@ export function systemActionOptions(
 
 export function systemCastingRequestError(systemId: string, body: Record<string, unknown>): string | undefined {
   if (systemId === DND_5E_SRD_SYSTEM_ID && typeof body.rollId === "string" && body.rollId.startsWith("spell-")) {
-    // Reject invalid costs before the generic numeric reader can clamp a slot.
+    // Legacy formula-only rolls cap a high slot at 9. Never coerce an
+    // invalid payment, prepared action or applied effect into a legal one.
     const slot = body.spellSlotLevel;
-    if (slot !== undefined && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 9)) {
+    const formulaOnly = !body.consumeResources && !body.applyEffect && !body.prepare &&
+      body.preparedPreviewKey === undefined && body.weaponMastery === undefined && body.continuationId === undefined;
+    if (slot !== undefined && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || (slot > 9 && !formulaOnly))) {
       return "Choose a whole spell slot level from 1 to 9.";
     }
     if (body.useFreeResource !== undefined && typeof body.useFreeResource !== "boolean") return "useFreeResource must be a boolean.";

@@ -8,10 +8,11 @@ import { canCampaign, canManageSceneSecrets, canReadActorPrivateData, canReadSce
 import { activeCampaignSeat } from "./campaign-seat.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { detectionSkills, visibleCheck } from "./detection-skills.js";
+import type { detectionTurn } from "./detection-turn.js";
 import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
-type Seat = { campaignId: string; userId: string; canJudge: boolean };
+type Seat = { campaignId: string; userId: string; seatId: string; joinedAt: string; canJudge: boolean };
 type Piece = { actor: Actor; token: Token };
 export type DetectionAccess = Piece & Seat & { scene: Scene };
 export type DetectionVisibility = (store: StateStore, userId: string, campaignId: string, token: Token) => boolean;
@@ -25,7 +26,7 @@ export function detectionSeat(store: StateStore, campaignId: string, userId: str
     canCampaign(store, userId, campaignId, "token.update") && canCampaign(store, userId, campaignId, "actor.readPrivate") &&
     canCampaign(store, userId, campaignId, "actor.update");
   if (!canJudge && (member.role !== "player" || !canCampaign(store, userId, campaignId, "actor.updateOwned"))) return;
-  return { campaignId, userId, canJudge };
+  return { campaignId, userId, seatId: member.id, joinedAt: member.createdAt, canJudge };
 }
 
 export function detectionAccess(store: StateStore, seat: Seat, tokenId: string, visible: DetectionVisibility): DetectionAccess | undefined {
@@ -52,15 +53,17 @@ export function currentDetection(store: StateStore, piece: Piece) {
   return row?.binding === detectionBinding(store, piece) ? row : undefined;
 }
 
-export function detectionReview(store: StateStore, access: DetectionAccess, current?: StoredDetection): DetectionReview {
+export function detectionReview(store: StateStore, access: DetectionAccess, current: StoredDetection | undefined, turn: ReturnType<typeof detectionTurn>): DetectionReview {
   const { token, actor, canJudge, userId, campaignId } = access;
   const skills = detectionSkills(store, actor);
   const hide = visibleCheck(current?.hide);
   const canRoll = canCampaign(store, userId, campaignId, "dice.roll");
   return {
     // Never include any other piece or the observer list in a player's revision.
-    revision: hashStableJson([detectionBinding(store, access), userId, canJudge, canRoll, token.updatedAt, actor.updatedAt, skills, current?.updatedAt]),
+    revision: hashStableJson([detectionBinding(store, access), userId, access.seatId, access.joinedAt, canJudge, canRoll,
+      token.updatedAt, actor.updatedAt, skills, current?.updatedAt, turn?.binding, turn?.review]),
     canRoll, canJudge, ...skills,
+    ...(turn && canRoll && { turn: turn.review }),
     ...(hide && { hide, ...((!hide.roll || hide.total >= 15) && { dc: hide.total }) }),
     ...(current?.search && { search: visibleCheck(current.search) }),
   };
@@ -93,6 +96,11 @@ function comparison(observer: Token, passive: number, search: DetectionResult | 
   return { current, noticedBy };
 }
 
+function conscious(actor: Actor) {
+  return actor.data.lifeState !== "dead" && actor.data.lifeState !== "defeated" &&
+    !dnd5eSrdActorConditions(actor).some(entry => entry.id === "dead" || entry.id === "unconscious");
+}
+
 /** Compare independent checks. Matching a DC never overrides an obstacle,
  * confirms a sense, changes a target's location or grants a new map view. */
 export function detectionObservers(store: StateStore, target: DetectionAccess, review: DetectionReview, project: ProjectedSight, creatureSight: CreatureSight) {
@@ -103,8 +111,7 @@ export function detectionObservers(store: StateStore, target: DetectionAccess, r
     actor.systemId === DND_5E_SRD_SYSTEM_ID && actor.id !== target.actor.id).map(actor => [actor.id, actor]));
   const candidates = tokens.flatMap(row => {
     const actor = row.actorId && actors.get(row.actorId);
-    if (!actor || actor.data.lifeState === "dead" || actor.data.lifeState === "defeated" ||
-        dnd5eSrdActorConditions(actor).some(entry => entry.id === "dead" || entry.id === "unconscious")) return [];
+    if (!actor || !conscious(actor)) return [];
     const owner = actor.ownerUserId && activeCampaignSeat(store.state, campaignId, actor.ownerUserId)?.member;
     return [{ actor, token: row, player: owner && owner.role === "player" ? owner.userId : undefined }];
   });
@@ -112,7 +119,7 @@ export function detectionObservers(store: StateStore, target: DetectionAccess, r
   candidates.sort((a, b) => Number(!!b.player) - Number(!!a.player) || distance(a.token) - distance(b.token));
   const selected = candidates.slice(0, 48);
   if (candidates.length > selected.length) review.remainingObservers = candidates.length - selected.length;
-  review.matches = selected.flatMap(candidate => {
+  review.matches = !conscious(target.actor) ? [] : selected.flatMap(candidate => {
     const hide = currentDetection(store, candidate)?.hide;
     if (!hide || (hide.roll && hide.total < 15)) return [];
     const { noticedBy } = comparison(token, review.passive.score, review.search, candidate.token, hide);

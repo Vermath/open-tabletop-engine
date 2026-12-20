@@ -1,4 +1,5 @@
-import { createId, nowIso } from "./ids.js";
+import { nowIso } from "./ids.js";
+export { createTimestamped } from "./ids.js";
 import type { Actor, AiCampaignPolicy, AiMemoryFact, AiMemoryFactStatus, AiMemoryFactType, Campaign, CampaignArchive, CampaignMember, DiceMacro, EngineState, Handout, JournalEntry, OrganizationMember, Scene, Token, User } from "./types.js";
 
 export function emptyState(): EngineState {
@@ -36,6 +37,7 @@ export function emptyState(): EngineState {
     chat: [],
     partyRollRequests: [],
     areaSpells: [],
+    combatZones: [],
     opportunityAttacks: [],
     tableRules: [],
     tableTools: [],
@@ -351,6 +353,7 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     detectionChecks: [],
     partyRollRequests: [],
     areaSpells: [],
+    combatZones: [],
     opportunityAttacks: [],
     // Rules travel as paused drafts. An import must never run an action as the source GM.
     tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
@@ -658,9 +661,4 @@ function normalizeStoredAiCampaignPolicy(policy: AiCampaignPolicy | undefined): 
     contextScopes,
     providerTransmissionDisclosure: policy.providerTransmissionDisclosure.trim().slice(0, 1000)
   };
-}
-
-export function createTimestamped<T extends object>(prefix: string, data: T): T & { id: string; createdAt: string; updatedAt: string } {
-  const now = nowIso();
-  return { id: createId(prefix), createdAt: now, updatedAt: now, ...data };
 }

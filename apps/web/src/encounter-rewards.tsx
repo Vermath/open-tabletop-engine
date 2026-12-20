@@ -7,14 +7,14 @@ import { rewardDraftKey } from "./encounter-split.js";
 const Dialog = lazy(() => import("./encounter-reward-dialog.js"));
 
 export interface RewardControls {
-  rewardSeat?: CampaignMemberInfo;
+  dndSeat?: CampaignMemberInfo;
   onShowRewardActor?(actorId: string): void;
   onRefresh(): Promise<void>;
 }
 
 export function EncounterRewards({ combat, controls }: { combat: Combat; controls: RewardControls }) {
   const [open, setOpen] = useState(false);
-  const { rewardSeat: seat, onShowRewardActor, onRefresh } = controls;
+  const { dndSeat: seat, onShowRewardActor, onRefresh } = controls;
   const draftKey = rewardDraftKey(seat, combat.id);
   if (!seat || !draftKey || combat.campaignId !== seat.campaignId) return null;
   const settled = combat.rewards?.some((row) => row.settlement);

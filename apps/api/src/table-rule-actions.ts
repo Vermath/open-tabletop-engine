@@ -38,6 +38,20 @@ export function dispatchRuleAction(runtime: RuleRuntime, action: RuleAction) {
   if (changed) saveRules(runtime, board);
 }
 
+/** Emit once per blast, with a separate, narrower set of creatures actually
+ * damaged. Later pulses of a persistent zone are damage, not another cast. */
+export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction, "event" | "targetActorIds"> & {
+  impacts: readonly { actorId: string; damage: number }[];
+  cast?: boolean;
+}) {
+  const { impacts, cast, ...action } = input;
+  const targetActorIds = impacts.map((hit) => hit.actorId);
+  if (cast) dispatchRuleAction(runtime, { ...action, targetActorIds, event: "spellCast" });
+  const damaged = impacts.filter((hit) => hit.damage > 0).map((hit) => hit.actorId);
+  if (damaged.length) dispatchRuleAction(runtime, { ...action, targetActorIds: damaged, event: "damaged" });
+  if (cast) dispatchRuleAction(runtime, { ...action, targetActorIds, event: "actionUsed" });
+}
+
 interface ResolvedAction {
   source: Actor;
   eventId: string;

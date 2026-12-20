@@ -1,11 +1,33 @@
 import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
-import { formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet-format.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
+
+/** Read the recorded allowance. Never grant attacks from the sheet's total level. */
+export function turnAllowance(input: unknown) {
+  const ledger = recordValue(input);
+  const uses = Array.isArray(ledger.uses) ? ledger.uses : [];
+  const maximum = ledger.actionSurgeGrants === 1 ? 2 : 1;
+  const actions = Math.max(0, maximum - numericValue(ledger.actionsUsed, 0));
+  let attacks = 0;
+  for (const use of uses) {
+    const attack = recordValue(recordValue(use).attack);
+    const limit = numericValue(attack.limit, 0);
+    const used = numericValue(attack.used, -1);
+    if (limit >= 1 && limit <= 4 && used >= 0 && used <= limit) attacks += limit - used;
+  }
+  const attackLabel = attacks === 1 ? "1 attack left" : `${attacks} attacks left`;
+  return {
+    actions, maximum, attacks, attackLabel,
+    magicLimited: ledger.magicActionUsed === true && actions > 0,
+    slotSpent: ledger.spellSlotCast === true,
+    after: `${actions} Action${actions === 1 ? "" : "s"} left${attacks ? " · " + attackLabel : ""}`
+  };
+}
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
@@ -13,7 +35,13 @@ export interface ActorActionResolutionPreview {
     label: string;
     kind: "action" | "bonusAction" | "reaction" | "free";
     metadata?: Record<string, unknown>;
-    ledger?: { actionsUsed: number; actionSurgeGrants: number };
+    ledger?: {
+      actionsUsed: number;
+      actionSurgeGrants: number;
+      uses?: Array<{ rollId: string; attack?: { limit: number; used: number } }>;
+      spellSlotCast?: boolean;
+      magicActionUsed?: boolean;
+    };
   };
   blocked?: { reason: string; code: string; supportStatus?: "automated" | "manual" | "unsupported" };
   rolls?: Array<{ rollId: string; label: string; formula: string; d20Mode?: string; targetActorId?: string; advantageSources?: string[]; disadvantageSources?: string[] }>;
@@ -202,7 +230,10 @@ export function actorActionConsequenceReview(
         : { label: "Ritual Adept", value: "Spellbook ritual · no slot" }
     ] : []),
     ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
-    ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
+    ...(resolution.action.ledger ? [
+      { label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` },
+      { label: "After this action", value: turnAllowance(resolution.action.ledger).after }
+    ] : [])
   ] : [];
   const rollItems = (prepared.rolls ?? []).map((roll, index) => ({
     label: roll.label ?? resolution.rolls?.[index]?.label ?? `Roll ${index + 1}`,

@@ -1,0 +1,30 @@
+.opportunity-dialog .opportunity-path {
+  width: 100%;
+  max-height: 92px;
+  color: var(--teal);
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.opportunity-dialog .opportunity-outcome {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-inline-start: 3px solid var(--brass);
+  border-radius: var(--radius-s);
+}
+.opportunity-dialog .spell-page { grid-template-columns: minmax(0, 1fr); }
+.opportunity-dialog .spell-page h3 { font-size: var(--type-heading); }
+.opportunity-dialog .spell-page [role="alert"] { color: var(--red); }
+.opportunity-pass {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-3);
+}
+.opportunity-pass > select { flex: 1 1 185px; }
+.opportunity-pass > button { flex: 1 0 auto; }

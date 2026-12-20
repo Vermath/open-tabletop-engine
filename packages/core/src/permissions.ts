@@ -1,5 +1,11 @@
 import type { Actor, CampaignMember, ChatMessage, ChatSpeaker, DiceRoll, Item, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
+/** In addition to scene creation, a private room key needs the same grants
+ * as editing GM map pins and creating and reading their journal target. */
+export const roomKeyPermissions = [
+  "scene.update", "campaign.update", "token.reveal", "journal.create", "journal.read", "journal.readSecret",
+] as const satisfies readonly PermissionName[];
+
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
     "campaign.read",

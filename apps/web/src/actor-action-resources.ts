@@ -3,6 +3,7 @@ import type { ActionPreviewContinuationTicket } from "./action-preview-state.js"
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { dnd5eSrdActorClassLevels } from "./dnd-class-levels.js";
 import { numericValue, recordValue, stringValue } from "./sheet-format.js";
+import { eligibleRitual } from "./spellbook/spells.js";
 
 /** Inputs accepted by the system roll endpoint. Permission, availability, costs
  * and the final roll are always checked by the server. */
@@ -73,10 +74,10 @@ export function actorSpellPools(actor: Actor) {
 
 /** Only the selected spell's own controls are eligible. Item IDs can contain
  * hyphens and share prefixes with other IDs. Match the entire action suffix. */
-function actionSpell(actor: Actor, items: Item[], rollId: string, ritual: boolean): Item | undefined {
+function actionSpell(actor: Actor, items: Item[], rollId: string, metadata?: Record<string, unknown>): Item | undefined {
   if (!rollId.startsWith("spell-")) return;
   return items.find((item) => item.type === "spell" && item.systemId === actor.systemId &&
-    item.actorId === actor.id && item.campaignId === actor.campaignId && (item.data.prepared !== false || ritual) &&
+    item.actorId === actor.id && item.campaignId === actor.campaignId && (item.data.prepared !== false || eligibleRitual(actor, item, metadata)) &&
     ["attack", "damage", "healing", "effect", "secondary-damage"].some((suffix) => rollId === "spell-" + item.id + "-" + suffix));
 }
 
@@ -100,8 +101,8 @@ export function actorActionResourcePlan(
     };
   }
   const metadata = quickRoll?.id === rollId ? quickRoll.metadata : undefined;
-  const ritual = metadata?.ritualCastable === true;
-  const spell = actionSpell(actor, items, rollId, ritual);
+  const spell = actionSpell(actor, items, rollId, metadata);
+  const ritual = spell && eligibleRitual(actor, spell, metadata);
   const feature = featureCosts.get(rollId);
   if (!spell && !feature) return empty;
   const data = recordValue(spell?.data);

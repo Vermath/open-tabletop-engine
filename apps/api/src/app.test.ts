@@ -145,7 +145,8 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.endsWith("/dnd/settlement")) return { excluded: "human_confirmed_inventory_commerce" };
-  if (path.endsWith("/area-spells")) return { excluded: "human_confirmed_rules_lifecycle" };
+  if (path.endsWith("/area-spells") || path.endsWith("/combat-zones")) return { excluded: "human_confirmed_rules_lifecycle" };
+  if (path.endsWith("/opportunity-attacks")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/party-roll-requests")) return { excluded: "gm_requested_player_roll" };
   if (path.endsWith("/detection")) return { excluded: "private_owner_and_gm_detection" };
   if (path.endsWith("/ownership-transfer")) return { excluded: "campaign_member_admin" };
@@ -12169,8 +12170,13 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ownership-transfer", payload: { targetUserId: "usr_demo_player", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/duplicate", headers: { "idempotency-key": "auth-matrix-campaign-duplicate" }, payload: { name: "Auth Matrix Copy", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scene-duplications", headers: { "idempotency-key": "auth-matrix-scene-duplication" }, payload: { operationId: "auth-matrix-scene-duplication", expectedUpdatedAt: "2020-01-01T00:00:00.000Z", sources: [{ sceneId: "scn_vault_entry", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" }], dryRun: true } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/combat-zones", headers: { "idempotency-key": "auth-matrix-combat-zone" },
+        payload: { action: "disarm", id: "missing-zone", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z",
+          expectedSceneUpdatedAt: "2026-05-01T00:00:00.000Z", expectedCombatUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/area-spells", headers: { "idempotency-key": "auth-matrix-area-spell" },
         payload: { action: "apply", id: "missing-area-spell", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/opportunity-attacks", headers: { "idempotency-key": "auth-matrix-opportunity" },
+        payload: { action: "apply", id: "missing-opportunity", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/party-roll-requests/choices" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection", headers: { "idempotency-key": "auth-matrix-detection" }, payload: { action: "search", revision: "stale" } },
@@ -13169,6 +13175,8 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/actors/{actorId}/claim", 403],
       ["POST /api/v1/campaigns/{campaignId}/actors/{actorId}/transfers", 201],
       ["POST /api/v1/campaigns/{campaignId}/area-spells", 404],
+      ["POST /api/v1/campaigns/{campaignId}/combat-zones", 404],
+      ["POST /api/v1/campaigns/{campaignId}/opportunity-attacks", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
       ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll", 404],

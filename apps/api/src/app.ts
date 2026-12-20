@@ -243,6 +243,8 @@ import {
   type EncounterMonsterPlacementBatchResult,
   type EncounterMonsterPlacementResult,
   type AreaSpell,
+  type CombatZone,
+  type OpportunityAttack,
   type PartyRollRequest,
   type EngineEvent,
   type EngineState,
@@ -309,9 +311,6 @@ import type {
   AiContextScope,
   AiSourceReference,
   CombatEnvironmentMechanic,
-  CombatEnvironmentMechanicKind,
-  CombatEnvironmentMechanicSchedule,
-  CombatEnvironmentMechanicTiming,
   CompendiumProvenance,
   RulesEffectScheduleTiming
 } from "@open-tabletop/core";
@@ -372,6 +371,7 @@ import {
   dnd5eInventoryItemData,
   dnd5eLootData
 } from "@open-tabletop/system-sdk";
+import { combatEnvironmentView, environmentMechanicAuditSummary, normalizeCombatEnvironmentMechanic, type CombatEnvironmentMechanicBody } from "./combat-environment.js";
 import { legendaryView, planLegendaryUse, type LegendaryInput } from "./dnd-legendary-combat.js";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
@@ -452,6 +452,12 @@ import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { areaSpellSeat, areaSpellsForUser } from "./area-spell-access.js";
 import { registerAreaSpellRoutes } from "./area-spell-routes.js";
+import { registerCombatZoneRoutes } from "./combat-zone-routes.js";
+import { combatZonesForUser, managesZones, zoneInverse } from "./combat-zone-state.js";
+import { observeZoneMoves, observeZoneTurnEnd } from "./combat-zone-observation.js";
+import { opportunitiesForUser, opportunitySeat } from "./opportunity-access.js";
+import { registerOpportunityAttackRoutes } from "./opportunity-attack-routes.js";
+import type { RulesTokenVisibility } from "./rules-review-seat.js";
 import { creatureSight } from "./creature-sight.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
 import {
@@ -710,16 +716,6 @@ interface StructuredEncounterDesign {
 }
 type CombatPatchBody = Partial<Pick<Combat, "active" | "round" | "turnIndex" | "combatants" | "manualTurnOrder">> & { expectedUpdatedAt?: string; saveOutcomes?: unknown };
 type CombatantPatchBody = Partial<Combat["combatants"][number]> & { syncActorSheet?: boolean; expectedUpdatedAt?: string; expectedActorUpdatedAt?: string };
-interface CombatEnvironmentMechanicBody {
-  kind?: unknown;
-  name?: unknown;
-  description?: unknown;
-  visibility?: unknown;
-  enabled?: unknown;
-  schedule?: unknown;
-  options?: unknown;
-  expectedUpdatedAt?: unknown;
-}
 interface CombatEnvironmentMechanicTriggerBody {
   optionId?: unknown;
   summary?: unknown;
@@ -3093,10 +3089,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
   });
-  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest() {
+  function sightForRequest() {
     const cache = createTokenVisibilityCache();
-    return { sight: createCreatureSight(store, cache), visible: (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, cache) };
-  } });
+    const visible: RulesTokenVisibility = (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, cache);
+    return { sight: createCreatureSight(store, cache), visible };
+  }
+  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest });
+  registerCombatZoneRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission });
+  registerOpportunityAttackRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest, canMoveToken, movementContextForUser });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -4337,6 +4337,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (replacedTokens.length) {
       const removed = new Set(replacedTokens.map((token) => token.id));
       store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !removed.has(set.tokenId));
+      store.state.detectionChecks = store.state.detectionChecks.filter((row) => !removed.has(row.tokenId));
     }
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
@@ -4952,6 +4953,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
     const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
+    observeZoneMoves(store, scene, prepared.value);
     appendServerAuditLog(store, userId, {
       campaignId,
       action: "token.move.batch",
@@ -5080,11 +5082,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ((candidate.visionEnabled || candidate.lamp?.lit) && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
     const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
     const linksChanged = candidate.actorId !== token.actorId || candidate.imageAssetId !== token.imageAssetId;
+    const zoneStep = displaced && store.state.combatZones.length && !linksChanged
+      ? { tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt } : undefined;
     if (displaced) rememberSceneSight(store, scene, [token]);
     Object.assign(token, patch, { updatedAt: nextRevisionTimestamp(token.updatedAt) });
     if (request.body.actorId === null) delete token.actorId;
     if (request.body.imageAssetId === null) delete token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);
+    if (zoneStep) observeZoneMoves(store, scene, { beforePositions: [zoneStep], changes: [{ token, x: token.x, y: token.y }] });
     store.save();
     if (scene) {
       const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
@@ -5867,10 +5872,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     const pagination = normalizeListPagination(request.query);
     if ("error" in pagination) return badRequest(reply, pagination.error);
-    const auditLogs = store.state.auditLogs
-      .filter((log) => log.campaignId === combat.campaignId && log.targetType === "combat" && log.targetId === combat.id)
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-      .map((log) => combatAuditLogPayloadForUser(store, userId, combat.campaignId, log));
+    const auditLogs = combatAuditForUser(store, userId, combat);
     return pagination.requested ? paginateList(auditLogs, pagination) : auditLogs;
   });
 
@@ -6179,7 +6181,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const before = combatAuditSummary(combat);
     const wasActive = combat.active;
     const previousRound = combat.round;
-    const previousActorId = combat.combatants[combat.turnIndex]?.actorId;
+    const previousCombatant = combat.combatants[combat.turnIndex];
+    const previousActorId = previousCombatant?.actorId;
     const mutablePatch = combatPatchFromBody(request.body);
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
     if (mutablePatch.combatants) {
@@ -6212,6 +6215,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     let nextCombat: Combat = { ...combat, ...mutablePatch, manualTurnOrder, combatants: nextCombatants, turnIndex: nextTurnIndex, round: requestedRound, updatedAt: changedAt };
     // Reindexing a roster (or removing its active member) does not end a turn.
     const forwardTurnProgression = !combatantsChanged && isForwardCombatTurnProgression(combat, nextCombat);
+    if (combat.legendaryActionPrompts?.length && !forwardTurnProgression && (
+      !nextCombat.active || requestedRound !== combat.round || nextTurnIndex !== combat.turnIndex ||
+      nextCombatants[nextTurnIndex]?.id !== activeCombatantId ||
+      combat.legendaryActionPrompts.some(({ afterTurnIndex }) => nextCombatants[afterTurnIndex]?.id !== combat.combatants[afterTurnIndex]?.id)
+    )) nextCombat.legendaryActionPrompts = [];
     const saveOutcomes = normalizeCombatSaveOutcomes(request.body.saveOutcomes);
     if (!saveOutcomes.ok) return badRequest(reply, saveOutcomes.message);
     if (request.body.saveOutcomes !== undefined && !forwardTurnProgression) {
@@ -6239,6 +6247,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (forwardTurnProgression || combatantsChanged || !combat.active) expireRuleModifiers(
       { store, broadcast }, combat, forwardTurnProgression ? { round: previousRound, actorId: previousActorId } : undefined,
     );
+    if (forwardTurnProgression) observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
     dispatchRuleTurn({ store, broadcast }, combat, wasActive ? { round: previousRound, actorId: previousActorId, advanced: forwardTurnProgression } : undefined);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();
@@ -6372,7 +6381,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const summary = normalizeNonEmptyString(request.body?.summary) ?? option?.description ?? mechanic.description;
     if (!summary || summary.length > 1000) return badRequest(reply, "summary must be 1-1000 characters");
     const changedAt = nextRevisionTimestamp(combat.updatedAt);
-    const trigger = createTimestamped("cmetr", { mechanicId: mechanic.id, mechanicKind: mechanic.kind, mechanicName: mechanic.name, round: combat.round, turnIndex: combat.turnIndex, ...(option ? { optionId: option.id, optionName: option.name } : {}), summary, visibility: mechanic.visibility, triggeredByUserId: userId });
+    const trigger = createTimestamped("cmetr", { mechanicId: mechanic.id, mechanicKind: mechanic.kind, mechanicName: mechanic.name, round: combat.round, turnIndex: combat.turnIndex, ...(option ? { optionId: option.id, optionName: option.name } : {}), ...(option?.damage ? { damage: { ...option.damage } } : {}), summary, visibility: mechanic.visibility, triggeredByUserId: userId });
     trigger.updatedAt = changedAt;
     mechanic.triggerCount += 1;
     mechanic.lastTriggeredRound = combat.round;
@@ -6381,7 +6390,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     mechanic.updatedAt = changedAt;
     combat.environmentMechanicTriggers = [...(combat.environmentMechanicTriggers ?? []), trigger].slice(-100);
     combat.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.environmentMechanicTriggered", targetType: "combat", targetId: combat.id, after: { mechanicId: mechanic.id, kind: mechanic.kind, round: combat.round, optionId: option?.id, scheduledDue: combatEnvironmentMechanicDue({ ...mechanic, lastTriggeredRound: undefined }, combat) } });
+    appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.environmentMechanicTriggered", targetType: "combat", targetId: combat.id, after: { mechanicId: mechanic.id, kind: mechanic.kind, visibility: mechanic.visibility, round: combat.round, optionId: option?.id, scheduledDue: combatEnvironmentMechanicDue({ ...mechanic, lastTriggeredRound: undefined }, combat) } });
     store.save();
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     return combatPayloadForUser(store, userId, combat);
@@ -9184,6 +9193,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       combat = store.state.combats.find((candidate) => candidate.id === mutation.roots.combat!.combatId && candidate.campaignId === mutation.campaignId);
       if (!combat || combat.updatedAt !== (mutation.tableEffects?.combatUpdatedAt ?? mutation.roots.combat.afterRevision)) return conflict(reply, "Combat changed after the committed mutation; undo requires manual resolution");
     }
+    if (mutation.combatZoneChange && !managesZones(store, mutation.campaignId, userId)) return forbidden(reply, "A GM must undo changes to a combat area.");
+    const undoZone = mutation.combatZoneChange && zoneInverse(store, mutation);
+    if (mutation.combatZoneChange && !undoZone) return conflict(reply, "The area changed or ended. Check the latest saves before adjusting these sheets.");
     const actorRoots = new Map(mutation.roots.actors.map((root) => [root.actorId, root]));
     for (const actor of actors) {
       const root = actorRoots.get(actor.id)!;
@@ -9203,6 +9215,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       store.state.combats[index] = restored;
       combat = restored;
     }
+    if (undoZone) undoZone();
     const undoneAt = nowIso();
     mutation.status = "undone";
     mutation.undoneAt = undoneAt;
@@ -18554,8 +18567,12 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type === "cardDeck.updated" || event.type === "cardDeck.deleted") {
     return cardDeckEventForUser(store, event, userId);
   }
-  if (event.type === "areaSpell.updated") {
+  if (event.type === "areaSpell.updated" || event.type === "combatZone.updated") {
     const manager = areaSpellSeat(store, event.campaignId, userId);
+    return manager && manager.role !== "player" ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  }
+  if (event.type === "opportunityAttack.updated") {
+    const manager = opportunitySeat(store, event.campaignId, userId);
     return manager && manager.role !== "player" ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
   }
   if (event.type === "detection.updated") {
@@ -18563,7 +18580,9 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const access = seat && event.targetId && detectionAccess(store, seat, event.targetId, isTokenVisibleToUser);
     if (!access) return;
     const notify = access.canJudge && access.actor.ownerUserId === event.actorUserId && isRecord(event.payload) && event.payload.playerCheck === true;
-    return { ...event, targetId: undefined, actorUserId: undefined, payload: notify ? { playerCheck: access.token.name } : {} };
+    const refreshSheet = isRecord(event.payload) && event.payload.refreshSheet === true;
+    return { ...event, targetId: undefined, actorUserId: undefined,
+      payload: { ...(notify && { playerCheck: access.token.name }), ...(refreshSheet && { refreshSheet: true }) } };
   }
   if (event.type === "partyRoll.updated") {
     const request = store.state.partyRollRequests.find((entry) => entry.id === event.targetId && entry.campaignId === event.campaignId);
@@ -18866,9 +18885,11 @@ function combatPayloadForUser(store: StateStore, userId: string, combat: Combat)
     const actors = new Set(combat.combatants.filter((item) => hidden.has(item.tokenId)).map((item) => item.actorId));
     combat = { ...combat, actions: combat.actions.filter((action) => !actors.has(action.actorId) && !action.targetActorIds.some((id) => actors.has(id))) };
   }
+  const environment = combatEnvironmentView(combat, canManage);
   const legendary = canManage ? legendaryView(store, userId, combat, nextCombatant) : undefined;
   const turnPresentation: NonNullable<Combat["turnPresentation"]> = {
     ...(legendary?.closing ? { legendaryAction: legendary.closing } : {}),
+    ...(environment.due.length ? { environmentActions: environment.due } : {}),
     ...(canPresent(activeCombatant) ? { currentCombatantId: activeCombatant!.id } : {}),
     ...(canPresent(nextCombatant) ? { nextCombatantId: nextCombatant!.id } : {}),
   };
@@ -18879,7 +18900,7 @@ function combatPayloadForUser(store: StateStore, userId: string, combat: Combat)
         visibleCombatants.findIndex((combatant) => combatant.id === activeCombatantId),
       )
     : Math.min(combat.turnIndex, Math.max(0, visibleCombatants.length - 1));
-  return { ...combat, turnIndex: visibleTurnIndex, turnPresentation, combatants: visibleCombatants.map((combatant) => combatantPayloadForUser(store, userId, combat.campaignId, combatant)), ...(combat.actions ? { actions: combat.actions.map((action) => combatActionPayloadForUser(store, userId, combat.campaignId, action)) } : {}), ...(combat.environmentMechanics ? { environmentMechanics: combat.environmentMechanics.filter((mechanic) => canManage || mechanic.visibility === "public") } : {}), ...(combat.environmentMechanicTriggers ? { environmentMechanicTriggers: combat.environmentMechanicTriggers.filter((trigger) => canManage || trigger.visibility === "public") } : {}), ...(combat.effectScheduleEvents ? { effectScheduleEvents: combat.effectScheduleEvents.filter((event) => canManage || canReadActorPrivateDataById(store, userId, combat.campaignId, event.actorId)) } : {}), ...(combat.legendaryActionPrompts ? { legendaryActionPrompts: legendary?.prompts ?? [] } : {}) };
+  return { ...combat, turnIndex: visibleTurnIndex, turnPresentation, combatants: visibleCombatants.map((combatant) => combatantPayloadForUser(store, userId, combat.campaignId, combatant)), ...(combat.actions ? { actions: combat.actions.map((action) => combatActionPayloadForUser(store, userId, combat.campaignId, action)) } : {}), ...environment.visible, ...(combat.effectScheduleEvents ? { effectScheduleEvents: combat.effectScheduleEvents.filter((event) => canManage || canReadActorPrivateDataById(store, userId, combat.campaignId, event.actorId)) } : {}), ...(combat.legendaryActionPrompts ? { legendaryActionPrompts: legendary?.prompts ?? [] } : {}) };
 }
 
 function combatantPayloadForUser(store: StateStore, userId: string, campaignId: string, combatant: Combat["combatants"][number]): Combat["combatants"][number] {
@@ -18929,7 +18950,7 @@ function rulesResolutionPayloadForUser(store: StateStore, userId: string, campai
   });
   return {
     ...value,
-    action: sourceVisible ? value.action : { ...value.action, metadata: {} },
+    action: sourceVisible ? value.action : { ...value.action, metadata: {}, ledger: undefined },
     rolls,
     resourceConsumption: sourceVisible ? value.resourceConsumption : [],
     usage: sourceVisible ? value.usage : undefined,
@@ -18954,12 +18975,33 @@ function isRulesActionResolutionResult(value: unknown): value is RulesActionReso
   return Boolean(isRecord(value) && typeof value.systemId === "string" && typeof value.actorId === "string" && typeof value.rollId === "string" && Array.isArray(value.rolls) && Array.isArray(value.actorUpdates) && Array.isArray(value.itemUpdates) && Array.isArray(value.effects) && Array.isArray(value.conditions) && Array.isArray(value.pendingSaves) && Array.isArray(value.pendingReactions) && Array.isArray(value.auditEvents));
 }
 
+// Apply the same visibility before pagination and in the snapshot. A change
+// from private to public must not expose the previous private title or choices.
+function combatAuditForUser(store: StateStore, userId: string, combat: Combat): AuditLog[] {
+  const { campaignId } = combat;
+  const manager = canCampaign(store, userId, campaignId, "combat.manage");
+  return store.state.auditLogs.filter((log) => {
+    if (log.campaignId !== campaignId || log.targetType !== "combat" || log.targetId !== combat.id) return false;
+    if (log.action === "combat.legendaryActionSpent") {
+      return manager && (!isRecord(log.after) || !log.after.strike || canCampaign(store, userId, campaignId, "actor.readPrivate"));
+    }
+    if (manager || !log.action.startsWith("combat.environmentMechanic")) return true;
+    return [log.before, log.after].every((part) => part === undefined || (isRecord(part) && part.visibility === "public"));
+  }).sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .map((log) => combatAuditLogPayloadForUser(store, userId, campaignId, log));
+}
+
 function combatAuditLogPayloadForUser(store: StateStore, userId: string, campaignId: string, log: AuditLog): AuditLog {
   return { ...log, ...(log.before === undefined ? {} : { before: combatAuditValueForUser(store, userId, campaignId, log.before) }), ...(log.after === undefined ? {} : { after: combatAuditValueForUser(store, userId, campaignId, log.after) }) };
 }
 
 function combatAuditValueForUser(store: StateStore, userId: string, campaignId: string, value: unknown): unknown {
-  if (!isRecord(value) || !Array.isArray(value.combatants)) return value;
+  if (!isRecord(value)) return value;
+  if (value.visibility === "public" && Array.isArray(value.optionIds) && !canCampaign(store, userId, campaignId, "combat.manage")) {
+    const { triggerCount: _count, lastTriggeredRound: _round, ...publicRule } = value;
+    return publicRule;
+  }
+  if (!Array.isArray(value.combatants)) return value;
   const hidden = canCampaign(store, userId, campaignId, "combat.manage") ? new Set<string>() :
     hiddenCombatTokensOnLevels(store, userId, campaignId, value.combatants.flatMap((combatant) =>
       isRecord(combatant) && typeof combatant.tokenId === "string" ? [combatant.tokenId] : []));
@@ -19666,6 +19708,8 @@ interface CampaignSnapshotResult {
   members: ReturnType<typeof memberSessionInfo>[];
   presences?: CampaignPresence[];
   areaSpells: AreaSpell[];
+  combatZones: CombatZone[];
+  opportunityAttacks: OpportunityAttack[];
   partyRollRequests: PartyRollRequest[];
   tableRules?: ReturnType<typeof tableRulesForUser>;
   tokenFaceSets?: ReturnType<typeof tokenFaceSetsForUser>;
@@ -19770,12 +19814,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
           audioTracks: store.state.audioTracks.filter((track) => track.campaignId === campaignId && (canViewPrep || track.playing)),
           plugins: options.pluginRegistry.list().map((plugin) => pluginCampaignInfo(store, options.pluginRegistry, campaignId, plugin)),
           systems,
-          combatAudit: activeCombat
-            ? store.state.auditLogs
-                .filter((log) => log.campaignId === campaignId && log.targetType === "combat" && log.targetId === activeCombat.id)
-                .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-                .map((log) => combatAuditLogPayloadForUser(store, userId, campaignId, log))
-            : [],
+          combatAudit: activeCombat ? combatAuditForUser(store, userId, activeCombat) : [],
         }
       : {}),
     ...(canActor && activeSystemId && hasSystemRuntimeCapability(activeSystemId, "character-templates") ? { characterTemplates: characterTemplatesForSystem(activeSystemId) } : {}),
@@ -19790,7 +19829,9 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     user: publicUser(store.state.users.find((candidate) => candidate.id === userId)!),
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
+    combatZones: combatZonesForUser(store, campaignId, userId),
     areaSpells: areaSpellsForUser(store, campaignId, userId, (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, visibilityCache)),
+    opportunityAttacks: opportunitiesForUser(store, campaignId, userId, (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, visibilityCache)),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
     tableRules: tableRulesForUser(store, campaignId, userId),
     tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
@@ -21232,6 +21273,8 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.audioTracks = store.state.audioTracks.filter((item) => item.campaignId !== campaignId);
   store.state.encounters = store.state.encounters.filter((item) => item.campaignId !== campaignId);
   store.state.areaSpells = store.state.areaSpells.filter((entry) => entry.campaignId !== campaignId);
+  store.state.combatZones = store.state.combatZones.filter((row) => row.campaignId !== campaignId);
+  store.state.opportunityAttacks = store.state.opportunityAttacks.filter((entry) => entry.campaignId !== campaignId);
   store.state.partyRollRequests = store.state.partyRollRequests.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableRules = store.state.tableRules.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableTools = store.state.tableTools.filter((entry) => entry.campaignId !== campaignId);
@@ -21262,6 +21305,7 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.sceneId !== sceneId);
+  store.state.combatZones = store.state.combatZones.filter((row) => row.sceneId !== sceneId);
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
   // A named preset owns its regions even when its source is later removed.
   for (const preset of store.state.fogPresets) {
@@ -22589,55 +22633,6 @@ function requireCombatMechanicMutationGuard(request: FastifyRequest, reply: Fast
     return staleWriteConflict(reply, { resourceType: "combat", resourceId: combat.id, expectedUpdatedAt, currentUpdatedAt: combat.updatedAt, current: combat });
   }
   return true;
-}
-
-function normalizeCombatEnvironmentMechanic(body: CombatEnvironmentMechanicBody | undefined, updating: boolean, current?: CombatEnvironmentMechanic): { ok: true; value: Pick<CombatEnvironmentMechanic, "kind" | "name" | "description" | "visibility" | "enabled" | "schedule" | "options"> } | { ok: false; message: string } {
-  const kindValue = body?.kind ?? current?.kind;
-  if (kindValue !== "lair_action" && kindValue !== "regional_effect") return { ok: false, message: "kind must be lair_action or regional_effect" };
-  const name = normalizeNonEmptyString(body?.name ?? current?.name);
-  if (!name || name.length > 120) return { ok: false, message: "name must be 1-120 characters" };
-  const description = normalizeNonEmptyString(body?.description ?? current?.description);
-  if (!description || description.length > 2000) return { ok: false, message: "description must be 1-2000 characters" };
-  const visibilityValue = body?.visibility ?? current?.visibility ?? "gm_only";
-  if (visibilityValue !== "public" && visibilityValue !== "gm_only") return { ok: false, message: "visibility must be public or gm_only" };
-  const enabledValue = body?.enabled ?? current?.enabled ?? true;
-  if (typeof enabledValue !== "boolean") return { ok: false, message: "enabled must be a boolean" };
-
-  const scheduleValue = body?.schedule ?? current?.schedule;
-  if (!isRecord(scheduleValue)) return { ok: false, message: "schedule is required" };
-  const timing = scheduleValue.timing;
-  if (timing !== "initiative_count" && timing !== "round_start" && timing !== "round_end" && timing !== "manual") {
-    return { ok: false, message: "schedule.timing must be initiative_count, round_start, round_end, or manual" };
-  }
-  const startsAtRound = typeof scheduleValue.startsAtRound === "number" && Number.isInteger(scheduleValue.startsAtRound) ? scheduleValue.startsAtRound : (current?.schedule.startsAtRound ?? 1);
-  const intervalRounds = typeof scheduleValue.intervalRounds === "number" && Number.isInteger(scheduleValue.intervalRounds) ? scheduleValue.intervalRounds : (current?.schedule.intervalRounds ?? 1);
-  if (startsAtRound < 1 || startsAtRound > 1_000_000) return { ok: false, message: "schedule.startsAtRound must be an integer from 1 to 1000000" };
-  if (intervalRounds < 1 || intervalRounds > 1_000_000) return { ok: false, message: "schedule.intervalRounds must be an integer from 1 to 1000000" };
-  const initiativeCount = typeof scheduleValue.initiativeCount === "number" && Number.isFinite(scheduleValue.initiativeCount) ? scheduleValue.initiativeCount : current?.schedule.initiativeCount;
-  if (timing === "initiative_count" && (initiativeCount === undefined || initiativeCount < -1000 || initiativeCount > 1000)) {
-    return { ok: false, message: "initiative-count scheduling requires initiativeCount from -1000 to 1000" };
-  }
-  const schedule: CombatEnvironmentMechanicSchedule = { timing: timing as CombatEnvironmentMechanicTiming, ...(timing === "initiative_count" ? { initiativeCount } : {}), startsAtRound, intervalRounds };
-
-  const rawOptions = body?.options ?? current?.options ?? [];
-  if (!Array.isArray(rawOptions) || rawOptions.length > 20) return { ok: false, message: "options must contain at most 20 entries" };
-  const options: CombatEnvironmentMechanic["options"] = [];
-  for (const rawOption of rawOptions) {
-    if (!isRecord(rawOption)) return { ok: false, message: "Each option must be an object" };
-    const optionName = normalizeNonEmptyString(rawOption.name);
-    const optionDescription = normalizeNonEmptyString(rawOption.description);
-    if (!optionName || optionName.length > 120 || !optionDescription || optionDescription.length > 1000) {
-      return { ok: false, message: "Each option requires a 1-120 character name and 1-1000 character description" };
-    }
-    const requestedId = normalizeNonEmptyString(rawOption.id);
-    const existingId = updating && requestedId && current?.options.some((option) => option.id === requestedId) ? requestedId : undefined;
-    options.push({ id: existingId ?? createId("cmechopt"), name: optionName, description: optionDescription });
-  }
-  return { ok: true, value: { kind: kindValue as CombatEnvironmentMechanicKind, name, description, visibility: visibilityValue, enabled: enabledValue, schedule, options } };
-}
-
-function environmentMechanicAuditSummary(mechanic: CombatEnvironmentMechanic): Record<string, unknown> {
-  return { id: mechanic.id, kind: mechanic.kind, name: mechanic.name, visibility: mechanic.visibility, enabled: mechanic.enabled, schedule: mechanic.schedule, optionIds: mechanic.options.map((option) => option.id), triggerCount: mechanic.triggerCount, lastTriggeredRound: mechanic.lastTriggeredRound };
 }
 
 function normalizeCombatEffectScheduleInput(body: CombatEffectScheduleBody | undefined): { ok: true; value: { phase: RulesEffectScheduleTiming; now: string; saveOutcomes?: Record<string, "success" | "failure"> } } | { ok: false; message: string } {

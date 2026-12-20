@@ -1,5 +1,5 @@
 import {
-  ruleEventNames, ruleStepLabel, ruleTargetNames, ruleTestLabel,
+  dndTableRuleProblem, ruleEventNames, ruleStepLabel, ruleTargetNames, ruleTestLabel,
   type RuleBinding, type RuleProgram, type RuleRevisionPoint,
 } from "@open-tabletop/api-contracts/table-rules";
 import { tokenCenter, type Actor, type CampaignMember, type StoredTableRule, type TableRuleDraft } from "@open-tabletop/core";
@@ -70,6 +70,12 @@ export function previewGameRule(store: StateStore, member: CampaignMember, rule:
   if (game) {
     const fixed = game.actorId && actorLabel(game.actorId);
     if (game.actorId && !fixed) return { problem: "Choose a character in this campaign.", mechanics, when };
+    const recipient = fixed || (game.target === "source" && trigger.kind === "game" && trigger.actorId
+      ? findRuleActor(store, campaignId, trigger.actorId) : undefined);
+    const dnd = recipient ? recipient.systemId === DND_5E_SRD_SYSTEM_ID
+      : store.state.actors.some((actor) => actor.campaignId === campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID);
+    const problem = dnd && dndTableRuleProblem(game);
+    if (problem) return { problem, mechanics, when };
     mechanics.push("Recipient · " + (fixed ? fixed.name.slice(0, 160) : ruleTargetNames[game.target]));
     for (const test of game.predicates) {
       const region = test.kind === "area" ? areaFor(store, campaignId, test.sceneId, test.tileId) : undefined;

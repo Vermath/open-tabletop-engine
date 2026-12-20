@@ -5,6 +5,7 @@ import type { StoredDetection } from "./detection.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 import type { StoredAreaSpell } from "./area-spells.js";
+import type { StoredCombatZone } from "./combat-zones.js";
 import type { StoredOpportunityAttack } from "./opportunity-attacks.js";
 export type ID = string;
 
@@ -1298,6 +1299,8 @@ export interface DndRulesMutation extends Timestamps {
   committedByUserId: ID;
   status: DndRulesMutationStatus;
   roots: DndRulesMutationRoots;
+  /** Inverse also needs a current, server-only combat zone revision. */
+  combatZoneChange?: true;
   /** Private guard for linked automation. A verified inverse can restore a root at a new revision. */
   tableEffects?: { outstanding: number; actors: Array<{ actorId: ID; updatedAt: string }>; combatUpdatedAt?: string };
   undoneAt?: string;
@@ -2630,6 +2633,8 @@ export interface Combat extends Timestamps {
     nextCombatantId?: ID;
     /** Manager-only closing opportunity. Never persisted with the raw combat. */
     legendaryAction?: CombatLegendaryActionPrompt;
+    /** Manager-only reminders computed from the complete, unredacted initiative order. */
+    environmentActions?: Array<{ mechanicId: ID; when: "before" | "after" }>;
   };
   manualTurnOrder?: boolean;
   combatants: Combatant[];
@@ -2738,6 +2743,8 @@ export interface CombatEnvironmentMechanicOption {
   id: ID;
   name: string;
   description: string;
+  /** Starts a separate typed damage review. Triggering never changes HP. */
+  damage?: { formula: string; damageType: string };
 }
 
 export interface CombatEnvironmentMechanic extends Timestamps {
@@ -2764,6 +2771,7 @@ export interface CombatEnvironmentMechanicTrigger extends Timestamps {
   turnIndex: number;
   optionId?: ID;
   optionName?: string;
+  damage?: CombatEnvironmentMechanicOption["damage"];
   summary: string;
   visibility: "public" | "gm_only";
   triggeredByUserId: ID;
@@ -4027,6 +4035,7 @@ export interface EngineState {
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
   areaSpells: StoredAreaSpell[];
+  combatZones: StoredCombatZone[];
   opportunityAttacks: StoredOpportunityAttack[];
   tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];

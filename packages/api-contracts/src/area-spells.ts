@@ -201,6 +201,7 @@ const review = {
 };
 const version = { expectedUserId: id, id, expectedUpdatedAt: date };
 const stages = ["aimed", "invited", "rolled"];
+export const areaRuleSchema = { text, id, date, integer, numeric, flag, choice, object, array, cover, rulings, result };
 export const areaSpellSchemas = {
   AreaSpellCommand: { oneOf: [
     object({ action: choice("aim"), expectedUserId: id, aim }),

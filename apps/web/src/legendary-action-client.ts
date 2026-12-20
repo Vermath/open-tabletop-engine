@@ -25,7 +25,12 @@ export async function recordLegendaryActionSpend(input: LegendaryActionSpendInpu
   const latestPrompt = input.prompt.atTurnEnd ? latestCombat?.turnPresentation?.legendaryAction
     : latestCombat?.legendaryActionPrompts?.find((candidate) => candidate.id === input.prompt.id);
   const latestActor = input.snapshot.actors.find((candidate) => candidate.id === input.prompt.actorId);
-  if (!latestCombat || !latestPrompt || latestPrompt.id !== input.prompt.id || latestPrompt.spentOption || !latestActor) throw new Error("This legendary-action opportunity is no longer available. Refresh combat and try again.");
+  if (!input.isCurrent()) return;
+  if (!latestCombat || latestCombat.updatedAt !== input.combat.updatedAt || !latestPrompt ||
+      latestPrompt.id !== input.prompt.id || latestPrompt.spentOption || !latestActor ||
+      latestActor.campaignId !== latestCombat.campaignId || !latestPrompt.options.includes(input.optionName)) {
+    throw new Error("This legendary-action opportunity changed. Review combat and try again.");
+  }
   try {
     const result = await apiPost<Dnd5eSrdLegendaryActionSpendResult>(
       `/api/v1/combats/${latestCombat.id}/legendary-actions/${latestActor.id}/spend`,

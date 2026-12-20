@@ -142,6 +142,13 @@ it("uses skill advantage and disadvantage once, combines armor and honors named 
   }));
   const keen = await read(hero);
   expect(keen.passive).toMatchObject({ base: 10, score: 15, adjustment: 5 });
+  const sheetScore = async () => {
+    const result = await app.inject({ url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/act_valen/sheet",
+      headers: { "x-user-id": player } });
+    expect(result.statusCode, result.body).toBe(200);
+    return result.json().data.passivePerception;
+  };
+  expect(await sheetScore()).toBe(15);
   expect(keen.stealth).toMatchObject({ formula: "1d20+1", sources: expect.arrayContaining(["Disadvantage from Loud plate"]) });
   effects("disadvantage");
   expect((await read(hero)).passive).toMatchObject({ base: 10, score: 5, adjustment: -5 });
@@ -158,6 +165,7 @@ it("uses skill advantage and disadvantage once, combines armor and honors named 
   }
   const result = await act(hero, "hide");
   expect(result.passive.score).toBe(17);
+  expect(await sheetScore()).toBe(17);
   expect(result.passive.sources.join(" ")).toContain("Quiet cloak");
   expect(result.hide?.roll?.sources.join(" ")).toContain("Quiet cloak");
   expect(result.dc).toBe(15);
@@ -179,6 +187,88 @@ it("rejects stale and unauthorized requests, replays without rerolling and clear
   store.save();
   expect((await post(hero, payload, player, "same-search")).statusCode).toBe(404);
   expect((await read(hero, gm)).search).toBeUndefined();
+});
+
+function beginTurn() {
+  const combat = createTimestamped("combat", {
+    campaignId: campaign, active: true, round: 1, turnIndex: 0,
+    combatants: [
+      { id: "scout-turn", tokenId: hero, actorId: actor().id, name: actor().name, initiative: 17, defeated: false },
+      { id: "unknown-turn", tokenId: hidden, actorId: "watcher", name: "Secret captain", initiative: 10, hidden: true, defeated: false },
+    ],
+  });
+  store.state.combats.push(combat);
+  store.save();
+  return combat;
+}
+
+it("offers an explicit turn cost, shares the ordinary action ledger, and spends only once", async () => {
+  const combat = beginTurn();
+  const view = await read(hero);
+  expect(view.turn).toEqual({ round: 1 });
+  expect(JSON.stringify(view)).not.toMatch(/unknown-turn|turnIndex|Secret captain/);
+  const ordinary = await act(hero, "search");
+  expect(ordinary.turn?.actionBlocked).toBeUndefined();
+  const payload = { action: "hide", revision: ordinary.revision, spend: "action" };
+  const prior = actor().updatedAt;
+  const committed = await post(hero, payload, player, "hide-this-turn");
+  expect(committed.statusCode, committed.body).toBe(200);
+  const paid = await read(hero);
+  expect(paid.turn?.actionBlocked).toMatch(/Action already used/i);
+  expect(paid.hide?.spent).toBe("action");
+  expect(actor().updatedAt).not.toBe(prior);
+  expect(store.state.dndRulesMutations[0]).toMatchObject({ kind: "action", status: "applied", committedByUserId: player });
+  expect(JSON.stringify(actor().data.rulesEngine)).not.toMatch(/Secret captain|detection|skill-stealth|faces/);
+  expect((await post(hero, payload, player, "hide-this-turn")).headers["idempotency-replayed"]).toBe("true");
+  expect((await post(hero, { action: "search", revision: paid.revision, spend: "action" })).statusCode).toBe(409);
+  expect((await post(hero, { action: "hide", revision: paid.revision, spend: "bonusAction" })).statusCode).toBe(409);
+  expect(await read(hero)).toEqual(paid);
+  expect((await act(hero, "endHide")).turn?.actionBlocked).toBeTruthy();
+  expect(store.state.combats[0]?.updatedAt).toEqual(combat.updatedAt);
+});
+
+it("supports Cunning Action for Rogue 2, but blocks bonus Search, changed turns and incapacitation", async () => {
+  Object.assign(actor().data, { class: "Rogue", level: 2 });
+  beginTurn();
+  const ready = await read(hero);
+  expect(ready.turn?.cunningAction).toEqual({});
+  expect((await post(hero, { action: "search", revision: ready.revision, spend: "bonusAction" })).statusCode).toBe(400);
+  const paid = await post(hero, { action: "hide", revision: ready.revision, spend: "bonusAction" });
+  expect(paid.statusCode, paid.body).toBe(200);
+  const next = await read(hero);
+  expect(next.hide?.spent).toBe("bonusAction");
+  expect(next.turn?.cunningAction?.blocked).toMatch(/Bonus Action already used/i);
+  expect(next.turn?.actionBlocked).toBeUndefined();
+  store.state.combats[0]!.round++;
+  store.save();
+  expect((await post(hero, { action: "search", revision: next.revision, spend: "action" })).statusCode).toBe(409);
+  actor().data.conditions = [{ id: "incapacitated" }];
+  store.save();
+  const blocked = await read(hero);
+  expect(blocked.turn?.actionBlocked).toMatch(/incapacitated/i);
+  expect(blocked.turn?.cunningAction?.blocked).toMatch(/incapacitated/i);
+  expect((await post(hero, { action: "search", revision: blocked.revision, spend: "action" })).statusCode).toBe(409);
+  expect((await read(hero)).search).toBeUndefined();
+});
+
+it("does not disclose an unseen combatant's private check or offer its turn to another token", async () => {
+  const combat = beginTurn();
+  const guest = await socket(player);
+  const host = await socket(gm);
+  try {
+    combat.turnIndex = 1;
+    store.save();
+    const before = await read(hero);
+    expect(before.turn).toBeUndefined();
+    const view = await read(hidden, gm);
+    expect(view.turn).toEqual({ round: 1 });
+    expect((await post(hidden, { action: "hide", revision: view.revision, spend: "action" }, gm)).statusCode).toBe(200);
+    await vi.waitFor(() => expect(host.events).toHaveLength(1));
+    expect(host.events[0]).toMatchObject({ payload: { refreshSheet: true } });
+    expect(guest.events).toEqual([]);
+    expect(await read(hero)).toEqual(before);
+    expect((await post(hero, { action: "search", revision: before.revision, spend: "action" })).statusCode).toBe(409);
+  } finally { host.close(); guest.close(); }
 });
 
 it("persists active checks over a SQLite restart, then clears them with the token", async () => {

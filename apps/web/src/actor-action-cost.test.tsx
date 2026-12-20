@@ -130,6 +130,26 @@ describe("actor sheet casting costs", () => {
     expect(actorActionRequest(id, timestamp, { consumeResources: true, ...selected.input }, "public")).toMatchObject({ ritualCast: true });
   });
 
+  it("requires an active prepared ritual or the exact Wizard spellbook before offering no-slot casting", () => {
+    const detect = spell("detect-magic", { compendiumId: "detect-magic" });
+    const id = "spell-detect-magic-effect";
+    const roll = dnd5eSrdSheet(actor, [detect]).quickRolls.find((action) => action.id === id)!;
+    expect(roll.metadata).toMatchObject({ ritualCastable: true, ritualSource: "prepared" });
+    const option = actorActionResourcePlan(actor, [detect], id, true, "ritual", undefined, roll);
+    expect(option.input).toEqual({ ritualCast: true });
+    expect(render(option)).toContain("Prepared ritual · no slot");
+    const bookSpell = { ...detect, data: { ...detect.data, prepared: false, inSpellbook: true,
+      spellSources: [{ kind: "class", className: "Wizard" }] } };
+    const wizard = { ...actor, data: { ...actor.data, class: "Wizard", spellcasting: { spellbookSpells: ["detect-magic"] } } };
+    const bookRoll = dnd5eSrdSheet(wizard, [bookSpell]).quickRolls.find((action) => action.id === id)!;
+    expect(bookRoll.metadata).toMatchObject({ ritualCastable: true, ritualSource: "spellbook" });
+    const removed = { ...wizard, data: { ...wizard.data, spellcasting: { spellbookSpells: [] } } };
+    for (const [caster, stale] of [[actor, roll], [wizard, roll], [actor, bookRoll], [removed, bookRoll]] as const) {
+      expect(actorActionOptions(caster, [bookSpell], [stale]).some((action) => action.rollId === id)).toBe(false);
+      expect(actorActionResourcePlan(caster, [bookSpell], id, true, "ritual", undefined, stale)).toEqual({ input: {} });
+    }
+  });
+
   it("keeps a Wizard spell when its second, High Elf grant unlocks later", () => {
     const id = "detect-magic";
     const rollId = "spell-" + id + "-effect";

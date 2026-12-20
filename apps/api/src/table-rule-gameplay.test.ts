@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
+import { dispatchAreaImpact } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
   const actual = await load<typeof import("./fair-dice.js")>();
@@ -89,6 +90,64 @@ async function table() {
 }
 
 describe("gameplay rules on the real mutation path", () => {
+  it("dispatches a single cast, damage on actual losses only, and no second cast for an ongoing zone", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["spellCast", "damaged", "actionUsed"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: event === "damaged" ? "5" : "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      const runtime = { store, broadcast: vi.fn() };
+      const impact = { campaignId, eventId: "spell", sourceActorId: "hero", label: "Moonbeam",
+        impacts: [{ actorId: "ice", damage: 0 }, { actorId: "wolf", damage: 14 }] };
+      dispatchAreaImpact(runtime, { ...impact, cast: true });
+      expect((await current()).history).toHaveLength(3);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 29 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 34 });
+      dispatchAreaImpact(runtime, { ...impact, eventId: "pulse" });
+      expect((await current()).history).toHaveLength(4);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 24 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 34 });
+    } finally { await app.close(); }
+  });
+
+  it("refuses unsupported SRD modifiers before authorizing any costs or consequences", async () => {
+    const { app, act, send, actor } = await table();
+    try {
+      for (const game of [
+        { ...frost, steps: [{ kind: "condition" as const, condition: "unconscious", until: "targetEnd" as const }] },
+        { ...frost, steps: [{ kind: "damage" as const, damageType: "frost", amount: "2" }] },
+        { ...frost, predicates: [{ kind: "defense" as const, defense: "immunity" as const, damageType: "ice", negate: true }] },
+      ]) {
+        const row = (await act({ action: "create", rule: definition(game) })).rules[0]!;
+        expect(row.preview.problem).toContain("Choose a");
+        expect((await send({ action: "arm", id: row.id, previewKey: row.preview.key })).statusCode).toBe(409);
+      }
+      expect(actor("hero").data.resources).toMatchObject({ focus: { current: 2 } });
+    } finally { await app.close(); }
+  });
+
+  it("uses plain hit points and resource pools for a custom game without requiring D&D fields", async () => {
+    const { app, arm, act, actor } = await table();
+    try {
+      const hero = actor("hero");
+      hero.systemId = "custom-space";
+      hero.data = { hp: { current: 3, max: 10 }, resources: { shield: { current: 1, max: 3, label: "Shield" } } };
+      const repair = await arm(definition({
+        target: "actor", actorId: "hero", limit: "none",
+        predicates: [{ kind: "hp", atMostPercent: 50 }, { kind: "resource", resource: "shield", atLeast: 1 }],
+        steps: [{ kind: "resource", resource: "shield", delta: -1 }, { kind: "heal", amount: "9" },
+          { kind: "damage", amount: "2", damageType: "plasma" }],
+      }, { name: "Repair drone", trigger: { kind: "manual" }, mode: "review" }));
+      const first = await act({ action: "run", id: repair.id, previewKey: repair.preview.key });
+      expect(actor("hero").data).toEqual({ hp: { current: 8, max: 10 },
+        resources: { shield: { current: 0, max: 3, label: "Shield" } } });
+      await act({ action: "undo", eventId: first.history[0]!.id });
+      expect(actor("hero").data.hp).toMatchObject({ current: 3 });
+    } finally { await app.close(); }
+  });
+
   it("runs Frostbite on an actual committed hit, supports exact undo / replay, expires on the source's turn and protects GM data", async () => {
     const { app, current, store, prepareAttack, actor, arm, act, send, advance } = await table();
     try {

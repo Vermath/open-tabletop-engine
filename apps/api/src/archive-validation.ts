@@ -341,6 +341,9 @@ export function validateCampaignArchiveShape(
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
     }
+    if (collection === "combatZones" && records.length > 0) {
+      return { ok: false, error: "Armed areas and pending saves belong to the original combat" };
+    }
     if (collection === "areaSpells" && records.length > 0) {
       return { ok: false, error: "Pending area spells belong to the original table" };
     }

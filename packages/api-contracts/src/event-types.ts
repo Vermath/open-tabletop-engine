@@ -50,6 +50,7 @@ export type EngineEventType =
   | "partyRoll.updated"
   | "detection.updated"
   | "areaSpell.updated"
+  | "combatZone.updated"
   | "opportunityAttack.updated"
   | "tableRules.updated"
   | "tableTools.updated"

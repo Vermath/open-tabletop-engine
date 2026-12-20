@@ -1,4 +1,4 @@
-import { ruleStepLabel, type RuleModifier } from "@open-tabletop/api-contracts/table-rules";
+import { dndRuleConditions, ruleStepLabel, type RuleModifier } from "@open-tabletop/api-contracts/table-rules";
 import { createEvent, createId, type Actor, type Combat, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, type RuleExpiry } from "@open-tabletop/system-sdk";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
@@ -51,7 +51,7 @@ export function withRuleModifier({ actor, items, combat, modifier, expiry, ruleI
   if (modifier.kind === "resistance") effect.resistance = [modifier.damageType];
   if (modifier.kind === "condition") {
     const condition = modifier.condition.toLowerCase();
-    if (dnd && !["blinded", "charmed", "deafened", "frightened", "grappled", "invisible", "poisoned", "prone", "restrained"].includes(condition)) {
+    if (dnd && !dndRuleConditions.some((id) => id === condition)) {
       throw new Error("Choose a supported temporary condition. Handle unconsciousness or incapacitation with the full condition controls.");
     }
     const current = Array.isArray(data.conditions) && data.conditions.find((entry) => names(entry) === condition);

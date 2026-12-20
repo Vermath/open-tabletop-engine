@@ -6,6 +6,8 @@ import { encounterRewardSchemas } from "./encounter-rewards.js";
 export type * from "./encounter-rewards.js";
 import { areaSpellSchemas } from "./area-spells.js";
 export type * from "./area-spells.js";
+import { combatZoneSchemas } from "./combat-zones.js";
+export type * from "./combat-zones.js";
 import { opportunitySchemas } from "./opportunity-attacks.js";
 export type * from "./opportunity-attacks.js";
 import { audioCueSchemas, sceneMixSchema, soundZonesSchema } from "./audio-cue.js";
@@ -146,6 +148,7 @@ export const routes = {
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
   tokenDetection: (campaignId: string, tokenId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/tokens/${pathPart(tokenId)}/detection`,
+  combatZones: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/combat-zones`,
   areaSpells: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/area-spells`,
   opportunityAttacks: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/opportunity-attacks`,
   tableRules: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-rules`,
@@ -881,6 +884,7 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests"],
   ["POST", "/api/v1/campaigns/{campaignId}/area-spells"],
+  ["POST", "/api/v1/campaigns/{campaignId}/combat-zones"],
   ["POST", "/api/v1/campaigns/{campaignId}/opportunity-attacks"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll"],
   ["GET", "/api/v1/campaigns/{campaignId}/character-transfers"],
@@ -1767,6 +1771,7 @@ const componentSchemas = {
   ...tableToolsSchemas,
   ...encounterRewardSchemas,
   ...areaSpellSchemas,
+  ...combatZoneSchemas,
   ...opportunitySchemas,
   ...characterPortabilitySchemas,
   ...characterManagementSchemas,
@@ -5508,6 +5513,7 @@ const componentSchemas = {
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
       areaSpells: arrayOf(schemaRef("AreaSpell")),
+      combatZones: arrayOf(schemaRef("CombatZone")),
       opportunityAttacks: arrayOf(schemaRef("OpportunityAttack")),
       tokenFaceSets: arrayOf(schemaRef("TokenFaceSet")),
       tableRules: schemaRef("TableRules"),
@@ -8359,6 +8365,15 @@ const componentSchemas = {
       intervalRounds: { type: "integer", minimum: 1, maximum: 1_000_000 },
     },
   },
+  CombatEnvironmentDamage: {
+    type: "object",
+    additionalProperties: false,
+    required: ["formula", "damageType"],
+    properties: {
+      formula: { type: "string", minLength: 1, maxLength: 500, description: "Positive damage dice and constants, e.g. 2d6+3. Reviewed separately after triggering." },
+      damageType: { type: "string", minLength: 1, maxLength: 16, description: "One standard D&D damage type, e.g. cold." },
+    },
+  },
   CombatEnvironmentMechanicOption: {
     type: "object",
     additionalProperties: false,
@@ -8367,6 +8382,7 @@ const componentSchemas = {
       id: idSchema,
       name: { type: "string", minLength: 1, maxLength: 120 },
       description: { type: "string", minLength: 1, maxLength: 1_000 },
+      damage: schemaRef("CombatEnvironmentDamage"),
     },
   },
   CombatEnvironmentMechanic: {
@@ -8401,6 +8417,7 @@ const componentSchemas = {
       turnIndex: { type: "integer", minimum: 0 },
       optionId: idSchema,
       optionName: { type: "string", minLength: 1, maxLength: 120 },
+      damage: schemaRef("CombatEnvironmentDamage"),
       summary: { type: "string", minLength: 1, maxLength: 1_000 },
       visibility: { type: "string", enum: ["public", "gm_only"] },
       triggeredByUserId: idSchema,
@@ -8445,6 +8462,7 @@ const componentSchemas = {
           properties: {
             id: idSchema,
             name: { type: "string", minLength: 1, maxLength: 120 },
+            damage: schemaRef("CombatEnvironmentDamage"),
             description: { type: "string", minLength: 1, maxLength: 1_000 },
           },
         },
@@ -8716,6 +8734,11 @@ const componentSchemas = {
       manualTurnOrder: { type: "boolean" },
       turnPresentation: { type: "object", additionalProperties: false, properties: {
         currentCombatantId: idSchema, nextCombatantId: idSchema, legendaryAction: schemaRef("CombatLegendaryActionPrompt"),
+        environmentActions: {
+          type: "array",
+          items: { type: "object", additionalProperties: false, required: ["mechanicId", "when"],
+            properties: { mechanicId: idSchema, when: { type: "string", enum: ["before", "after"] } } },
+        },
       } },
       combatants: arrayOf(schemaRef("Combatant")),
       actions: arrayOf(schemaRef("CombatAction")),
@@ -15132,6 +15155,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Current table tools for this seat, including on replay", schemaRef("TableTools")),
       "403": jsonResponse("Action unavailable to this seat", schemaRef("ErrorResponse")),
       "409": jsonResponse("Stale revision, unavailable action or reused key", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/combat-zones": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("CombatZoneCommand")),
+    responses: {
+      "200": jsonResponse("GM receipt for an active combat area or its consequences.", schemaRef("CombatZoneReceipt")),
+      "403": jsonResponse("GM review required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Map, combat, sheets or zone changed. Check the latest review.", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/area-spells": {

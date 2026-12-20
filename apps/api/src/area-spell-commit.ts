@@ -4,13 +4,13 @@ import { areaSpellSeat, type SpellVisibility } from "./area-spell-access.js";
 import type { AreaSpellContext } from "./area-spell-context.js";
 import type { AreaResolution } from "./area-spell-resolution.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
-import { broadcastActorUpdated } from "./campaign-record-write.js";
+import { commitAreaRoots } from "./area-spell-record.js";
+import { startMoonbeam } from "./combat-zone-observation.js";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
-import { dndRulesMutationUndoDescriptor, rememberRulesMutation } from "./recent-history.js";
-import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
-import { dispatchRuleAction } from "./table-rule-actions.js";
+import { dispatchAreaImpact } from "./table-rule-actions.js";
 
 function short(value: string) {
   return value.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 72);
@@ -67,27 +67,8 @@ export function commitAreaSpell(
   const { campaignId, id } = entry;
   const { result, costs, used } = resolution;
   const notes = messages(store, userId, entry, context, resolution, visible);
-  const actors = resolution.actors.map(next => {
-    const actor = context.actors.get(next.id)!;
-    const before = { data: structuredClone(actor.data), revision: actor.updatedAt };
-    actor.data = next.data;
-    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    return { actorId: actor.id, before, afterRevision: actor.updatedAt };
-  });
-  const tracker = context.combat;
-  const combat = tracker && resolution.combat ? {
-    combatId: tracker.id, before: structuredClone(tracker), afterRevision: nextRevisionTimestamp(tracker.updatedAt),
-  } : undefined;
-  if (combat) Object.assign(tracker!, resolution.combat, { updatedAt: combat.afterRevision });
-  const mutation = actors.length || combat ? rememberRulesMutation(store.state, {
-    campaignId, kind: "action", committedByUserId: userId, preparedPreviewKey: id,
-    roots: { actors, items: [], ...(combat && { combat }) },
-  }) : undefined;
-
-  // Like party checks, keep fair rolls private, outside the public dice
-  // stream. The adjudicator's audit associates each anonymous die with a job.
-  const rolls = used.map(({ actorId: _, ...row }, index) => ({ ...row, userId, label: "Area spell · roll " + (index + 1) }));
-  store.state.rolls.push(...rolls);
+  const mutation = commitAreaRoots(runtime, userId, entry, context, resolution);
+  if (mutation && context.profile.id === "moonbeam") startMoonbeam(store, context, result, mutation);
   store.state.chat.push(...notes);
   appendServerAuditLog(store, userId, {
     campaignId, action: "system.actor.areaSpell", targetType: "actor", targetId: context.caster.id,
@@ -97,12 +78,10 @@ export function commitAreaSpell(
       dice: used.map(roll => ({ id: roll.id, label: roll.label, actorId: roll.actorId })),
     },
   });
-  for (const root of actors) broadcastActorUpdated(broadcast, context.actors.get(root.actorId)!);
-  if (combat) broadcast(createEvent({ campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: tracker!.id, payload: tracker }));
   for (const note of notes) broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: note.id, payload: note }));
-  if (!result.countered) dispatchRuleAction(runtime, {
-    campaignId, sourceActorId: context.caster.id, targetActorIds: result.impacts.map(hit => hit.actorId),
-    event: "spellCast", rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId: mutation?.id ?? id,
+  if (!result.countered) dispatchAreaImpact(runtime, {
+    campaignId, sourceActorId: context.caster.id, impacts: result.impacts, cast: true,
+    rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId: mutation?.id ?? id,
   });
   return { id, status: result.countered ? "countered" : "applied", result, ...(mutation && { undo: dndRulesMutationUndoDescriptor(mutation) }) };
 }

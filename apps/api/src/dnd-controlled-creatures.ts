@@ -306,6 +306,7 @@ export function endDndControlledCreatureRecord(
   const removedTokens = state.tokens.filter((token) => linkedTokenIds.has(token.id));
   state.tokens = state.tokens.filter((token) => !linkedTokenIds.has(token.id));
   state.tokenFaceSets = state.tokenFaceSets.filter((set) => !linkedTokenIds.has(set.tokenId));
+  state.detectionChecks = state.detectionChecks.filter((row) => !linkedTokenIds.has(row.tokenId));
   const changedCombats: Combat[] = [];
   for (const combat of state.combats) {
     if (combat.campaignId !== actor.campaignId) continue;
