@@ -146,6 +146,8 @@ test("a phone spellbook keeps search and focus while browsing and previews a hig
     await capture(page, info, "phone-spells");
     await healing.press("Enter");
     await expect(book(page).getByRole("heading", { name: "Healing Word" })).toBeFocused();
+    await expect(book(page).getByText("Abjuration", { exact: true })).toBeVisible();
+    await expect(book(page).getByText("instantaneous", { exact: true })).toBeVisible();
     await book(page).getByRole("button", { name: "All spells" }).click();
     await expect(search).toHaveValue("healing");
     await expect(healing).toBeFocused();

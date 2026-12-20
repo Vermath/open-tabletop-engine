@@ -78,6 +78,10 @@ describe("Reviewed companion stat blocks", () => {
         { name: "Breath Weapon", damageType: "cold", save: { ability: "dexterity", dc: 17, success: "half" } },
       ] } },
     });
-    expect(dnd5eSrdQuickRolls({ ...actor, ...request.actor }).map((row) => row.label)).toContain("Rend Attack");
+    const sheet = dnd5eSrdSheet({ ...actor, ...request.actor });
+    expect(sheet.quickRolls.map((row) => row.label)).toContain("Rend Attack");
+    expect(sheet.data.monsterMultiattack).toMatchObject({
+      remaining: 4, next: ["monster-rend-attack", "monster-breath-weapon-damage"],
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 In **Actors → Actions**, choose a weapon attack, choose another D&D character on the current gridded map, then turn on **Check range and cover**. If a sheet has several pieces, choose the attacker and target on the map. You can mark one target first to select that piece. A thrown melee weapon such as a javelin also offers **Weapon attack type**.
 
-Read the distance, reach or range, and cover before continuing to final review. Choose **Roll damage on a hit** where available to review both parts of a strike. The host checks the map again before applying a prepared strike and before approving a pending one. If a participant, weapon, map or relevant permission changes, review again. A failed check spends no action or ammunition.
+Read the distance, reach or range, and cover before continuing to final review. Turn on **On-hit damage** where available to review both parts of a strike. Screen readers announce **Roll damage on a hit**. The host checks the map again before applying a prepared strike and before approving a pending one. If a participant, weapon, map or relevant permission changes, review again. A failed check spends no action or ammunition.
 
 ## What the host checks
 
@@ -18,7 +18,7 @@ Use **GM ruling for this attack** for an exception. The GM chooses the final rol
 
 ## Respond to a hit
 
-When **Roll damage on a hit** produces a hit in combat and the defender can react, the strike waits for a response. On the live table select **Review defense**, or open **Combat → Pending combat actions**. The defender’s owner and the GM can see the available choices.
+When a combined strike hits in combat and the defender can react, the strike waits for a response. On the live table select the shield icon with the count of defenses, or open **Combat → Pending GM Confirmation**. The defender’s owner and the GM can see the available choices.
 
 - **Shield** costs a slot. Choose the slot and gain +5 AC until the start of the defender’s next turn. A natural 20 still hits. The host checks the original attack against the new AC.
 - **Uncanny Dodge** halves attack damage for a level 5+ Rogue who can see the attacker. Confirm sight when sending the response.

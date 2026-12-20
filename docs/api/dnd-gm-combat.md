@@ -1,5 +1,17 @@
 # D&D combat at the GM seat
 
+## Multiattack
+
+Select a monster token during its turn and open **Actors → Actions**. **Multiattack** shows the creature’s routine and lets you choose one part at a time. Check the target before each review. The first committed choice spends one Action. A miss still counts. You may change targets, use a Bonus Action or move between choices.
+
+Try a Brown Bear against two nearby enemies. Pick **Bite Attack**, select the first enemy and check **Roll damage on a hit**. Review and commit. Pick **Claw Attack** against the second enemy. Review its damage separately on a hit and check the target’s size before applying Prone. The panel offers follow-ups for the selected target. When two attacks qualify, select the matching hit.
+
+- The host checks fixed combinations, mutually exclusive attacks and replacements. A Young Brass Dragon may trade two Rends for Sleep Breath. A Clay Golem’s third Slam requires Hasten this turn. The Draconic Spirit gets one breath and half the reviewed spell level in Rends, rounded down.
+- A named spell replacement such as **Declare Guiding Bolt (level 2)** records the choice. Check availability, resolve the actual spell at the table and handle eligibility such as grapples or shape changes. Use reviewed typed damage for mixed damage types.
+- Variable Hydra heads, custom variants and older actors with changed or missing source actions require a table ruling. Saved stat blocks stay intact. Add a fresh copy from the current catalog to get a corrected routine.
+
+The private sheet’s derived `data.monsterMultiattack` lists the opening options. Send a normal actor roll with a listed `rollId` and target. A committed or GM-approved turn records `resolution.action.ledger.uses[].multiattack` with the source, committed `picks`, eligible `next` roll IDs and maximum `remaining` choices. A separate hit or damage review still uses the normal continuation and revision checks. No client-supplied attack count or summary grants extra uses.
+
 ## Legendary turns
 
 Add an SRD monster such as an Aboleth to the initiative order. Open **Combat** and advance past another creature's turn. Choose one of the listed options in **Between-turn legendary actions**. If the monster itself is up next, open **Last chance before recharge** as the current creature finishes, before clicking **Next turn**. This gives even a two-creature fight a window.
@@ -32,14 +44,14 @@ Create, edit, delete and trigger through the existing [environment mechanics rou
 
 ## Familiars, steeds and dragons
 
-1. On the caster’s sheet open **Actions**, choose **Find Familiar Effect** and check the spell slot or ritual. Leave **Review familiar placement** checked to include a token. Uncheck it to resolve just the spell. The action opens **Compendium → Summons, transformations, and companions** for review before anyone spends resources.
+1. On the caster’s sheet open **Actions**, choose **Find Familiar Effect** and check the spell slot or ritual. Leave **Review familiar placement** checked to include a token. The checked action opens **Compendium → Summons, transformations, and companions** for review before anyone spends resources. Uncheck it to resolve just the spell.
 2. Choose a form, spirit type and name. A player without placement access can choose **Draft request to GM**. Read the private draft in Chat and send it when ready. An existing draft stays intact. This request spends nothing. The GM opens the same caster’s action independently and checks the payment and placement.
 3. Select a token scene and coordinates. On a square grid, **Set position beside** suggests a clear footprint by the caster if one is available. Check the actual range, obstacles and size. Enter the familiar’s own initiative in combat. **Preview lifecycle** then **Confirm reviewed lifecycle** applies the reviewed action and placement together.
 4. The caster’s active owner can control the token and **Dismiss** the creature in Compendium. Dismiss an active familiar or steed before replacing it. Permanent dismissal removes the token and leaves a record of the persistent companion. Adjudicate temporary pocket-dimension dismissal at the table.
 
 The ordinary familiar choices use the bundled challenge 0 Beasts, without attacks. Check the incense cost at the table. **Wild Companion** uses a Fey form. Dismiss it after the caster’s Long Rest. Separate class exceptions to familiar attacks require a ruling.
 
-**Find Steed** and **Faithful Steed** offer three spirit types with the corresponding Slam damage. For a Draconic Spirit, choose the breath damage type. Its defenses and Rend use the reviewed stat block. Review multiattack order, breath targets and the caster’s shared Resistance at the table. The steed’s Life Bond, mounted movement restrictions and special bonus actions also require manual adjudication. Dismiss the creature if it drops to 0 HP.
+**Find Steed** and **Faithful Steed** offer three spirit types with the corresponding Slam damage. For a Draconic Spirit, choose the breath damage type. Its defenses and Rend use the reviewed stat block. Use [Multiattack](#multiattack) on its turn. Check breath targets and the caster’s shared Resistance at the table. The steed’s Life Bond, mounted movement restrictions and special bonus actions also require manual adjudication. Dismiss the creature if it drops to 0 HP.
 
 ### API
 

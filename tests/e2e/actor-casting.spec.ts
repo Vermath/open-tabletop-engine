@@ -132,13 +132,14 @@ test("a player upcasts from the action sheet, can cancel without spending, then 
     await cost.selectOption("2");
     await expect(preview(page)).toContainText("Level 2 Spell Slot 1");
     await expect(preview(page)).toContainText("spends the listed resources without changing HP");
-    await expect(preview(page)).toContainText("+2d4");
+    // 2d4 base, Wisdom, one level of upcasting and Disciple of Life.
+    await expect(preview(page)).toContainText("2d4+3+2d4+4");
     await cost.scrollIntoViewIfNeeded();
     await photo(page, info, "upcast");
     await confirm(page).click();
     await expect(review(page)).toContainText("Level 2 Spell Slot");
     await expect(review(page)).toContainText("spends the listed resources without changing HP");
-    await expect(review(page)).toContainText("+2d4");
+    await expect(review(page)).toContainText("2d4+3+2d4+4");
     await expect(review(page).getByRole("heading", { level: 2 })).toBeFocused();
     await photo(page, info, "upcast-review");
     await page.keyboard.press("Tab");

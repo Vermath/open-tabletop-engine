@@ -17365,13 +17365,13 @@ describe("api", () => {
         payload: { rollId: healingRollId, spellSlotLevel: 99999999 }
       });
       expect(clampedSpellSlotRoll.statusCode).toBe(200);
-      expect(clampedSpellSlotRoll.json().roll.formula).toBe("1d4+3+16d4");
-      expect(clampedSpellSlotRoll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+16d4" }));
+      expect(clampedSpellSlotRoll.json().roll.formula).toBe("2d4+3+16d4");
+      expect(clampedSpellSlotRoll.json().quickRoll).toEqual(expect.objectContaining({ formula: "2d4+3+16d4" }));
 
       const roll = await srd.roll(cleric.json().actor.id, { rollId: healingRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: target.json().id }, authHeaders);
       expect(roll.statusCode).toBe(200);
-      expect(roll.json().roll.formula).toBe("1d4+3+2d4");
-      expect(roll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+2d4" }));
+      expect(roll.json().roll.formula).toBe("2d4+3+2d4");
+      expect(roll.json().quickRoll).toEqual(expect.objectContaining({ formula: "2d4+3+2d4" }));
       expect(roll.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 2 }));
       expect(roll.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 0 }]);
       expect(roll.json().effect).toEqual(expect.objectContaining({ type: "healing", targetActorId: target.json().id, pool: "hp", before: 4, max: 12 }));

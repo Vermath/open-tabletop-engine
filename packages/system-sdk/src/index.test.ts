@@ -626,6 +626,25 @@ describe("dnd 5.5e srd rules", () => {
     expect(missingReferences).toEqual([]);
   });
 
+  it("keeps SRD healing dice separate from Generic Fantasy and saved spell formulas", () => {
+    for (const [id, die] of [["healing-word", 4], ["cure-wounds", 8]] as const) {
+      const entry = dnd5eSrdCompendiumEntry(id)!;
+      expect(entry.data).toMatchObject({
+        school: "abjuration", duration: "instantaneous", healingFormula: `2d${die}+@spellcasting`, upcastFormula: `2d${die}`
+      });
+      expect(genericFantasyCompendiumEntry(id)!.data).toMatchObject({ school: "evocation", upcastFormula: `1d${die}` });
+      const item: Item = {
+        id: "known", campaignId: srdActor.campaignId, actorId: srdActor.id, systemId: srdActor.systemId,
+        type: "spell", name: entry.name, data: { ...entry.data, compendiumId: id },
+        createdAt: srdActor.createdAt, updatedAt: srdActor.updatedAt
+      };
+      const cast = (spell: Item, spellSlotLevel: number) => dnd5eSrdActionFormula(srdActor, [spell], "spell-known-healing", { spellSlotLevel });
+      expect(cast(item, 1)).toBe(`2d${die}+3`);
+      expect(cast(item, 2)).toBe(`2d${die}+3+2d${die}`);
+      expect(cast({ ...item, data: { ...item.data, healingFormula: `1d${die}+@spellcasting` } }, 1)).toBe(`1d${die}+3`);
+    }
+  });
+
   it("exposes first-class SRD templates, compendium entries, and quick rolls", () => {
     const cleric = dnd5eSrdCharacterTemplate("cleric");
     const fighter = dnd5eSrdCharacterTemplate("fighter");
@@ -3056,7 +3075,7 @@ describe("dnd 5.5e srd rules", () => {
         { id: "save-dexterity", label: "Dexterity Save", formula: "1d20+4" },
         { id: "skill-performance", label: "Performance Check", formula: "1d20+5" },
         expect.objectContaining({ id: "feature-bardic-inspiration", label: "Bardic Inspiration", formula: "1d6", metadata: expect.objectContaining({ resource: "bardicInspiration", die: "d6", recovery: "long" }) }),
-        expect.objectContaining({ id: "spell-itm_bard_healing_word-healing", label: "Healing Word Healing", formula: "1d4+3", metadata: expect.objectContaining({ action: "bonus" }) }),
+        expect.objectContaining({ id: "spell-itm_bard_healing_word-healing", label: "Healing Word Healing", formula: "2d4+3", metadata: expect.objectContaining({ action: "bonus" }) }),
         expect.objectContaining({ id: "item-itm_bard_dagger-damage", label: "Dagger Damage", formula: "1d4+2", metadata: expect.objectContaining({ activation: "on-hit" }) })
       ])
     );

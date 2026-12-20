@@ -4075,9 +4075,9 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
-          ? { healingFormula: "1d4+@spellcasting", upcastFormula: "2d4" }
+          ? { school: "abjuration", duration: "instantaneous", healingFormula: "2d4+@spellcasting", upcastFormula: "2d4" }
           : entry.id === "cure-wounds"
-            ? { healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
+            ? { school: "abjuration", duration: "instantaneous", healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
             : entry.id === "fire-bolt"
               ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING) }
               : entry.id === "blessed"

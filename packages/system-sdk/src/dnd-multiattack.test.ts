@@ -86,6 +86,13 @@ describe("Monster Multiattack", () => {
   });
 
   it("does not exchange a spent Bite for a second Bite, or spend another action on its damage", () => {
+    const bearRolls = dnd5eSrdMonsterActionRolls(monster("brown-bear"));
+    expect(bearRolls.find((roll) => roll.label === "Claw Attack")).toMatchObject({
+      formula: "1d20+5", metadata: { monsterRider: true, range: "reach 5 ft.", damageType: "slashing" },
+    });
+    expect(bearRolls.find((roll) => roll.label === "Claw Damage")).toMatchObject({
+      formula: "1d4+3", metadata: { activation: "on-hit", condition: "Prone" },
+    });
     const bear = advance(monster("brown-bear"), "Bite Attack");
     expect(attempt(bear, "Bite Attack").blocked?.code).toBe("multiattack_choice");
     const afterDamage = advance(bear, "Bite Damage", { options: { applyEffect: true } });
@@ -94,6 +101,19 @@ describe("Monster Multiattack", () => {
       actionsUsed: 1, uses: [{ multiattack: { picks: ["monster-bite-attack", "monster-claw-attack"], remaining: 0 } }],
     });
     expect(attempt(both, "Claw Attack").blocked?.code).toBe("action_already_used");
+  });
+
+  it("keeps both hit receipts on one target and binds critical dice to the selected strike", () => {
+    const ape = monster("ape");
+    const hit = attempt(ape, "Fist Attack", { targets: [{ ...first, naturalD20: 20 }] });
+    const after = { ...ape, data: hit.actorUpdates.find((u) => u.actorId === ape.id)!.after };
+    const twice = advance(after, "Fist Attack");
+    expect(attempt(twice, "Fist Damage").blocked?.code).toBe("continuation_ambiguous");
+    const options = { continuationId: String(hit.action.metadata.continuationId) };
+    expect(attempt(twice, "Fist Damage", { options }).rolls[0]?.formula).toBe("2d4+3");
+    const remaining = advance(twice, "Fist Damage", { options });
+    expect(attempt(remaining, "Fist Damage").rolls[0]?.formula).toBe("1d4+3");
+    expect(attempt(remaining, "Fist Damage", { options }).blocked?.code).toBe("continuation_missing");
   });
 
   it("keeps mutually exclusive paths disjoint and handles a two-Rend replacement in either order", () => {
