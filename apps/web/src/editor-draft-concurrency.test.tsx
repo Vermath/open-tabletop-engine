@@ -465,14 +465,14 @@ describe("world editor revision safety", () => {
     const pending = new Promise<void>((_, reject) => { rejectRefresh = reject; });
     const onRefreshSharedState = vi.fn(() => pending);
     const onStatus = vi.fn();
-    const props = { ...worldProps(), selectedWorldId: "all", seat, onRefreshSharedState, onStatus };
+    let props = { ...worldProps(), selectedWorldId: "all", seat, onRefreshSharedState, onStatus };
     const atlas = () => render(() => WorldAtlasPanel(props));
     hooks.apiPost.mockResolvedValue({ ...world(), id: "world-2", name: "Gull Rock", campaignUpdatedAt: newRevision });
     change(atlas(), "New world name", "Gull Rock");
     submit(atlas());
     await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
     expect(onStatus).toHaveBeenCalledWith("Gull Rock added to the atlas");
-    props.seat = { ...seat, id: "reassigned" };
+    props = { ...props, seat: { ...seat, id: "reassigned" } };
     atlas();
     rejectRefresh(new Error("Disconnected"));
     await expect(pending).rejects.toThrow("Disconnected");
