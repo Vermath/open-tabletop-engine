@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import type { PartyRollChoice, PartyRollRequest } from "@open-tabletop/api-contracts";
 import { expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { partyRollCommand, partyRollFingerprint } from "./party-roll-command.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { MemoryStateStore } from "./store.js";
@@ -33,7 +34,7 @@ async function harness() {
   const socket = async (userId: string) => {
     await app.ready();
     const client = new Socket();
-    const connection = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, { socket: client });
+    const connection = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, wsUpgradeContext(client));
     const events: PartyRollRequest[] = [];
     connection.on("message", (raw: unknown) => {
       const event = JSON.parse(String(raw));

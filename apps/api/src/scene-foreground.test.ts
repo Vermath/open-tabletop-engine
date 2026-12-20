@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { prepareSceneDuplication } from "./scene-duplication.js";
 import { foregroundContains, resolveForeground, validForegroundCollection } from "./scene-foreground.js";
 import { MemoryStateStore } from "./store.js";
@@ -189,7 +190,7 @@ describe("scene foreground", () => {
     const { app, get, edit, undo, scene } = await harness(store);
     await app.ready();
     const client = new Socket();
-    const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket: client });
+    const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(client));
     const events: string[] = [];
     socket.on("message", (message: unknown) => events.push(String(message)));
     try {

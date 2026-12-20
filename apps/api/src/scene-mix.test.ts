@@ -3,6 +3,7 @@ import { tableSoundUrl, type SceneMixLayer } from "@open-tabletop/api-contracts/
 import { createTimestamped, makeArchive, seedState, type AudioTrack, type Scene } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { archiveForExportScope, archiveForImportScope, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { reviewSceneMixImport } from "./scene-mix.js";
@@ -55,7 +56,7 @@ describe("GM-prepared scene mix", () => {
     const message = { expectedUpdatedAt: scene().updatedAt, sceneMix: prepared };
     const save = () => send(map, message, partner, "PATCH", "conduct");
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + player, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (body: unknown) => { if (JSON.parse(String(body)).type === "scene.updated") events.push(String(body)); });
     try {

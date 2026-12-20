@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { makeArchive, type CampaignArchive, type ChatMessage } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { canReadDiceRoll, visibleChatHistory } from "./campaign-record-access.js";
 import { SqliteStateStore } from "./sqlite-store.js";
@@ -80,7 +81,7 @@ describe("campaign chat and roll visibility", () => {
     const peers: Array<() => void> = [];
     const listen = async (userId: string) => {
       const socket = new Socket();
-      const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, { socket });
+      const connection = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, wsUpgradeContext(socket));
       peers.push(() => { connection.terminate(); socket.destroy(); });
       const received: string[] = [];
       connection.on("message", (raw: unknown) => received.push(String(raw)));

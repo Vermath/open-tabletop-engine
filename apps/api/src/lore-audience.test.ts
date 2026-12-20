@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import type { EngineEvent } from "@open-tabletop/core";
 import { expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -15,7 +16,7 @@ async function harness() {
   const app = await buildApp({ store, requestLogStream: { write() {} } });
   await app.ready();
   const socket = new Socket();
-  const peer = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+  const peer = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
   const messages: EngineEvent[] = [];
   peer.on("message", (raw: unknown) => messages.push(JSON.parse(String(raw))));
   const events = (type: string) => messages.filter((event) => event.type === type);

@@ -9,6 +9,7 @@ import {
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { SqliteStateStore } from "./sqlite-store.js";
@@ -160,7 +161,7 @@ describe("map discovery at the live table", () => {
     const request = planned();
     const walk = () => command("POST", map + "/tokens/move", request, player, "checked-memory-walk");
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (message: unknown) => {
       const event = JSON.parse(String(message));

@@ -33,6 +33,7 @@ vi.mock("@open-tabletop/core", async (importOriginal) => {
 });
 
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const playerHeaders = { "x-user-id": "usr_demo_player" };
@@ -106,7 +107,7 @@ describe("token visibility caching", () => {
       await app.ready();
       for (const userId of [player, other, gm]) {
         const socket = new Socket();
-        const client = await app.injectWS("/api/v1/realtime?campaignId=" + scene.campaignId + "&userId=" + userId, { socket });
+        const client = await app.injectWS("/api/v1/realtime?campaignId=" + scene.campaignId + "&userId=" + userId, wsUpgradeContext(socket));
         const targets: string[][] = [];
         client.on("message", (message: unknown) => {
           const event = JSON.parse(String(message));

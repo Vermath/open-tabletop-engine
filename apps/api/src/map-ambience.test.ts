@@ -5,6 +5,7 @@ import {
 } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { MemoryStateStore } from "./store.js";
@@ -70,7 +71,7 @@ describe("map ambience at the table", () => {
 
   it("keeps dormant sources private across reads, player preview, broadcasts and delegated edits", async () => {
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
     const events: string[] = [];
     ws.on("message", (message: unknown) => { if (JSON.parse(String(message)).type === "scene.updated") events.push(String(message)); });
     try {
