@@ -161,6 +161,10 @@ test("a phone player can find private notes, preview odds and review local stora
   const search = page.getByRole("combobox", { name: "Command palette search" });
   const list = page.getByRole("listbox", { name: "Command results" });
   await expect(search).toBeFocused();
+  // Mid-animation translation can make a 44px target measure a fraction of a pixel less.
+  await page.getByRole("dialog", { name: "Command palette" }).evaluate(async (dialog) => {
+    await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+  });
   for (const control of [search, page.getByRole("combobox", { name: "Filter commands" }), page.getByRole("button", { name: "Close command palette" })]) {
     const box = await control.boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
