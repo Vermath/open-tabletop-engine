@@ -189,6 +189,77 @@ describe("directed spell adjudication", () => {
   });
 });
 
+describe("Evoker attack spells", () => {
+  it("halves a missed cantrip before resistance, without prompting Shield or treating it as a hit", async () => {
+    const t = await table();
+    Object.assign(t.caster.data, { level: 10, subclass: "evoker" });
+    t.learn(t.guard.actor, "shield");
+    t.initiative();
+    const cast = await t.start(player, assign(t, "fire-bolt", 0, [t.guard.token, 1]));
+    expect(cast.review).toMatchObject({ formula: "2d10+4", potent: true });
+    const targets = [{ actorId: "guard", strikes: [{ index: 1, total: 5, natural: 1, damage: 19 }] }];
+    const receipt = await t.success(gm, roll(cast, { targets, note: "Table roll including modifier" }, true));
+    expect(receipt.result).toMatchObject({
+      strikes: [{ outcome: "miss" }], shieldTargets: [], impacts: [{ incoming: 9, damage: 4, absorbed: 2, hpAfter: 38 }],
+    });
+    expect(t.guard.actor.data.spellSlots).toMatchObject({ level3: { current: 2 } });
+    expect((await t.snapshot(player)).chat.at(-1)?.body).toMatch(/0 hits in view.*Potent Cantrip/);
+  });
+
+  it("retains the original damage die when Shield changes an Evoker's hit into a miss", async () => {
+    const t = await table();
+    Object.assign(t.caster.data, { level: 10, subclass: "evoker" });
+    t.learn(t.guard.actor, "shield");
+    t.initiative();
+    const cast = await t.start(player, assign(t, "fire-bolt", 0, [t.guard.token, 1]));
+    const ac = cast.review!.targets[0]!.strike!.ac!;
+    const ruling = { targets: [{ actorId: "guard", strikes: [{ index: 1, total: ac, natural: 10 }] }], note: "Table d20" };
+    await t.success(gm, roll(cast, ruling));
+    const rolled = await t.pending();
+    const first = rolled.review!.result!.impacts[0]!.incoming;
+    expect(first).toBeGreaterThanOrEqual(6);
+    await t.success(gm, roll(rolled, { ...ruling, shields: [{ actorId: "guard", slot: 3 }] }));
+    const applied = await t.success(gm, apply(await t.pending()));
+    expect(applied.result).toMatchObject({
+      strikes: [{ outcome: "shielded" }], impacts: [{ incoming: Math.floor(first / 2), damage: Math.floor(first / 4) }],
+    });
+    expect(t.state.rolls.filter(row => row.formula === "2d10+4")).toHaveLength(1);
+  });
+
+  it("adds the Wizard bonus to one damaging ray, even when Shield redirects the modifier to a critical", async () => {
+    const t = await table();
+    Object.assign(t.caster.data, { level: 10, subclass: "evoker" });
+    t.learn(t.guard.actor, "shield");
+    t.initiative();
+    const cast = await t.start(player, assign(t, "scorching-ray", 3, [t.guard.token, 4]));
+    expect(cast.review).toMatchObject({ formula: "2d6", empoweredBonus: 4 });
+    const ac = cast.review!.targets[0]!.strike!.ac!;
+    const targets = [{ actorId: "guard", strikes: [
+      { index: 1, natural: 1, total: 5 }, { index: 2, natural: 10, total: ac },
+      { index: 3, natural: 20, total: ac + 10 }, { index: 4, natural: 19, total: ac + 10 },
+    ] }];
+    await t.success(gm, roll(cast, { note: "Table dice", targets }));
+    const rolled = await t.pending();
+    const first = rolled.review!.result!;
+    expect(first.strikes?.map(row => row.damageFormula)).toEqual([undefined, "2d6+4", "4d6", "2d6"]);
+    await t.success(gm, roll(rolled, { note: "Table dice", targets, shields: [{ actorId: "guard", slot: 3 }] }));
+    const result = (await t.success(gm, apply(await t.pending()))).result!;
+    expect(result.strikes?.map(row => row.damageFormula)).toEqual([undefined, undefined, "4d6+4", "2d6"]);
+    expect(result.impacts[0]!.incoming).toBe(first.impacts[1]!.incoming + 4);
+    expect(result.impacts[1]!.incoming).toBe(first.impacts[2]!.incoming);
+  });
+
+  it("adds one bonus to the first damage roll of a split Magic Missile", async () => {
+    const t = await table();
+    Object.assign(t.caster.data, { level: 10, subclass: "evoker" });
+    const cast = await t.start(player, assign(t, "magic-missile", 3, [t.guard.token, 2], [t.protectedTarget.token, 3]));
+    const receipt = await t.success(gm, roll(cast, {}, true));
+    expect(receipt.result?.strikes?.map(row => row.damageFormula)).toEqual(["2d4+2+4", "3d4+3"]);
+    const raw = t.state.rolls.find(row => row.formula === "2d4+2")!;
+    expect(receipt.result?.impacts[0]?.incoming).toBe(raw.total + 4);
+  });
+});
+
 describe("dart rulings", () => {
   it("uses the caster's actual sight, the active brooch and a separate outcome per dart on request", async () => {
     const t = await table();
@@ -232,4 +303,15 @@ describe("dart rulings", () => {
     expect(actor.data.spellSlots).toMatchObject({ level3: { current: 1 } });
     expect(health(actor)).toBeLessThan(40);
   });
+});
+
+it("checks the actual target distance before upgrading a hit against a paralyzed creature", async () => {
+  const t = await table();
+  t.guard.actor.data.conditions = ["paralyzed"];
+  t.guard.token.x = 100;
+  const action = await t.start(player, assign(t, "chill-touch", 0, [t.guard.token, 1]));
+  const receipt = await t.success(gm, roll(action, {
+    note: "Physical d20", targets: [{ actorId: "guard", strikes: [{ index: 1, total: 18, natural: 11 }] }],
+  }, true));
+  expect(receipt.result?.strikes).toMatchObject([{ outcome: "critical-hit", damageFormula: "4d10" }]);
 });

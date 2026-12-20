@@ -2,10 +2,11 @@ import type {
   AreaSpellCheck, AreaSpellImpact, AreaSpellReview, AreaSpellResult, AreaSpellRulings, AreaSpellSave, AreaSpellTarget,
 } from "@open-tabletop/api-contracts";
 import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredAreaSpell } from "@open-tabletop/core";
-import { dnd5eSrdCoverBonus, type SystemActionConsumption } from "@open-tabletop/system-sdk";
-import { AreaSpellError, spellImpact, spellSave, validateSpellSheet } from "./area-spell-actions.js";
+import { dnd5eSrdCoverBonus, dnd5eSrdSunburstBlindness, type SystemActionConsumption } from "@open-tabletop/system-sdk";
+import { AreaSpellError, fallen, spellImpact, spellSave, validateSpellSheet } from "./area-spell-actions.js";
 import { changedSpell, type AreaSpellContext } from "./area-spell-context.js";
 import { resolveSpellStrikes, validateStrikeRulings } from "./area-spell-strikes.js";
+import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 import { hashStableJson } from "./stable-json.js";
@@ -57,7 +58,7 @@ function check(dc: number, manual: AreaSpellSave | "sculpt" | undefined, automat
   return { passed: total >= dc, dc, total };
 }
 
-type DamageReview = Pick<AreaSpellReview, "damageType" | "formula" | "dc" | "ability" | "targets">;
+type DamageReview = Pick<AreaSpellReview, "damageType" | "formula" | "components" | "dc" | "ability" | "targets">;
 
 export function validateRulings(review: DamageReview & Partial<AreaSpellReview>, rulings: AreaSpellRulings) {
   const targets = rulings.targets ?? [];
@@ -65,6 +66,13 @@ export function validateRulings(review: DamageReview & Partial<AreaSpellReview>,
   const offers = review.counters ?? [];
   if (!review.aim && (counters.length || rulings.allowPosition)) throw new AreaSpellError("Only saves and damage can change on a triggered area.");
   validateStrikeRulings(review.directed, review.result, rulings, review.targets);
+  for (const field of [rulings, ...targets]) {
+    if (review.components && field.damage !== undefined) throw new AreaSpellError("Enter split damage by type.");
+    if (field.components && (new Set(field.components.map(row => row.damageType)).size !== field.components.length ||
+        field.components.some(row => !review.components?.some(part => part.damageType === row.damageType)))) {
+      throw new AreaSpellError("Enter one value for each listed damage type.");
+    }
+  }
   if (review.manualReason) throw new AreaSpellError(review.manualReason);
   if ((review.blocked || (review.distance ?? 0) > (review.range ?? 0) + 1e-7) && !rulings.allowPosition) {
     throw new AreaSpellError("The chosen point is blocked or out of range. Move it or record a GM ruling.");
@@ -89,14 +97,14 @@ export function validateRulings(review: DamageReview & Partial<AreaSpellReview>,
   for (const row of targets) {
     const target = review.targets.find(target => target.actorId === row.actorId)!;
     if ((row.exclude || (row.cover ?? target.cover) === "total") &&
-        (row.damage !== undefined || row.concentration || row.save || row.strikes?.length)) {
+        (row.damage !== undefined || row.components || row.concentration || row.save || row.strikes?.length)) {
       throw new AreaSpellError("Clear saves and damage for spared or fully covered targets.");
     }
   }
   const skipped = offers.some(row => row.player && row.choice !== "pass" &&
     !counters.some(selected => selected.actorId === row.actorId));
-  const override = rulings.allowPosition || rulings.damage !== undefined || counters.some(row => row.save) ||
-    targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration || row.strikes?.length);
+  const override = rulings.allowPosition || rulings.damage !== undefined || rulings.components || counters.some(row => row.save) ||
+    targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.components || row.concentration || row.strikes?.length);
   if (!rulings.note?.trim() && (override || skipped)) {
     throw new AreaSpellError(skipped
       ? "Invite eligible players, wait for their replies, or record why you are skipping reactions."
@@ -146,8 +154,22 @@ export function resolveAreaSpell(
   } else if (!result.countered) {
     const outcome = resolveAreaDamage(store, entry, context, rulings, changed, roll, now, context.profile.half || context.potent);
     result.damage = outcome.damage;
+    if (review.components) result.components = outcome.parts;
     result.impacts = outcome.impacts;
     tracker = outcome.combat;
+    if (context.profile.id === "sunburst") {
+      for (const hit of outcome.impacts) {
+        if (!hit.save || hit.save.passed) continue;
+        const target = changed.get(hit.actorId) ?? context.actors.get(hit.actorId)!;
+        if (fallen(target)) continue;
+        const update = dnd5eSrdSunburstBlindness(target, inventory.get(hit.actorId) ?? [], review.dc, tracker ?? context.combat, now);
+        hit.condition = update.status;
+        if (update.status !== "blinded" || !context.combat) continue;
+        changed.set(hit.actorId, { ...target, data: update.data });
+        tracker ??= structuredClone(context.combat);
+        for (const condition of update.conditions) syncDnd5eSrdResolvedConditionToCombat(tracker, condition);
+      }
+    }
   }
   if (applyingReview && hashStableJson(result) !== hashStableJson(entry.review.result)) throw changedSpell();
   return { result, costs, actors: [...changed.values()], combat: tracker, used, dice };
@@ -161,8 +183,16 @@ export function resolveAreaDamage(
   rulings: AreaSpellRulings, changed: Map<string, Actor>, roll: ReturnType<typeof castDice>["roll"], now: string, half: boolean,
 ) {
   const { actors, inventory, combat, review } = context;
-  const damage = rulings.damage ?? roll("damage", context.caster, review.formula, entry.spellName + " · " + review.damageType);
-  if (!Number.isSafeInteger(damage) || damage < 0 || damage > 9999) throw new AreaSpellError("Review the spell damage roll or supply a whole amount.");
+  // Each component is rolled once for the whole area. Save reductions round
+  // down per type before resistance. One hit checks concentration on the sum.
+  const parts = (review.components ?? [review]).map(({ formula, damageType }) => ({
+    damageType, amount: rulings.components?.find(part => part.damageType === damageType)?.amount ?? rulings.damage ??
+      roll(review.components ? "damage:" + damageType : "damage", context.caster, formula, entry.spellName + " · " + damageType),
+  }));
+  const damage = parts.reduce((sum, part) => sum + part.amount, 0);
+  if (parts.some(part => !Number.isSafeInteger(part.amount) || part.amount < 0) || damage > 9999) {
+    throw new AreaSpellError("Review the spell damage roll or supply a whole amount.");
+  }
   const hits: DamageBatchHit[] = [];
   const checks = new Map<string, Pick<AreaSpellImpact, "save" | "cover" | "incoming">>();
   for (const target of review.targets) {
@@ -177,9 +207,15 @@ export function resolveAreaDamage(
     if (!formula) throw changedSpell();
     const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>
       roll("save:" + actorId, actor, formula, entry.spellName + " · " + actor.name + " save") + bonus);
-    const incoming = ruling?.damage ?? (ruling?.save === "sculpt" ? 0 : afterSave(half, target, damage, save.passed));
+    const components = parts.map(({ damageType, amount }) => ({
+      damageType,
+      amount: ruling?.save === "sculpt" ? 0 : ruling?.components?.find(part => part.damageType === damageType)?.amount ??
+        ruling?.damage ?? afterSave(half, target, amount, save.passed),
+    }));
+    const incoming = components.reduce((sum, part) => sum + part.amount, 0);
+    if (incoming > 9999) throw new AreaSpellError("Enter total damage up to 9999 before defenses.");
     checks.set(actorId, { save, cover, incoming });
-    hits.push({ actorId, components: [{ damageType: review.damageType, amount: incoming }], concentration: ruling?.concentration });
+    hits.push({ actorId, components, concentration: ruling?.concentration });
   }
   const state = { ...store.state, actors: store.state.actors.map(actor => changed.get(actor.id) ?? actor) };
   const batch = resolveDamageBatch({
@@ -188,5 +224,5 @@ export function resolveAreaDamage(
   });
   for (const actor of batch.actors) changed.set(actor.id, actor);
   const impacts = batch.outcomes.map(hit => spellImpact(hit, checks.get(hit.actorId)!));
-  return { damage, impacts, combat: batch.combat };
+  return { damage, parts, impacts, combat: batch.combat };
 }

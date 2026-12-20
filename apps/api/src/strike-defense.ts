@@ -155,11 +155,13 @@ export function stageStrikeDefense(
   let staged = { ...target, data: reaction.data };
   let reduction: number | "half" | undefined;
   let evidence: Record<string, unknown> = {};
+  let shieldRollId: string | undefined;
   if (body.choice === "shield") {
     const shield = shieldFor(store, target, targetItems, combat);
     if (!shield || !body.slot || !shield.slots.includes(body.slot)) return unavailable;
     const paid = shield.use(body.slot, now);
     staged = paid.actor;
+    shieldRollId = shield.rollId;
     evidence = { cost: paid.cost };
   } else if (body.choice === "dodge" && offer.uncannyDodge) {
     reduction = "half";
@@ -190,6 +192,7 @@ export function stageStrikeDefense(
   describeWeaponTargeting(result, targeting);
   result.action.metadata.strikeEquipment = equipment;
   result.action.metadata.defenseBinding = original.action.metadata.defenseBinding;
+  if (shieldRollId) result.action.metadata.defenseRollId = shieldRollId;
   const reason = "strike-defense-" + body.choice;
   const update = result.actorUpdates.find(row => row.actorId === target.id);
   if (update) {

@@ -110,12 +110,16 @@ export function SpellReview(props: Props) {
       <header>
         <strong><bdi>{entry.spellName}</bdi> · <bdi>{name(review.casterId)}</bdi></strong>
         <span>{slotLabel(aim.slot)}{review.inCombat ? " + Action" : " · outside initiative"}</span>
-        <span>{review.formula} {review.damageType}{review.directed
+        <span>{review.components?.map(part => part.formula + " " + part.damageType).join(" + ") ??
+          review.formula + " " + review.damageType}{review.directed
           ? " per " + review.directed.unit : " · DC " + review.dc + " " + review.ability}</span>
         <span>{review.range ? +review.distance.toFixed(1) + " / " + review.range + " ft" : "From caster"}
           {review.blocked && " · blocked path"}{review.obscured && " · obscured sight"}
           {review.distance > review.range + 1e-7 && " · out of range"}</span>
       </header>
+      {review.potent && <small>Potent Cantrip deals half damage on a miss or a successful save. Enter full damage for table dice.</small>}
+      {review.empoweredBonus && <small>Empowered Evocation adds +{review.empoweredBonus} to{" "}
+        {review.components ? "the first damage type above" : "the first damaging roll"}. Include it in any manual total.</small>}
       {profile?.reminder && <small>{profile.reminder}</small>}
       {profile?.id === "moonbeam" && <small>Starts concentration. The GM tracks new saves under Areas. The beam stays private until shared.</small>}
       {locked ? <>

@@ -15,7 +15,8 @@ export function SpellOutcome({ result, review, applied, name }: {
   return <section className="spell-outcome" aria-label={applied ? "Applied spell" : "Spell preview"}>
     <h3>{countered ? "Spell interrupted" : result.strikes
       ? impacts.reduce((sum, hit) => sum + hit.damage, 0) + " " + review.damageType + " damage · " + new Set(impacts.map(row => row.actorId)).size + " affected"
-      : result.damage + " " + review.damageType + " · " + impacts.length + " affected"}</h3>
+      : (result.components?.map(row => row.amount + " " + row.damageType).join(" + ") ??
+        result.damage + " " + review.damageType) + " · " + impacts.length + " affected"}</h3>
     <p>{applied ? "Resolved." : "Preview only. Apply to commit."}{" "}
       {"casterId" in review && <>
         <bdi>{name(review.casterId)}</bdi> · {review.inCombat ? "Action" : "Outside initiative"} ·{" "}
@@ -39,8 +40,14 @@ export function SpellOutcome({ result, review, applied, name }: {
     {impacts.map(hit => <article key={hit.actorId + ":" + hit.strikeIndex}>
       <strong><bdi>{name(hit.actorId)}</bdi> · {hit.hpBefore} → {hit.hpAfter} HP</strong>
       <span>{coverLabel[hit.cover]}{hit.save && " · " + describeCheck(hit.save)}{hit.strikeIndex && " · #" + hit.strikeIndex}</span>
-      <span>{hit.incoming} incoming{hit.defense !== "normal" && " · " + hit.defense} · {hit.damage} damage
+      {hit.components?.map(row => <span key={row.damageType}>
+        {row.amount} {row.damageType} · {row.defense} → {row.adjustedAmount}
+      </span>)}
+      <span>{hit.incoming} incoming{!hit.components && hit.defense !== "normal" && " · " + hit.defense} · {hit.damage} damage
         {hit.absorbed > 0 && " · " + hit.absorbed + " absorbed by temporary HP"}</span>
+      {hit.condition && <strong>{hit.condition === "immune" ? "Immune to Blinded"
+        : hit.condition === "blinded" ? "Blinded · repeat CON save at each turn’s end for up to 1 minute"
+        : "Track Blinded manually · up to 1 minute with end-of-turn CON saves"}</strong>}
       {hit.hpAfter === 0 && <strong>{hit.lifeState ?? "Down"}
         {hit.massiveDamage && " · massive damage"}
         {!!hit.deathSaveFailures && " · failed death saves " + hit.deathSaveFailures + "/3"}</strong>}

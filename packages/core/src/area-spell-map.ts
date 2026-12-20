@@ -18,6 +18,7 @@ export interface AreaSpellProfile {
   ability: string;
   half: boolean;
   damageType: string;
+  components?: Array<{ damageType: string; dice: number; faces: number; increase: number }>;
   evocation: boolean;
   /** Vertical cylinder from the ground. */
   height?: number;
@@ -28,11 +29,15 @@ export const moonbeamProfile: AreaSpellProfile = {
   ability: "constitution", damageType: "radiant", evocation: true,
 };
 
-const supported = ["moonbeam", "acid-splash", "burning-hands", "shatter", "fireball", "lightning-bolt", "cone-of-cold"];
+const supported = ["moonbeam", "acid-splash", "burning-hands", "shatter", "fireball", "lightning-bolt", "cone-of-cold", "circle-of-death", "freezing-sphere"];
 
 const attacks = new Set(["fire-bolt", "chill-touch", "starry-wisp", "eldritch-blast", "poison-spray", "ray-of-sickness",
   "scorching-ray", "guiding-bolt"]);
 const reminders = new Map([
+  ["circle-of-death", "Check for powdered black pearl worth at least 500 GP. The spell requires it without consuming it."],
+  ["freezing-sphere", "Immediate burst. Rule on frozen water and trapped swimmers at the table. Use a manual cast to hold the globe."],
+  ["sunburst", "Use Scheduled effects for end-of-turn CON saves. Track Blinded outside initiative manually and dispel darkness spells in the area."],
+  ["ice-storm", "Mark difficult terrain in the cylinder until the end of the caster’s next turn."],
   ["chill-touch", "Track the healing restriction on a hit until the end of your next turn."],
   ["starry-wisp", "On a hit, mark dim light and remove the benefit of invisibility until the end of your next turn."],
   ["ray-of-sickness", "On a hit, mark Poisoned until the end of your next turn."],
@@ -49,6 +54,29 @@ export function directedSpellCount(profile: AreaSpellProfile, slotLevel: number,
   }
 }
 
+const cylinders = {
+  "ice-storm": {
+    level: 4, length: 20, range: 300, upcast: "1d10 bludgeoning",
+    components: [
+      { damageType: "bludgeoning", dice: 2, faces: 10, increase: 1 },
+      { damageType: "cold", dice: 4, faces: 6, increase: 0 },
+    ],
+  },
+  "flame-strike": {
+    level: 5, length: 10, range: 60, upcast: "1d6 fire + 1d6 radiant",
+    components: [
+      { damageType: "fire", dice: 5, faces: 6, increase: 1 },
+      { damageType: "radiant", dice: 5, faces: 6, increase: 1 },
+    ],
+  },
+};
+
+export function areaSpellComponents(profile: AreaSpellProfile, level: number) {
+  return profile.components?.map(({ damageType, dice, faces, increase }) => ({
+    damageType, formula: (dice + (level - profile.level) * increase) + "d" + faces,
+  }));
+}
+
 /** Use the actual item's action, range, area and save. Other spells retain their usual actions. */
 export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">): AreaSpellProfile | undefined {
   const data = item.data;
@@ -56,8 +84,22 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
   if (item.systemId !== "dnd-5e-srd" || item.type !== "spell" || typeof id !== "string"
       || data.action !== "action" || data.atWill || data.noSpellSlotRequired
       || typeof data.level !== "number" || !Number.isInteger(data.level) || data.level < 0 || data.level > 9
-      || typeof data.damageFormula !== "string" || typeof data.damageType !== "string"
-      || typeof data.range !== "string") return;
+      || typeof data.damageFormula !== "string" || typeof data.range !== "string") return;
+  const save = data.save as { ability?: unknown; success?: unknown } | undefined;
+  if (id === "ice-storm" || id === "flame-strike") {
+    const { range, length, level, upcast, components } = cylinders[id];
+    const breakdown = data.damageBreakdown as Record<string, unknown> | undefined;
+    if (data.concentration || save?.ability !== "dexterity" || save.success !== "half" || data.level !== level ||
+        data.range !== range + " ft" || data.area !== length + "-foot-radius, 40-foot-high cylinder" ||
+        data.upcastFormula !== upcast || !breakdown || Object.keys(breakdown).length !== 2 ||
+        components.some(c => breakdown[c.damageType] !== c.dice + "d" + c.faces) ||
+        data.damageFormula !== components.map(c => c.dice + "d" + c.faces).join("+")) return;
+    return {
+      id, shape: "circle", range, length, height: 40, level, ability: save.ability, half: true, components,
+      damageType: components.map(c => c.damageType).join(" + "), evocation: data.school === "evocation", reminder: reminders.get(id),
+    };
+  }
+  if (typeof data.damageType !== "string") return;
   const darts = id === "magic-missile";
   if (darts || attacks.has(id)) {
     const melee = data.range === "touch";
@@ -72,8 +114,16 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
       damageType: data.damageType, ability: darts ? "automatic" : "attack", reminder: reminders.get(id),
     };
   }
+  if (id === "sunburst") {
+    const area = data.area as { shape?: unknown; radiusFt?: unknown } | undefined;
+    if (data.concentration || data.level !== 8 || data.range !== "150 ft" || data.damageType !== "radiant" ||
+        data.damageFormula !== "12d6" || area?.shape !== "sphere" || area.radiusFt !== 60 ||
+        save?.ability !== "constitution" || save.success !== "half" || data.condition !== "Blinded" ||
+        data.conditionDuration !== "1 minute" || data.repeatSave !== "end of each target turn") return;
+    return { id, shape: "circle", length: 60, range: 150, level: 8, ability: "constitution", damageType: "radiant",
+      half: true, evocation: data.school === "evocation", reminder: reminders.get(id) };
+  }
   if (!supported.includes(id)) return;
-  const save = data.save as { ability?: unknown; success?: unknown } | undefined;
   if (save?.ability !== "dexterity" && save?.ability !== "constitution") return;
   if (id === "moonbeam") {
     const area = data.area as { shape?: unknown; radiusFt?: unknown; heightFt?: unknown } | undefined;
@@ -89,7 +139,7 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
   if (shape === "circle" ? !range : data.range !== "self") return;
   return {
     id, shape, length: Number(match[1]), range, level: data.level, ability: save.ability,
-    half: save.success === "half", damageType: data.damageType, evocation: data.school === "evocation",
+    half: save.success === "half", damageType: data.damageType, evocation: data.school === "evocation", reminder: reminders.get(id),
   };
 }
 

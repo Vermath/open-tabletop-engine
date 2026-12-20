@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
-import { dispatchAreaImpact } from "./table-rule-actions.js";
+import { dispatchAreaImpact, dispatchReactionSpell } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
   const actual = await load<typeof import("./fair-dice.js")>();
@@ -122,12 +122,29 @@ describe("gameplay rules on the real mutation path", () => {
       }
       dispatchAreaImpact({ store, broadcast: vi.fn() }, { campaignId, eventId: "rays", sourceActorId: "hero", cast: true, label: "Scorching Ray",
         strikes: [{ actorId: "ice", outcome: "miss" }, { actorId: "ice", outcome: "immune" }, { actorId: "hero", outcome: "skipped" },
-          { actorId: "wolf", outcome: "hit" }, { actorId: "wolf", outcome: "critical-hit" }],
+          { actorId: "wolf", outcome: "hit" }, { actorId: "wolf", outcome: "critical-hit" }, { actorId: "wolf", outcome: "shielded" }],
         impacts: [{ actorId: "wolf", damage: 4 }, { actorId: "wolf", damage: 10 }] });
       expect((await current()).history).toHaveLength(5);
-      expect(actor("wolf").data.hp).toMatchObject({ current: 32 });
+      expect(actor("wolf").data.hp).toMatchObject({ current: 31 });
       expect(actor("ice").data.hp).toMatchObject({ current: 34 });
       expect(actor("hero").data.hp).toMatchObject({ current: 36 });
+    } finally { await app.close(); }
+  });
+
+  it("applies reaction spell rules to the defender or countered caster exactly once per cast", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["spellCast", "actionUsed"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      const runtime = { store, broadcast: vi.fn() };
+      dispatchReactionSpell(runtime, campaignId, "attack", "hero", "hero", "Shield", "spell-ward-effect");
+      dispatchReactionSpell(runtime, campaignId, "spell", "hero", "ice", "Counterspell", "spell-counter-effect");
+      expect((await current()).history).toHaveLength(4);
+      expect(actor("hero").data.hp).toMatchObject({ current: 34 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 34 });
     } finally { await app.close(); }
   });
 

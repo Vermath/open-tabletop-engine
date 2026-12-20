@@ -1,7 +1,7 @@
 import type { AreaSpellCover, AreaSpellResult, AreaSpellReview, AreaSpellRulings, AreaSpellStrike } from "@open-tabletop/api-contracts";
 import type { Actor, StoredAreaSpell } from "@open-tabletop/core";
 import {
-  dnd5eSrdCoverBonus, dnd5eSrdCriticalDamageFormula, dnd5eSrdCriticalHitsBecomeNormalHits,
+  dnd5eSrdCloseHitsCritical, dnd5eSrdCoverBonus, dnd5eSrdCriticalDamageFormula, dnd5eSrdCriticalHitsBecomeNormalHits,
   dnd5eSrdNaturalD20FromRollTerms, dnd5eSrdResolvedAttacks, previewDnd5eSrdSpellHelper,
 } from "@open-tabletop/system-sdk";
 import { AreaSpellError, fallen, spellImpact, validateSpellSheet } from "./area-spell-actions.js";
@@ -90,6 +90,7 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
       result.impacts.push(spellImpact(outcome, { strikeIndex, cover, incoming }));
     }
   };
+  let empowered = review.empoweredBonus ?? 0;
   const reactors = new Set(result.attempts.map(row => row.actorId));
   for (const { actorId, slot } of chosen) {
     const defender = defenders.get(actorId);
@@ -119,6 +120,7 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
       const key = actorId + ":" + index;
       const label = entry.spellName + " · " + actor.name + " · " + index;
       let critical = false;
+      let missed = false;
       let shieldsHit = darts;
       if (!darts) {
         const formula = assignment.formula!;
@@ -130,22 +132,29 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
         const ac = baseAC + (usingShield && eligible.includes(actorId) ? 5 : 0);
         const outcome = (armorClass: number) => dnd5eSrdResolvedAttacks(context.action.roll, [{
           actorId, rollTotal: total, naturalD20: natural, armorClass, criticalHitsBecomeNormalHits: normalCritical,
+          criticalOnHit: dnd5eSrdCloseHitsCritical(changed.get(actorId) ?? actor, assignment.distance),
         }])[0]!.criticalOutcome;
         const initial = outcome(baseAC);
         Object.assign(strike, { natural, total, ac, ...(attack && { formula }) });
-        if (initial.outcome === "miss") { strike.outcome = "miss"; continue; }
-        if (usingShield) strike.ac = baseAC + 5;
-        shieldsHit = usingShield && outcome(baseAC + 5).outcome === "miss";
-        critical = initial.finalCritical;
+        missed = initial.outcome === "miss";
+        if (!missed && usingShield) strike.ac = baseAC + 5;
+        shieldsHit = !missed && usingShield && outcome(baseAC + 5).outcome === "miss";
+        critical = initial.finalCritical && !shieldsHit;
       }
-      if (defenders.has(actorId) && !reactors.has(actorId) && !eligible.includes(actorId)) eligible.push(actorId);
-      if (usingShield && shieldsHit) { strike.outcome = "shielded"; continue; }
-      strike.outcome = critical ? "critical-hit" : "hit";
+      if (!missed && defenders.has(actorId) && !reactors.has(actorId) && !eligible.includes(actorId)) eligible.push(actorId);
+      const avoided = missed || (usingShield && shieldsHit);
+      strike.outcome = missed ? "miss" : avoided ? "shielded" : critical ? "critical-hit" : "hit";
+      // A Potent Cantrip miss remains a miss for hit triggers and Shield.
+      if (avoided && !review.potent) continue;
       const formula = grouped ? dartFormulas.find(row => row.targetActorId === actorId)?.formula :
         critical ? dnd5eSrdCriticalDamageFormula(review.formula) : review.formula;
       if (!formula) throw new AreaSpellError("Review the dart assignments.");
-      if (override?.damage === undefined) strike.damageFormula = formula;
-      const incoming = override?.damage ?? Math.max(0, rolls.roll("damage:" + key + ":" + formula, caster, formula, label + " damage"));
+      // Keep only the dice in the cache. If Shield redirects the first hit,
+      // the next die is still its original value, with the one bonus applied.
+      if (override?.damage === undefined) strike.damageFormula = formula + (empowered ? "+" + empowered : "");
+      const raw = override?.damage ?? Math.max(0, rolls.roll("damage:" + key + ":" + formula, caster, formula, label + " damage") + empowered);
+      empowered = 0;
+      const incoming = avoided ? Math.floor(raw / 2) : raw;
       if (!Number.isSafeInteger(incoming) || incoming > 9999) throw new AreaSpellError("Review the damage die or use a whole amount.");
       const hit: Hit = {
         actorId, components: [{ damageType: review.damageType, amount: incoming }], criticalHit: critical,

@@ -38,6 +38,18 @@ export function dispatchRuleAction(runtime: RuleRuntime, action: RuleAction) {
   if (changed) saveRules(runtime, board);
 }
 
+/** Reaction spells share the parent mutation ID so a rule caused by the
+ * defense can be reversed before undoing the triggering attack or spell. */
+export function dispatchReactionSpell(
+  runtime: RuleRuntime, campaignId: string, eventId: string, sourceActorId: string,
+  targetActorId: string, label: "Counterspell" | "Shield", rollId?: string,
+) {
+  if (!rollId) return;
+  for (const event of ["spellCast", "actionUsed"] as const) dispatchRuleAction(runtime, {
+    campaignId, sourceActorId, targetActorIds: [targetActorId], eventId, event, rollId, label,
+  });
+}
+
 /** Emit once per blast, with a separate, narrower set of creatures actually
  * damaged. Later pulses of a persistent zone are damage, not another cast. */
 export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction, "event" | "targetActorIds"> & {
@@ -59,7 +71,7 @@ export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction,
     dispatchRuleAction(runtime, { ...action, targetActorIds, event: "spellCast" });
     send("hit", attempts.filter((row) => row.outcome === "hit" || row.outcome === "critical-hit"));
     send("criticalHit", attempts.filter((row) => row.outcome === "critical-hit"));
-    send("attackMiss", attempts.filter((row) => row.outcome === "miss"));
+    send("attackMiss", attempts.filter((row) => row.outcome === "miss" || row.outcome === "shielded"));
   }
   send("damaged", impacts.filter((row) => row.damage > 0));
   if (cast) dispatchRuleAction(runtime, { ...action, targetActorIds, event: "actionUsed" });

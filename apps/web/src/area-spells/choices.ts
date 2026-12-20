@@ -47,14 +47,16 @@ export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellT
   if (skippedTarget(target, next)) {
     delete next.strikes;
     delete next.damage;
+    delete next.components;
     delete next.save;
     delete next.concentration;
   }
   if (next.save === "sculpt") {
     delete next.damage;
+    delete next.components;
     delete next.concentration;
   }
-  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.concentration || next.strikes?.length) targets.push(next);
+  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.components || next.concentration || next.strikes?.length) targets.push(next);
   return { ...current, targets };
 }
 
@@ -100,7 +102,8 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
       }
     }
     if (!interrupted && !review.directed) {
-      if (rulings.damage === undefined) return "Enter shared damage from your dice.";
+      if (review.components ? review.components.some(part => !rulings.components?.some(row => row.damageType === part.damageType))
+        : rulings.damage === undefined) return "Enter shared damage from your dice.";
       if (review.targets.some(target => {
         const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
         return !target.automaticFailure && !skippedTarget(target, row) && !row.save;
@@ -117,8 +120,8 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
 export function rulingProblem(rulings: AreaSpellRulings) {
   if (rulings.note?.trim()) return;
   const targets = rulings.targets ?? [];
-  if (rulings.allowPosition || rulings.damage !== undefined || rulings.counters?.some(choice => choice.save) ||
-      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration || row.strikes?.length)) {
+  if (rulings.allowPosition || rulings.damage !== undefined || rulings.components || rulings.counters?.some(choice => choice.save) ||
+      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.components || row.concentration || row.strikes?.length)) {
     return "Record a short GM note for manual rolls or rulings.";
   }
 }

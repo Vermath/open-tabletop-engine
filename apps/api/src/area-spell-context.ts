@@ -1,9 +1,9 @@
 import type { AreaSpellAim, AreaSpellReview, AreaSpellSlot } from "@open-tabletop/api-contracts";
 import {
-  areaSpellMap, areaSpellProfile, checkFire, measureTokenRange, spellMapProblem,
+  areaSpellComponents, areaSpellMap, areaSpellProfile, checkFire, measureTokenRange, spellMapProblem,
   type Actor, type CampaignMember, type Combat, type Item, type Scene, type StoredAreaSpell, type Token,
 } from "@open-tabletop/core";
-import { DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, dnd5eSrdEmpoweredEvocationBonusForSpell } from "@open-tabletop/system-sdk";
 import { spellCompendiumId } from "./actor-spells.js";
 import { areaSpellSeat, mayProposeSpell, ownsSpell, spellReactionSeat, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
 import { AreaSpellError, fallen, hasEvasion, spellAction, spellSave, validateSpellSheet } from "./area-spell-actions.js";
@@ -131,27 +131,40 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   validateSpellSheet(caster, items);
   const problem = spellMapProblem(scene, profile);
   if (problem) throw new AreaSpellError(problem);
+  if (aim.morePoints) throw new AreaSpellError("Choose a single area.");
   if (!profile.unit && aim.assignments) throw new AreaSpellError("Only directed spells take assigned targets.");
   const mode = profile.unit === "dart" ? "darts" : profile.unit ? "attack" : "save";
   const action = spellAction(store, caster, items, spell, combat, mode);
   const use = action.use(aim.slot, now);
+  const components = areaSpellComponents(profile, use.level);
+  // One spell damage roll can benefit. Ordinary single rolls already include
+  // it via the SDK. Splitting the formula must never duplicate that modifier.
+  const empoweredBonus = (components || (profile.unit && profile.unit !== "attack"))
+    ? dnd5eSrdEmpoweredEvocationBonusForSpell(caster, spell.data) : 0;
+  if (components?.[0] && empoweredBonus) components[0].formula += "+" + empoweredBonus;
+  if (components && action.roll.metadata?.calculationOverride) {
+    throw new AreaSpellError("Review the custom damage calculation on this sheet before splitting the spell.");
+  }
   if (profile.id === "moonbeam" && (!use.actor || !concentrationOn(use.actor, spell.id))) {
     throw new AreaSpellError("This spell must start Moonbeam concentration before it can stay on the map.");
   }
   const directed = profile.unit && directedSpellTargets({
-    store, scene, userId, aim, tokens, actors, inventory, caster, casterToken, profile, level: use.level, roll: action.roll,
+    store, scene, userId, aim, tokens, actors, inventory, caster, casterToken, profile, level: use.level, roll: action.roll, empoweredBonus,
     combat, visible, sight, now,
   });
   const map = directed ? { ...directed, targets: [] } : areaSpellMap(scene, casterToken, profile, aim.point, tokens);
   if (!map) throw new AreaSpellError("Aim away from the caster to set a direction.");
   const review: AreaSpellReview = {
-    aim, casterId: caster.id, level: use.level, damageType: profile.damageType, formula: directed?.formula ?? use.formula,
+    aim, casterId: caster.id, level: use.level, damageType: profile.damageType,
+    formula: components?.map(row => row.formula).join("+") ?? directed?.formula ?? use.formula, ...(components && { components }),
     ability: profile.ability, dc: action.dc, distance: map.distance, range: profile.range, blocked: map.blocked,
     obscured: map.obscured || (!directed && profile.range > 0 && !sight(scene, casterToken, aim.point).visible),
     inCombat: !!combat, ignored: 0, targets: directed?.targets ?? [], counters: [], ...(directed && { directed: directed.directed }),
   };
   const sculpt = profile.evocation && action.features.has(DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID);
   const potent = !profile.level && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
+  if (potent) review.potent = true;
+  if (empoweredBonus) review.empoweredBonus = empoweredBonus;
   const hit = new Set(review.targets.map(target => target.actorId));
   // If two tokens share a sheet, use the clearest line and hit the sheet once.
   for (const row of map.targets.sort((a, b) => b.clear - a.clear || a.token.id.localeCompare(b.token.id))) {

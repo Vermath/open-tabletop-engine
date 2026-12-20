@@ -50,7 +50,7 @@ import {
   type Dnd5eSrdDamageResolution,
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
-import { dnd5eSrdCurrentSpellGrant, dnd5eSrdPreparationClasses, dnd5eSrdRitualSource, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdPreparationClasses, dnd5eSrdRitualSource, dnd5eSrdWizardRitualSpellAvailable, dnd5eSrdWizardSpellOrigin } from "./dnd-spell-preparation.js";
 import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
 import { applySmiteBonus, classActionProblem, classSpellActions, divineSmiteEffect } from "./dnd-class-actions.js";
 import { dnd5eSrdCastingProblem, dnd5eSrdPactLevel, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
@@ -9134,6 +9134,20 @@ function dnd5eSrdConditionIds(value: unknown): string[] {
   return normalizeConditionRecords(value).map((condition) => condition.id);
 }
 
+/** Sunburst has no concentration link. Anchor this timed effect on the
+ * affected sheet, without copying private caster or item IDs to it. */
+export function dnd5eSrdSunburstBlindness(target: Actor, items: Item[], dc: number, combat: Combat | undefined, now: string) {
+  if (dnd5eSrdConditionImmunities(target, items).includes("blinded")) return { status: "immune" as const };
+  if (!combat?.active || combat.campaignId !== target.campaignId ||
+      !combat.combatants.some(row => row.actorId === target.id && !row.defeated)) return { status: "manual" as const };
+  const applied = dnd5eSrdApplyTargetConditionResolution(target, items, target.id,
+    { id: "sunburst-blindness", label: "Sunburst", formula: "0" },
+    { condition: "Blinded", conditionDuration: "1 minute", repeatSave: "end of each turn", save: { ability: "constitution", dc } },
+    "failure", {}, combat, now);
+  if (!applied?.conditions.length) return { status: "manual" as const };
+  return { status: "blinded" as const, data: applied.data, conditions: applied.conditions };
+}
+
 function dnd5eSrdApplyTargetConditionResolution(
   target: Actor,
   targetItems: Item[],
@@ -11711,17 +11725,16 @@ function genericFantasyDamageFormula(actor: Actor, data: Record<string, unknown>
   const slotLevel = spellActionSlotLevel(spellLevel, spellSlotLevel);
   const upcastFormula = stringValue(data[upcastKey]);
   let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? scaledBaseFormula : appendFormulaTerm(scaledBaseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor), slotLevel - spellLevel));
-  if (dnd5eSrdAppliesEmpoweredEvocation(actor, data, formulaKey)) {
-    formula = appendFormulaTerm(formula, dnd5eSrdEvokerEmpoweredEvocationFormula(actor));
-  }
-  return formula;
+  const bonus = formulaKey === "damageFormula" && dnd5eSrdEmpoweredEvocationBonusForSpell(actor, data);
+  return bonus ? appendFormulaTerm(formula, String(bonus)) : formula;
 }
 
-function dnd5eSrdAppliesEmpoweredEvocation(actor: Actor, data: Record<string, unknown>, formulaKey: string): boolean {
-  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || formulaKey !== "damageFormula") return false;
-  if (!dnd5eSrdHasEvokerEmpoweredEvocation(actor)) return false;
-  if ((stringValue(data.school) ?? "").toLowerCase() !== "evocation") return false;
-  return Boolean(stringValue(data.damageFormula));
+/** Applies once to a Wizard Evocation spell, even for several rays or damage types. */
+export function dnd5eSrdEmpoweredEvocationBonusForSpell(actor: Actor, data: Item["data"]): number {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || !stringValue(data.damageFormula) ||
+      stringValue(data.school)?.toLowerCase() !== "evocation" ||
+      !dnd5eSrdHasEvokerEmpoweredEvocation(actor) || !dnd5eSrdWizardSpellOrigin(actor, data)) return 0;
+  return dnd5eSrdEvokerEmpoweredEvocationBonus(actor);
 }
 
 function genericFantasyCantripDamageFormula(actor: Actor, data: Record<string, unknown>, baseFormula: string): string {
@@ -13534,12 +13547,12 @@ function dnd5eSrdEvokerEmpoweredEvocationFormula(actor: Actor): string {
 }
 
 function dnd5eSrdEvokerEmpoweredEvocationBonus(actor: Actor): number {
-  return Math.max(1, genericFantasyAttributeModifier(actor, "intelligence"));
+  return Math.max(0, genericFantasyAttributeModifier(actor, "intelligence"));
 }
 
 function dnd5eSrdEvokerPotentCantripMetadata(actor: Actor): Record<string, unknown> {
   return {
-    appliesTo: "Wizard cantrip that forces a saving throw",
+    appliesTo: "Cantrip attack miss or successful save",
     saveDc: dnd5eSrdSpellSaveDc(actor, "intelligence"),
     failedSaveOnlyAvoidance: "target takes half damage instead of none",
     damageOnly: true
@@ -13548,7 +13561,7 @@ function dnd5eSrdEvokerPotentCantripMetadata(actor: Actor): Record<string, unkno
 
 function dnd5eSrdEvokerSculptSpellsMetadata(actor: Actor): Record<string, unknown> {
   return {
-    appliesTo: "Wizard Evocation spell",
+    appliesTo: "Evocation spell",
     protectedCreatures: "1 + spell level",
     protectedCreatureCountFormula: "1 + spell level",
     saveResult: "chosen creatures automatically succeed and take no damage on a successful save",

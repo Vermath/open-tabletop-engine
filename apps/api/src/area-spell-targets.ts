@@ -4,7 +4,7 @@ import {
   type Actor, type AreaSpellProfile, type Combat, type Item, type Scene, type Token,
 } from "@open-tabletop/core";
 import {
-  dnd5eInventoryMetadata, dnd5eSrdCharacterLevel, dnd5eSrdItemModifiersAreActive, dnd5eSrdShieldActive,
+  dnd5eInventoryMetadata, dnd5eSrdCharacterLevel, dnd5eSrdFormulaOverride, dnd5eSrdItemModifiersAreActive, dnd5eSrdShieldActive,
   dnd5eSrdShieldSpell, dnd5eSrdTargetArmorClass, resolveDnd5eSrdAction, type QuickRoll,
 } from "@open-tabletop/system-sdk";
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
@@ -27,6 +27,7 @@ interface Allocation {
   casterToken: Token;
   profile: AreaSpellProfile;
   level: number;
+  empoweredBonus: number;
   roll: QuickRoll;
   combat?: Combat;
   visible: SpellVisibility;
@@ -67,8 +68,16 @@ function damagePerHit(input: Allocation, count: number) {
   const { caster, inventory, aim, profile } = input;
   const items = inventory.get(caster.id) ?? [];
   const options = aim.slot === "pact" ? { usePactSlot: true } : aim.slot ? { spellSlotLevel: aim.slot } : {};
-  const formula = systemActionFormula(caster, items, "spell-" + aim.spellItemId + "-damage",
-    options, calculationOverrideContextForActor(input.store, caster, items));
+  const rollId = "spell-" + aim.spellItemId + "-damage";
+  const context = calculationOverrideContextForActor(input.store, caster, items);
+  const override = dnd5eSrdFormulaOverride(context, rollId);
+  if (override && profile.unit !== "attack") throw new AreaSpellError("Review this spell's custom damage on the sheet.");
+  let formula = systemActionFormula(caster, items, rollId, options, context);
+  if (input.empoweredBonus) {
+    const suffix = "+" + input.empoweredBonus;
+    if (!formula?.endsWith(suffix)) throw new AreaSpellError("Check the Evocation bonus on this sheet.");
+    formula = formula.slice(0, -suffix.length);
+  }
   // The regular sheet sums every dart or beam into one damage expression.
   // Only split standard formulas. A customized total belongs to the GM.
   if (profile.unit === "dart") return "1d4+1";

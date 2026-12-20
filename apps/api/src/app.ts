@@ -505,7 +505,7 @@ import {
   pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
 } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
-import { dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
+import { dispatchReactionSpell, dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
 import { expireRuleModifiers } from "./table-rule-modifiers.js";
 import { canExportTableRules, ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
@@ -5988,6 +5988,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);
     if (source && isRulesActionResolutionResult(action.resolution) && isRecord(action.resolution.action?.metadata)) {
+      const defenseRollId = action.resolution.action.metadata.defenseRollId;
+      if (action.defense?.choice === "shield" && typeof defenseRollId === "string") {
+        dispatchReactionSpell({ store, broadcast }, combat.campaignId, mutation.id, action.defense.actorId, action.defense.actorId, "Shield", defenseRollId);
+      }
       dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution });
     }
     store.save();
@@ -19013,7 +19017,7 @@ function rulesResolutionPayloadForUser(store: StateStore, userId: string, campai
     const hiddenTarget = auditEvent.targetActorId ? hiddenActorIds.has(auditEvent.targetActorId) : false;
     return hiddenActor || hiddenTarget ? { ...auditEvent, message: "Resolution event redacted", data: undefined } : auditEvent;
   });
-  const { defenseBinding: _binding, defenseReceipt: _receipt, ...metadata } = value.action.metadata ?? {};
+  const { defenseBinding: _binding, defenseReceipt: _receipt, defenseRollId: _defenseRoll, ...metadata } = value.action.metadata ?? {};
   return {
     ...value,
     action: sourceVisible ? { ...value.action, metadata } : { ...value.action, metadata: {}, ledger: undefined },

@@ -10,7 +10,7 @@ import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
-import { dispatchAreaImpact } from "./table-rule-actions.js";
+import { dispatchAreaImpact, dispatchReactionSpell } from "./table-rule-actions.js";
 
 function short(value: string) {
   return value.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 72);
@@ -49,9 +49,11 @@ function messages(
   }
   const hits = result.strikes?.filter(row => targets.has(row.actorId) && (row.outcome === "hit" || row.outcome === "critical-hit"))
     .reduce((sum, row) => sum + row.count, 0) ?? 0;
+  const potentMiss = review.potent && result.strikes?.some(row => targets.has(row.actorId) &&
+    (row.outcome === "miss" || row.outcome === "shielded"));
   const text = short(spellName) + " · " + (result.countered ? "interrupted" : result.strikes
-    ? hits + (hits === 1 ? " hit" : " hits") + (player ? " in view" : "")
-    : result.damage + " " + review.damageType) +
+    ? hits + (hits === 1 ? " hit" : " hits") + (player ? " in view" : "") + (potentMiss ? " · Potent Cantrip applies half damage on a miss" : "")
+    : result.components?.map(part => part.amount + " " + part.damageType).join(" + ") ?? result.damage + " " + review.damageType) +
     " · " + slot(actor.id) + (review.inCombat ? " · Action spent" : " · outside initiative");
   const entries = [whisper(player ?? userId, text + (names.length ? " · In view — " + names.join(", ") : ""))];
   for (const attempt of result.attempts) {
@@ -91,6 +93,14 @@ export function commitAreaSpell(
     },
   });
   for (const note of notes) broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: note.id, payload: note }));
+  for (const attempt of result.attempts) {
+    dispatchReactionSpell(runtime, campaignId, mutation?.id ?? id, attempt.actorId, context.caster.id, "Counterspell",
+      context.reactors.get(attempt.actorId)?.action.rollId);
+  }
+  for (const shield of result.shields ?? []) {
+    dispatchReactionSpell(runtime, campaignId, mutation?.id ?? id, shield.actorId, shield.actorId, "Shield",
+      context.defenders.get(shield.actorId)?.action.rollId);
+  }
   if (!result.countered) dispatchAreaImpact(runtime, {
     campaignId, sourceActorId: context.caster.id, impacts: result.impacts, strikes: entry.review.directed?.unit === "dart" ? undefined : result.strikes, cast: true,
     rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId: mutation?.id ?? id,

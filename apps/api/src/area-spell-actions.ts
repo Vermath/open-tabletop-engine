@@ -103,7 +103,7 @@ export function resolveShieldSpell(store: StateStore, actor: Actor, items: Item[
     if (!result.actor || !result.cost) throw new AreaSpellError("Shield needs one spell slot.");
     return { actor: dnd5eSrdWithShield(result.actor, item, combat), cost: result.cost };
   };
-  return { slots, use };
+  return { slots, use, rollId: action.rollId };
 }
 
 function condition(actor: Actor, ...ids: string[]) {
@@ -144,7 +144,8 @@ export function spellSave(store: StateStore, actor: Actor, items: Item[], abilit
 
 export function spellImpact(hit: DamageBatchOutcome, detail: Pick<AreaSpellImpact, "save" | "cover" | "incoming" | "strikeIndex">): AreaSpellImpact {
   return {
-    actorId: hit.actorId, ...detail, damage: hit.totalDamage, defense: hit.components[0]!.defense,
+    actorId: hit.actorId, ...detail, damage: hit.totalDamage,
+    ...(hit.components.length > 1 ? { defense: "by type", components: hit.components } : { defense: hit.components[0]!.defense }),
     hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
     ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
     ...(hit.concentration && { concentration: hit.concentration }),

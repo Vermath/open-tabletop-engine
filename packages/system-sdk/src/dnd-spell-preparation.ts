@@ -123,6 +123,24 @@ function classSources(item: Item): Record<string, unknown>[] {
   );
 }
 
+/** Distinguish the class that granted this spell from its catalog list. Older
+ * single-class sheets can still identify an otherwise untagged Wizard spell. */
+export function dnd5eSrdWizardSpellOrigin(actor: Actor, data: Item["data"]): boolean {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (!classes.some(entry => entry.className === "Wizard")) return false;
+  const wizard = (name: unknown) => normalizedString(name)?.toLowerCase() === "wizard";
+  const explicit = [data.preparedForClass, data.spellcastingClass].filter(normalizedString);
+  if (explicit.some(name => !wizard(name))) return false;
+  if (Array.isArray(data.spellSources) && data.spellSources.length) {
+    const sources = data.spellSources.map(recordValue);
+    const grants = sources.filter(source => source.kind === "class" && wizard(source.className));
+    return grants.length > 0 && (explicit.length > 0 || grants.length === sources.length);
+  }
+  if (data.originFeatSpell || data.speciesSpell || data.featSpell || data.pactTomeSpell || data.classSpell === false) return false;
+  if (explicit.length) return true;
+  return classes.length === 1 && Array.isArray(data.classes) && data.classes.some(wizard);
+}
+
 function sourceForClass(item: Item, className: string): Record<string, unknown> | undefined {
   return classSources(item).find((source) => normalizedString(source.className)?.toLocaleLowerCase() === className.toLocaleLowerCase());
 }

@@ -932,7 +932,7 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
     options.push({ rollId: "feature-draconic-companion", label: "Dragon Companion", description: "Dragon Companion: cast Summon Dragon without material components; one free cast per Long Rest" });
   }
   if (dnd5eSrdHasEvokerPotentCantrip(actor)) {
-    options.push({ rollId: "feature-evoker-potent-cantrip", label: "Potent Cantrip", description: `Potent Cantrip: save cantrips use DC ${dnd5eSrdSpellSaveDc(actor)} and deal half damage when a target would avoid damage` });
+    options.push({ rollId: "feature-evoker-potent-cantrip", label: "Potent Cantrip", description: `Potent Cantrip deals half damage and no other effect on a missed cantrip attack or a successful save` });
   }
   if (dnd5eSrdHasEvokerSculptSpells(actor)) {
     options.push({ rollId: "feature-evoker-sculpt-spells", label: "Sculpt Spells", description: "Sculpt Spells: protect 1 + spell level creatures from your Evocation spell damage" });
@@ -1781,7 +1781,7 @@ export function dnd5eSrdBerserkerSaveDc(actor: Actor): number {
 
 
 export function dnd5eSrdEvokerEmpoweredEvocationBonus(actor: Actor): number {
-  return Math.max(1, genericFantasyAttributeModifier(actor, "intelligence"));
+  return Math.max(0, genericFantasyAttributeModifier(actor, "intelligence"));
 }
 
 
