@@ -30,7 +30,7 @@ interface PanelProps {
   diceVisibility: DiceRoll["visibility"];
   hotbarPrefix: string;
   busy: boolean;
-  onSave(update: MacroUpdate): Promise<void>;
+  onSave(update: MacroUpdate, onAccepted?: () => void): Promise<void>;
   onRestore: RestoreMacros;
   onRoll(data: MacroRoll, source?: MacroReference): Promise<void>;
   onClose(): void;
@@ -226,8 +226,11 @@ export function DiceMacroPanel(props: PanelProps) {
         {screen.kind === "edit" && !draftMissing && device.notice}
         {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDraftMissing(false); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
-            await props.onSave(update);
-            const cleared = !draftKey || device.reset(undefined);
+            // Keep the fields visible while the library refreshes, even after clearing the saved draft.
+            let cleared = !draftKey;
+            await props.onSave(update, () => {
+              if (draftKey) cleared = device.reset(edits);
+            });
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
             if (!cleared) setError("A draft may still be on this device. Review it before saving another macro.");
           })} />}

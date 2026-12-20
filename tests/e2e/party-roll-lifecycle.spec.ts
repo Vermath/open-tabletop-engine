@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { draftContains, withPendingSnapshot } from "./pending-snapshot.js";
+import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 test("a GM reviews the party, withdraws a private request and discloses a new goal to one phone seat", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000);
@@ -37,6 +38,15 @@ test("a GM reviews the party, withdraws a private request and discloses a new go
     const before = await player.request.get(campaign + "/snapshot");
     expect(before.ok()).toBe(true);
     expect(await before.text()).not.toContain(first);
+    const requestPath = campaign + "/party-roll-requests";
+    await page.route(tableRoute(requestPath), (route) => route.fulfill({
+      status: 503, json: { statusCode: 503, message: "No roll requested" }
+    }), { times: 1 });
+    await send.click();
+    await expect(host.getByRole("alert")).toContainText("No roll requested");
+    await expect(instructions).toHaveValue(first);
+    await expect(select).toBeChecked();
+    await expect(host).toContainText("Draft restored from this device");
     await send.click();
     const active = host.getByRole("region", { name: "Perception Check" }).filter({ hasText: first });
     await expect(active).toContainText("DC 17");
@@ -65,7 +75,14 @@ test("a GM reviews the party, withdraws a private request and discloses a new go
     await dc.fill("12");
     await host.getByLabel("Required successes").selectOption("any");
     await host.getByLabel("Show DC to").selectOption("recipients");
-    await send.click();
+    // A realtime result can reach the GM while the post-save snapshot is still loading.
+    const stored = () => draftContains(page, "party-roll", second);
+    expect(await stored()).toBe(true);
+    await withPendingSnapshot(page, requestPath, () => send.click(), async () => {
+      await expect(instructions).toHaveValue("");
+      await expect(select).not.toBeChecked();
+      expect(await stored()).toBe(false);
+    });
     await prompt.click();
     const visibleCheck = target.getByRole("region", { name: "Perception Check" }).filter({ hasText: second });
     await expect(visibleCheck).toContainText("DC 12");

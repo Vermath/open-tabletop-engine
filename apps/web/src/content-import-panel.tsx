@@ -44,7 +44,7 @@ export function ContentImportPanel(props: {
   imports: ContentImportBatch[];
   draftKey?: string;
   status: string;
-  onPreview(entities: ContentImportDraftEntity[], source: ContentImportPreviewSource): Promise<void>;
+  onPreview(entities: ContentImportDraftEntity[], source: ContentImportPreviewSource, onAccepted?: () => void): Promise<void>;
   onAnalyzePdf(file: File): Promise<void>;
   onApply(batch: ContentImportBatch, selectedEntityIds?: string[]): Promise<void>;
   onRollback(batch: ContentImportBatch): Promise<void>;
@@ -600,11 +600,12 @@ export function ContentImportPanel(props: {
             className="operator-section content-import-form content-import-form-clean"
             onSubmit={(event) => {
               event.preventDefault();
-              void action.runAction("Preview content import", async () => {
-                await props.onPreview(previewEntities, previewSource);
-                setDraft((current) => afterImportPreview(current, draft));
-                setAdapterSourceUrl((value) => value === adapterSourceUrl ? "" : value);
-              });
+              void action.runAction("Preview content import", () =>
+                props.onPreview(previewEntities, previewSource, () => {
+                  setDraft((current) => afterImportPreview(current, draft));
+                  setAdapterSourceUrl((value) => value === adapterSourceUrl ? "" : value);
+                })
+              );
             }}
           >
         {props.draftKey && <div className="admin-actions">

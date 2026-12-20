@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { draftContains, withPendingSnapshot } from "./pending-snapshot.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
@@ -221,10 +222,12 @@ test("a GM builds a shared macro and a phone player reviews their current sheet 
     await button(page, "Add prompt").click();
     await expect(dialog(page).getByRole("textbox", { name: "Formula", exact: true })).toHaveValue("1d20 + @attributes.strength + @ask.bonus");
     await capture(page, info, "macro-editor");
-    const saving = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/dice-macros"));
-    await button(page, "Save macro").click();
-    const saved = await saving;
-    expect(saved.ok(), await saved.text()).toBe(true);
+    const stored = () => draftContains(page, "macro", name);
+    expect(await stored()).toBe(true);
+    const saved = await withPendingSnapshot(page, campaign + "/dice-macros", () => button(page, "Save macro").click(), async () => {
+      await expect.poll(stored).toBe(false);
+      await expect(button(page, "Close dice macros")).toBeDisabled();
+    });
     const entry = await saved.json();
     await expect(button(page, "Review " + name)).toBeVisible();
     await capture(page, info, "macro-library");

@@ -35,8 +35,9 @@ export function contentImportActions(context: Context, report: (message: string)
 
   // A confirmed write has already happened. A failed follow-up read must not
   // turn Preview into a second submission or navigate back to an old scene.
-  async function confirmed(message: string, status: string) {
+  async function confirmed(message: string, status: string, onAccepted?: () => void) {
     assertCurrent();
+    onAccepted?.();
     report(message);
     setStatus(status);
     try { await refresh(campaignId, context.realtimeSelectionRef.current.sceneId, { syncStatus: false }); }
@@ -49,7 +50,7 @@ export function contentImportActions(context: Context, report: (message: string)
     }
   }
 
-  async function onPreview(entities: ContentImportDraftEntity[], source: ContentImportPreviewSource) {
+  async function onPreview(entities: ContentImportDraftEntity[], source: ContentImportPreviewSource, onAccepted?: () => void) {
     assertCurrent();
     const payload = {
       source,
@@ -62,7 +63,7 @@ export function contentImportActions(context: Context, report: (message: string)
     const attempt = requests.beginAppendMutation(scope, payload);
     const batch = await apiPost<ContentImportBatch>(`/api/v1/campaigns/${campaignId}/content-imports/preview`, payload, { idempotencyKey: attempt.idempotencyKey });
     requests.completeAppendMutation(scope, attempt);
-    await confirmed(`Previewed ${recordCount(batch.entities)}`, "Content import previewed");
+    await confirmed(`Previewed ${recordCount(batch.entities)}`, "Content import previewed", onAccepted);
   }
 
   async function onAnalyzePdf(file: File) {
