@@ -25,6 +25,10 @@
     },
     "test": {
       "dependsOn": ["^build"]
+    },
+    "@open-tabletop/api#test": {
+      "dependsOn": ["^build"],
+      "env": ["OTTE_API_TEST_SEED"]
     }
   }
 }

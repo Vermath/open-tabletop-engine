@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { developmentServer } from "./tests/e2e/development-server.js";
 
 const apiPort = Number(process.env.OTTE_E2E_CANONICAL_API_PORT ?? 4120);
 const webPort = Number(process.env.OTTE_E2E_CANONICAL_WEB_PORT ?? 5194);
@@ -9,7 +10,7 @@ const webCommand = webSnapshotRoot
   ? `pnpm --filter @open-tabletop/web exec vite "${webSnapshotRoot}" --config "${webSnapshotRoot}/vite.config.ts" --host 127.0.0.1 --port ${webPort} --strictPort`
   : process.env.OTTE_E2E_CANONICAL_PREVIEW === "true"
     ? `pnpm --filter @open-tabletop/web exec vite preview --host 127.0.0.1 --port ${webPort} --strictPort`
-    : `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`;
+    : undefined;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -47,16 +48,7 @@ export default defineConfig({
         OTTE_DEMO_SEED: "false",
       },
     },
-    {
-      command: webCommand,
-      url: webBaseUrl,
-      timeout: 60_000,
-      reuseExistingServer: false,
-      env: {
-        ...process.env,
-        VITE_API_URL: apiBaseUrl,
-      },
-    },
+    developmentServer(webPort, apiBaseUrl, { timeout: 60_000, command: webCommand }),
   ],
   projects: [
     {

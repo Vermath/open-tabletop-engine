@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { developmentServer } from "./tests/e2e/development-server.js";
 
 const apiPort = Number(process.env.OTTE_E2E_API_PORT ?? 4100);
 const webPort = Number(process.env.OTTE_E2E_WEB_PORT ?? 5174);
@@ -45,21 +46,16 @@ export function tabletopTests(builtWeb = false) {
           OTTE_WEB_ORIGIN: webBaseUrl,
         },
       },
-      {
-        command: useBuiltClient ? "pnpm --filter @open-tabletop/web start"
-          : `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`,
+      useBuiltClient ? {
+        command: "pnpm --filter @open-tabletop/web start",
         url: webBaseUrl,
         timeout: 30_000,
         reuseExistingServer,
         env: {
-          ...process.env,
-          VITE_API_URL: apiBaseUrl,
-          // Load a bundled graph per fresh context. Avoid hundreds of round
-          // trips on every reload while retaining the dev server and fixtures.
-          OTTE_BUNDLED_DEV: process.env.OTTE_BUNDLED_DEV ?? "true",
-          ...(useBuiltClient ? { HOST: "127.0.0.1", PORT: String(webPort), OTTE_API_URL: apiBaseUrl } : {}),
+          ...process.env, VITE_API_URL: apiBaseUrl,
+          HOST: "127.0.0.1", PORT: String(webPort), OTTE_API_URL: apiBaseUrl,
         },
-      },
+      } : developmentServer(webPort, apiBaseUrl, { timeout: 30_000, bundled: true, reuseExistingServer }),
     ],
     projects: [
       {
