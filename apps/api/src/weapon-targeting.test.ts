@@ -148,10 +148,10 @@ describe("optional map checks on D&D weapon attacks", () => {
       { name: "Spines", kind: "action", attackBonus: 6, range: "20/60 ft.", damageFormula: "1d6+2", damageType: "piercing" },
     ] } };
     const dice = chooseNatural(16);
-    const review = await t.prepare(gm, { ...t.aim, mode: "ranged" }, "quill", "monster-spines-attack");
+    const review = await t.prepare(gm, { ...t.aim, mode: "ranged" }, "quill-strike", "monster-spines-attack");
     expect(review.statusCode, review.body.slice(0, 240)).toBe(200);
     expect(review.json().rolls).toMatchObject([{ formula: "2d20kl1+6" }, { formula: "1d6+2" }]);
-    const applied = await t.commit(gm, "quill");
+    const applied = await t.commit(gm, "quill-strike");
     expect(applied.statusCode, applied.body.slice(0, 240)).toBe(200);
     expect(t.store.state.actors[1]!.data.hp).toMatchObject({ current: 18 - review.json().rolls[1].total });
     expect(dice).toHaveBeenCalledTimes(2);
