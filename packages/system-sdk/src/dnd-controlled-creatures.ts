@@ -134,6 +134,10 @@ export function dndControlledCreatureActionHandoff(
   if (initiative) {
     prefill.initiative = initiative;
     sourcedFields.push("initiative");
+  } else if (descriptor.profile === "familiar" || descriptor.profile === "wild-companion") {
+    prefill.initiative = { mode: "independent" };
+    sourcedFields.push("initiative.mode");
+    manualChoices.push(choice("initiative", "Roll and enter the familiar’s independent initiative."));
   } else if (supported) {
     manualChoices.push(choice("initiative", "The action does not provide a complete initiative relationship."));
   }

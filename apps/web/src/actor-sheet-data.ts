@@ -1991,10 +1991,10 @@ export function dnd5eSrdAttacksPerAction(actor: Actor): number {
 export function dnd5eSrdItemActionOptions(actor: Actor, items: Item[]): ActorActionOption[] {
   const attacksPerAction = dnd5eSrdAttacksPerAction(actor);
   return genericFantasyActionOptions(actor, items.filter((item) => dnd5eSrdItemActionIsAvailable(actor, item))).map((option) => {
-    const martialArtsFormula = dnd5eSrdMonkWeaponDamageFormulaForRoll(actor, items, option.rollId);
-    const martialArtsOption = martialArtsFormula ? { ...option, description: `${option.label}: ${martialArtsFormula}` } : option;
+    const formula = weaponDamageFormula(actor, items, option.rollId);
+    const base = formula ? { ...option, description: `${option.label}: ${formula}` } : option;
     const rageDamageBonus = dnd5eSrdRageDamageBonusForItemRoll(actor, items, option.rollId);
-    const nextOption = rageDamageBonus > 0 ? { ...martialArtsOption, description: actorActionDescriptionWithBonus(martialArtsOption.description, rageDamageBonus) } : martialArtsOption;
+    const nextOption = rageDamageBonus > 0 ? { ...base, description: actorActionDescriptionWithBonus(base.description, rageDamageBonus) } : base;
     if (attacksPerAction <= 1 || !dnd5eSrdIsWeaponDamageOption(actor, items, option.rollId)) return nextOption;
     return { ...nextOption, description: `${nextOption.description}; ${attacksPerAction} attacks/action` };
   });
@@ -2104,15 +2104,18 @@ export function dnd5eSrdIsWeaponDamageOption(actor: Actor, items: Item[], rollId
 }
 
 
-export function dnd5eSrdMonkWeaponDamageFormulaForRoll(actor: Actor, items: Item[], rollId: string): string | undefined {
-  if (!dnd5eSrdHasMartialArts(actor)) return undefined;
-  const item = items.filter((candidate) => candidate.actorId === actor.id).find((candidate) => rollId.startsWith(`item-${candidate.id}-`));
-  if (!item) return undefined;
+function weaponDamageFormula(actor: Actor, items: Item[], rollId: string): string | undefined {
+  if (!rollId.endsWith("-damage")) return;
+  const item = items.find((candidate) => candidate.actorId === actor.id &&
+    (rollId === `item-${candidate.id}-damage` || rollId === `item-${candidate.id}-versatile-damage`));
+  if (!item || !dnd5eSrdIsWeaponData(item.data)) return;
   const data = recordValue(item.data);
-  if (!dnd5eSrdIsMonkWeapon(data)) return undefined;
   const weaponDamage = rollId === `item-${item.id}-versatile-damage` ? stringValue(data.versatileDamage) : stringValue(data.damage);
-  const damageDie = dnd5eSrdLargerDamageDie(weaponDamage, `1${dnd5eSrdMartialArtsDie(actor)}`);
-  return appendActionFormulaBonus(damageDie, genericFantasyAttributeModifier(actor, "dexterity"));
+  if (!weaponDamage || !stringValue(data.ability)) return;
+  const ability = dnd5eSrdWeaponAttackAbility(actor, data);
+  const monk = dnd5eSrdHasMartialArts(actor) && dnd5eSrdIsMonkWeapon(data);
+  const die = monk ? dnd5eSrdLargerDamageDie(weaponDamage, `1${dnd5eSrdMartialArtsDie(actor)}`) : weaponDamage;
+  return appendActionFormulaBonus(die, genericFantasyAttributeModifier(actor, ability) + numericValue(data.damageBonus, 0));
 }
 
 

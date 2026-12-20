@@ -15,7 +15,9 @@ function Recovery({ summary }: { summary: PartyRestRecovery }) {
     {spent.map((die, index) => <small key={index}>
       {die.className} {die.size} · rolled {die.roll} {die.modifier < 0 ? "−" : "+"} {Math.abs(die.modifier)} · healed {die.healed} HP
     </small>)}
-    {changes.map((row, index) => <span key={index}>{row.pool} · {row.before} → {row.after}</span>)}
+    {changes.length > 0 && <div className="party-rest-pools">
+      {changes.map((row, index) => <span key={index}>{row.pool} · {row.before} → {row.after}</span>)}
+    </div>}
     {effects.map((text, index) => <span key={index}>{text}</span>)}
     {!spent.length && !changes.length && !effects.length && hp.before === hp.after && <small>No recovery needed</small>}
   </div>;
@@ -26,7 +28,7 @@ function Review({ table, plan, disabled, send }: { table: RestTable; plan: Party
   const changed = rows.some(({ stale, blocked, row }) => stale || blocked || !row.recovery);
   const count = rows.length;
   return <>
-    <p>No sheets have changed yet. Review these results together. Any armed rest rules run after this recovery.</p>
+    <p>Only GMs see this review. Completing the rest updates all selected sheets, then runs any armed rest rules.</p>
     <ul className="party-rest-list" aria-label="Recovery by character">
       {rows.map(({ actor, stale, blocked, row }) => <li key={row.actorId}>
         <strong>{actor?.name ?? "Unavailable character"}</strong>

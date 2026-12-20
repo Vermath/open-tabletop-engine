@@ -60,7 +60,7 @@ export function weaponCover(scene: Pick<Scene, "walls" | "coverOverrides">, sour
   const level: CoverLevel = override?.level ?? (estimated === "three-quarters" ? "three_quarters" : estimated);
   const bonus = level === "half" ? 2 : level === "three_quarters" ? 5 : 0;
   return {
-    level, bonus, manual: Boolean(override), onWall: fire.onWall && !override,
+    level, bonus, clear: line.physical, manual: Boolean(override), onWall: fire.onWall && !override,
     lineOfSight: line.rays.some(ray => !ray.sight && (!ray.physical || !!override)),
   } as const;
 }

@@ -40,15 +40,16 @@ export function characterPlansForReader(store: StateStore, campaignId: string, u
 }
 
 /** Send only a private invalidation. Choices, names and feedback never enter the event stream. */
-export function characterPlanEvent({ campaignId, memberId, memberUpdatedAt }: StoredCharacterPlan) {
-  return createEvent({ campaignId, type: "character.plan.updated", payload: { memberId, memberUpdatedAt } });
+export function characterPlanEvent({ campaignId, memberId, memberUpdatedAt }: StoredCharacterPlan, action?: CharacterPlanCommand["action"]) {
+  return createEvent({ campaignId, type: "character.plan.updated", payload: { memberId, memberUpdatedAt, action } });
 }
 
 export function characterPlanEventForReader(store: StateStore, event: EngineEvent, userId: string) {
   const seat = planSeat(store, event.campaignId, userId);
   const binding = event.payload;
-  if (seat && (seat.gm || (isRecord(binding) && binding.memberId === seat.member.id && binding.memberUpdatedAt === seat.member.updatedAt))) {
-    return { ...event, payload: { refreshRequired: true } };
+  if (seat && isRecord(binding) && (seat.gm || (binding.memberId === seat.member.id && binding.memberUpdatedAt === seat.member.updatedAt))) {
+    const notice = seat.gm && binding.action === "send" ? "plan" : !seat.gm && binding.action === "return" ? "feedback" : undefined;
+    return { ...event, payload: { refreshRequired: true, ...(notice && { notice }) } };
   }
 }
 
@@ -112,7 +113,7 @@ export function registerCharacterPlanRoutes(app: FastifyInstance, dependencies: 
       }
     } else return badRequest(reply, "Choose a character plan action.");
     store.save();
-    broadcast(characterPlanEvent(changed));
+    broadcast(characterPlanEvent(changed, command.action));
     return { updated: true };
   });
 }

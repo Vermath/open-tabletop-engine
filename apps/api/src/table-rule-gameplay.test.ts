@@ -112,6 +112,25 @@ describe("gameplay rules on the real mutation path", () => {
     } finally { await app.close(); }
   });
 
+  it("binds all directed casts once per target and distinguishes misses from separate rays and immunities", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["hit", "criticalHit", "attackMiss", "weaponHit", "damaged", "spellCast"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      dispatchAreaImpact({ store, broadcast: vi.fn() }, { campaignId, eventId: "rays", sourceActorId: "hero", cast: true, label: "Scorching Ray",
+        strikes: [{ actorId: "ice", outcome: "miss" }, { actorId: "ice", outcome: "immune" }, { actorId: "hero", outcome: "skipped" },
+          { actorId: "wolf", outcome: "hit" }, { actorId: "wolf", outcome: "critical-hit" }],
+        impacts: [{ actorId: "wolf", damage: 4 }, { actorId: "wolf", damage: 10 }] });
+      expect((await current()).history).toHaveLength(5);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 32 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 34 });
+      expect(actor("hero").data.hp).toMatchObject({ current: 36 });
+    } finally { await app.close(); }
+  });
+
   it("refuses unsupported SRD modifiers before authorizing any costs or consequences", async () => {
     const { app, act, send, actor } = await table();
     try {

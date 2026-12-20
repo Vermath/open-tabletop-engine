@@ -386,7 +386,7 @@ export function useTableChat(options: TableChatOptions) {
     requireCampaign();
     if (command || replyId || speakAs || whisperTo) {
       setStatus("Finish your current message or reply before starting a new draft.");
-      return;
+      return false;
     }
     const prefix = mode === "gm" ? "/gm " + body : "/me ";
     setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs || value.whisperTo) ? value : { ...empty, command: prefix, memoryOnly: true });
@@ -397,6 +397,7 @@ export function useTableChat(options: TableChatOptions) {
       box.focus();
       box.setSelectionRange(prefix.length, prefix.length);
     });
+    return true;
   }
 
   return { rail, rollDice, exportChatHistory, beginChatDraft, resetComposer: () => setDraft(empty) };

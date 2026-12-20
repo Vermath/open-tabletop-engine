@@ -69,7 +69,7 @@ export function resolveOpportunity(
   const outcome = Array.isArray(outcomes) && outcomes.find(row => isRecord(row) && row.targetActorId === target.id);
   if (!isRecord(outcome) || !["hit", "critical-hit", "miss"].includes(String(outcome.outcome))) throw changedOpportunity();
   const criticalHit = outcome.finalCritical === true;
-  const ac = dnd5eSrdTargetArmorClass(recipient);
+  const ac = dnd5eSrdTargetArmorClass(recipient, target, combat);
   const result: OpportunityResult = { option, mode, formula, natural, total: attack.total, ac,
     outcome: outcome.outcome === "miss" ? "miss" : criticalHit ? "critical-hit" : "hit" };
 

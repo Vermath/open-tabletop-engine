@@ -119,7 +119,7 @@ export function weaponPath(
         <option value="disadvantage">Override · Disadvantage</option>
       </select>
     </label>}
-    {ruling && <small className="actor-effect-mode">Use base AC and the chosen roll regardless of range, cover or other sources of Advantage or Disadvantage.</small>}
+    {ruling && <small className="actor-effect-mode">Use the chosen roll regardless of range, cover or other sources of Advantage or Disadvantage. Shield still protects the target.</small>}
   </> };
 }
 

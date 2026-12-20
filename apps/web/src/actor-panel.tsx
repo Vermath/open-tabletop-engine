@@ -46,7 +46,7 @@ import { RulesSupportBoundaryNotice, rulesBoundaryFromAction } from "./rules-sup
 import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionForAction, weaponMasteryUseForSelection, type Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { ActorTurnActions } from "./actor-turn-actions.js";
 import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
-import { HitFeatures, sneakAttackScope, useSneakAttack } from "./actor-hit-features.js";
+import { HitFeatures, weaponFeatureScopes, useSneakAttack, useLightAttack } from "./actor-hit-features.js";
 import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
@@ -377,9 +377,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     actor: readableActor, target: selectedPreviewTarget, scene: props.scene, selected: props.token,
     tokens: props.tokens, items: previewActorItems, rollId: selectedPreviewAction?.rollId, scope: resourceScope, turn: props.combat?.updatedAt,
   });
-  const sneak = useSneakAttack(showActionControls && props.canUseAction
-    ? sneakAttackScope(resourceScope, props.combat, props.actor, selectedPreviewTarget, selectedQuickRoll, previewActorItems)
-    : undefined);
+  const hit = showActionControls && props.canUseAction
+    ? weaponFeatureScopes(resourceScope, props.combat, props.actor, selectedPreviewTarget, selectedQuickRoll, previewActorItems)
+    : {};
+  const sneak = useSneakAttack(hit.sneak);
+  const light = useLightAttack(selectedPreviewWeaponMasteryUse?.nickExtraAttack !== undefined ? undefined : hit.light);
   const actionPreviewFingerprint = showActionControls && props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem && !weaponPath.problem
     ? createActionPreviewFingerprint({
         campaignId: props.campaignId,
@@ -394,6 +396,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         ...resourcePlan.input,
         ...weaponPath.input,
         ...sneak.input,
+        ...light.input,
         ...strikeInput,
         saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
         effectChoice: actionEffectChoice || undefined,
@@ -515,6 +518,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       ...resourcePlan.input,
       ...weaponPath.input,
       ...sneak.input,
+      ...light.input,
       ...strikeInput,
       saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
       effectChoice: actionEffectChoice || undefined,
@@ -1002,6 +1006,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     continuationId: previewContinuation.continuationId, reviewActorNames: actionTargetNameOverrides, ...resourcePlan.input,
     ...weaponPath.input,
     ...sneak.input,
+    ...light.input,
     ...strikeInput,
   };
   const commitCurrentActionPreview = (): void => {
@@ -1078,6 +1083,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </div>
       {weaponPath.control}
       {sneak.control}
+      {light.control}
       {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
         actions={actionOptions} targetId={actionTargetActorId} selected={previewAction.rollId} select={selectActionPreview} />}
       <small className="actor-effect-mode">{strikeActive ? "Roll damage only on a hit. Other owners’ sheets require GM approval." :
@@ -1576,7 +1582,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                     data-ready={actionPreviewReady && canCommitPreview || undefined}>
                     <span>Resolver</span>
                     <strong>{!props.canUseAction ? "View only" : actionPreviewReady ? "Preview ready - nothing committed"
-                      : resourcePlan.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
+                      : resourcePlan.problem || weaponPath.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
                     {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
                       <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
                     )}

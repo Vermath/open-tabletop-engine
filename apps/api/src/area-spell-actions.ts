@@ -2,10 +2,11 @@ import type { AreaSpellSlot } from "@open-tabletop/api-contracts";
 import type { Actor, AreaSpellProfile, Combat, Item } from "@open-tabletop/core";
 import {
   applyDnd5eSrdCalculationOverridesToRolls, combineDnd5eSrdD20RollMode, dnd5eSrdActorClassLevels, dnd5eSrdActorConditions,
-  dnd5eSrdClassLevel, dnd5eSrdPactLevel, dnd5eSrdSavingThrow, parseDnd5eSrdActorManagedData,
+  dnd5eSrdClassLevel, dnd5eSrdPactLevel, dnd5eSrdShieldSpell, dnd5eSrdWithShield, dnd5eSrdSavingThrow, parseDnd5eSrdActorManagedData,
   parseDnd5eSrdItemManagedData, resolveDnd5eSrdAction, type QuickRoll,
 } from "@open-tabletop/system-sdk";
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
+import { spellCompendiumId } from "./actor-spells.js";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { systemActionFormula, systemQuickRolls } from "./system-catalog.js";
@@ -28,16 +29,19 @@ export function fallen(actor: Actor) {
 
 /** The standard quick roll supplies the actual DC, class ability, upcasting,
  * preparation checks, slot pool, turn ledger and reaction availability. */
-export function spellAction(store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat) {
-  const counter = item.data.action === "reaction";
-  const rollId = "spell-" + item.id + (counter ? "-effect" : "-damage");
+export function spellAction(
+  store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat, mode: "save" | "attack" | "darts" | "shield" = "save",
+) {
+  const reaction = item.data.action === "reaction";
+  const rollId = "spell-" + item.id + (reaction ? "-effect" : mode === "attack" ? "-attack" : "-damage");
   const context = calculationOverrideContextForActor(store, actor, items);
   const rolls = systemQuickRolls(actor, items, context);
   const roll = rolls.find(entry => entry.id === rollId);
   const save = roll?.metadata?.save;
-  if (!roll || !isRecord(save) || typeof save.dc !== "number" || !Number.isSafeInteger(save.dc) ||
+  const dc = isRecord(save) && typeof save.dc === "number" && Number.isSafeInteger(save.dc) ? save.dc : undefined;
+  if (!roll || (mode === "save" && dc === undefined) || (mode === "attack" && roll.metadata?.attackType !== "spell") ||
       typeof item.data.level !== "number" || item.data.level < 0 || item.data.level > 9 || fallen(actor)) {
-    throw new AreaSpellError("Choose an available spell with a saving throw on a living caster's sheet.");
+    throw new AreaSpellError("Choose an available spell on a living caster's sheet.");
   }
   const level = item.data.level;
   const pact = dnd5eSrdPactLevel(actor);
@@ -58,7 +62,7 @@ export function spellAction(store: StateStore, actor: Actor, items: Item[], item
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources: spend && level > 0 } });
     if (action.blocked) throw new AreaSpellError(action.blocked.reason);
-    if (action.action.kind !== (counter ? "reaction" : "action") || action.itemUpdates.length ||
+    if (action.action.kind !== (reaction ? "reaction" : "action") || action.itemUpdates.length ||
         action.actorUpdates.some(row => row.actorId !== actor.id) || action.concentrationCleanups?.length) {
       throw new AreaSpellError("Resolve this spell with the sheet's standard action instead.");
     }
@@ -70,7 +74,35 @@ export function spellAction(store: StateStore, actor: Actor, items: Item[], item
     const update = action.actorUpdates[0];
     return { formula, level: slot === "pact" ? pact! : slot, cost, actor: update ? { ...actor, data: update.after } : undefined };
   }
-  return { rollId, slots, use, dc: save.dc, features: new Set(rolls.map(row => row.id)) };
+  function availableSlots(now: string) {
+    return slots.filter(slot => {
+      try { use(slot, now); return true; }
+      catch (error) { if (error instanceof AreaSpellError) return false; throw error; }
+    });
+  }
+  return { rollId, roll, slots, availableSlots, use, dc: dc ?? 0, features: new Set(rolls.map(row => row.id)) };
+}
+
+/** Shared Shield debit. The caller checks ownership, approval and an actual
+ * hit or dart allocation. A preview never mutates the supplied actor. */
+export function resolveShieldSpell(store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat) {
+  if (item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId ||
+      !dnd5eSrdShieldSpell(item) || item.data.prepared === false || item.data.concentration ||
+      spellCompendiumId(item) !== "shield" || !items.includes(item) ||
+      (combat && (combat.campaignId !== actor.campaignId || !combat.active ||
+        !combat.combatants.some(row => row.actorId === actor.id && !row.defeated)))) {
+    throw new AreaSpellError("Choose a prepared Shield spell on a character in this combat.");
+  }
+  validateSpellSheet(actor, items);
+  const action = spellAction(store, actor, items, item, combat, "shield");
+  const slots = action.availableSlots(new Date().toISOString());
+  const use = (slot: AreaSpellSlot, now: string) => {
+    if (!slots.includes(slot)) throw new AreaSpellError("Choose an available slot for Shield.");
+    const result = action.use(slot, now);
+    if (!result.actor || !result.cost) throw new AreaSpellError("Shield needs one spell slot.");
+    return { actor: dnd5eSrdWithShield(result.actor, item, combat), cost: result.cost };
+  };
+  return { slots, use };
 }
 
 function condition(actor: Actor, ...ids: string[]) {

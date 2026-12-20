@@ -39,6 +39,7 @@ export function rollReviewedAction(
       return {
         ...target,
         rollTotal: (roll ?? initial[0]?.rolled)?.total,
+        rollTerms: (roll ?? initial[0]?.rolled)?.terms,
         ...(roll && { naturalD20: dnd5eSrdNaturalD20FromRollTerms(roll.terms) }),
       };
     }),

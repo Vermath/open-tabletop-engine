@@ -81,10 +81,10 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
   const target = actorAfter(choice.actor, attack);
   const items = (input.items ?? []).map((item: Item) => attack.itemUpdates.find((row) => row.id === item.id) ?? item);
   const formula = systemActionFormula(actor, items, strike.roll.id, {}, strike.calculationContext) ?? strike.roll.formula;
-  const resolve = (total?: number, save?: "success" | "failure") => resolveDnd5eSrdAction({
+  const resolve = (rolled?: FairActionRollResult["rolled"], save?: "success" | "failure") => resolveDnd5eSrdAction({
     actor, items, combat: input.combat, now: input.now,
     roll: { ...strike.roll, formula },
-    targets: [{ actor: target, items: choice.items, rollTotal: total }],
+    targets: [{ actor: target, items: choice.items, rollTotal: rolled?.total, rollTerms: rolled?.terms }],
     options: {
       commit: true, consumeResources: false, applyEffect: true, continuationId,
       ...(save && { saveOutcomes: { [target.id + ":concentration"]: save } }),
@@ -96,7 +96,7 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
   }
   const hit = roll(plan.rolls[0]!);
   if (!hit) return;
-  let damage = resolve(hit.rolled.total);
+  let damage = resolve(hit.rolled);
   const applied = damage.effects.find((effect) => effect.type === "damage" && effect.targetActorId === target.id);
   if (damage.blocked || !applied) return { error: damage.blocked?.reason ?? "Unable to resolve damage for this target." };
   const save = damage.pendingSaves.find((row) => row.actorId === target.id && row.ability === "constitution" && row.dc !== undefined);
@@ -109,7 +109,7 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
     }, true);
     if (!result && !automatic) return;
     const passed = Boolean(result && result.rolled.total >= save.dc);
-    damage = resolve(hit.rolled.total, passed ? "success" : "failure");
+    damage = resolve(hit.rolled, passed ? "success" : "failure");
     const message = `Concentration ${passed ? "held" : "ended"} (${result ? result.rolled.total : "automatic failure"} against DC ${save.dc})`;
     damage.auditEvents.push({
       code: "strike.concentration", actorId: target.id, rollId: check.id, message,

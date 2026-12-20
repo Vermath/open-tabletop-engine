@@ -5,7 +5,7 @@ import { dnd5eSrdSheet } from "../../../packages/system-sdk/src/index.js";
 import { actionPreviewContinuationTickets, createActionPreviewFingerprint } from "./action-preview-state.js";
 import { actorActionRequest } from "./actor-action-review.js";
 import { actorActionResourcePlan } from "./actor-action-resources.js";
-import { HitFeatures, sneakAttackScope } from "./actor-hit-features.js";
+import { HitFeatures, weaponFeatureScopes } from "./actor-hit-features.js";
 
 const updatedAt = "2026-07-17T10:00:00.000Z";
 const common = { createdAt: updatedAt, updatedAt, campaignId: "camp", systemId: "dnd-5e-srd" };
@@ -19,6 +19,27 @@ const combat: Combat = { ...common, active: true, id: "c", round: 1, turnIndex: 
   combatants: [{ actorId: rogue.id, id: "spot", tokenId: "t", name: rogue.name, initiative: 20, defeated: false }] };
 
 describe("class feature controls", () => {
+  const sneakAttackScope = (...args: Parameters<typeof weaponFeatureScopes>) => weaponFeatureScopes(...args).sneak;
+
+  it("offers a Bonus Action only after another Light weapon and fingerprints the choice", () => {
+    const weapon = { ...dagger, data: { ...dagger.data, properties: ["light", "finesse"] } };
+    const roll = dnd5eSrdSheet(rogue, [weapon]).quickRolls.find(({ id }) => id === "item-dagger-attack")!;
+    const scope = (ids: string[], changes = {}, item: Item = weapon) => {
+      const turn = { actorId: rogue.id, round: 1, uses: [{ attack: { used: 1, lightWeaponIds: ids } }], ...changes };
+      const actor = { ...rogue, data: { rulesEngine: { actionEconomy: { standardActions: { c: turn } } } } };
+      return weaponFeatureScopes("seat", combat, actor, target, roll, [item]).light;
+    };
+    expect(scope(["first"])).toBeDefined();
+    expect(scope([dagger.id])).toBeUndefined();
+    expect(scope(["first"], { lightExtraAttack: "nick" })).toBeUndefined();
+    expect(scope(["first"], { round: 2 })).toBeUndefined();
+    expect(scope(["first"], {}, dagger)).toBeUndefined();
+    const input = { ...common, actorId: rogue.id, actorUpdatedAt: updatedAt,
+      rollId: roll.id, targetActorId: target.id, applyEffect: false, consumeResources: true };
+    const confirmed = { ...input, lightExtraAttack: true };
+    expect(createActionPreviewFingerprint(input)).not.toBe(createActionPreviewFingerprint(confirmed));
+    expect(actorActionRequest(roll.id, updatedAt, confirmed, "public")).toMatchObject({ lightExtraAttack: true });
+  });
   it("binds a Sneak Attack ruling to the qualifying weapon, actor, turn, target and preview", () => {
     const rolls = dnd5eSrdSheet(rogue, [dagger]).quickRolls;
     const roll = rolls.find(({ id }) => id === "item-dagger-attack")!;
@@ -50,6 +71,9 @@ describe("class feature controls", () => {
     expect(render("two")).toContain("Preview Sneak Attack");
     expect(actionPreviewContinuationTickets(data, rogue.id, combat, rollId, ["one", "two"])).toEqual([]);
     expect(actionPreviewContinuationTickets(data, rogue.id, { ...combat, round: 2 }, rollId, ["two"])).toEqual([]);
+    const roster = [{ ...combat.combatants[0]!, id: "other-seat", actorId: "other" }, ...combat.combatants];
+    expect(actionPreviewContinuationTickets(data, rogue.id, { ...combat, combatants: roster }, rollId, ["two"])).toEqual([]);
+    expect(actionPreviewContinuationTickets(data, rogue.id, { ...combat, combatants: roster, turnIndex: 1 }, rollId, ["two"])).toHaveLength(1);
   });
 
   it("offers Divine Smite with an ordinary slot, Pact Magic or the free cast, even without spell items", () => {

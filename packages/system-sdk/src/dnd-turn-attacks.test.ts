@@ -271,3 +271,78 @@ describe("hit-bound class features", () => {
     expect(strike(hero, { roll: surge }).blocked?.code).toBe("action_surge_spend_required");
   });
 });
+
+describe("Light weapons", () => {
+  const dagger = gear("dagger");
+  const shortsword = gear("shortsword");
+  const items = [dagger, shortsword, sword];
+  const wielder = { ...hero, data: { ...hero.data, weaponMasteries: [{ weaponId: dagger.id }] } };
+  const light = { lightExtraAttack: true };
+  const nick = { weaponMastery: { use: true, nickExtraAttack: true } };
+  const use = (actor: Actor, id: string, input: Partial<Dnd5eSrdActionResolutionInput> = {}) =>
+    strike(actor, { items, roll: dnd5eSrdQuickRolls(actor, items).find((row) => row.id === "item-" + id)!, ...input });
+  function opening(actor: Actor) {
+    return after(actor, use(actor, "shortsword-attack", { targets: [{ ...hit, naturalD20: 1, rollTotal: 1 }] }));
+  }
+
+  it("requires another Light weapon in this Attack action, even on a miss, and spends only one extra attack", () => {
+    expect(use(wielder, "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_required");
+    expect(use(after(wielder, strike(wielder)), "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_required");
+    const actor = opening(wielder);
+    const same = use(actor, "shortsword-attack", { options: light });
+    expect(same.blocked?.code).toBe("light_attack_required");
+    expect(same.actorUpdates).toEqual([]);
+    expect(use(actor, "longsword-attack", { options: light }).blocked?.code).toBe("light_attack_unavailable");
+    expect(use(actor, "dagger-attack", { options: { ...nick, ...light } }).blocked?.code).toBe("light_attack_choice");
+    expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, round: 2 } }).blocked?.code).toBe("light_attack_required");
+    expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, turnIndex: 1 } }).blocked?.code).toBe("bonus_action_out_of_turn");
+    const bonus = use(actor, "dagger-attack", { options: light, combat: shifted });
+    expect(bonus.action).toMatchObject({ kind: "bonusAction", ledger: { lightExtraAttack: "bonus", actionsUsed: 1 } });
+    const spent = after(actor, bonus);
+    expect(use(spent, "dagger-attack", { options: nick }).blocked?.code).toBe("weapon_mastery_nick_already_used");
+    expect(use(spent, "dagger-attack", { options: light }).blocked?.code).toBe("bonus_action_already_used");
+    expect(use(spent, "dagger-attack").action.ledger?.uses[0]?.attack?.used).toBe(2);
+
+    const folded = use(actor, "dagger-attack", { options: nick });
+    expect(folded.action).toMatchObject({ kind: "action", ledger: { lightExtraAttack: "nick", actionsUsed: 1 } });
+    const used = after(actor, folded);
+    expect(use(used, "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_used");
+    expect(use(used, "dagger-damage").rolls[0]?.formula).toBe("1d4");
+  });
+
+  it("binds omission to the exact triggering hit and retains critical dice", () => {
+    const actor = opening(wielder);
+    const ordinary = use(actor, "dagger-attack");
+    const pending = after(actor, ordinary);
+    const bonus = use(pending, "dagger-attack", { options: light, targets: [{ ...hit, naturalD20: 20 }] });
+    const spent = after(pending, bonus);
+    expect(use(spent, "dagger-damage").blocked?.code).toBe("continuation_ambiguous");
+    const critical = use(spent, "dagger-damage", { options: { continuationId: String(bonus.action.metadata.continuationId) } });
+    expect(critical.rolls[0]?.formula).toBe("2d4");
+    expect(use(after(spent, critical), "dagger-damage").rolls[0]?.formula).toBe("1d4+2");
+  });
+
+  it.each([
+    { dexterity: 8, style: false, formula: "1d4-1" },
+    { dexterity: 14, style: true, formula: "1d4+2" },
+    { dexterity: 14, style: false, formula: "1d4" }
+  ])("preserves negative modifiers and Two-Weapon Fighting ($formula)", ({ dexterity, style, formula }) => {
+    const actor = opening({ ...wielder, data: { ...wielder.data, attributes: { dexterity },
+      levelOneChoices: style ? { fightingStyle: { id: "two-weapon-fighting" } } : {} } });
+    const extra = use(actor, "dagger-attack", { options: light });
+    expect(use(after(actor, extra), "dagger-damage").rolls[0]?.formula).toBe(formula);
+  });
+
+  it("keeps a Monk's attack on a d20 and applies the same ability to normal damage, keeping item bonuses on the extra attack", () => {
+    const actor = opening({ ...hero, data: { ...hero.data, class: "Monk", level: 1, attributes: { strength: 8, dexterity: 16 } } });
+    const weapon = { ...dagger, data: { ...dagger.data, ability: "strength", damageBonus: 1 } };
+    const options = dnd5eSrdQuickRolls(actor, [weapon]);
+    const stab = options.find((row) => row.id === "item-dagger-attack")!;
+    expect(dnd5eSrdActionFormula(actor, [weapon], stab.id)).toBe(stab.formula);
+    expect(stab.formula).toContain("d20");
+    expect(dnd5eSrdActionFormula(actor, [weapon], "item-dagger-damage")).toBe("1d6+4");
+    const extra = strike(actor, { items: [weapon], roll: stab, options: light });
+    const follow = options.find((row) => row.id === "item-dagger-damage")!;
+    expect(strike(after(actor, extra), { items: [weapon], roll: follow }).rolls[0]?.formula).toBe("1d6+1");
+  });
+});

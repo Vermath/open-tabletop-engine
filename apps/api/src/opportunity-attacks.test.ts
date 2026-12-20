@@ -111,6 +111,22 @@ const attack = (row: OpportunityAttack, weapon = "Glaive") => ({
 const apply = (row: OpportunityAttack) => ({ ...version(row), action: "apply" });
 
 describe("optional opportunity attacks before movement", () => {
+  it("uses Shield from this combat for both the displayed AC and the resulting miss", async () => {
+    chooseNatural(10); // 14 would hit AC 11 but not a shielded AC 16.
+    const t = await crossing();
+    const { actors, combats } = t.store.state;
+    const target = actors[0]!;
+    target.data.rulesEngine = { reactions: { [combats[0]!.id]: {
+      actorId: target.id, shield: true, rollId: "spell-ward-effect", round: 2, turnIndex: 0,
+    } } };
+    await t.success(gm, attack(await t.request()));
+    const pending = await t.pending();
+    expect(pending.review?.result).toMatchObject({ outcome: "miss", total: 14, ac: 16 });
+    expect(pending.review?.result?.damage).toBeUndefined();
+    await t.success(gm, apply(pending));
+    expect(t.store.state.actors[0]!.data.hp).toMatchObject({ current: 30 });
+  });
+
   it.each([
     ["Unarmed Strike", "2d20kh1"],
     ["Glaive", "2d20kl1"],

@@ -141,7 +141,7 @@ export function resolveWeaponTargeting({ store, userId, actor, items, roll, targ
     threatened: range.mode !== "melee" && rangedAttackThreatened(store, userId, scene, source, checks),
     ...(input.ruling && { ruling: input.ruling }),
   };
-  const summary = input.ruling ? "GM override · " + input.ruling + " roll against base AC. Range, cover and roll modifiers overridden." :
+  const summary = input.ruling ? "GM override · " + input.ruling + " roll. Ignore range and cover. Keep numeric bonuses and active effects." :
     describeWeaponPath(range, distanceFt, cover) + (facts.longRange ? " · long range" : "") +
       (facts.threatened ? " · close combat" : "");
   const revision = hashStableJson({

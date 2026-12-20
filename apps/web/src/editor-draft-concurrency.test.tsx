@@ -19,6 +19,7 @@ vi.mock("react", async () => {
   return {
     ...actual,
     useId: () => "draft-input",
+    useContext: () => undefined, // Standalone editor with no pending opportunity review.
     useCallback: <T,>(fn: T) => fn,
     useEffectEvent: <T,>(fn: T) => fn,
     useLayoutEffect: () => undefined,

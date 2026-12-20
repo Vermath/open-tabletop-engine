@@ -11064,7 +11064,7 @@ const componentSchemas = {
     properties: {
       version: { type: "integer", enum: [1] },
       status: { type: "string", enum: ["supported", "manual_required"] },
-      action: { type: "object", additionalProperties: false, required: ["actorId", "rollId", "label"], properties: { actorId: idSchema, rollId: stringSchema, label: stringSchema, preparedPreviewKey: stringSchema, resolutionHash: stringSchema } },
+      action: { type: "object", additionalProperties: false, required: ["actorId", "rollId", "label"], properties: { actorId: idSchema, rollId: stringSchema, label: stringSchema, preparedPreviewKey: stringSchema, resolutionHash: stringSchema, payment: stringSchema } },
       prefill: schemaRef("DndControlledCreatureCreatePrefill"),
       forms: arrayOf({
         type: "object", additionalProperties: false, required: ["id", "name", "summary", "types", "data"],

@@ -480,7 +480,7 @@ One successful request produces one scene revision, one scene update and one und
 
 [Paint terrain](../dogfood/terrain-painting.md) with `POST /difficult-terrain` and 3–64 in-bounds `points` enclosing an area. Optional fields include `label` (1–80 characters), `color` (six-digit hex) and `surface` (`plain`, `water`, `roots`, `rubble`, `ice`, `mud` or `embers`). Surfaces change the artwork only. A region without a surface keeps the plain tint. `PATCH /difficult-terrain/{regionId}` preserves omitted fields. Labels and geometry are public to scene readers.
 
-Terrain and cover authoring require `scene.update`. The five write routes take an `Idempotency-Key` and the scene's `expectedUpdatedAt` in the JSON body or DELETE query. Stale revisions return a structured conflict. Cover records a manual ruling for a directional token pair (`none`, `half`, `three_quarters` or `total`). The table resolves line of sight and any effects on Armor Class, attacks, damage or movement.
+Terrain and cover authoring require `scene.update`. The five write routes take an `Idempotency-Key` and the scene's `expectedUpdatedAt` in the JSON body or DELETE query. Stale revisions return a structured conflict. Cover records a manual ruling for a directional token pair (`none`, `half`, `three_quarters` or `total`). [Map weapon checks](weapon-targeting.md) and [opportunity attacks](opportunity-attacks.md) apply this ruling to attacks on that pair. The ruling leaves the geometry, sight and movement rules unchanged.
 
 Create a session token:
 

@@ -14,7 +14,8 @@ function keys(row: Entry, allowed: string[]) {
 }
 
 export function validPartyRestCommand(input: unknown): input is PartyRestCommand {
-  if (!isRecord(input) || typeof input.expectedUpdatedAt !== "string" || !input.expectedUpdatedAt) return false;
+  if (!isRecord(input) || typeof input.expectedUpdatedAt !== "string" || !input.expectedUpdatedAt ||
+      typeof input.expectedUserId !== "string" || !input.expectedUserId) return false;
   const command = ["action", "expectedUpdatedAt", "expectedUserId"];
   const { action, targets, id, choice } = input;
   if (action === "apply" || action === "cancel") return keys(input, [...command, "id"]) && typeof id === "string" && !!id;

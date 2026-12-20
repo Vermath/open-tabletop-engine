@@ -25,6 +25,12 @@ it("prepares a spellbook ritual, lets a GM place one familiar for its caster, an
     const wizard = create.json().actor as Actor;
     const spell = (create.json().items as Item[]).find((row) => row.name === "Find Familiar")!;
     expect(spell.data.prepared).toBe(false);
+    const spellOnly = await app.inject({
+      method: "POST", url: api + "/actors/" + wizard.id + "/roll", headers: { ...player, "idempotency-key": "spell-only" },
+      payload: { rollId: "spell-" + spell.id + "-effect", prepare: true, consumeResources: true, ritualCast: true },
+    });
+    expect(spellOnly.statusCode, spellOnly.body).toBe(200);
+    expect(spellOnly.json()).not.toHaveProperty("controlledCreatureHandoff");
     const prepare = async (headers: typeof player, key: string) => {
       const response = await app.inject({
         method: "POST", url: api + "/actors/" + wizard.id + "/roll", headers: { ...headers, "idempotency-key": key },
@@ -33,6 +39,7 @@ it("prepares a spellbook ritual, lets a GM place one familiar for its caster, an
       });
       expect(response.statusCode, response.body).toBe(200);
       const handoff = response.json().controlledCreatureHandoff as DndControlledCreatureActionHandoff;
+      expect(handoff.action.payment).toBe("Ritual without a spell slot");
       expect(handoff.prefill).toMatchObject({ ownerUserId: wizard.ownerUserId, controllerUserId: wizard.ownerUserId });
       const request = handoff.prefill as DndControlledCreatureCreateRequest;
       request.actor.name = "Clover";

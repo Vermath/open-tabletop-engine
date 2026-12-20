@@ -56,10 +56,7 @@ function counterspell(
     try {
       const action = spellAction(store, actor, items, counter, combat);
       if (best && best.action.dc >= action.dc) continue;
-      const slots = action.slots.filter(slot => {
-        try { action.use(slot, now); return true; }
-        catch (error) { if (error instanceof AreaSpellError) return false; throw error; }
-      });
+      const slots = action.availableSlots(now);
       if (slots.length) best = { action, slots, participant };
     } catch (error) {
       if (!(error instanceof AreaSpellError)) throw error;

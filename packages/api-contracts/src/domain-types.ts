@@ -733,7 +733,7 @@ export interface SceneCoverOverride extends Timestamps {
 }
 
 /** Exact map positions selected for one D&D weapon attack. A GM ruling
- * replaces the map tests, using base AC and the stated final roll mode. */
+ * replaces the map tests, ignoring cover and fixing the final roll mode. */
 export interface DndWeaponTargetingInput {
   sceneId: ID;
   sourceTokenId: ID;
@@ -1800,6 +1800,8 @@ export interface DndControlledCreatureActionHandoff {
     label: string;
     preparedPreviewKey?: string;
     resolutionHash?: string;
+    /** Human-readable resource cost for this review only. The host charges the verified action. */
+    payment?: string;
   };
   prefill: DndControlledCreatureCreatePrefill;
   /** Choose one source-provided stat block and a listed creature type. Preserve all other fields. */

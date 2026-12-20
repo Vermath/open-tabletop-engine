@@ -64,14 +64,14 @@ async function duel(feet = 10) {
   });
   const preview = (weaponTargeting: unknown, user = gm, extra = {}) =>
     post({ ...request, preview: true, weaponTargeting, ...extra }, user);
-  const prepare = (user = gm, input = aim, key = "prepare") =>
+  const prepare = (user = gm, input = aim, key = "prepare-weapon") =>
     post({ ...request, prepare: true, consumeResources: true, strike: true, weaponTargeting: input }, user, key);
-  const commit = (user = gm, preparedPreviewKey = "prepare") =>
-    post({ preparedPreviewKey, expectedUpdatedAt: hero.updatedAt }, user, "commit-" + preparedPreviewKey);
+  const commit = (user = gm, preparedPreviewKey = "prepare-weapon") =>
+    post({ preparedPreviewKey, expectedUpdatedAt: request.expectedUpdatedAt }, user, "commit-" + preparedPreviewKey);
   const confirm = (a: CombatAction) => post({
     expectedUpdatedAt: a.expectedCombatUpdatedAt, expectedActorUpdatedAt: a.expectedActorUpdatedAt,
     expectedItemUpdatedAt: a.expectedItemUpdatedAt,
-  }, gm, "confirm", "/api/v1/combats/" + combat.id + "/actions/" + a.id + "/confirm");
+  }, gm, "confirm-weapon", "/api/v1/combats/" + combat.id + "/actions/" + a.id + "/confirm");
   const cover = (level: "none" | "half" | "three_quarters" | "total") => {
     store.state.scenes[0]!.coverOverrides = [createTimestamped("cover", {
       sourceTokenId: source.id, targetTokenId: target.id, sceneId: scene.id, createdByUserId: gm, level, note: "private note",
@@ -179,8 +179,8 @@ describe("optional map checks on D&D weapon attacks", () => {
     move();
     expect((await t.commit(player)).statusCode).toBe(409);
     const fresh = { ...t.aim, expectedTargetUpdatedAt: t.store.state.tokens[1]!.updatedAt };
-    expect((await t.prepare(player, fresh, "moved")).statusCode).toBe(200);
-    const pending = await t.commit(player, "moved");
+    expect((await t.prepare(player, fresh, "moved-weapon")).statusCode).toBe(200);
+    const pending = await t.commit(player, "moved-weapon");
     expect(pending.statusCode, pending.body.slice(0, 230)).toBe(200);
     expect(pending.json().combatAction.status).toBe("pending_gm");
     move();

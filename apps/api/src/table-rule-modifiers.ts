@@ -1,6 +1,6 @@
 import { dndRuleConditions, ruleStepLabel, type RuleModifier } from "@open-tabletop/api-contracts/table-rules";
 import { createEvent, createId, type Actor, type Combat, type Item } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, type RuleExpiry } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdEndShield, type RuleExpiry } from "@open-tabletop/system-sdk";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import { combatantConditionBase, syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -96,11 +96,12 @@ export function expireRuleModifiers(runtime: RuleRuntime, combat: Combat, before
   let trackerChanged = false;
   for (const actor of store.state.actors) {
     if (actor.campaignId !== combat.campaignId || !isRecord(actor.data.rulesEngine)) continue;
-    const { rules, effects } = effectsOf(actor.data);
+    const next = dnd5eSrdEndShield(actor, combat);
+    const { rules, effects } = effectsOf(next.data);
     const due = effects.filter((effect) => expires(effect, combat, before));
-    if (!due.length) continue;
+    if (!due.length && next === actor) continue;
     const remaining = effects.filter((effect) => !due.includes(effect));
-    let data: Actor["data"] = { ...actor.data, rulesEngine: { ...rules, activeEffects: remaining } };
+    let data: Actor["data"] = due.length ? { ...next.data, rulesEngine: { ...rules, activeEffects: remaining } } : next.data;
     for (const effect of due) {
       if (!isRecord(effect) || !Array.isArray(effect.ownedConditionIds) || !Array.isArray(data.conditions)) continue;
       for (const id of effect.ownedConditionIds) {

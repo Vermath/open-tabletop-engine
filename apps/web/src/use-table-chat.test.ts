@@ -500,6 +500,18 @@ describe("table chat actions", () => {
     expect(t.post).not.toHaveBeenCalled();
   });
 
+  it("opens a private companion request only in an empty composer and never sends it", () => {
+    const t = table();
+    vi.stubGlobal("window", { requestAnimationFrame: vi.fn() });
+    t.draft("Unfinished scene");
+    expect(t.render().beginChatDraft("gm", "Request an owl")).toBe(false);
+    expect(t.render().rail.command).toBe("Unfinished scene");
+    t.render().resetComposer();
+    expect(t.render().beginChatDraft("gm", "Request an owl")).toBe(true);
+    expect(t.render().rail.command).toBe("/gm Request an owl");
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
   it("starts unsent GM and emote drafts without replacing a pending message or reply", () => {
     const t = table();
     const frame = vi.fn();

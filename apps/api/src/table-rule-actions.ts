@@ -42,13 +42,26 @@ export function dispatchRuleAction(runtime: RuleRuntime, action: RuleAction) {
  * damaged. Later pulses of a persistent zone are damage, not another cast. */
 export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction, "event" | "targetActorIds"> & {
   impacts: readonly { actorId: string; damage: number }[];
+  strikes?: readonly { actorId: string; outcome: "hit" | "miss" | "critical-hit" | "shielded" | "immune" | "skipped" }[];
   cast?: boolean;
 }) {
-  const { impacts, cast, ...action } = input;
-  const targetActorIds = impacts.map((hit) => hit.actorId);
-  if (cast) dispatchRuleAction(runtime, { ...action, targetActorIds, event: "spellCast" });
-  const damaged = impacts.filter((hit) => hit.damage > 0).map((hit) => hit.actorId);
-  if (damaged.length) dispatchRuleAction(runtime, { ...action, targetActorIds: damaged, event: "damaged" });
+  const { impacts, strikes, cast, ...action } = input;
+  // A creature can be hit by several rays, missed by another, and immune to
+  // the resulting damage. Bind it once for each applicable trigger.
+  const attempts = (strikes ?? []).filter((row) => row.outcome !== "skipped");
+  const targetActorIds = [...new Set([...attempts, ...impacts].map((row) => row.actorId))];
+  const send = (event: GameRuleEvent, rows: readonly { actorId: string }[]) => {
+    if (rows.length) dispatchRuleAction(runtime, {
+      ...action, targetActorIds: [...new Set(rows.map((row) => row.actorId))], event,
+    });
+  };
+  if (cast) {
+    dispatchRuleAction(runtime, { ...action, targetActorIds, event: "spellCast" });
+    send("hit", attempts.filter((row) => row.outcome === "hit" || row.outcome === "critical-hit"));
+    send("criticalHit", attempts.filter((row) => row.outcome === "critical-hit"));
+    send("attackMiss", attempts.filter((row) => row.outcome === "miss"));
+  }
+  send("damaged", impacts.filter((row) => row.damage > 0));
   if (cast) dispatchRuleAction(runtime, { ...action, targetActorIds, event: "actionUsed" });
 }
 

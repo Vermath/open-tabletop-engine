@@ -8,7 +8,8 @@ import { applySystemRest } from "./system-catalog.js";
 
 const record = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
 const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : 0;
-const label = (key: string) => key.replace(/([a-z])(\d|[A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").slice(0, 100);
+const label = (key: string) => key.replace(/([a-z])(\d|[A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")
+  .replace(/^./, first => first.toUpperCase()).slice(0, 100);
 
 /** Summarize the actual result. Never send actor JSON, custom notes or effect payloads. */
 function summarize(actor: Actor, result: SystemRestResult): PartyRestRecovery {

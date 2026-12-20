@@ -1,7 +1,10 @@
 import "./character-creator.css";
 import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
-import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type CharacterScoreRoll, type CharacterScores } from "@open-tabletop/api-contracts/character-scores";
+import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { CharacterCreatorScores } from "./character-creator-scores.js";
+import type { CharacterChoices, CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts/character-plans";
+import { planChoices, planDraft, planEditor, sendCharacterPlan, type CharacterPlanAccess, type PlanEditor } from "./character-plan.js";
+import { CharacterPlanInbox, CharacterPlanUnavailable, DownloadPlan, LoadPlan, PlanFeedback } from "./character-plan-panel.js";
 import { classSuggestions, suggestCharacter, suggestCharacterName, suggestScores } from "./character-recommendations.js";
 import { initialScoreChoices, previewCreatorAbilityScores, scoreLabels, selectedScores, validDraftScores, validStandardAssignment, type ScoreChoices } from "./character-score-state.js";
 import { CharacterSheetPreview, type CharacterCreatorRulesPreview } from "./character-sheet-preview.js";
@@ -96,52 +99,13 @@ export type CharacterOriginsInfo = {
 };
 
 
-export type CharacterCreateInput = CharacterScores & {
+export type CharacterCreateInput = CharacterChoices & {
   creationMode?: "level-one-srd";
   name: string;
   ownerUserId: string;
-  backgroundId?: string;
-  speciesId?: string;
-  abilityScoreIncreases?: Record<string, number>;
-  classSkillProficiencies?: string[];
-  originLanguageChoices?: string[];
-  classLanguageChoices?: string[];
-  draconicAncestry?: string;
-  giantAncestry?: string;
-  skillProficiency?: string;
-  originFeat?: string;
-  elfLineage?: string;
-  elfCantrip?: string;
-  gnomeLineage?: string;
-  tieflingLegacy?: string;
-  speciesSpellcastingAbility?: string;
-  classEquipmentPackageId?: string;
-  backgroundEquipmentPackageId?: string;
-  classEquipmentChoices?: Record<string, string>;
-  backgroundEquipmentChoices?: Record<string, string>;
-  classToolProficiencyChoices?: string[];
-  backgroundToolProficiencyChoice?: string;
-  weaponMasteryChoices?: string[];
-  classCantripChoices?: string[];
-  classPreparedSpellChoices?: string[];
-  wizardSpellbookChoices?: string[];
-  backgroundMagicInitiateCantrips?: string[];
-  backgroundMagicInitiateSpell?: string;
-  backgroundMagicInitiateAbility?: string;
-  originFeatMagicInitiateCantrips?: string[];
-  originFeatMagicInitiateSpell?: string;
-  originFeatMagicInitiateAbility?: string;
-  skilledProficiencyChoices?: string[];
-  fightingStyle?: string;
-  divineOrder?: string;
-  primalOrder?: string;
-  rogueExpertiseChoices?: string[];
-  eldritchInvocation?: string;
-  pactTomeCantripChoices?: string[];
-  pactTomeRitualChoices?: string[];
 };
 
-export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId">;
+export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId"> & { sourcePlanId?: string };
 
 /** The rules engine derives a sheet using the template. Keep the draft's identity on this device. */
 export function characterPreviewInput(template: CharacterTemplateInfo | undefined, input: CharacterCreateInput): CharacterPreviewInput | undefined {
@@ -581,12 +545,13 @@ export function validateCharacterCreatorInput(input: {
 interface CharacterCreatorDialogProps {
   campaignId: string;
   deviceSeat?: CampaignMemberInfo;
+  planning?: CharacterPlanAccess;
   templates: CharacterTemplateInfo[];
   origins?: CharacterOriginsInfo;
   members: Snapshot["members"];
   currentUserId: string;
   onClose(): void;
-  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">): Promise<void>;
+  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string): Promise<void>;
   onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
   onRollScores?(): Promise<CharacterScoreRoll>;
 }
@@ -597,8 +562,14 @@ type CharacterCreatorStoredDraftState =
   | { status: "invalid" | "unsupported" | "corrupt" };
 
 export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
-  const [store] = useState(() => characterDraftStore(props.deviceSeat?.campaignId === props.campaignId
-    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined));
+  const access = props.planning;
+  const [selection, setSelection] = useState<{ plan?: CharacterPlan } | undefined>(() =>
+    access && (access.gm || access.plans.length) ? undefined : {});
+  const editor = access && selection && planEditor(access, selection.plan);
+  // A GM review is temporary. Never copy another player's plans into the
+  // GM's private draft, even by resuming an older local creator session.
+  const [store] = useState(() => characterDraftStore(!access?.gm && props.deviceSeat?.campaignId === props.campaignId
+    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined, undefined, !!access));
   const [recoveryError, setRecoveryError] = useState("");
   // Hydrate recommendations through the same path as local drafts. The
   // storage copy stays mounted, so a conflicting tab cannot be overwritten.
@@ -608,6 +579,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     if (stored.status === "missing") return { status: "missing" };
     if (stored.status !== "ready") return { status: stored.status };
     const draft = storedCharacterCreatorDraft(stored.value);
+    if (access && draft?.pending) return { status: "invalid" };
     return draft ? { status: "ready", draft } : { status: "invalid" };
   });
   const storedDraft = storedDraftState.status === "ready" ? storedDraftState.draft : undefined;
@@ -615,9 +587,12 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   const recoverableDraft = recoverableCharacterCreatorDraft(storedDraft, props.templates);
   const needsCatalog = recoverableDraft && !recoverableDraft.pending && !props.origins && needsOriginCatalog(recoverableDraft);
   const [recoveryDecision, setRecoveryDecision] = useState<"pending" | "resume" | "fresh">(hasStoredDraft ? "pending" : "fresh");
-  const recoveryDialogRef = useModalAccessibility<HTMLDivElement>(props.onClose);
+  const recovering = !!selection && hasStoredDraft && (recoveryDecision === "pending" || (recoveryDecision === "resume" && !!needsCatalog));
+  const recoveryDialogRef = useModalAccessibility<HTMLDivElement>(props.onClose, { enabled: recovering });
+  if (access && !selection) return <CharacterPlanInbox access={access} templates={props.templates} members={props.members}
+    onClose={props.onClose} onOpen={(plan) => setSelection({ plan })} />;
 
-  if (hasStoredDraft && (recoveryDecision === "pending" || (recoveryDecision === "resume" && needsCatalog))) {
+  if (recovering) {
     return (
       <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
         <div
@@ -646,6 +621,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
           </header>
           <div className="creator-body">
             {recoveryError && <p role="alert">{recoveryError}</p>}
+            {editor?.original && <p className="creator-note">Your shared plan is separate. Discarding this local draft takes you back to the shared choices.</p>}
             {store.legacy && !needsCatalog && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
             {recoverableDraft && !store.legacy && (
               <p className="creator-note">
@@ -680,12 +656,16 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     );
   }
 
+  const localDraft = review?.draft ?? (recoveryDecision === "resume" ? recoverableDraft : undefined);
+  const original = editor?.original;
   return (
     <CharacterCreatorForm
       key={`${recoveryDecision}:${recoverableDraft?.templateId ?? "fresh"}:${review?.version ?? 0}`}
       {...props}
       store={store}
-      initialDraft={review?.draft ?? (recoveryDecision === "resume" ? recoverableDraft : undefined)}
+      editor={editor}
+      initialDraft={localDraft ?? (original && planDraft(original.choices, original.userId))}
+      initiallyTouched={!!localDraft}
       previous={review?.previous}
       onReview={(draft, previous) => setReview((current) => ({ version: (current?.version ?? 0) + 1, draft, previous }))}
     />
@@ -717,7 +697,7 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
   </div>;
 }
 
-type DraftCloseStep = "choose" | "failed" | "conflict";
+type DraftCloseStep = "choose" | "failed" | "conflict" | "review";
 
 function CharacterDraftClosePrompt(props: {
   step: DraftCloseStep;
@@ -738,9 +718,10 @@ function CharacterDraftClosePrompt(props: {
         aria-describedby="character-draft-close-description"
         tabIndex={-1}
       >
-        <h2 id="character-draft-close-title">Keep this character draft?</h2>
+        <h2 id="character-draft-close-title">{props.step === "review" ? "Discard your edits?" : "Keep this character draft?"}</h2>
         <p id="character-draft-close-description" role={props.step === "choose" ? undefined : "alert"}>
-          {props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
+          {props.step === "review" ? "The player’s shared plan will stay unchanged. Your edits and unsent feedback will be lost."
+            : props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
             : props.step === "conflict" ? "Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab."
               : "Choose what happens before the creator closes."}
         </p>
@@ -749,9 +730,9 @@ function CharacterDraftClosePrompt(props: {
           {props.step !== "conflict" && <button className="ghost-button" type="button" onClick={props.onDiscard}>
             {props.step === "failed" ? "Retry discard" : "Discard and close"}
           </button>}
-          {props.step === "choose"
+          {props.step !== "review" && (props.step === "choose"
             ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
-            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>}
+            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>)}
         </div>
       </div>
     </div>
@@ -780,12 +761,18 @@ function navigateCards(event: KeyboardEvent<HTMLDivElement>) {
 
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   store: CharacterDraftStore;
+  editor?: PlanEditor;
+  initiallyTouched: boolean;
   initialDraft?: StoredCharacterCreatorDraft;
   previous?: StoredCharacterCreatorDraft;
   onReview(next: StoredCharacterCreatorDraft, previous?: StoredCharacterCreatorDraft): void;
 }) {
   const steps = props.origins ? ["Class", "Origin", "Background", "Finish"] : ["Class", "Finish"];
-  const { store } = props;
+  const { store, editor } = props;
+  const planning = !!editor && !editor.access.gm;
+  const reviewing = !!editor?.access.gm;
+  const sourcePlanId = reviewing ? editor?.original?.id : undefined;
+  const [feedback, setFeedback] = useState("");
   const storedDraft = props.initialDraft;
   const initialInput = storedDraft?.input;
   const initialAbilityIncreases = Object.entries(initialInput?.abilityScoreIncreases ?? {});
@@ -794,7 +781,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [stepIndex, setStepIndex] = useState(Math.max(0, Math.min(steps.length - 1, storedDraft?.stepIndex ?? 0)));
   const [templateId, setTemplateId] = useState(initialTemplateId);
   const [name, setName] = useState(initialInput?.name ?? "");
-  const [ownerUserId, setOwnerUserId] = useState(initialInput?.ownerUserId ?? props.currentUserId);
+  const [ownerUserId, setOwnerUserId] = useState(editor ? editor.original?.userId ?? props.currentUserId : initialInput?.ownerUserId ?? props.currentUserId);
   const [speciesId, setSpeciesId] = useState(initialInput?.speciesId ?? "human");
   const [backgroundId, setBackgroundId] = useState(initialInput?.backgroundId ?? "soldier");
   const [spreadMode, setSpreadMode] = useState<"2-1" | "1-1-1">(initialAbilityIncreases.length === 3 ? "1-1-1" : "2-1");
@@ -846,8 +833,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [eldritchInvocation, setEldritchInvocation] = useState(initialInput?.eldritchInvocation ?? "eldritch-mind");
   const [pactTomeCantripChoices, setPactTomeCantripChoices] = useState<string[]>(initialInput?.pactTomeCantripChoices ?? []);
   const [pactTomeRitualChoices, setPactTomeRitualChoices] = useState<string[]>(initialInput?.pactTomeRitualChoices ?? []);
-  const [draftTouched, setDraftTouched] = useState(Boolean(storedDraft));
-  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(storedDraft ? "saved" : "idle");
+  const [draftTouched, setDraftTouched] = useState(props.initiallyTouched);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(props.initiallyTouched && !reviewing ? "saved" : "idle");
   const [closeStep, setCloseStep] = useState<DraftCloseStep>();
   const closePromptOpen = Boolean(closeStep);
   const [creating, setCreating] = useState(false);
@@ -871,13 +858,14 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       return;
     }
     if (draftTouched) {
-      setCloseStep("choose");
+      setCloseStep(reviewing ? "review" : "choose");
       return;
     }
     props.onClose();
   }
 
-  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed, initialFocusRef: bodyRef });
+  const withdrawn = !!(reviewing && editor?.stale && !creating && !unconfirmed);
+  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: bodyRef });
   useLayoutEffect(() => {
     if (lastStep.current === stepIndex || !bodyRef.current) return;
     lastStep.current = stepIndex;
@@ -1110,6 +1098,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       ? suggestCharacter(templateId, origins, { ownerUserId, name: template.name }, draftSnapshot.input)
       : undefined;
   const previewInput = previewOpen && forPreview ? characterPreviewInput(template, forPreview) : undefined;
+  if (previewInput && sourcePlanId) previewInput.sourcePlanId = sourcePlanId;
   const build = JSON.stringify([templateId, previewInput]);
   const preview = onPreview && template && previewInput && <CharacterSheetPreview build={build} suggested={incomplete}
     load={(signal) => onPreview(template, previewInput, signal)}
@@ -1117,11 +1106,47 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   if (preview && !incomplete && hostIssues?.build === build) {
     for (const message of hostIssues.messages) validationIssues.push({ step: "Background", message });
   }
+  const exportable = !reviewing && template && stepName === "Finish" && !validationIssues.length
+    ? planChoices(template.id, draftSnapshot.input) : undefined;
+  if (planning && !validationIssues.length && stepName === "Finish" && !exportable) {
+    validationIssues.push({ step: "Finish", message: "Use a single-line name of up to 120 characters and valid character choices." });
+  }
+  if (editor?.stale) validationIssues.push({ step: "Finish", message: "This plan changed. Close and reopen character plans to check the latest version." });
+  if (planning && !draftTouched && editor?.original?.status === "sent") validationIssues.push({ step: "Finish", message: "This version is already with your GM. Make a change before resending." });
+  if (reviewing && feedback.trim()) validationIssues.push({ step: "Finish", message: "Send or clear your feedback before approving." });
 
   useEffect(() => {
-    if (!draftTouched || unconfirmed) return;
+    if (!draftTouched || unconfirmed || reviewing) return;
     setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
-  }, [draftFingerprint, store, draftTouched, unconfirmed]);
+  }, [draftFingerprint, store, draftTouched, unconfirmed, reviewing]);
+  useLayoutEffect(() => {
+    if (error) bodyRef.current?.querySelector<HTMLElement>(".creator-error[role=alert]")?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+
+  function loadPlan(fields: CharacterPlanChoices) {
+    const target = props.templates.find((item) => item.id === fields.templateId && item.systemId === "dnd-5e-srd");
+    const draft = planDraft(fields, props.currentUserId);
+    if (!target || !origins || validateCharacterCreatorInput({ template: target, origins, value: draft.input }).length) {
+      setError("These choices don’t match the current level-one rules. Review the plan at the original table.");
+      return;
+    }
+    if (!planning) draft.input.ownerUserId = "";
+    props.onReview(draft);
+  }
+
+  async function sendFeedback() {
+    if (!editor?.original || !reviewing || editor.stale || creating || !feedback.trim()) return;
+    const { id, updatedAt } = editor.original;
+    setCreating(true);
+    setError("");
+    try {
+      await editor.access.update({ action: "return", id, expectedUpdatedAt: updatedAt, feedback: feedback.trim() });
+      props.onClose();
+    } catch (reason) {
+      setCreating(false);
+      setError(errorMessage(reason));
+    }
+  }
 
   function discardDraft(): void {
     const result = store.change();
@@ -1143,6 +1168,25 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   async function submit() {
     if (!template || creating || (!unconfirmed && validationIssues.length > 0)) return;
+    if (editor && planning) {
+      if (!exportable || editor.stale) return;
+      if (store.change(draftSnapshot) === "conflict") {
+        setDraftSaveStatus("conflict");
+        setError("Another tab changed your draft. Download this plan or reopen to review its copy.");
+        return;
+      }
+      setCreating(true);
+      setError("");
+      try {
+        await sendCharacterPlan(editor, exportable);
+        store.change();
+        props.onClose();
+      } catch (reason) {
+        setCreating(false);
+        setError(errorMessage(reason));
+      }
+      return;
+    }
     // Freeze the exact input before the first request. Restoring a draft never
     // sends it, and checking it must not substitute today's form defaults.
     const submitted = unconfirmed ?? {
@@ -1158,10 +1202,10 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setCreating(true);
     setError("");
     try {
-      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed });
+      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed }, sourcePlanId);
       store.change();
     } catch (submitError) {
-      if (!unconfirmed && submitError instanceof ApiError && [400, 401, 403, 404, 422].includes(submitError.status)) {
+      if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || (reviewing && submitError.status === 409))) {
         setDraftSaveStatus(store.change(draftSnapshot));
       } else {
         setUnconfirmed(submitted);
@@ -1203,6 +1247,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     }
   }
 
+  if (withdrawn) return <CharacterPlanUnavailable onClose={props.onClose} />;
   if (unconfirmed) {
     return <CheckCharacterCreation name={unconfirmed.input.name} busy={creating} error={error}
       saved={draftSaveStatus === "saved"} close={props.onClose} check={() => void submit()}
@@ -1230,7 +1275,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
         aria-hidden={closePromptOpen ? "true" : undefined}
         inert={closePromptOpen ? true : undefined}
         aria-busy={creating || undefined}
-        aria-label="Character creator"
+        aria-label={planning ? "Plan a character" : reviewing ? "Review character plan" : "Character creator"}
         tabIndex={-1}
         // Run after the field handler. Updating this controlled form during
         // input capture can restore the old value before the first change.
@@ -1241,15 +1286,16 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       >
         <header className="creator-header">
           <div>
-            <h2>Create a character</h2>
+            <h2>{planning ? "Plan a character" : reviewing ? "Review character plan" : "Create a character"}</h2>
             <p>{stepName === "Class" && origins ? "Level 1 · D&D SRD 5.2.1" : buildSummary || template?.name || "Choose a class to begin"}</p>
-            {(!draftTouched || draftSaveStatus === "idle") && origins && <small>Only this browser keeps your draft.</small>}
+            {reviewing ? <small>Edits stay here until approval.</small>
+              : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? "Edits stay private until you send." : "Only this browser keeps your draft."}</small>}
             {draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
             {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
             {draftTouched && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.</small>}
           </div>
           <div className="inline-actions" inert={creating || undefined}>
-            {draftTouched && <button className="ghost-button" type="button" onClick={requestClose} aria-label="Discard draft" title="Discard draft">
+            {draftTouched && !reviewing && <button className="ghost-button" type="button" onClick={requestClose} aria-label="Discard draft" title="Discard draft">
               <Trash2 aria-hidden="true" size={16} /><span>Discard draft</span>
             </button>}
             <button className="icon-button" type="button" aria-label="Close character creator" onClick={requestClose}><X size={16} /></button>
@@ -1267,18 +1313,20 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             <div>
               <strong>{template?.name} · {prettyOriginId(suggestion.species)} · {prettyOriginId(suggestion.background)}</strong>
               <p>Quick build suggests a complete character with the standard array. Choose Next to make your own picks.</p>
+              {planning && <p>Send your plan to the GMs when it’s ready. They can edit and create it for you.</p>}
             </div>
+            {!draftTouched && !editor?.original && <LoadPlan onRead={loadPlan} />}
           </section>}
           {origins && suggestion && (stepName === "Origin" || stepName === "Background") &&
             <section className="creator-starter" aria-label="Complete character choices">
               <div>
                 <strong>{stepName === "Origin" ? "Pick a species and languages" : "Choose your background, scores and gear"}</strong>
-                <p>{activeScoreError ? activeScoreError.message : "Fill gaps and replace conflicting choices, then review everything before creating."}</p>
+                <p>{activeScoreError ? activeScoreError.message : "Fill gaps and replace conflicting choices, then review everything."}</p>
               </div>
               <button type="button" className="ghost-button" disabled={rolling || !!activeScoreError} onClick={applySuggestions}>Fill choices</button>
             </section>}
           {previous && stepName === "Finish" && <div className="creator-starter">
-            <div><strong>Review your {template?.name}</strong><p>Change any choice above. Only Create character adds this hero to the party.</p></div>
+            <div><strong>Review your {template?.name}</strong><p>Change any choice above. {planning ? "A GM must approve your plan." : reviewing ? "Approval creates this character for the player." : "Only Create character adds this hero to the party."}</p></div>
             <button className="ghost-button" type="button" onClick={() => props.onReview({
               ...previous, input: { ...previous.input, name: initialInput?.name === name ? previous.input.name : name, ownerUserId }
             })}>Undo suggestions</button>
@@ -1724,13 +1772,20 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   setName(suggestCharacterName(name)); setDraftTouched(true);
                 }}><Shuffle size={16} /></button>}
               </div>
-              <label>
+              {editor ? <div className="creator-plan-owner">
+                <strong>Played by {owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? "an unavailable player"}</strong>
+                <p>{planning ? "Only you and this table’s GMs can read a shared plan. A GM can edit it before approval."
+                  : "Approval creates a new character for this player. You can edit these choices first."}</p>
+                {planning && editor.original && <p>Sending replaces your previous plan, {editor.original.choices.name}.</p>}
+                {editor.original?.feedback && <p className="creator-feedback">GM · {editor.original.feedback}</p>}
+              </div> : <label>
                 <span>Played by</span>
                 <select aria-label="Character owner" value={missingOwner ? "" : ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
                   {missingOwner && <option value="" disabled>Choose a current player</option>}
                   {owners.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
                 </select>
-              </label>
+              </label>}
+              {reviewing && <PlanFeedback message={feedback} onChange={setFeedback} onSend={() => void sendFeedback()} />}
               {origins && background && (
                 <p className="creator-note">
                   {buildSummary}. {speciesId === "dragonborn" && selectedDraconicAncestor ? `${selectedDraconicAncestor.name} (${prettyOriginId(selectedDraconicAncestor.damageType)}) · ` : ""}{speciesId === "goliath" && selectedGiantAncestry ? `${selectedGiantAncestry.name} · ` : ""}{spreadMode === "2-1" ? `${prettyOriginId(plusTwo)} +2, ${prettyOriginId(plusOne)} +1` : `${spreadAbilities.map(prettyOriginId).join(" +1, ")} +1`} · Languages: Common, {originLanguageLabels.join(", ")}{classFeatureLanguageLabels.length > 0 ? `, ${classFeatureLanguageLabels.join(", ")}` : ""} · Class skills: {classSkillLabels.join(", ")} · {background.feat} · {selectedStartingGp} gp.
@@ -1759,11 +1814,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   {choices.map(([label, values]) => <div key={label}><dt>{label}</dt><dd>{values}</dd></div>)}
                 </dl>
               )}
+              {exportable && <DownloadPlan choices={exportable} />}
             </div>
           )}
           {visibleValidationIssues.length > 0 && (
             <div className="creator-validation" aria-live="polite" tabIndex={-1}>
-              <strong>{stepName === "Finish" ? "Before creating" : "Complete this step"}</strong>
+              <strong>{stepName === "Finish" ? (planning ? "Before sending" : "Before creating") : "Complete this step"}</strong>
               <ul>{visibleValidationIssues.map((issue) => <li key={`${issue.step}:${issue.message}`}>{issue.step !== stepName && <button type="button" className="ghost-button small" onClick={() => setStepIndex(steps.indexOf(issue.step))}>{issue.step}</button>} {issue.message}</li>)}</ul>
             </div>
           )}
@@ -1789,7 +1845,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             </button>
           ) : (
             <button className="primary-button wide" type="button" disabled={!template || creating || validationIssues.length > 0} onClick={() => void submit()}>
-              <UserPlus size={15} /> {creating ? "Creating…" : "Create character"}
+              <UserPlus size={15} /> {creating ? (planning || feedback ? "Sending…" : "Creating…")
+                : planning ? (editor?.original ? "Resend to GM" : "Send to GM") : reviewing ? "Approve and create" : "Create character"}
             </button>
           )}
         </footer>

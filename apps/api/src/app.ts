@@ -9627,6 +9627,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const controlledCreatureHandoff = baseControlledCreatureHandoff
           ? dndControlledCreatureHandoffWithPreparation(baseControlledCreatureHandoff, { actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, preparedPreviewKey, resolutionHash })
           : undefined;
+        if (controlledCreatureHandoff?.forms) {
+          controlledCreatureHandoff.action.payment = actionBody.ritualCast ? "Ritual without a spell slot"
+            : resolution.usage?.consumed.map(({ amount, label }) => amount + " × " + label).join(", ") || "No tracked slot or feature use";
+        }
         const preparation = {
           preparedPreviewKey, sourceActorId: actor.id, preparedAt: resolutionNow,
           request: { ...structuredClone(reviewedRequest), commit: true, preview: false, expectedUpdatedAt: actor.updatedAt },

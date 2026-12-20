@@ -69,11 +69,14 @@ it("stores a player plan only after explicit send, scoped to that seat and the G
     expect(plans).toEqual([{ id: expect.any(String), userId: player, status: "sent", choices, updatedAt: expect.any(String) }]);
     expect(await read(gm)).toEqual(plans);
     expect(await read(peer)).toEqual([]);
-    const event = characterPlanEvent(store.state.characterPlans[0]!);
+    const event = characterPlanEvent(store.state.characterPlans[0]!, "send");
     expect(JSON.stringify(event)).not.toContain(choices.name);
     expect(characterPlanEventForReader(store, event, peer)).toBeUndefined();
     expect(characterPlanEventForReader(store, event, player)?.payload).toEqual({ refreshRequired: true });
-    expect(characterPlanEventForReader(store, event, gm)?.payload).toEqual({ refreshRequired: true });
+    expect(characterPlanEventForReader(store, event, gm)?.payload).toEqual({ refreshRequired: true, notice: "plan" });
+    const feedback = characterPlanEvent(store.state.characterPlans[0]!, "return");
+    expect(characterPlanEventForReader(store, feedback, player)?.payload).toEqual({ refreshRequired: true, notice: "feedback" });
+    expect(characterPlanEventForReader(store, feedback, gm)?.payload).toEqual({ refreshRequired: true });
     seat(peer).role = "observer";
     expect(await read(peer)).toEqual([]);
     expect((await post(route, { ...send, memberId: seat(peer).id }, peer)).statusCode).toBe(403);

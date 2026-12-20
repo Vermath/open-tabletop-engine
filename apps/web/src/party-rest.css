@@ -53,8 +53,10 @@
 
 .party-rest-identity { gap: 2px; }
 .party-rest-identity small { font-weight: 400; }
+.party-rest-recovery { gap: var(--space-1); }
 .party-rest-recovery strong { color: var(--teal); }
 .party-rest-recovery meter { width: 100%; accent-color: var(--teal); }
+.party-rest-pools { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 
 .party-rest-choices {
   border: 0;

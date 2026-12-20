@@ -187,6 +187,15 @@ describe("actor decisions", () => {
     expect(setStatus).toHaveBeenCalledWith("Ari action cancelled after review");
   });
 
+  it("requests familiar placement explicitly and retains the ritual choice", async () => {
+    const { actions, review } = actionFixture();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ controlledCreatureHandoff: { actorId: "hero" } });
+    await actions.commitActorAction("spell-book-effect", { reviewFamiliar: true, ritualCast: true });
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0]![1]).toMatchObject({ prepare: true, commit: false, controlledCreature: {}, ritualCast: true });
+    expect(review).not.toHaveBeenCalled();
+  });
+
   it("opens controlled creatures without a second commit or resource spend", async () => {
     const { actions, review, selectInspectorTab } = actionFixture();
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ controlledCreatureHandoff: { actorId: "hero" } });
