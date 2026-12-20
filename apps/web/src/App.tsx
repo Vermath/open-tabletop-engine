@@ -62,6 +62,7 @@ import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
+import { createSnapshotRequests } from "./snapshot-requests.js";
 import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
@@ -309,6 +310,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     invalidatePendingSessionSwitch, commitDeferredCredential
   } = credentials;
   const [snapshotReady, setSnapshotReady] = useState(false);
+  const [snapshotRequests] = useState(createSnapshotRequests);
+  const invalidateInFlightRefreshes = snapshotRequests.invalidate;
   const [campaignId, setCampaignId] = useState(() => launch.campaignId ?? initialStoredId("otte:selectedCampaignId", "camp_demo"));
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
   const sceneSwitchRef = useRef<{ sceneId: string; worldId?: string }>(undefined);
@@ -615,8 +618,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setGridCalibrationPoints([]);
   }, [selectedScene?.id]);
 
-  const refreshSeqRef = useRef(0);
-
   function blockUnsavedSceneDraft(action: string): boolean {
     if (!hasUnsavedSceneDraft) return false;
     setStatus(`Save or discard scene changes before ${action}`);
@@ -722,7 +723,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setPendingAdvancement(undefined);
       playerPreview.close();
       cancelInviteAcceptance();
-      refreshSeqRef.current += 1;
+      snapshotRequests.cancel();
       invalidatePendingSessionSwitch();
       cancelAiAgentForWorkspaceChange();
       cancelWorkspaceBoundRequestsForChange();
@@ -738,7 +739,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
   }
 
-  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
+  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; reconcile?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
     if (blankCanvasDemoOpen) {
       setSnapshotReady(true);
       if (options.syncStatus !== false) setStatus(blankCanvasDemoNotice);
@@ -747,16 +748,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     // Use the newest refresh when reconnect, explicit refresh, and realtime reconciliation overlap.
     const requestUserId = getSessionUserId();
     if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
-    const seq = ++refreshSeqRef.current;
+    const read = snapshotRequests.start();
+    const stillHere = () => workspaceRequestIsCurrent(nextCampaignId, requestUserId) && getSessionUserId() === requestUserId;
     let next: Snapshot;
-    try {
-      next = await loadSnapshot(nextCampaignId, nextSceneId);
-      if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
-    } catch (error) {
-      if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
-      throw error;
+    for (;;) {
+      try {
+        next = await loadSnapshot(nextCampaignId, nextSceneId);
+        if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
+      } catch (error) {
+        if (!stillHere()) return snapshotRef.current;
+        if (read.current()) throw error;
+        if (options.reconcile && await read.retryAfterWrite(stillHere)) continue;
+        return snapshotRef.current;
+      }
+      if (read.current()) break;
+      if (!options.reconcile || !await read.retryAfterWrite(stillHere)) return next;
     }
-    if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId) || options.selectSceneOnLoad?.() === false) return next;
+    if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;
     visionRequestRef.current += 1;
     realtimeSequenceRef.current = next.eventSequence;
     snapshotRef.current = next;
@@ -786,15 +794,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSnapshotReady(true);
     if (options.syncStatus !== false) setStatus("Synced");
     return next;
-  }
-
-  // A snapshot load that started BEFORE a mutation resolved would deliver
-  // pre-mutation state after we applied the authoritative response locally,
-  // making the action appear to revert. Bumping the sequence discards any
-  // in-flight load; the authoritative mutation response is already applied
-  // locally and its realtime event can request any narrower reconciliation.
-  function invalidateInFlightRefreshes() {
-    refreshSeqRef.current += 1;
   }
 
   // Apply the mutation response immediately. Realtime reconciles derived vision in the background.
@@ -847,7 +846,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const refreshLiveTable = async () => {
     const selection = realtimeSelectionRef.current;
-    const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false });
+    const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false, reconcile: true });
     if (loreRealtimeRefreshPendingRef.current) {
       loreRealtimeRefreshPendingRef.current = false;
       setLoreReloadVersion((version) => version + 1);
@@ -1135,6 +1134,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
     aiAgentAbortRef.current?.abort();
     revokeBlankCanvasAssetUrls();
+    snapshotRequests.cancel();
     abortWorkspaceRequests();
   }, []);
 
@@ -1168,7 +1168,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     selectWorkspaceContext(nextCampaign, nextScene, userId);
     let cancelled = false;
-    void refresh(nextCampaign, nextScene).catch((error) => {
+    void refresh(nextCampaign, nextScene, { reconcile: true }).catch((error) => {
       if (cancelled || !workspaceRequestIsCurrent(nextCampaign, userId)) return;
       if (isSessionAuthError(error)) {
         requireInteractiveSignIn(publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
