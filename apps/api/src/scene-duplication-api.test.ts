@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { seedState, type Actor, type EngineState, type Encounter, type Item, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
+import { seedState, type Actor, type EngineEvent, type EngineState, type Encounter, type Item, type MapAsset, type Scene, type SceneCreationReceipt, type Token } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { FileStateStore, MemoryStateStore } from "./store.js";
@@ -64,6 +65,57 @@ function duplicationPayload(store: MemoryStateStore | FileStateStore, scene: Sce
 }
 
 describe("scene duplication API", () => {
+  it("chains two scene creates and a copy preview using only the revisions in their receipts", async () => {
+    const store = new MemoryStateStore(seedState());
+    const app = await buildApp({ store });
+    await app.ready();
+    const socket = new Socket();
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=usr_demo_gm", { socket });
+    const events: EngineEvent[] = [];
+    ws.on("message", (raw: unknown) => events.push(JSON.parse(String(raw))));
+    try {
+      const campaign = store.state.campaigns.find(({ id }) => id === "camp_demo")!;
+      // Keep the aggregate revision distinct from the scene's own timestamp.
+      const initial = new Date(Date.now() + 60_000).toISOString();
+      campaign.updatedAt = initial;
+      const create = (name: string, expectedUpdatedAt: string) => app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/scenes",
+        headers: { ...gmHeaders, "idempotency-key": "scene-create-" + name }, payload: { name, expectedUpdatedAt },
+      });
+      const first = await create("Harbor", initial);
+      expect(first.statusCode, first.body).toBe(200);
+      const { campaignUpdatedAt, ...harbor } = first.json<SceneCreationReceipt>();
+      if (!campaignUpdatedAt) throw new Error("Scene response is missing the campaign revision");
+      expect(campaignUpdatedAt).toBe(campaign.updatedAt);
+      expect(campaignUpdatedAt).not.toBe(initial);
+      const second = await create("Ferry", campaignUpdatedAt);
+      expect(second.statusCode, second.body).toBe(200);
+      const { campaignUpdatedAt: latest, ...ferry } = second.json<SceneCreationReceipt>();
+      expect(latest).toBe(campaign.updatedAt);
+      expect(latest).not.toBe(campaignUpdatedAt);
+
+      const replay = await create("Harbor", initial);
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.json()).toEqual(first.json());
+      // A different request still needs the latest revision.
+      const stale = await create("Changed", campaignUpdatedAt);
+      expect(stale.statusCode).toBe(409);
+      expect(campaign.updatedAt).toBe(latest);
+      const preview = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/scene-duplications",
+        headers: { ...gmHeaders, "idempotency-key": "scene-pair-preview" },
+        payload: {
+          operationId: "scene-pair", dryRun: true, expectedUpdatedAt: latest,
+          sources: [harbor, ferry].map(scene => ({ sceneId: scene.id, expectedUpdatedAt: scene.updatedAt })),
+        },
+      });
+      expect(preview.statusCode, preview.body).toBe(200);
+      expect(preview.json().plan.counts.scenes).toBe(2);
+      expect(store.state.scenes.slice(-2)).toEqual([harbor, ferry]);
+      await expect.poll(() => events.filter(event => event.type === "scene.created").map(event => event.payload)).toEqual([harbor, ferry]);
+    } finally { ws.terminate(); socket.destroy(); await app.close(); }
+  });
+
   it("previews and atomically commits a permissioned exact-revision graph once", async () => {
     const store = new MemoryStateStore(seedState());
     const source = addSceneGraph(store, "api");

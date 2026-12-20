@@ -1683,7 +1683,7 @@ describe("api", () => {
         type: "object",
         required: expect.arrayContaining(["expectedUpdatedAt"])
       });
-      expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post)).toMatchObject({ $ref: "#/components/schemas/Scene" });
+      expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post)).toMatchObject({ $ref: "#/components/schemas/SceneCreationReceipt" });
       expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/fog-presets"]?.get)).toMatchObject({ type: "array", items: { $ref: "#/components/schemas/FogPreset" } });
       expect(jsonRequestSchema(spec.paths["/api/v1/campaigns/{campaignId}/fog-presets"]?.post)).toMatchObject({ $ref: "#/components/schemas/FogPresetCreateRequest" });
       expect(jsonResponseSchema(spec.paths["/api/v1/scenes/{sceneId}/vision"]?.get)).toMatchObject({ $ref: "#/components/schemas/VisionSnapshot" });

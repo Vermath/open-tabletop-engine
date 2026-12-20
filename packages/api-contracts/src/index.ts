@@ -6273,6 +6273,17 @@ const componentSchemas = {
       },
     },
   },
+  SceneCreationReceipt: {
+    type: "object",
+    allOf: [schemaRef("Scene")],
+    properties: {
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The scene's own revision remains in updatedAt.",
+      },
+    },
+  },
   SceneActivationHistoryEntry: {
     type: "object",
     additionalProperties: false,
@@ -15272,7 +15283,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/campaigns/{campaignId}/scenes": {
     requestBody: jsonRequestBody(schemaRef("SceneCreateRequest")),
     responses: {
-      "200": jsonResponse("Created scene", schemaRef("Scene")),
+      "200": jsonResponse("Created scene and campaign revision", schemaRef("SceneCreationReceipt")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt": {

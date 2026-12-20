@@ -150,6 +150,7 @@ import type {
   RulesEffectScheduleEvent,
   RulesEffectScheduleTiming,
   Scene,
+  SceneCreationReceipt,
   SceneLevelCommand,
   SceneLevelResult,
   SceneMemoryCommand,
@@ -195,7 +196,7 @@ import type {
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
-export type { SceneAnnotationGroupRequest };
+export type { SceneAnnotationGroupRequest, SceneCreationReceipt };
 export type { SessionWorkspaceResources };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { PageClipInput, PageClipResult };
@@ -3278,7 +3279,7 @@ export class OpenTabletopClient {
     campaignId: string,
     input: Partial<Scene> & { expectedUpdatedAt: string },
     idempotencyKey: string,
-  ): Promise<Scene> {
+  ): Promise<SceneCreationReceipt> {
     return this.post(routes.scenes(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });
