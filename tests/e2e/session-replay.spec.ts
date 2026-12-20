@@ -52,13 +52,25 @@ test("a GM reviews public highlights and a phone player replays the saved journa
       const slider = editor.getByRole("slider", { name: "Replay position" });
       if (await slider.isEnabled()) await slider.press("End");
     };
+    const previous = button("Previous highlights page");
     await expect(button("For the table")).toHaveAttribute("aria-pressed", "true");
     await end();
+    await expect(row(last)).toBeVisible();
     await expect(editor).not.toContainText(secret);
     await expect(editor).not.toContainText(whisper);
+    // The GM roll can shift the page break. Check each audience's own pages.
+    if (!(await row(first).count())) {
+      await previous.click();
+      await expect(row(first)).toBeVisible();
+      await expect(editor).not.toContainText(secret);
+      await expect(editor).not.toContainText(whisper);
+    }
     await button("GM only").click();
     await end();
-    await expect(editor).toContainText(secret);
+    await expect(row(last)).toBeVisible();
+    await expect(editor).not.toContainText(whisper);
+    if (!(await row(secret).count())) await previous.click();
+    await expect(row(secret)).toBeVisible();
     await expect(editor).not.toContainText(whisper);
     await editor.getByLabel("Recap title").fill(privateTitle);
     await button("For the table").click();
@@ -69,7 +81,7 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await end();
     // All three recent rows can straddle a page boundary in a long-running fixture.
     for (const name of [last, "1d20+573", first]) {
-      if (!(await row(name).count())) await button("Previous highlights page").click();
+      if (!(await row(name).count())) await previous.click();
       await row(name).getByRole("checkbox").check();
     }
     await row(first).getByRole("checkbox").uncheck();
