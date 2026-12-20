@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const tableApi = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 
@@ -91,6 +91,15 @@ export async function temporaryCampaign(page: Page, name: string, defaultSystemI
       await expect(await page.request.delete(url, { headers: headers(), params: { expectedUpdatedAt: updatedAt } })).toBeOK();
     },
   };
+}
+
+/** The move receipt can arrive while the token is still sliding to its new cell. */
+export async function waitForTokenGlide(token: Locator) {
+  await token.evaluate(async (element) => {
+    const glides = element.getAnimations().filter((animation) =>
+      animation instanceof CSSTransition && ["left", "top"].includes(animation.transitionProperty));
+    await Promise.allSettled(glides.map((animation) => animation.finished));
+  });
 }
 
 /** Remove only tokens created by this test, using each token's current revision. */

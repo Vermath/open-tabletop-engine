@@ -1,5 +1,5 @@
 import { routeOnce } from "./route-once.js";
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, waitForTokenGlide } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -427,6 +427,7 @@ test("keyboard steps keep a centered token in view and follow it near the edge",
     await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
     // Camera follow is scheduled for the frame after the server confirms a move.
     await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await waitForTokenGlide(piece);
   };
 
   await place(0.5);

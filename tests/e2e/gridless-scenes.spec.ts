@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import type { Scene, Token } from "../../packages/core/src/types.js";
-import { expectCurrentCampaign, tableApi, temporaryCampaign } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, temporaryCampaign, waitForTokenGlide } from "./table-seats.js";
 
 // Activating an empty map must not displace the players' map in the demo.
 const test = base.extend<{ campaignId: string }>({
@@ -191,6 +191,8 @@ test("hex calibration, drag, and the sixth movement key share one lattice", asyn
   const step = await stepping;
   expect(step.x - initial.x).toBeCloseTo(-23.75);
   expect(step.y - initial.y).toBeCloseTo(47.5 * Math.sqrt(3) / 2);
+  await expect(page.getByRole("status").filter({ hasText: /^Hex runner moved$/ }).first()).toBeAttached();
+  await waitForTokenGlide(token);
   const box = (await token.boundingBox())!;
   const dragging = onMove();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
