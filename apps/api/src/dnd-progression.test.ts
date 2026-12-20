@@ -1,0 +1,169 @@
+import { createTimestamped, type Actor } from "@open-tabletop/core";
+import type { CharacterProgression } from "@open-tabletop/api-contracts";
+import { dnd5eSrdActionRolls, dnd5eSrdAdvancementSpells } from "@open-tabletop/system-sdk";
+import { describe, expect, it } from "vitest";
+import { buildApp } from "./fixtures/legacy-build-app.js";
+import { MemoryStateStore } from "./store.js";
+
+const gm = { "x-user-id": "usr_demo_gm" };
+const player = { "x-user-id": "usr_demo_player" };
+const headers = (key: string) => ({ ...gm, "idempotency-key": key });
+const base = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/act_progression";
+
+function addHero(store: MemoryStateStore, data: Actor["data"] = {}): Actor {
+  const actor: Actor = createTimestamped("act", {
+    id: "act_progression", campaignId: "camp_demo", systemId: "dnd-5e-srd",
+    type: "character", name: "Ember", ownerUserId: "usr_demo_gm", permissions: {},
+    data: {
+      level: 1, class: "Fighter", classes: [{ className: "Fighter", level: 1 }],
+      attributes: { strength: 14, dexterity: 14, constitution: 14, intelligence: 18, wisdom: 10, charisma: 14 },
+      hp: { current: 12, max: 12 }, hitDice: { current: 1, max: 1, size: "d10" },
+      skillProficiencies: ["athletics", "perception"], ...data,
+    },
+  });
+  store.state.actors.push(actor);
+  return actor;
+}
+
+describe("D&D class-aware planning and reviewed advancement", () => {
+  it("exposes the planner only on explicit private reads and offers a secondary class's feat choices", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store, {
+      level: 8, classes: [{ className: "Fighter", level: 5 }, { className: "Rogue", level: 3 }],
+      subclasses: { Fighter: "champion", Rogue: "thief" },
+      hitDice: { current: 8, max: 8, size: "d10" }, notes: "private-notes",
+    });
+    const app = await buildApp({ store });
+    try {
+      const read = (auth: typeof gm, query = "") => app.inject({ method: "GET", url: base + "/advancement" + query, headers: auth });
+      const hidden = await read(player, "?include=progression");
+      expect(hidden.statusCode).toBe(403);
+      expect(hidden.body).not.toContain("progression");
+      const normal = await read(gm);
+      expect(normal.statusCode).toBe(200);
+      expect(normal.json().progression).toBeUndefined();
+      const before = structuredClone(actor);
+      const planned = await read(gm, "?include=progression");
+      expect(planned.statusCode, planned.body).toBe(200);
+      expect(planned.body).not.toContain("private-notes");
+      const model = planned.json().progression as CharacterProgression;
+      expect(model.actorUpdatedAt).toBe(actor.updatedAt);
+      expect(model.currentClasses).toContainEqual({ className: "Rogue", level: 3, subclassId: "thief" });
+      expect(model.levels).toHaveLength(20);
+      expect(model.classes.map((entry) => entry.name)).toHaveLength(12);
+      expect(model.classes.find((entry) => entry.name === "Fighter")?.levels[10]?.attacks).toBe(3);
+      expect(planned.json().multiclassOptions).toContainEqual(expect.objectContaining({
+        className: "Rogue", nextClassLevel: 4, grantsFeat: true, feats: expect.arrayContaining([expect.objectContaining({ id: "ability-score-improvement" })]),
+      }));
+      expect(planned.json().multiclassOptions).toContainEqual(expect.objectContaining({
+        className: "Cleric", eligible: false, reasons: ["Cleric requires Wisdom 13"],
+      }));
+      expect(actor).toEqual(before);
+      expect(store.state.pendingAdvancements).toHaveLength(0);
+      actor.data = { ...actor.data, level: 20, classes: [{ className: "Fighter", level: 20 }] };
+      const maximum = await read(gm, "?include=progression");
+      expect(maximum.statusCode, maximum.body).toBe(200);
+      expect(maximum.json()).toMatchObject({ options: [], xp: { level: 20 } });
+      expect(maximum.json()).not.toHaveProperty("nextClassLevel");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("prepares only a server Hit Die roll, using the attached class and keeping the same roll on retry", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store, {
+      dnd5eCustomClasses: [{
+        id: "campaign-item:anchor", name: "Anchor", type: "class",
+        data: { customContentKind: "class", builderSchemaVersion: "1.0.0", hitDie: "d12", spellcastingProgression: "none",
+          multiclassPrerequisites: [{ ability: "strength", minimum: 13 }] },
+        provenance: { sourceKind: "user", systemId: "dnd-5e-srd" },
+      }],
+    });
+    const app = await buildApp({ store });
+    try {
+      const preview = () => app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers("review-anchor"),
+        payload: { operation: "advancement", prepare: true, className: "Anchor", hitPointMode: "roll", hitPointRoll: 1 },
+      });
+      const response = await preview();
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().status, response.body).toBe("ready");
+      const { advancementRoll, request } = response.json().preparation;
+      expect(advancementRoll).toMatchObject({ formula: "1d12", total: expect.any(Number) });
+      expect(request.hitPointRoll).toBe(advancementRoll.total);
+      expect((await preview()).json()).toEqual(response.json());
+      expect(actor.data.level).toBe(1);
+      const committed = await app.inject({
+        method: "POST", url: base + "/advance", headers: headers("commit-anchor"),
+        payload: { preparedPreviewKey: "review-anchor", expectedUpdatedAt: actor.updatedAt },
+      });
+      expect(committed.statusCode, committed.body).toBe(200);
+      expect(committed.json().actor.data.hp.max).toBe(12 + advancementRoll.total + 2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps overlapping Bard and Wizard spells independently prepared and cast with their own abilities after a rest", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store);
+    const app = await buildApp({ store });
+    const spells = () => store.state.items.filter((item) => item.actorId === actor.id && item.type === "spell");
+    const ids = (name: string, count: number) => dnd5eSrdAdvancementSpells(name, 1).filter((entry) => entry.id !== "charm-person").slice(0, count).map((entry) => entry.id);
+    const advance = async (name: string, choices: Record<string, unknown>) => {
+      const preview = await app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers("preview-" + name),
+        payload: { operation: "advancement", prepare: true, hitPointMode: "fixed", className: name, ...choices },
+      });
+      expect(preview.statusCode, preview.body).toBe(200);
+      expect(preview.json().status, preview.body).toBe("ready");
+      const result = await app.inject({
+        method: "POST", url: base + "/advance", headers: headers("commit-" + name),
+        payload: { preparedPreviewKey: "preview-" + name, expectedUpdatedAt: actor.updatedAt },
+      });
+      expect(result.statusCode, result.body).toBe(200);
+    };
+    try {
+      const catalog = await app.inject({ method: "GET", url: base + "/advancement", headers: gm });
+      const bard = catalog.json().multiclassOptions.find((option: { className: string }) => option.className === "Bard");
+      const bardList = ["charm-person", ...ids("Bard", 3)];
+      await advance("Bard", {
+        multiclassSkillId: bard.training.skillChoices[0], multiclassToolId: bard.training.toolChoices[0], classPreparedSpellChoices: bardList,
+      });
+      expect(actor.data.skillProficiencies).toContain(bard.training.skillChoices[0]);
+      const first = spells().find((item) => item.data.compendiumId === "charm-person")!;
+      const firstBefore = structuredClone(first);
+      const wizardBook = [...ids("Wizard", 5), "charm-person"];
+      await advance("Wizard", { wizardSpellbookAdditions: wizardBook, classPreparedSpellChoices: wizardBook.slice(0, 4) });
+      expect(first).toEqual(firstBefore);
+      const copies = spells().filter((item) => item.data.compendiumId === "charm-person");
+      expect(copies).toHaveLength(2);
+      const second = copies.find((item) => item.id !== first.id)!;
+      expect(first.data).toMatchObject({ spellcastingAbility: "charisma", prepared: true, preparedForClass: "Bard" });
+      expect(second.data).toMatchObject({ spellcastingAbility: "intelligence", prepared: false, preparedForClass: "Wizard", inSpellbook: true });
+      const revisions = { expectedActorUpdatedAt: actor.updatedAt, expectedItemUpdatedAt: Object.fromEntries(spells().map((item) => [item.id, item.updatedAt])) };
+      const selectedSpellIds = spells().filter((item) => item.id === second.id || (item.data.prepared && !(item.data.preparedForClass === "Wizard" && item.data.compendiumId === wizardBook[0]))).map((item) => item.id);
+      const rest = await app.inject({
+        method: "POST", url: base + "/spell-preparation/preview", headers: headers("rest-preview"),
+        payload: { timing: "long-rest", selectedSpellIds, ...revisions },
+      });
+      expect(rest.statusCode, rest.body).toBe(200);
+      expect(rest.json().status, rest.body).toBe("ready");
+      const applied = await app.inject({
+        method: "POST", url: base + "/spell-preparation/apply", headers: headers("rest-apply"),
+        payload: { preparedPreviewKey: "rest-preview", ...revisions },
+      });
+      expect(applied.statusCode, applied.body).toBe(200);
+      const lists = applied.json().actor.data.spellcasting.preparedSpellsByClass;
+      expect(lists.Wizard.sort()).toEqual([...wizardBook.slice(1, 4), "charm-person"].sort());
+      expect(lists.Bard.sort()).toEqual([...bardList].sort());
+      const rolls = dnd5eSrdActionRolls(actor, spells());
+      for (const [item, dc] of [[first, 12], [second, 14]] as const) {
+        expect(rolls.find((roll) => roll.id === `spell-${item.id}-effect`)?.metadata?.save).toMatchObject({ dc });
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});

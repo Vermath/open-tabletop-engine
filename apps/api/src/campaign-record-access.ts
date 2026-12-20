@@ -1,5 +1,6 @@
 import {
   hasPermission,
+  isDndCustomLibraryItem,
   matchesInlineRoll,
   normalizeHandout,
   normalizeJournalEntry,
@@ -119,7 +120,8 @@ function suppressedByActor(actor: Actor, item: Item, marker: string): boolean {
   return suppression?.id === marker && suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id);
 }
 
-function canReadSuppressedEquipment(store: StateStore, userId: string, item: Item): boolean {
+function canReadUnassignedItem(store: StateStore, userId: string, item: Item): boolean {
+  if (isDndCustomLibraryItem(item)) return canCampaign(store, userId, item.campaignId, "campaign.update");
   const marker = suppressionId(item);
   if (marker === undefined) return true;
   return store.state.actors.some((actor) => actor.campaignId === item.campaignId && suppressedByActor(actor, item, marker) &&
@@ -166,6 +168,7 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
   const result: Item[] = [];
   for (const item of store.state.items) {
     if (item.campaignId !== campaignId || (item.actorId && !visibleActors.get(item.actorId))) continue;
+    if (!canManage && isDndCustomLibraryItem(item)) continue;
     const marker = suppressionId(item);
     if (marker !== undefined && visibleSuppression.get(item.id) !== marker) continue;
     result.push(sharedInventoryItem(item, userId, canManage));
@@ -175,7 +178,7 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
 
 /** Match the listing's parent check for one current item without building the whole inventory. */
 function canListItem(store: StateStore, userId: string, item: Item): boolean {
-  if (!item.actorId) return canReadSuppressedEquipment(store, userId, item);
+  if (!item.actorId) return canReadUnassignedItem(store, userId, item);
   const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
   return Boolean(actor && canReadActorPrivateData(store, userId, item.campaignId, actor));
 }
@@ -189,7 +192,8 @@ export function listedItemForUser(store: StateStore, userId: string, item: Item)
  * readers need to reconcile links. Deletion and split stacks have no event
  * carrying the updated source row, so refresh everyone who could read it. */
 export function itemAudienceChange(store: StateStore, item: Item, next?: Item) {
-  if (next && item.actorId === next.actorId && suppressionId(item) === suppressionId(next)) return;
+  if (next && item.actorId === next.actorId && suppressionId(item) === suppressionId(next) &&
+      isDndCustomLibraryItem(item) === isDndCustomLibraryItem(next)) return;
   const before = { ...item };
   return {
     refreshFor: (reader: string) => canCampaign(store, reader, before.campaignId, "actor.read") &&
@@ -216,7 +220,7 @@ export function inventoryEventForUser(store: StateStore, userId: string, event: 
 
 export function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
   if (item.campaignId !== campaignId) return false;
-  return item.actorId ? canReadActorPrivateDataById(store, userId, campaignId, item.actorId) : canReadSuppressedEquipment(store, userId, item);
+  return item.actorId ? canReadActorPrivateDataById(store, userId, campaignId, item.actorId) : canReadUnassignedItem(store, userId, item);
 }
 
 export function canReadItemPrivateDataById(store: StateStore, userId: string, campaignId: string, itemId: string): boolean {
@@ -226,7 +230,7 @@ export function canReadItemPrivateDataById(store: StateStore, userId: string, ca
 
 export function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
   const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor && canReadSuppressedEquipment(store, userId, item)) {
+  if (!hiddenActor && canReadUnassignedItem(store, userId, item)) {
     return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
   }
   return redactedItemPayload(item);

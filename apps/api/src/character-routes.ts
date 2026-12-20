@@ -1,6 +1,9 @@
 import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
 import { UnsupportedSystemCapabilityError, characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
-import { actorItems, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { actorItems, canReadActorPrivateData, canReadStoredDiceRoll, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { abilityRollFormula, characterScoreIssue } from "@open-tabletop/api-contracts/character-scores";
+import { verifyDiceRollRecord } from "./fair-dice.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 import { creationIdentity } from "./creation-identity.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
@@ -32,6 +35,8 @@ function characterOriginOptions(body: Dnd5eSrdCharacterOriginOptions) {
     speciesId: body.speciesId,
     abilityScoreMethod: body.abilityScoreMethod,
     standardArrayAssignment: body.standardArrayAssignment,
+    abilityScores: body.abilityScores,
+    scoreRoll: body.scoreRoll,
     abilityScoreIncreases: body.abilityScoreIncreases,
     classSkillProficiencies: body.classSkillProficiencies,
     originLanguageChoices: body.originLanguageChoices,
@@ -70,6 +75,22 @@ function characterOriginOptions(body: Dnd5eSrdCharacterOriginOptions) {
     pactTomeCantripChoices: body.pactTomeCantripChoices,
     pactTomeRitualChoices: body.pactTomeRitualChoices,
   } satisfies Record<keyof Dnd5eSrdCharacterOriginOptions, unknown>;
+}
+
+/** Check ownership and the exact face order, including dropped dice. The
+ * SDK also checks the assignment against these groups on later reviews. */
+function recordedScoreIssue(
+  store: AuthenticatedCampaignRoutes["store"], campaignId: string, userId: string, options: Dnd5eSrdCharacterOriginOptions,
+) {
+  const issue = characterScoreIssue(options);
+  if (issue || !options.scoreRoll) return issue;
+  const { rollId, dice } = options.scoreRoll;
+  const roll = store.state.rolls.find((entry) => entry.id === rollId && entry.campaignId === campaignId && entry.userId === userId);
+  if (!roll || roll.formula !== abilityRollFormula || roll.heroicInspiration ||
+      !canReadStoredDiceRoll(store, userId, roll) || !verifyDiceRollRecord(roll).verified ||
+      dice.some((group, index) => group.some((face, offset) => roll.terms[index]?.results?.[offset] !== face))) {
+    return { field: "scoreRoll", code: "roll_unavailable", message: "These dice could not be verified for your seat. Roll again or choose another score method." };
+  }
 }
 
 function saveCharacter(
@@ -128,6 +149,12 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
       if (!template) return notFound(reply, "Character template not found");
       const { templateId: _templateId, ...originOptions } = request.body;
+      if (originOptions.scoreRoll !== undefined) {
+        const userId = requireUser(store, reply, request.headers);
+        if (typeof userId !== "string") return userId;
+        const issue = recordedScoreIssue(store, request.params.campaignId, userId, originOptions);
+        if (issue) return { templateId: template.id, preview: { ok: false, issues: [issue] } };
+      }
       return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions) };
     },
   );
@@ -160,38 +187,10 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     const ownerUserId = campaignActorOwnerUserId(store, campaignId, request.body.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
     const originOptions = characterOriginOptions(request.body);
-    if (request.body.abilityScoreMethod !== undefined && request.body.abilityScoreMethod !== "standard-array") {
-      return reply
-        .code(400)
-        .send({
-          error: "bad_request",
-          message: "Unsupported ability score method",
-          issues: [{ field: "abilityScoreMethod", code: "invalid_choice", message: "Choose the standard array ability score method" }],
-        });
-    }
-    if (request.body.abilityScoreMethod === "standard-array" && request.body.standardArrayAssignment === undefined) {
-      return reply
-        .code(400)
-        .send({
-          error: "bad_request",
-          message: "Complete the standard array assignment",
-          issues: [{ field: "standardArrayAssignment", code: "required", message: "Assign every standard array score to one ability" }],
-        });
-    }
-    if (request.body.standardArrayAssignment !== undefined && request.body.abilityScoreMethod !== "standard-array") {
-      return reply
-        .code(400)
-        .send({
-          error: "bad_request",
-          message: "Choose an ability score method",
-          issues: [
-            {
-              field: "abilityScoreMethod",
-              code: "required",
-              message: "Set abilityScoreMethod to standard-array when sending a standard array assignment",
-            },
-          ],
-        });
+    const scoreIssue = recordedScoreIssue(store, campaignId, userId, originOptions);
+    if (scoreIssue) return reply.code(400).send({ error: "bad_request", message: scoreIssue.message, issues: [scoreIssue] });
+    if (originOptions.abilityScores && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+      return badRequest(reply, "Use guided level-one creation for point buy, rolled or manual scores.");
     }
     if (request.body.creationMode && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
       return badRequest(reply, "Unsupported character creation mode");
@@ -199,6 +198,8 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
       if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID)
         return badRequest(reply, "Guided level-one creation is only supported for the D&D SRD runtime");
+      if (!ownerUserId.value || !activeCampaignSeat(store.state, campaignId, ownerUserId.value))
+        return badRequest(reply, "Choose an active campaign member to play this character.");
       const issues = [
         ...(!request.body.name?.trim() ? [{ field: "name", code: "required", message: "Enter a character name" }] : []),
         ...dnd5eSrdValidateLevelOneCharacterCreation(template, originOptions).issues,

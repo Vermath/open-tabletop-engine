@@ -13,6 +13,18 @@ Move one character between games or prepare a sheet for a GM to review. A charac
 
 If the connection drops during import, use **Retry import** in the same dialog. This repeats the same request with the original idempotency key. If you closed the dialog or reloaded, check Party before trying again. A changed review requires a fresh preview. Fix a wrong owner through normal character management.
 
+## In the same campaign
+
+Open a character you can read in **Party → Stats**. These controls work on the current saved sheet. Finish any pending edits first.
+
+- **Print sheet** opens a private preview. Check scores, current resources, rolls, spell preparation and carried gear, then choose **Print or save PDF**. The browser prints the sheet and empty lines for handwritten notes. The rest of the table and your notebook stay off the page. Keep any PDF private. Custom declarative sheets print their named fields and rolls.
+- **Duplicate** requires permission to create characters. Review the item count and warnings, choose a different name and use **Create independent copy**. You own the new sheet. It gets new item IDs and keeps the character data, including any notes on the sheet itself. Check those notes before offering a copy to someone else. The original's token, grants, claims, transfer offers, approvals and advancement history stay with it. Portraits share the same image. For SRD characters, pinned campaign rules and remaining equipment travel with the copy. Combat effects, pending ammunition recovery and GM rulings do not. Finish active transformations or summons first.
+- **Level history** shows recorded advancements, newest first, with choices and before-and-after values. For a multiclass character, check both the class levels and total level. This list holds the most recent 32 entries and counts older entries. It cannot reconstruct play from before the table started recording advancements.
+
+Only a GM or another manager with `actor.update` and private access can use **Undo last advancement → Confirm undo**. This can reverse benefits and HP rolls. Owning a character alone does not give that authority. Undo restores the sheet and changed spells together, removes spells added by that step and marks the history entry as undone. It does not retract a roll or erase the audit trail. There is one recovery point per character. A later sheet or inventory change, another advancement, a pending advancement or an unavailable recovery point blocks undo of the earlier state. Refresh and review again if anything changed.
+
+Campaign archives carry the summaries as read-only history. The private recovery point stays in the host database and is limited to 2 MiB. Neither summaries nor recovery data go into a portable character file.
+
 ## Supported sources
 
 - **Portable JSON** has format `open-tabletop.character`, version `1`, and a system identifier. You can move between games using the same bundled system. Generic Fantasy and the D&D SRD system can also exchange common fantasy fields. Review the new defaults and skipped entries. Stellar Frontiers and Mystic Noir each require a matching destination.
@@ -49,17 +61,23 @@ The web importer accepts files up to 2 MiB. Each character can have up to 256 ca
 
 The file carries the main scores and pools, class or background, level or rank, and recognized catalog references. D&D files can also carry XP, proficiencies, feats, currency and spell selections. The destination computes the sheet using its own rules. AC, speed and proficiency in `calculated` are comparison values. They cannot create rule overrides. The sample ranger has no armor entry, so the destination shows the difference between the supplied AC and its calculated value.
 
-The transfer leaves campaign IDs, permissions, tokens, portraits, sheet notes, approval records, GM rulings and custom item definitions behind. Check multiclass and subclass choices, progression, temporary effects, item attunement, charges and advanced features on the new sheet. Recreate any unsupported choices using that table's rules. Review is a comparison of supported fields and catalog references. The GM still determines which characters fit the campaign.
+SRD files can preserve standard class splits, compatible subclasses, class Hit Point Dice, separate Pact Magic slots and catalog Weapon Mastery choices. The destination derives features and shared slot capacity from the individual class levels. A spell shared by two classes can keep its two casting abilities and preparation choices. Verified container and ammunition links point to items created by this import. Check the preview, especially after changing systems. A class split that depends on campaign rules needs a campaign archive.
+
+The transfer leaves campaign IDs, permissions, tokens, portraits, sheet notes, approval records, GM rulings and custom item definitions behind. Recheck temporary effects, special spell grants, item attunement, charges and advanced features. Item stacks with no remaining quantity and ammunition recovery tallies stay behind. Recreate unsupported choices using the destination table's rules. The GM still determines which characters fit the campaign.
 
 ## REST flow
 
-All three operations are relative to `/api/v1/campaigns/{campaignId}/systems/{systemId}`. Use the active rules system in the destination campaign.
+These operations are relative to `/api/v1/campaigns/{campaignId}/systems/{systemId}`. Use the active rules system in the destination campaign.
 
 | Operation | Access | Result |
 |---|---|---|
 | `GET /actors/{actorId}/character-export` | `actor.read` and ownership or `actor.readPrivate` | A `CharacterExport` with a versioned `file` and warnings about excluded content. Save the file object itself. |
 | `POST /characters/import/preview` | `actor.read` | A read-only `CharacterImportPreview` with normalized file, warnings, field comparisons and `reviewHash`. |
 | `POST /characters/import` | `actor.create` and an `Idempotency-Key` header | A new actor, associated items and the authorized sheet projection. |
+| `GET /actors/{actorId}/advancement/history` | Private sheet access and `actor.read` | Summaries and an optional `undo` command, or the reason undo is unavailable. |
+| `POST /actors/{actorId}/advancement/undo` | Same plus `actor.update` | Send the exact `entryId` and `expectedUpdatedAt` from the current history. |
+| `GET /actors/{actorId}/duplicate` | Private sheet access, `actor.read` and `actor.create` | A review of the selected character and its inventory. |
+| `POST /actors/{actorId}/duplicate` | Same as the review | Send its `reviewHash`, `expectedUpdatedAt` and the new `name`. |
 
 The preview accepts a `CharacterImportDraft`. A small example follows.
 
@@ -75,4 +93,6 @@ The preview accepts a `CharacterImportDraft`. A small example follows.
 
 For a reviewed commit, send the **same draft used for preview** plus its `reviewHash` and the chosen `ownerUserId`. The server reruns the rules and compares the reviewed result before saving. A changed result returns HTTP 409. Existing direct-import clients can continue using their original request without a review hash.
 
-The TypeScript client exposes `previewSystemCharacterImport`, `importSystemCharacter` and `exportSystemCharacter`. Export and preview responses use private, no-store caching.
+The optional `parentIndex` and `ammunitionIndex` in SRD item rows are zero-based positions in the same file's `items` array. The host validates those relationships. For class spells, supply `spellcastingClass` and `prepared`. Actual casting abilities and grants come from the host catalog.
+
+The TypeScript client exposes `previewSystemCharacterImport`, `importSystemCharacter`, `exportSystemCharacter`, `characterAdvancementHistory`, `undoCharacterAdvancement`, `previewCharacterDuplicate` and `duplicateCharacter`. Undo and duplicate writes require an `Idempotency-Key`. Reuse it only for the same request after an interrupted response. Their receipts contain the character ID, revision and item count. Refresh the table for current sheet details.

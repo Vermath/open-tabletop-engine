@@ -1,4 +1,7 @@
-import { tableRuleLimit, tableRuleSounds } from "@open-tabletop/api-contracts";
+import {
+  gameRuleTriggerProblem, ruleProgramProblem, tableRuleLimit, tableRuleSounds,
+  type GameRuleTrigger, type RuleProgram,
+} from "@open-tabletop/api-contracts/table-rules";
 import type { StoredTableRules, TableRuleCommand, TableRuleDraft, TableRuleEffects, TableRuleTrigger } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
 
@@ -42,9 +45,14 @@ function revision(value: unknown) {
 }
 
 function trigger(value: unknown): TableRuleTrigger {
-  record(value, ["kind", "sceneId", "clockId", "wallId", "tileId", "round"]);
+  record(value, ["kind", "sceneId", "clockId", "wallId", "tileId", "round", "event", "actorId", "itemId", "rollId"]);
   const { kind } = value;
   switch (kind) {
+    case "game": {
+      const problem = gameRuleTriggerProblem(value);
+      if (problem) invalid(problem);
+      return structuredClone(value) as unknown as GameRuleTrigger;
+    }
     case "manual":
       record(value, ["kind"]);
       return { kind };
@@ -77,8 +85,19 @@ function definition(value: unknown): TableRuleDraft {
   const when = trigger(value.trigger);
   if (mode !== "review" && mode !== "automatic") invalid("Choose a review mode.");
   if (mode === "automatic" && when.kind === "manual") invalid("Manual rules run only on your command.");
-  record(effects, ["notice", "narration", "clockId", "sound"]);
+  record(effects, ["notice", "narration", "clockId", "sound", "game"]);
   const result: TableRuleEffects = {};
+  if (effects.game !== undefined) {
+    const problem = ruleProgramProblem(effects.game);
+    if (problem) invalid(problem);
+    const program = structuredClone(effects.game) as RuleProgram;
+    const hasActor = when.kind === "game" || when.kind === "area";
+    if (!hasActor && program.target !== "actor") invalid("Choose a fixed character for this trigger.");
+    if (!hasActor && (program.cost || program.steps.some((step) => "until" in step && step.until === "sourceStart"))) {
+      invalid("This trigger has no acting character to pay a cost or anchor a duration.");
+    }
+    result.game = program;
+  }
   if (effects.notice !== undefined) result.notice = label(effects.notice, 600);
   if (effects.narration !== undefined) {
     result.narration = label(effects.narration, 600);
@@ -99,7 +118,7 @@ function definition(value: unknown): TableRuleDraft {
 
 export function ruleCommand(value: unknown): TableRuleCommand {
   const keys = ["expectedUserId", "expectedUpdatedAt", "action"];
-  record(value, [...keys, "rule", "id", "previewKey", "paused", "promptId"]);
+  record(value, [...keys, "rule", "id", "previewKey", "paused", "promptId", "eventId"]);
   const { action } = value;
   const base = { expectedUserId: label(value.expectedUserId), expectedUpdatedAt: value.expectedUpdatedAt === null ? null : revision(value.expectedUpdatedAt) };
   switch (action) {
@@ -118,6 +137,9 @@ export function ruleCommand(value: unknown): TableRuleCommand {
     case "approve": case "dismiss":
       record(value, [...keys, "promptId"]);
       return { ...base, action, promptId: label(value.promptId) };
+    case "undo": case "replay":
+      record(value, [...keys, "eventId"]);
+      return { ...base, action, eventId: label(value.eventId) };
     case "pause":
       record(value, [...keys, "paused"]);
       return { ...base, action, paused: flag(value.paused) };
@@ -155,7 +177,13 @@ export function remapRuleReferences(row: StoredTableRules, ids: ReadonlyMap<stri
     const { trigger, effects } = draft;
     if ("sceneId" in trigger) trigger.sceneId = remap(trigger.sceneId);
     if (trigger.kind === "clock") trigger.clockId = remap(trigger.clockId);
+    if (trigger.kind === "game") {
+      if (trigger.actorId) trigger.actorId = remap(trigger.actorId);
+      if (trigger.itemId) trigger.itemId = remap(trigger.itemId);
+    }
     if (effects.clockId) effects.clockId = remap(effects.clockId);
+    if (effects.game?.actorId) effects.game.actorId = remap(effects.game.actorId);
+    for (const test of effects.game?.predicates ?? []) if (test.kind === "area") test.sceneId = remap(test.sceneId);
     return { id, ...draft };
   });
 }

@@ -19,10 +19,16 @@ import {
   DND_5E_SRD_SYSTEM_ID,
   DND5E_INVENTORY_METADATA_KEY,
   DND5E_PARTY_STASH_ITEM_TYPE,
+  dnd5eAmmunitionBundle,
   dnd5eAssertMerchantData,
+  dnd5eGearStack,
+  dnd5eSrdAttunementPrerequisite,
+  dnd5eSrdAttunementState,
+  dnd5eSrdItemRequiresAttunement,
   dnd5eCurrencyFromCopper,
   dnd5eCurrencyToCopper,
   dnd5eInventoryItemsForOwner,
+  dnd5eInventoryMetadata,
   dnd5eInventorySummary,
   dnd5eLootData,
   dnd5eMerchantData,
@@ -112,6 +118,23 @@ function campaignDndMerchants(store: StateStore, campaignId: string): Item[] {
   );
 }
 
+/** Generic item commands cannot leave dangling container, ammo or attunement records. */
+export function dndInventoryDepartureBlocker(store: StateStore, item: Item, actor: Actor | undefined, reassign = false): string | undefined {
+  if (item.systemId !== DND_5E_SRD_SYSTEM_ID) return undefined;
+  if (actor && dnd5eSrdAttunementState(actor).attunedItemIds.includes(item.id)) return "Unattune this item first";
+  const metadata = dnd5eInventoryMetadata(item);
+  if (reassign && (metadata.storage || metadata.parentItemId || metadata.ammunitionSourceItemId || metadata.ammunitionSpent)) {
+    return "Use an inventory transfer for stored or linked equipment";
+  }
+  for (const candidate of store.state.items) {
+    if (candidate.systemId !== item.systemId || candidate.campaignId !== item.campaignId) continue;
+    const links = dnd5eInventoryMetadata(candidate);
+    if (links.ammunitionSourceItemId === item.id) return "Unlink this ammunition from its weapons first";
+    if (links.parentItemId === item.id || links.storage?.stashId === item.id) return "Empty the container or transfer it with its contents";
+  }
+  return undefined;
+}
+
 export function dndInventoryOwnerRef(value: unknown): Dnd5eInventoryOwnerRef | undefined {
   if (!isRecord(value)) return undefined;
   if (value.kind === "actor") {
@@ -190,14 +213,24 @@ export function dndInventoryOverview(
   const actorItems = actorOwner ? dnd5eInventoryItemsForOwner(items, actorOwner) : [];
   const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(items, stashOwner) : [];
   const merchants = campaignDndMerchants(store, campaignId);
+  const attunement = actor && dnd5eSrdAttunementState(actor);
+  const attunedItems = actorItems.filter((item) => attunement?.attunedItemIds.includes(item.id));
   return {
     campaignId,
     campaignUpdatedAt: campaign?.updatedAt ?? "",
     actorItems,
-    ...(actor && actorOwner
+    ...(actor && actorOwner && attunement
       ? {
           actor: actorPayloadForUser(store, userId, actor),
-          actorSummary: dnd5eInventorySummary(actorOwner, actorItems, { actor }),
+          actorSummary: dnd5eInventorySummary(actorOwner, actorItems, { actor, activeAttunedItemIds: attunement.activeAttunedItemIds }),
+          attunement: {
+            ...attunement,
+            restrictions: actorItems.flatMap((item) => {
+              if (!dnd5eSrdItemRequiresAttunement(item) || attunement.attunedItemIds.includes(item.id)) return [];
+              const { reason } = dnd5eSrdAttunementPrerequisite(actor, item, attunedItems);
+              return reason ? [{ itemId: item.id, reason }] : [];
+            }),
+          },
         }
       : {}),
     ...(stash
@@ -205,7 +238,7 @@ export function dndInventoryOverview(
           partyStash: stash,
           partyStashItems: stashItems,
           partyStashSummary: dnd5eInventorySummary(stashOwner!, stashItems, {
-            capacityLb: stashData?.capacityLb,
+            capacityLb: stashData?.capacityLb, currency: stashData?.currency,
           }),
         }
       : { partyStashItems: [] }),
@@ -256,7 +289,13 @@ function normalizeDndMerchantCatalog(
       return { ok: false, error: `Unknown purchasable compendium entry: ${draft.compendiumEntryId}` };
     const { compendiumEntryId, name, type, defaultPrice, data } = draft;
     const id = normalizeNonEmptyString(raw.id) ?? compendiumEntryId;
+    // Explicit unit prices and legacy catalogs sell individual shots. Without a
+    // custom price, a compendium entry uses the listed price and amount per pack.
     const unitPriceGp = typeof raw.unitPriceGp === "number" ? raw.unitPriceGp : defaultPrice;
+    if (compendiumEntryId && dnd5eAmmunitionBundle(data) > 1 &&
+        (raw.unitPriceGp === undefined || (isRecord(raw.data) && raw.data.sellByBundle === true))) {
+      data.sellByBundle = true;
+    }
     const sellPriceGp = typeof raw.sellPriceGp === "number" ? raw.sellPriceGp : undefined;
     const availableQuantity = raw.availableQuantity === undefined ? undefined : Number(raw.availableQuantity);
     if (!id || !name || !type || unitPriceGp === undefined)
@@ -336,21 +375,16 @@ export function dndMerchantCatalogItemData(
   entry: Dnd5eMerchantCatalogEntry,
   quantity: number,
 ): Record<string, unknown> {
+  const stack = dnd5eGearStack(entry.data, quantity, entry.data.sellByBundle === true ? "bundles" : "items");
   return {
-    ...entry.data,
-    quantity,
+    ...stack,
     merchantId: merchant.id,
     merchantCatalogEntryId: entry.id,
     purchasedForGp: (Math.round(entry.unitPriceGp * 100) * quantity) / 100,
     [DND5E_INVENTORY_METADATA_KEY]: {
       version: 1,
-      quantity,
-      weightLb:
-        typeof entry.data.weightLb === "number" &&
-        Number.isFinite(entry.data.weightLb) &&
-        entry.data.weightLb >= 0
-          ? entry.data.weightLb
-          : 0,
+      quantity: stack.quantity,
+      weightLb: typeof stack.weightLb === "number" && Number.isFinite(stack.weightLb) && stack.weightLb >= 0 ? stack.weightLb : 0,
     } satisfies Dnd5eInventoryMetadata,
   };
 }
@@ -368,6 +402,18 @@ export function dndMerchantCatalogEntryForSoldItem(
       (sourceMerchantId === merchantItem.id && sourceEntryId && entry.id === sourceEntryId) ||
       (compendiumId && entry.compendiumEntryId === compendiumId),
   );
+}
+
+/** Authoritative item definitions determine the unit size even if a sheet label or property changes. */
+export function dndSaleUnit(
+  store: StateStore,
+  item: Item,
+  catalogEntry: Dnd5eMerchantCatalogEntry | undefined,
+) {
+  if (catalogEntry) return catalogEntry.data.sellByBundle === true ? dnd5eAmmunitionBundle(catalogEntry.data) : 1;
+  const id = normalizeNonEmptyString(item.data.compendiumId);
+  const entry = id ? campaignCompendiumEntry(store, item.campaignId, item.systemId, id, true) : undefined;
+  return dnd5eAmmunitionBundle(entry?.data ?? item.data);
 }
 
 export function dndLootItemDrafts(
@@ -397,7 +443,9 @@ export function dndLootItemDrafts(
     const { name, data: sourceData } = draft;
     const type = draft.type ?? "gear";
     const quantity = raw.quantity === undefined ? 1 : Number(raw.quantity);
-    const weightLb = raw.weightLb === undefined ? Number(sourceData.weightLb ?? 0) : Number(raw.weightLb);
+    const weightLb = raw.weightLb === undefined
+      ? Number(sourceData.weightLb ?? 0) / dnd5eAmmunitionBundle(sourceData)
+      : Number(raw.weightLb);
     const containerCapacityLb =
       raw.containerCapacityLb === undefined
         ? typeof sourceData.capacityLb === "number"

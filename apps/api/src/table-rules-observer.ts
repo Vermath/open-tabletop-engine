@@ -9,7 +9,7 @@ import type { StateStore } from "./store.js";
 
 /** Explicit interactive routes only. Imports, proposals, rule effects, background
  * jobs and plugin traffic do not start another round of matching. */
-const watch = new Map<string, "scene" | "move" | "door" | "round" | "clock">([
+const watch = new Map<string, "scene" | "move" | "door" | "clock">([
   ["PATCH /api/v1/scenes/:sceneId", "scene"],
   ["POST /api/v1/scenes/:sceneId/levels", "scene"],
   ["POST /api/v1/campaign-sessions/:sessionId/start", "scene"],
@@ -17,15 +17,12 @@ const watch = new Map<string, "scene" | "move" | "door" | "round" | "clock">([
   ["PATCH /api/v1/scenes/:sceneId/walls/:wallId", "door"],
   ["PATCH /api/v1/tokens/:tokenId", "move"],
   ["POST /api/v1/scenes/:sceneId/tokens/move", "move"],
-  ["POST /api/v1/campaigns/:campaignId/combats", "round"],
-  ["POST /api/v1/campaigns/:campaignId/combats/start", "round"],
-  ["PATCH /api/v1/combats/:combatId", "round"],
   ["POST /api/v1/campaigns/:campaignId/table-tools", "clock"],
 ]);
 
 type Match = () => StoredTableRulePrompt | undefined;
 interface Source {
-  channel: "scene" | "move" | "door" | "round" | "clock";
+  channel: "scene" | "move" | "door" | "clock";
   campaignId: string;
   sceneId?: string;
   wallId?: string;
@@ -37,13 +34,12 @@ function sourceFor(store: StateStore, request: FastifyRequest): Source | undefin
   const channel = watch.get(request.method + " " + request.routeOptions.url);
   if (!channel) return;
   const { state } = store;
-  const { campaignId, sceneId, sessionId, combatId, tokenId, wallId } = request.params as Record<string, string>;
+  const { campaignId, sceneId, sessionId, tokenId, wallId } = request.params as Record<string, string>;
   const body = request.body as { action?: string; id?: string; changes?: Array<{ tokenId: string }> } | undefined;
   if (channel === "clock" && body?.action !== "clock.set") return;
   const map = sceneId ?? (tokenId && state.tokens.find((row) => row.id === tokenId)?.sceneId);
   const campaign = campaignId ?? (map && state.scenes.find((row) => row.id === map)?.campaignId)
-    ?? (sessionId && state.campaignSessions.find((row) => row.id === sessionId)?.campaignId)
-    ?? (combatId && state.combats.find((row) => row.id === combatId)?.campaignId);
+    ?? (sessionId && state.campaignSessions.find((row) => row.id === sessionId)?.campaignId);
   if (!campaign) return;
   const tokenIds = new Set<string>();
   if (tokenId) tokenIds.add(tokenId);
@@ -59,14 +55,6 @@ function captureEdge(store: StateStore, rule: StoredTableRule, source: Source): 
   const prompt = (reason: string, sourceId: string, sourceRevision?: string): StoredTableRulePrompt => ({
     id: createId("rule_prompt"), ruleId: rule.id, reason: reason.slice(0, 1000), occurredAt: nowIso(), sourceId, sourceRevision,
   });
-  if (channel === "round" && trigger.kind === "round") {
-    const matches = () => store.state.combats.filter((item) => item.campaignId === campaignId && item.active && item.round === trigger.round);
-    const prior = new Set(matches().map((row) => row.id));
-    return () => {
-      const combat = matches().find((row) => !prior.has(row.id));
-      if (combat) return prompt("Round " + trigger.round + " began", combat.id);
-    };
-  }
   if (channel === "clock" && trigger.kind === "clock" && trigger.clockId === source.clockId) {
     const clock = () => store.state.tableClocks.find((row) => row.campaignId === campaignId && row.id === trigger.clockId);
     const before = clock();
@@ -106,13 +94,18 @@ function captureEdge(store: StateStore, rule: StoredTableRule, source: Source): 
     .map((token) => [token.id, { x: token.x, y: token.y }]));
   if (!outside.size) return;
   return () => {
-    for (const token of store.state.tokens) {
+    const entered = store.state.tokens.filter((token) => {
       const old = outside.get(token.id);
-      if (!old || token.sceneId !== before.id || (old.x === token.x && old.y === token.y)) continue;
-      if (foregroundContains(area, tokenCenter(token)) && playerToken(store, campaignId, token)) {
-        return prompt(token.name + " entered " + area.label, token.id);
-      }
-    }
+      return old && token.sceneId === before.id && (old.x !== token.x || old.y !== token.y)
+        && foregroundContains(area, tokenCenter(token)) && playerToken(store, campaignId, token);
+    });
+    const first = rule.effects.game ? entered.find((token) => token.actorId) : entered[0];
+    if (!first) return;
+    const match = prompt(first.name + " entered " + area.label, first.id);
+    if (rule.effects.game) match.binding = {
+      sourceActorId: first.actorId, targetActorIds: [...new Set(entered.flatMap((token) => token.actorId ?? []))],
+    };
+    return match;
   };
 }
 

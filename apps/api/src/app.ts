@@ -1,4 +1,4 @@
-import { dnd5eSrdAdvancementPath, dnd5eSrdNumber, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
+import { alwaysPreparedAtNextLevel, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
 import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
@@ -24,11 +24,13 @@ import { registerCharacterReviewRoutes } from "./character-review-routes.js";
 import { registerBoardArtRoutes } from "./board-art-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
+import { registerDndHomebrewRoutes } from "./dnd-homebrew-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { campaignActorsInOrder, findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
+import { registerCharacterManagementRoutes } from "./character-management-routes.js";
 import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions, systemCastingRequestError, controlledCreatureSlotLevel } from "./actor-runtime.js";
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
@@ -45,7 +47,7 @@ import {
   normalizeDisplayName
 } from "./user-profile.js";
 import { sanitizeReturnTo, passwordResetUrl, passwordResetTtlMs, sessionTtlDays } from "./auth-links.js";
-import { broadcastActorUpdated } from "./campaign-record-write.js";
+import { broadcastActorUpdated, broadcastItemsUpdated } from "./campaign-record-write.js";
 import {
   cloneCompendiumProvenance,
   isDndCustomContentItem,
@@ -53,6 +55,7 @@ import {
   campaignCompendiumEntries,
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
+import { dndInventoryDepartureBlocker } from "./dnd-inventory.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
 import { registerEncounterRoutes } from "./encounter-routes.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
@@ -174,6 +177,7 @@ import {
   createTimestamped,
   emptyState,
   hasPermission,
+  isDndCustomLibraryItem,
   isPointInsideVisionPolygon,
   isPointInsideVisionPolygons,
   isPointVisibleInSceneVision,
@@ -233,6 +237,7 @@ import {
   type EncounterMonsterPlacementBatchInput,
   type EncounterMonsterPlacementBatchResult,
   type EncounterMonsterPlacementResult,
+  type AreaSpell,
   type PartyRollRequest,
   type EngineEvent,
   type EngineState,
@@ -439,6 +444,8 @@ import { registerLibraryCopyRoutes } from "./library-copy-routes.js";
 import type { ImageImportDependencies } from "./asset-upload.js";
 import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
+import { areaSpellSeat, areaSpellsForUser } from "./area-spell-access.js";
+import { registerAreaSpellRoutes } from "./area-spell-routes.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
 import {
   CORE_COMPATIBILITY_VERSION,
@@ -470,7 +477,9 @@ import {
   pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
 } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
-import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
+import { dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
+import { expireRuleModifiers } from "./table-rule-modifiers.js";
+import { canExportTableRules, ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
 import { tableForUser, visibleRollableTables } from "./rollable-tables.js";
@@ -3077,6 +3086,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
   });
+  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, isTokenVisibleToUser });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -5525,6 +5535,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.state.calculationOverrides = store.state.calculationOverrides.filter((override) => override.actorId !== actor.id);
     const removedPendingAdvancements = store.state.pendingAdvancements.filter((advancement) => advancement.actorId === actor.id).length;
     store.state.pendingAdvancements = store.state.pendingAdvancements.filter((advancement) => advancement.actorId !== actor.id);
+    store.state.characterHistories = store.state.characterHistories.filter((row) => row.actorId !== actor.id);
     for (const combat of store.state.combats) {
       let combatChanged = false;
       for (const combatant of combat.combatants) {
@@ -5651,6 +5662,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
     if (activeOrganization !== true) return activeOrganization;
+    if (isDndCustomLibraryItem(item) && !canCampaign(store, userId, item.campaignId, "campaign.update")) return notFound(reply, "Item not found");
     const actor = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId) : undefined;
     const nextActorId = request.body.actorId === null ? undefined : request.body.actorId !== undefined ? String(request.body.actorId) : item.actorId;
     const nextActor = nextActorId ? store.state.actors.find((candidate) => candidate.id === nextActorId && candidate.campaignId === item.campaignId) : undefined;
@@ -5683,6 +5695,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       if (!canUpdateCampaign) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D item fields");
     }
+    const departureBlocker = reassignsItem && dndInventoryDepartureBlocker(store, item, actor, true);
+    if (departureBlocker) return conflict(reply, departureBlocker);
     const candidateItem = { ...item, actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: nextItemData };
     if ((request.body.data !== undefined || request.body.type !== undefined) && item.systemId === DND_5E_SRD_SYSTEM_ID) {
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdItemManagedData(candidateItem), Boolean(manualOverrideReason.value));
@@ -5728,10 +5742,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
     if (activeOrganization !== true) return activeOrganization;
+    if (isDndCustomLibraryItem(item) && !canCampaign(store, userId, item.campaignId, "campaign.update")) return notFound(reply, "Item not found");
     const actor = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === item.campaignId) : undefined;
     const canDelete = canCampaign(store, userId, item.campaignId, "actor.delete");
     const canDeleteOwned = actor?.ownerUserId === userId && canCampaign(store, userId, item.campaignId, "actor.updateOwned");
     if (!canDelete && !canDeleteOwned) return forbidden(reply, "Missing permission: actor.delete");
+    const departureBlocker = dndInventoryDepartureBlocker(store, item, actor);
+    if (departureBlocker) return conflict(reply, departureBlocker);
     store.state.items.splice(index, 1);
     appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "item.delete", targetType: "item", targetId: item.id, before: item, after: { deleted: true } });
     store.save();
@@ -5944,9 +5961,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
     });
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
+    const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);
+    if (source && isRulesActionResolutionResult(action.resolution) && isRecord(action.resolution.action?.metadata)) {
+      dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution });
+    }
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
       for (const updatedActor of applied.updatedActors) broadcastActorUpdated(broadcast, updatedActor);
+      broadcastItemsUpdated(broadcast, userId, items as Item[]);
       broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", targetId: combat.id, payload: combat }));
       for (const roll of applied.rolls) {
         broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: action.requestedByUserId, targetId: roll.id, payload: roll }));
@@ -6071,6 +6093,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
     store.state.combats.push(combat);
+    dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     store.state.rolls.push(...rolls);
     store.state.chat.push(...chatMessages);
@@ -6107,6 +6130,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (existingCombat.campaignId === request.params.campaignId && existingCombat.active) {
         existingCombat.active = false;
         existingCombat.updatedAt = deactivatedAt;
+        expireRuleModifiers({ store, broadcast }, existingCombat);
         deactivatedCombats.push(existingCombat);
       }
     }
@@ -6123,6 +6147,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ),
     }) satisfies Combat;
     store.state.combats.push(combat);
+    dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.started", targetType: "combat", targetId: combat.id, after: combatAuditSummary(combat) });
     store.save();
@@ -6148,7 +6173,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return staleWriteConflict(reply, { resourceType: "combat", resourceId: combat.id, expectedUpdatedAt: request.body.expectedUpdatedAt, currentUpdatedAt: combat.updatedAt, current: combatPayloadForUser(store, userId, combat) });
     }
     const before = combatAuditSummary(combat);
+    const wasActive = combat.active;
     const previousRound = combat.round;
+    const previousActorId = combat.combatants[combat.turnIndex]?.actorId;
     const mutablePatch = combatPatchFromBody(request.body);
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
     if (mutablePatch.combatants) {
@@ -6205,6 +6232,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       });
     }
     Object.assign(combat, nextCombat);
+    if (forwardTurnProgression || combatantsChanged || !combat.active) expireRuleModifiers(
+      { store, broadcast }, combat, forwardTurnProgression ? { round: previousRound, actorId: previousActorId } : undefined,
+    );
+    dispatchRuleTurn({ store, broadcast }, combat, wasActive ? { round: previousRound, actorId: previousActorId, advanced: forwardTurnProgression } : undefined);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();
     for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
@@ -6625,6 +6656,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const before = combatAuditSummary(combat);
     combat.active = false;
     combat.updatedAt = nowIso();
+    expireRuleModifiers({ store, broadcast }, combat);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.ended", targetType: "combat", targetId: combat.id, before, after: combatAuditSummary(combat) });
     store.save();
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.ended", targetId: combat.id, payload: combat }));
@@ -8679,10 +8711,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerCharacterImportRoutes(app, contentRoutes);
+  registerCharacterManagementRoutes(app, contentRoutes);
 
   registerCompendiumRoutes(app, contentRoutes);
   registerDndMonsterVariantRoutes(app, contentRoutes);
   registerCustomContentRoutes(app, contentRoutes);
+  registerDndHomebrewRoutes(app, contentRoutes);
 
   registerActorCompendiumRoutes(app, contentRoutes);
   registerActorConditionRoutes(app, contentRoutes);
@@ -8771,19 +8805,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       let advancementRoll: ReturnType<typeof rollFormula> | undefined;
       const preparedBody: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> = { ...previewBody } as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">;
       const spellChoicesRequested = preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
-      const nextCharacterLevel = Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1))) + 1;
-      const serverAlwaysPreparedSpellIds = spellChoicesRequested ? actorItems(store, actor).flatMap((item) => {
-        if (item.type !== "spell" || item.data.alwaysPrepared !== true) return [];
-        const minimumLevel = typeof item.data.minimumCharacterLevel === "number" && Number.isInteger(item.data.minimumCharacterLevel) ? item.data.minimumCharacterLevel : 1;
-        const rawEntryId = item.data.compendiumId ?? item.data.compendiumEntryId;
-        return minimumLevel <= nextCharacterLevel && typeof rawEntryId === "string" && rawEntryId.trim() ? [rawEntryId.trim()] : [];
-      }) : [];
+      const serverAlwaysPreparedSpellIds = spellChoicesRequested ? alwaysPreparedAtNextLevel(store, actor) : [];
       if (body.prepare === true) {
         const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
         if (!idempotencyKey) return badRequest(reply, "Prepared advancement preview requires an Idempotency-Key header");
-        if (preparedBody.hitPointMode === "roll" && preparedBody.hitPointRoll === undefined) {
+        // Only the server roll belongs in a committable preview. The
+        // idempotency key binds retries to this roll and its proposed HP.
+        if (preparedBody.hitPointMode === "roll") {
           const path = dnd5eSrdAdvancementPath(actor, preparedBody.className);
-          advancementRoll = rollFormula(`1${dnd5eSrdClassHitDieSize(path.className)}`);
+          advancementRoll = rollFormula(`1${dnd5eSrdClassHitDieSize(path.className, actor)}`);
           preparedBody.hitPointRoll = advancementRoll.total;
         }
         const preview = previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
@@ -9105,6 +9135,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const mutation = store.state.dndRulesMutations.find((candidate) => candidate.id === request.params.mutationId && candidate.campaignId === request.params.campaignId);
     if (!mutation) return notFound(reply, "D&D rules mutation not found");
     if (mutation.status !== "applied") return conflict(reply, "D&D rules mutation is no longer current and cannot be undone again");
+    if (mutation.tableEffects?.outstanding) return conflict(reply, "A related effect is still applied. Ask a GM to undo the effects in Table tools before undoing the action.");
     if (!isStringRecord(request.body?.expectedActorUpdatedAt) || !isStringRecord(request.body?.expectedItemUpdatedAt)) {
       return badRequest(reply, "Exact actor and item revisions are required for undo");
     }
@@ -9121,7 +9152,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const actor = store.state.actors.find((candidate) => candidate.id === root.actorId && candidate.campaignId === mutation.campaignId);
       if (!actor) return conflict(reply, "An actor from the committed mutation no longer exists; undo requires manual resolution");
       if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-      if (actor.updatedAt !== root.afterRevision) return conflict(reply, `${actor.name} changed after the committed mutation; undo requires manual resolution`);
+      const restored = mutation.tableEffects?.actors.find((row) => row.actorId === root.actorId);
+      if (actor.updatedAt !== (restored?.updatedAt ?? root.afterRevision)) return conflict(reply, `${actor.name} changed after the committed mutation; undo requires manual resolution`);
       actors.push(actor);
     }
     const items: Item[] = [];
@@ -9141,7 +9173,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const allowed = requireCampaignPermission(store, reply, request.headers, mutation.campaignId, "combat.manage");
       if (allowed !== true) return allowed;
       combat = store.state.combats.find((candidate) => candidate.id === mutation.roots.combat!.combatId && candidate.campaignId === mutation.campaignId);
-      if (!combat || combat.updatedAt !== mutation.roots.combat.afterRevision) return conflict(reply, "Combat changed after the committed mutation; undo requires manual resolution");
+      if (!combat || combat.updatedAt !== (mutation.tableEffects?.combatUpdatedAt ?? mutation.roots.combat.afterRevision)) return conflict(reply, "Combat changed after the committed mutation; undo requires manual resolution");
     }
     const actorRoots = new Map(mutation.roots.actors.map((root) => [root.actorId, root]));
     for (const actor of actors) {
@@ -9166,10 +9198,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     mutation.status = "undone";
     mutation.undoneAt = undoneAt;
     mutation.undoneByUserId = userId;
+    delete mutation.tableEffects;
     mutation.updatedAt = undoneAt;
     appendServerAuditLog(store, userId, { campaignId: mutation.campaignId, action: "dnd.rulesMutationUndone", targetType: "dndRulesMutation", targetId: mutation.id, before: { kind: mutation.kind, status: "applied", preparedPreviewKey: mutation.preparedPreviewKey }, after: { kind: mutation.kind, status: "undone", actorIds: actors.map((actor) => actor.id), itemIds: items.map((item) => item.id), combatId: combat?.id } });
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
+      broadcastItemsUpdated(broadcast, userId, items);
       for (const actor of actors) broadcastActorUpdated(broadcast, actor);
       if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     });
@@ -9582,7 +9616,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       const actorsToBroadcast = new Set<string>();
       if (actorDataUpdates.size > 0 || itemUpdates.length > 0) {
-        const updatedAt = nowIso();
         for (const [actorId, data] of actorDataUpdates) {
           const storedActor = store.state.actors.find((item) => item.id === actorId && item.campaignId === request.params.campaignId);
           if (storedActor) {
@@ -9595,7 +9628,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           const storedItem = store.state.items.find((item) => item.id === updatedItem.id && item.campaignId === actor.campaignId);
           if (storedItem) {
             storedItem.data = updatedItem.data;
-            storedItem.updatedAt = updatedAt;
+            storedItem.updatedAt = nextRevisionTimestamp(storedItem.updatedAt);
+            updatedItem.updatedAt = storedItem.updatedAt;
           }
         }
         if (activeCombat) {
@@ -9638,9 +9672,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const resolutionContinuationId = normalizeNonEmptyString(resolution.action.metadata.continuationId);
       const resolutionCriticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes);
       store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, actorType: actor.type, consumeResources: Boolean(actionBody.consumeResources), applyEffect: effectRequested, hasUsage: Boolean(resolution.usage), hasEffect: Boolean(effect), hasResolution: true, commitMode: resolution.commitMode, targetActorIds: targetActorIdsForResolution, ...(actionBody.sneakAttackEligible !== undefined ? { sneakAttackEligible: actionBody.sneakAttackEligible } : {}), ...(resolutionContinuationId ? { continuationId: resolutionContinuationId } : {}), ...(resolutionCriticalOutcomes.length > 0 ? { criticalOutcomes: resolutionCriticalOutcomes } : {}), ...(resolution.tacticalMind ? { tacticalMind: resolution.tacticalMind } : {}), ...(resolution.weaponMastery ? { weaponMastery: resolution.weaponMastery } : {}), ...(resolution.deathSave ? { deathSave: resolution.deathSave } : {}), ...(calculationOverrideAudit ? { calculationOverride: calculationOverrideAudit.data } : {}), ...(preparedAction ? { preparedPreviewKey: preparedAction.preparedPreviewKey } : {}), ...(rulesMutationId ? { rulesMutationId } : {}) } }));
+      if (preparedAction && rolls[0]) dispatchResolvedAction({ store, broadcast }, {
+        source: actor, eventId: rulesMutationId ?? rolls[0].id, targetActorIds: targetActorIdsForResolution, resolution,
+      });
       store.save();
       const updatedActors = campaignActorsInOrder(store.state.actors, request.params.campaignId, actorsToBroadcast);
       for (const updatedActor of updatedActors) broadcastActorUpdated(broadcast, updatedActor);
+      broadcastItemsUpdated(broadcast, userId, itemUpdates);
       if (combatUpdated && activeCombat) {
         broadcast(createEvent({ campaignId: activeCombat.campaignId, type: "combat.turnChanged", targetId: activeCombat.id, payload: activeCombat }));
       }
@@ -9726,6 +9764,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.state.chat.push(message);
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, actorType: actor.type, consumeResources: Boolean(actionBody.consumeResources), applyEffect: Boolean(actionBody.applyEffect), hasUsage: Boolean(usage), hasEffect: Boolean(effect), hasResolution: false, targetActorIds: actionBody.targetActorIds } }));
     if (combatUpdated && activeCombat) activeCombat.updatedAt = nowIso();
+    if (actionBody.consumeResources || effectRequested) dispatchRuleAction({ store, broadcast }, {
+      campaignId: actor.campaignId, sourceActorId: actor.id, targetActorIds: targetActorIdsForResolution,
+      eventId: roll.id, event: "actionUsed", rollId: rollDefinition.id, label: rollDefinition.label,
+    });
     store.save();
     for (const actorId of actorsToBroadcast) {
       const updatedActor = store.state.actors.find((item) => item.id === actorId && item.campaignId === request.params.campaignId);
@@ -15924,7 +15966,7 @@ function actorPatchFromBody(body: ActorPatchBody): ActorPatchBody {
   return patch;
 }
 
-const DND_RAW_ACTOR_MANAGED_DATA_ROOTS = new Set(["rulesEngine", "combatState", "deathSaves", "lifeState", "defeated", "dnd5eControlledCreature", "hp", "hitPoints", "temporaryHitPoints", "temporaryHp", "tempHp", "conditions", "effects", "activeEffects", "resources", "spellSlots", "hitDice", "hitDicePools", "attunedItemIds", "attunement", "heroicInspiration", "spellcasting", "level", "class", "classes", "attributes", "proficiencyBonus", "features", "combat", "ruleset", "advancement", "advancements", "advancementState", "advancementHistory", "xp", "experience", "armorClass", "armorClassIntent", "armorClassReview"]);
+const DND_RAW_ACTOR_MANAGED_DATA_ROOTS = new Set(["dnd5eCustomClasses", "dnd5eCustomSubclasses", "dnd5eCustomFeats", "dnd5eHomebrew", "rulesEngine", "combatState", "deathSaves", "lifeState", "defeated", "dnd5eControlledCreature", "hp", "hitPoints", "temporaryHitPoints", "temporaryHp", "tempHp", "conditions", "effects", "activeEffects", "resources", "spellSlots", "hitDice", "hitDicePools", "attunedItemIds", "attunement", "heroicInspiration", "spellcasting", "level", "class", "classes", "attributes", "proficiencyBonus", "features", "combat", "ruleset", "advancement", "advancements", "advancementState", "advancementHistory", "xp", "experience", "armorClass", "armorClassIntent", "armorClassReview"]);
 const DND_RAW_ACTOR_COMBAT_VITALS_ROOTS = new Set(["hp", "hitPoints", "temporaryHitPoints", "temporaryHp", "tempHp", "deathSaves", "lifeState", "defeated", "combatState"]);
 const DND_LIFECYCLE_CONDITION_IDS = new Set(["unconscious", "stable", "dead"]);
 
@@ -18473,6 +18515,10 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type === "cardDeck.updated" || event.type === "cardDeck.deleted") {
     return cardDeckEventForUser(store, event, userId);
   }
+  if (event.type === "areaSpell.updated") {
+    const manager = areaSpellSeat(store, event.campaignId, userId);
+    return manager && manager.role !== "player" ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  }
   if (event.type === "partyRoll.updated") {
     const request = store.state.partyRollRequests.find((entry) => entry.id === event.targetId && entry.campaignId === event.campaignId);
     const visible = request && partyRollForUser(store, userId, request);
@@ -19571,6 +19617,7 @@ interface CampaignSnapshotResult {
   campaign: Campaign;
   members: ReturnType<typeof memberSessionInfo>[];
   presences?: CampaignPresence[];
+  areaSpells: AreaSpell[];
   partyRollRequests: PartyRollRequest[];
   tableRules?: ReturnType<typeof tableRulesForUser>;
   tokenFaceSets?: ReturnType<typeof tokenFaceSetsForUser>;
@@ -19695,6 +19742,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     user: publicUser(store.state.users.find((candidate) => candidate.id === userId)!),
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
+    areaSpells: areaSpellsForUser(store, campaignId, userId, isTokenVisibleToUser),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
     tableRules: tableRulesForUser(store, campaignId, userId),
     tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
@@ -19855,7 +19903,7 @@ function canExportLinkedSceneContent(store: StateStore, userId: string, archive:
   const campaignId = archive.manifest.campaignId;
   if (!canManageSceneMix(store, userId, campaignId) && archiveHasSceneMix(archive)) return false;
   if (archive.data.tokenFaceSets.length && !canManageTokenFaces(store, userId, campaignId)) return false;
-  if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
+  if (!canExportTableRules(store, campaignId, userId, archive.data.tableRules)) return false;
   const privateSetup = (value: unknown) => hasDoorAccess(value) || (isRecord(value) && value.soundZones !== undefined);
   if (!canManageSceneSecrets(store, userId, campaignId) && (archive.data.scenes.some((scene) =>
     privateSetup(scene) || scene.sceneEditHistory?.some((entry) => privateSetup(entry.state))) ||
@@ -21123,6 +21171,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.campaignId !== campaignId);
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
+  store.state.characterHistories = store.state.characterHistories.filter((row) => row.campaignId !== campaignId);
   store.state.items = store.state.items.filter((item) => item.campaignId !== campaignId);
   store.state.journals = store.state.journals.filter((item) => item.campaignId !== campaignId);
   store.state.handouts = store.state.handouts.filter((item) => item.campaignId !== campaignId);
@@ -21133,6 +21182,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.diceMacros = store.state.diceMacros.filter((item) => item.campaignId !== campaignId);
   store.state.audioTracks = store.state.audioTracks.filter((item) => item.campaignId !== campaignId);
   store.state.encounters = store.state.encounters.filter((item) => item.campaignId !== campaignId);
+  store.state.areaSpells = store.state.areaSpells.filter((entry) => entry.campaignId !== campaignId);
   store.state.partyRollRequests = store.state.partyRollRequests.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableRules = store.state.tableRules.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableTools = store.state.tableTools.filter((entry) => entry.campaignId !== campaignId);

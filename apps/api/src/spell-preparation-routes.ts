@@ -12,7 +12,7 @@ import {
   type Dnd5eSrdSpellPreparationPreviewRequest,
   type Dnd5eSrdSpellPreparationPreviewResponse,
 } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdPreparedSpellLists, previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { StateStore } from "./store.js";
 import { actorSpellItems, spellCompendiumId, nextSpellRevision } from "./actor-spells.js";
@@ -162,15 +162,17 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
         item.data = { ...structuredClone(item.data), prepared: item.data.alwaysPrepared === true || change.toPrepared };
         item.updatedAt = changedAt;
       }
-      const selectedCompendiumIds = plan.selectedSpellIds.flatMap((itemId) => {
-        const entryId = spellCompendiumId(spellById.get(itemId));
+      const selected = plan.selectedSpellIds.flatMap((itemId) => spellById.get(itemId) ?? []);
+      const selectedCompendiumIds = selected.flatMap((item) => {
+        const entryId = spellCompendiumId(item);
         return entryId ? [entryId] : [];
       });
       actor.data = {
         ...structuredClone(actor.data),
         spellcasting: {
           ...(isRecord(actor.data.spellcasting) ? cloneRecord(actor.data.spellcasting) : {}),
-          preparedSpells: selectedCompendiumIds,
+          preparedSpells: [...new Set(selectedCompendiumIds)],
+          preparedSpellsByClass: dnd5eSrdPreparedSpellLists(actor, selected),
           lastPreparation: { timing: plan.timing, appliedAt: changedAt, appliedByUserId: userId },
         },
       };

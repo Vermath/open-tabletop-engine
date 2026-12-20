@@ -14,6 +14,7 @@ import type {
 import {
   DND_5E_SRD_SYSTEM_ID,
   DND_CUSTOM_CONTENT_KINDS,
+  dndHomebrewEquipmentData,
   type GenericFantasyCompendiumEntry,
 } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
@@ -84,6 +85,7 @@ function campaignHomebrewEntry(
   systemId: string,
 ): CompendiumCatalogEntry | undefined {
   if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return undefined;
+  if (item.data.compendiumId && item.data.builderSchemaVersion === "1.0.0") return undefined;
   const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
   if (provenance?.sourceKind !== "user") return undefined;
   const data = cloneRecord(item.data);
@@ -101,6 +103,7 @@ function campaignHomebrewEntry(
 export function isDndCustomContentItem(item: Item, campaignId: string): boolean {
   if (item.campaignId !== campaignId || item.systemId !== DND_5E_SRD_SYSTEM_ID || item.actorId !== undefined)
     return false;
+  if (item.data.compendiumId) return false;
   if (!DND_CUSTOM_CONTENT_KINDS.includes(item.type as (typeof DND_CUSTOM_CONTENT_KINDS)[number])) return false;
   if (item.data.customContentKind !== item.type || item.data.builderSchemaVersion !== "1.0.0") return false;
   const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
@@ -328,6 +331,7 @@ export function compendiumItemData(
   entry: CompendiumCatalogEntry,
   existing?: Item,
   overrides: Record<string, unknown> = {},
+  actor?: Actor,
 ): Record<string, unknown> {
   const preservedKeys = [
     "quantity",
@@ -344,7 +348,7 @@ export function compendiumItemData(
       )
     : {};
   return {
-    ...cloneRecord(entry.data),
+    ...(entry.data.builderSchemaVersion === "1.0.0" ? dndHomebrewEquipmentData(entry, actor) : cloneRecord(entry.data)),
     ...preserved,
     ...overrides,
     compendiumId: entry.id,

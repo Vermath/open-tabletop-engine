@@ -57,6 +57,19 @@ export function actorReviewReplayDenial(store: StateStore, request: FastifyReque
   const { params, body } = request;
   if (!isRecord(params)) return;
   const { actorId, campaignId, systemId } = params;
+  if (operation === "duplicate" || operation === "advancement/undo") {
+    const denied = "Missing permission: actor.readPrivate";
+    if (typeof actorId !== "string" || typeof campaignId !== "string" || typeof systemId !== "string") return denied;
+    const permission = operation === "duplicate" ? "actor.create" : "actor.update";
+    if (!canCampaign(store, userId, campaignId, "actor.read") || !canCampaign(store, userId, campaignId, permission)) return denied;
+    const receipt: unknown = JSON.parse(responseBody);
+    if (!isRecord(receipt) || typeof receipt.actorId !== "string") return denied;
+    for (const id of new Set([actorId, receipt.actorId])) {
+      const actor = findSystemActor(store, campaignId, systemId, id);
+      if (!actor || !canReadActorPrivateData(store, userId, campaignId, actor)) return denied;
+    }
+    return;
+  }
   if (operation !== "roll" && (!privateReviews.has(operation) || systemId !== DND_5E_SRD_SYSTEM_ID)) return;
   if (typeof actorId !== "string" || typeof campaignId !== "string" || typeof systemId !== "string") return "Missing permission: actor.readPrivate";
   if (operation === "roll") {

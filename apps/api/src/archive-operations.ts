@@ -1,4 +1,5 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { historiesMatchActors, importedCharacterHistory } from "./character-history-archive.js";
 import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { audioAssetId } from "./audio-cue-plan.js";
@@ -264,6 +265,11 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     pluginStorage: "pluginStorage"
   };
 
+  const rules = data.tableRules.flatMap((board) => board.rules);
+  if (rules.length) {
+    const clocks = new Set(rules.flatMap(({ trigger, effects }) => [trigger.kind === "clock" ? trigger.clockId : undefined, effects.clockId]));
+    if (add("tableClocks", source.tableClocks.filter((clock) => clocks.has(clock.id)).map((clock) => clock.id))) addedCollections.add("tableClocks");
+  }
   let changed = true;
   while (changed) {
     changed = false;
@@ -289,6 +295,10 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("worldRelations", relatedRelationIds) || changed;
 
     const sceneIds = [
+      ...rules.flatMap(({ trigger, effects }) => [
+        "sceneId" in trigger ? trigger.sceneId : undefined,
+        ...(effects.game?.predicates.flatMap((test) => test.kind === "area" ? [test.sceneId] : []) ?? []),
+      ]),
       ...data.scenes.flatMap((scene) => scene.levels?.links.map((link) => link.destinationSceneId) ?? []),
       ...data.tokens.map((record) => record.sceneId),
       ...data.chat.map((record) => record.sceneId),
@@ -311,6 +321,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     }
 
     const actorIds = [
+      ...rules.flatMap(({ trigger, effects }) => [trigger.kind === "game" ? trigger.actorId : undefined, effects.game?.actorId]),
       ...data.calculationOverrides.map((record) => record.actorId),
       ...data.tokens.map((record) => record.actorId),
       ...data.items.map((record) => record.actorId),
@@ -322,10 +333,16 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     ].filter((id): id is string => Boolean(id));
     changed = add("actors", actorIds) || changed;
     const selectedActorIds = new Set(data.actors.map((actor) => actor.id));
+    data.characterHistories = source.characterHistories.filter((row) => selectedActorIds.has(row.actorId));
     const calculationOverrideIds = source.calculationOverrides.filter((override) => selectedActorIds.has(override.actorId)).map((override) => override.id);
     changed = add("calculationOverrides", calculationOverrideIds) || changed;
 
     const itemIds = data.combats.flatMap((record) => record.actions?.flatMap((action) => action.itemUpdates?.map((update) => update.itemId) ?? []) ?? []);
+    for (const { trigger } of rules) if (trigger.kind === "game" && trigger.actorId) {
+      if (trigger.itemId) itemIds.push(trigger.itemId);
+      const { actorId, rollId } = trigger;
+      if (rollId) itemIds.push(...source.items.filter((item) => item.actorId === actorId && rollId.includes("-" + item.id + "-")).map((item) => item.id));
+    }
     changed = add("items", itemIds) || changed;
 
     const pinTargets = data.scenes.flatMap((scene) => scene.mapPins ?? []);
@@ -1013,6 +1030,7 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   for (const transfer of state.characterTransfers.filter((transfer) => transfer.campaignId === campaignId)) addDependency("actors", transfer.actorId, "characterTransfers", transfer.id, "actorId");
   for (const override of state.calculationOverrides.filter((override) => override.campaignId === campaignId)) addDependency("actors", override.actorId, "calculationOverrides", override.id, "actorId");
   for (const advancement of state.pendingAdvancements.filter((advancement) => advancement.campaignId === campaignId)) addDependency("actors", advancement.actorId, "pendingAdvancements", advancement.id, "actorId");
+  for (const row of state.characterHistories.filter((row) => row.campaignId === campaignId)) addDependency("actors", row.actorId, "characterHistories", row.id, "actorId");
   for (const mutation of state.dndRulesMutations.filter((mutation) => mutation.campaignId === campaignId)) {
     for (const root of mutation.roots.actors) addDependency("actors", root.actorId, "dndRulesMutations", mutation.id, "roots.actors.actorId");
     for (const root of mutation.roots.items) addDependency("items", root.itemId, "dndRulesMutations", mutation.id, "roots.items.itemId");
@@ -1210,7 +1228,11 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
       ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
-    tableRules: ["scenes", "tableClocks"],
+    tableRules: ["scenes", "tableClocks",
+      ...(archive.data.tableRules.some((board) => board.rules.some(({ trigger, effects }) =>
+        (trigger.kind === "game" && trigger.actorId) || effects.game?.actorId)) ? ["actors" as const] : []),
+      ...(archive.data.tableRules.some((board) => board.rules.some(({ trigger }) =>
+        trigger.kind === "game" && (trigger.itemId || trigger.rollId))) ? ["items" as const] : [])],
     combats: ["actors", "tokens", "scenes"],
     contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
@@ -1230,6 +1252,7 @@ export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "
   }
   const includeAssetFiles = collections.includes("assets");
   if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
+  if (collections.includes("actors")) data.characterHistories = archive.data.characterHistories;
   data.rollableTables = scopedRollableTables(data);
   return {
     ...archive,
@@ -1249,6 +1272,7 @@ export const regeneratableArchiveCollections = [
   "tokens",
   "tokenFaceSets",
   "actors",
+  "characterHistories",
   "calculationOverrides",
   "items",
   "journals",
@@ -1287,6 +1311,7 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   tokens: "tok",
   tokenFaceSets: "tface",
   actors: "act",
+  characterHistories: "career",
   calculationOverrides: "calcovr",
   items: "item",
   journals: "jnl",
@@ -1359,6 +1384,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // Advancement summaries contain prose, never references or portable undo state.
+  for (const [index, history] of data.characterHistories.entries()) {
+    remappedData.characterHistories[index]!.entries = history.entries;
+  }
   // Keep pack identities available for dependency checks. The import policy
   // still strips server-global compendia before merging a campaign.
   remappedData.compendia = clonePlain(archive.data.compendia ?? []);
@@ -1697,6 +1726,8 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
   }
   const skippedTokens = conflictsByCollection.get("tokens");
   if (skippedTokens) data.tokenFaceSets = data.tokenFaceSets.filter((set) => !skippedTokens.has(set.tokenId));
+  const skippedActors = conflictsByCollection.get("actors");
+  if (skippedActors) data.characterHistories = data.characterHistories.filter((row) => !skippedActors.has(row.actorId));
   const importedAssetIds = new Set(data.assets.map((asset) => asset.id));
   return {
     ...archive,
@@ -1789,6 +1820,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     auditLogs: upsertRecords(state.auditLogs, archive.data.auditLogs),
     dndRulesMutations: upsertRecords(state.dndRulesMutations, archive.data.dndRulesMutations ?? []),
     pendingAdvancements: upsertRecords(state.pendingAdvancements, archive.data.pendingAdvancements ?? []),
+    characterHistories: upsertRecords(state.characterHistories, (archive.data.characterHistories ?? []).map(importedCharacterHistory)),
     permissionGrants: upsertRecords(state.permissionGrants, archive.data.permissionGrants),
     systemInstallations: 0,
     pluginStorage: upsertRecords(state.pluginStorage, archive.data.pluginStorage ?? []),
@@ -1798,6 +1830,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
+    areaSpells: 0,
     tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
     tableTools: 0,
     sceneMemories: 0,
@@ -2042,6 +2075,7 @@ export function archiveReferenceProtection(
       validateReference(actor.campaignId, "assets", actor.imageAssetId, `Actor ${actor.id}`);
     if (error) return { ok: false, error };
   }
+  if (!historiesMatchActors(state, archive.data)) return { ok: false, error: "An advancement history must accompany its own character in the same campaign" };
   for (const transfer of archive.data.characterTransfers ?? []) {
     const error = validateReference(transfer.campaignId, "actors", transfer.actorId, `Character transfer ${transfer.id}`);
     if (error) return { ok: false, error };

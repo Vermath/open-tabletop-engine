@@ -39,7 +39,7 @@ const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/handouts\/:[^/]+\/read$/, reason: "per-user acknowledgement implemented as a naturally repeatable set insertion" },
   { pattern: /^\/api\/v1\/combats\/:[^/]+\/effects\/preview$/, reason: "non-mutating effect preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/spell-helper\/preview$/, reason: "non-mutating spell preview" },
-  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/custom-content\/preview$/, reason: "non-mutating custom-content validation preview" },
+  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/custom-content\/(?:characters\/)?preview$/, reason: "non-mutating custom-content validation preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/monster-templates\/preview$/, reason: "non-mutating monster-template validation preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/monster-variants\/preview$/, reason: "non-mutating immutable-base variant preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/controlled-creatures\/preview$/, reason: "non-mutating controlled-creature preview" },
@@ -227,7 +227,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(285);
+    expect(routes).toHaveLength(288);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

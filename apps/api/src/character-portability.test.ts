@@ -195,3 +195,82 @@ describe("portable characters", () => {
     expect((await app.inject({ url, headers: other })).statusCode).toBe(200);
   });
 });
+
+describe("carrying an advanced SRD sheet to a new table", () => {
+  const url = systemUrl("dnd-5e-srd") + "/characters/import";
+  async function importFile(fileInput: object, key: string) {
+    const input = projectCharacterDraft(fileInput, "dnd-5e-srd").draft;
+    const response = await app.inject({ method: "POST", url: url + "/preview", headers: player, payload: input });
+    expect(response.statusCode, response.body).toBe(200);
+    const preview = response.json<CharacterImportPreview>();
+    const committed = await app.inject({
+      method: "POST", url, headers: { ...gm, "idempotency-key": key },
+      payload: { ...input, reviewHash: preview.reviewHash, ownerUserId: "usr_demo_player" },
+    });
+    expect(committed.statusCode, committed.body).toBe(200);
+    const actorId = committed.json().actor.id;
+    const exported = await app.inject({
+      method: "GET", headers: player, url: systemUrl("dnd-5e-srd") + "/actors/" + actorId + "/character-export",
+    });
+    expect(exported.statusCode, exported.body).toBe(200);
+    const { file } = exported.json<CharacterExport>();
+    expect(file).toEqual(preview.file);
+    expect(JSON.stringify(file)).not.toMatch(/camp_demo|usr_demo|itm_|PRIVATE/);
+    return { preview, file, actor: store.state.actors.find((row) => row.id === actorId)!, items: store.state.items.filter((row) => row.actorId === actorId) };
+  }
+
+  it("rebuilds advancement and linked inventory across catalog filtering without granting total-level features", async () => {
+    const classes = [{ className: "Fighter", level: 3 }, { className: "Warlock", level: 2 }];
+    const input = { name: "Tala", data: {
+      class: "Fighter", level: 5, classes, subclasses: { Fighter: "champion" },
+      hp: { current: 26, max: 37 }, hitDice: { current: 3, max: 5, size: "d10" },
+      hitDicePools: [{ className: "Fighter", current: 3 }, { className: "Warlock", current: 0 }],
+      pactSlots: { level1: { current: 1, max: 2 } }, weaponMasteriesByClass: { Fighter: ["longsword", "longbow", "dagger"] },
+      armorTraining: ["shield"], weaponProficiencies: ["martial"], notes: "PRIVATE",
+    }, items: [
+      { entryId: "unlisted-spare" }, { entryId: "shortbow", ammunitionIndex: 3 },
+      { entryId: "arrows", quantity: 8 }, { entryId: "arrows", quantity: 4, parentIndex: 4, ammunitionSpent: 3 },
+      { entryId: "quiver" },
+    ] };
+    const { actor, items, file, preview } = await importFile(input, "fighter-warlock");
+    expect(actor.data).toMatchObject({
+      classes, subclasses: { Fighter: "champion" }, subclass: "Champion",
+      armorTraining: ["shield"], weaponProficiencies: ["martial"],
+      hitDicePools: [{ className: "Fighter", current: 3, size: "d10" }, { className: "Warlock", current: 0, size: "d8" }],
+      pactSlots: { level1: { current: 1, max: 2, recovery: "short" } }, spellSlots: {},
+    });
+    expect(actor.data.features).not.toContain("Extra Attack");
+    expect(actor.data.weaponMasteries).toHaveLength(3);
+    expect(items).toHaveLength(4);
+    expect(items[0]!.data.dnd5eInventory).toMatchObject({ ammunitionSourceItemId: items[2]!.id });
+    expect(items[2]!.data.dnd5eInventory).toMatchObject({ parentItemId: items[3]!.id, quantity: 4 });
+    expect(items[2]!.data.dnd5eInventory).not.toHaveProperty("ammunitionSpent");
+    expect(file.items[0]).toMatchObject({ ammunitionIndex: 2 });
+    expect(file.items[2]).toMatchObject({ parentIndex: 3 });
+    expect(preview.fields.find(({ label }) => label === "Classes")?.result).toBe("Fighter 3, Warlock 2");
+    const second = await importFile(file, "fighter-warlock-next");
+    expect(second.file).toEqual(file);
+    expect(second.items[0]!.data.dnd5eInventory).toMatchObject({ ammunitionSourceItemId: second.items[2]!.id });
+    expect(second.items[2]!.id).not.toBe(items[2]!.id);
+  });
+
+  it("keeps each class's spell source, preparation and spent slots when the same spell appears twice", async () => {
+    const input = { name: "Tavi", data: {
+      class: "Bard", level: 2, classes: [{ className: "Bard", level: 1 }, { className: "Wizard", level: 1 }],
+      spellSlots: { level1: { current: 1, max: 3 } }, spellcasting: { freeCasts: ["PRIVATE"] },
+    }, items: [
+      { entryId: "sleep", spellcastingClass: "Bard", prepared: true, alwaysPrepared: true, freeCastResource: "PRIVATE" },
+      { entryId: "sleep", spellcastingClass: "Wizard", prepared: false },
+    ] };
+    const { actor, items, file } = await importFile(input, "spell-sources");
+    expect(items.map((row) => row.data)).toMatchObject([
+      { spellcastingClass: "Bard", spellcastingAbility: "charisma", prepared: true, alwaysPrepared: false },
+      { spellcastingClass: "Wizard", spellcastingAbility: "intelligence", prepared: false, inSpellbook: true },
+    ]);
+    expect(actor.data).toMatchObject({
+      spellSlots: { level1: { current: 1, max: 3 } },
+      spellcasting: { preparedSpellsByClass: { Bard: ["sleep"], Wizard: [] }, spellbookSpells: ["sleep"] },
+    });
+    expect((await importFile(file, "spell-sources-next")).file).toEqual(file);
+  });
+});

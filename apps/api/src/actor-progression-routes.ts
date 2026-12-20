@@ -1,4 +1,6 @@
+import { captureAdvancement, recordAdvancement } from "./character-history.js";
 import { findSystemActor } from "./system-actor-access.js";
+import { dispatchRuleAction } from "./table-rule-actions.js";
 import { UnsupportedSystemCapabilityError, advancementOptionsForActor, applySystemAdvancement, applySystemRest } from "./system-catalog.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isStringRecord, isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -226,7 +228,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
     };
   }
 
-  app.get<{ Params: SystemActorParams }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/advancement", async (request, reply) => {
+  app.get<{ Params: SystemActorParams; Querystring: { include?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/advancement", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
     if (allowed !== true) return allowed;
     const userId = requireUser(store, reply, request.headers);
@@ -234,7 +236,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
     const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
     if (!actor) return notFound(reply, "System actor not found");
     if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    return actorAdvancementInfo(store, actor);
+    return actorAdvancementInfo(store, actor, request.query.include === "progression");
   });
 
   app.delete<{ Params: SystemActorParams; Body: { pendingAdvancementId?: string; expectedUpdatedAt?: string } }>(
@@ -293,10 +295,12 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
 
       const nextData = prepared ? structuredClone(prepared.proposedData) : applySystemAdvancement(actor, option.id);
       const changedAt = nextSpellRevision(actor, prepared?.spellItems ?? []);
+      const prior = captureAdvancement(actor, planned.changes);
       actor.data = nextData;
       actor.updatedAt = changedAt;
       const changedSpellItems = writeAdvancementSpells(store, actor, planned.changes, changedAt);
       if (isSrd) store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.actorId !== actor.id);
+      const entry = recordAdvancement(store, prior, actor, changedSpellItems, option.name, prepared);
       const advancementRoll = prepared?.roll;
       saveActorChange(dependencies, editor, {
         action: "system.actor.advance",
@@ -304,6 +308,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
           systemId: actor.systemId,
           actorId: actor.id,
           optionId: option.id,
+          historyEntryId: entry.id,
           actorType: actor.type,
           ...(prepared
             ? {
@@ -371,6 +376,10 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
       actor.data = rest.data;
       actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
 
+      dispatchRuleAction(dependencies, {
+        campaignId: actor.campaignId, sourceActorId: actor.id, targetActorIds: [actor.id], eventId: actor.updatedAt,
+        event: restType === "short" ? "shortRest" : "longRest", label: restType === "short" ? "Short rest" : "Long rest",
+      });
       saveActorChange(dependencies, editor, {
         action: "system.actor.rest",
         after: {

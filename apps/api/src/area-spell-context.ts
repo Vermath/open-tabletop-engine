@@ -1,0 +1,174 @@
+import type { AreaSpellAim, AreaSpellReview, AreaSpellSlot } from "@open-tabletop/api-contracts";
+import {
+  areaSpellMap, areaSpellProfile, checkFire, measureTokenRange, spellMapProblem,
+  type Actor, type CampaignMember, type Combat, type Item, type Scene, type StoredAreaSpell, type Token,
+} from "@open-tabletop/core";
+import { DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID } from "@open-tabletop/system-sdk";
+import { spellCompendiumId } from "./actor-spells.js";
+import { areaSpellSeat, mayProposeSpell, ownsSpell, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
+import { AreaSpellError, fallen, hasEvasion, obscuredByCondition, spellAction, spellSave, validateSpellSheet } from "./area-spell-actions.js";
+import { canReadSceneRecord } from "./campaign-record-access.js";
+import { dndCharacterIsApproved } from "./dnd-character-review.js";
+import { isRecord } from "./route-input.js";
+import { hashStableJson } from "./stable-json.js";
+import type { StateStore } from "./store.js";
+
+export const changedSpell = () => new AreaSpellError("This spell, map, seat or sheet has changed. Cancel the pending spell and aim again.", 409);
+
+interface Reactor {
+  action: ReturnType<typeof spellAction>;
+  slots: AreaSpellSlot[];
+  participant?: InvitedSeat;
+}
+
+function counterspell(
+  store: StateStore, scene: Scene, caster: Actor, casterToken: Token, actor: Actor, token: Token, items: Item[],
+  visible: SpellVisibility, now: string, combat?: Combat,
+): Reactor | undefined {
+  const counter = items.find(item => item.type === "spell" && item.data.action === "reaction" && item.data.level === 3 &&
+    item.data.interruptsSpell === true && item.data.concentration !== true && spellCompendiumId(item) === "counterspell");
+  if (!counter || fallen(actor) || actor.id === caster.id || obscuredByCondition(actor, caster) ||
+      (measureTokenRange(scene, token, casterToken).direct ?? Infinity) > 60 + 1e-7) return;
+  if (combat && !combat.combatants.some(row => row.actorId === actor.id && !row.defeated)) return;
+  const center = { x: token.x + token.width / 2, y: token.y + token.height / 2 };
+  const line = checkFire(scene, center, [casterToken]).lines.get(casterToken.id);
+  if (!line?.rays.some(ray => !ray.sight && !ray.physical)) return;
+
+  const owner = actor.ownerUserId && areaSpellSeat(store, scene.campaignId, actor.ownerUserId);
+  const campaign = store.state.campaigns.find(row => row.id === scene.campaignId)!;
+  if (!dndCharacterIsApproved(campaign, actor, items) || (actor.ownerUserId && !owner)) return;
+  let participant: InvitedSeat | undefined;
+  if (owner && owner.role === "player") {
+    if (!mayProposeSpell(store, owner, actor) || !canReadSceneRecord(store, owner.userId, scene) ||
+        !visible(store, owner.userId, scene.campaignId, casterToken) || !visible(store, owner.userId, scene.campaignId, token)) return;
+    participant = {
+      actorId: actor.id, actorRevision: actor.updatedAt, tokenId: token.id, tokenRevision: token.updatedAt,
+      userId: owner.userId, memberId: owner.id, memberRevision: owner.updatedAt,
+    };
+  }
+  try {
+    validateSpellSheet(actor, items);
+    const action = spellAction(store, actor, items, counter, combat);
+    const slots = action.slots.filter(slot => {
+      try { action.use(slot, now); return true; }
+      catch (error) { if (error instanceof AreaSpellError) return false; throw error; }
+    });
+    if (slots.length) return { action, slots, participant };
+  } catch (error) {
+    if (!(error instanceof AreaSpellError)) throw error;
+  }
+}
+
+function dependencyRevision(
+  actors: Map<string, Actor>, inventory: Map<string, Item[]>, participants: Set<string>,
+  review: AreaSpellReview, options: InvitedSeat[], combat?: Combat,
+) {
+  // Include off-map recipients of a concentrating target's effects in the
+  // guard, even though those characters will never make an area save.
+  for (const actorId of [...participants]) {
+    const rules = actors.get(actorId)?.data.rulesEngine;
+    const concentration = isRecord(rules) ? rules.concentration : undefined;
+    if (isRecord(concentration) && Array.isArray(concentration.targetActorIds)) {
+      for (const id of concentration.targetActorIds) if (typeof id === "string") participants.add(id);
+    }
+  }
+  const sheets = [...participants].sort().map(id => [
+    id, actors.get(id)?.updatedAt, actors.get(id)?.ownerUserId,
+    (inventory.get(id) ?? []).map(item => [item.id, item.updatedAt]).sort(),
+  ]);
+  return hashStableJson({ sheets, combat: combat && [combat.id, combat.updatedAt], review, options });
+}
+
+export type AreaSpellContext = ReturnType<typeof prepareAreaSpell>;
+
+/** Rebuilt on the server both before rolling and before spending anything.
+ * All actor, token and item IDs come from this campaign and this scene. */
+export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: AreaSpellAim, visible: SpellVisibility, now: string) {
+  const { state } = store;
+  const { campaignId, userId } = seat;
+  const scene = state.scenes.find(row => row.campaignId === campaignId && row.id === aim.sceneId);
+  if (!scene || !canReadSceneRecord(store, userId, scene)) throw new AreaSpellError("This map is unavailable.", 403);
+  const tokens = state.tokens.filter(row => row.sceneId === scene.id && row.actorId && row.layer !== "map");
+  const casterToken = tokens.find(row => row.id === aim.casterTokenId);
+  const actors = new Map(state.actors.filter(row => row.campaignId === campaignId && row.systemId === "dnd-5e-srd").map(row => [row.id, row]));
+  const caster = casterToken?.actorId && actors.get(casterToken.actorId);
+  if (!caster || !casterToken || !mayProposeSpell(store, seat, caster) || !visible(store, userId, campaignId, casterToken)) {
+    throw new AreaSpellError("Select a caster you control on this map.", 403);
+  }
+  const inventory = new Map<string, Item[]>();
+  for (const item of state.items) {
+    if (item.campaignId !== campaignId || !item.actorId || !actors.has(item.actorId)) continue;
+    const items = inventory.get(item.actorId) ?? [];
+    items.push(item);
+    inventory.set(item.actorId, items);
+  }
+  const items = inventory.get(caster.id) ?? [];
+  const spell = items.find(row => row.id === aim.spellItemId);
+  if (!spell || scene.updatedAt !== aim.expectedSceneUpdatedAt || casterToken.updatedAt !== aim.expectedTokenUpdatedAt ||
+      caster.updatedAt !== aim.expectedActorUpdatedAt || spell.updatedAt !== aim.expectedItemUpdatedAt) throw changedSpell();
+  const campaign = state.campaigns.find(row => row.id === campaignId)!;
+  if (!dndCharacterIsApproved(campaign, caster, items)) throw new AreaSpellError("The caster needs current DM approval.", 409);
+  const { x, y } = aim.point;
+  if (!(x >= 0 && y >= 0 && x <= scene.width && y <= scene.height)) throw new AreaSpellError("Aim inside the map.");
+  const profile = areaSpellProfile(spell);
+  if (!profile) throw new AreaSpellError("Choose a supported area spell from the caster's sheet.");
+  const active = state.combats.filter(row => row.campaignId === campaignId && row.active);
+  if (active.length > 1) throw new AreaSpellError("Resolve duplicate active combats first.", 409);
+  const combat = active[0];
+  validateSpellSheet(caster, items);
+  const action = spellAction(store, caster, items, spell, combat);
+  const use = action.use(aim.slot, now);
+  const map = areaSpellMap(scene, casterToken, profile, aim.point, tokens);
+  if (!map) throw new AreaSpellError(spellMapProblem(scene, profile) ?? "Aim away from the caster to set a direction.");
+  const review: AreaSpellReview = {
+    aim, casterId: caster.id, level: use.level, damageType: profile.damageType, formula: use.formula,
+    ability: profile.ability, dc: action.dc, distance: map.distance, range: profile.range, blocked: map.blocked,
+    obscured: map.obscured, inCombat: !!combat, ignored: 0, targets: [], counters: [],
+  };
+  const sculpt = profile.evocation && action.features.has(DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID);
+  const potent = !profile.level && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
+  const hit = new Set<string>();
+  // If two tokens share a sheet, use the clearest line and hit the sheet once.
+  for (const row of map.targets.sort((a, b) => b.clear - a.clear || a.token.id.localeCompare(b.token.id))) {
+    const { token, cover, clear } = row;
+    const actor = actors.get(token.actorId!);
+    if (!actor || fallen(actor) || hit.has(actor.id)) { review.ignored++; continue; }
+    if (hit.size >= 48) { review.manualReason = "More than 48 characters are affected. Resolve this area manually."; break; }
+    hit.add(actor.id);
+    const save = spellSave(store, actor, inventory.get(actor.id) ?? [], profile.ability, profile.id);
+    const seen = row.visible && !obscuredByCondition(caster, actor) && visible(store, userId, campaignId, token);
+    review.targets.push({
+      actorId: actor.id, tokenId: token.id, cover, clear, visible: seen, saveFormula: save.formula,
+      ...(save.metadata?.automaticFailure === true && { automaticFailure: true }),
+      ...(hasEvasion(actor, profile) && { evasion: true }),
+      ...(sculpt && seen && caster.id !== actor.id && { sculpt: true }),
+    });
+  }
+  const reactors = new Map<string, Reactor>();
+  const options: InvitedSeat[] = [];
+  for (const token of tokens) {
+    const actor = actors.get(token.actorId!);
+    if (!actor || reactors.has(actor.id) || (seat.role === "player" && actor.ownerUserId === userId)) continue;
+    const reactor = counterspell(store, scene, caster, casterToken, actor, token, inventory.get(actor.id) ?? [], visible, now, combat);
+    if (!reactor) continue;
+    if (reactors.size >= 16) { review.manualReason = "More than 16 Counterspell reactions are available. Resolve this area manually."; break; }
+    reactors.set(actor.id, reactor);
+    if (reactor.participant) options.push(reactor.participant);
+    review.counters.push({ actorId: actor.id, slots: reactor.slots, dc: reactor.action.dc, player: !!reactor.participant, invited: false });
+  }
+  const revision = dependencyRevision(actors, inventory, new Set([caster.id, ...hit, ...reactors.keys()]), review, options, combat);
+  return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, options, revision, review };
+}
+
+export function currentSpellContext(store: StateStore, pending: StoredAreaSpell, visible: SpellVisibility, now: string) {
+  const author = areaSpellSeat(store, pending.campaignId, pending.authorId);
+  if (!author || !ownsSpell(author, pending)) throw changedSpell();
+  try {
+    const context = prepareAreaSpell(store, author, pending.review.aim, visible, now);
+    if (context.revision !== pending.revision) throw changedSpell();
+    return context;
+  } catch (error) {
+    if (error instanceof AreaSpellError) throw changedSpell();
+    throw error;
+  }
+}

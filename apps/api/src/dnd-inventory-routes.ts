@@ -29,7 +29,14 @@ import {
   DND5E_MERCHANT_ITEM_TYPE,
   DND5E_PARTY_STASH_DATA_KEY,
   DND5E_PARTY_STASH_ITEM_TYPE,
+  dnd5eAmmunitionCapacity,
   dnd5eAssertMerchantData,
+  dnd5eAttackAmmunition,
+  dnd5eGearUses,
+  dnd5eInventoryCanSupply,
+  dnd5eInventoryItem,
+  dnd5eSrdAttunementState,
+  dnd5eSrdItemModifiersAreActive,
   dnd5eCurrencyAdd,
   dnd5eCurrencyFromCopper,
   dnd5eCurrencyToCopper,
@@ -69,6 +76,7 @@ import {
   normalizeDndMerchantMutation,
   dndMerchantCatalogItemData,
   dndMerchantCatalogEntryForSoldItem,
+  dndSaleUnit,
 } from "./dnd-inventory.js";
 import type { ContentRouteDependencies } from "./campaign-route-types.js";
 
@@ -162,7 +170,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       return reply.code(201).send({
         partyStash: stash,
         summary: dnd5eInventorySummary({ kind: "party_stash", stashId: stash.id }, store.state.items, {
-          capacityLb,
+          capacityLb, currency: stashData.currency,
         }),
       });
     },
@@ -301,7 +309,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           candidate.campaignId === request.params.campaignId &&
           candidate.systemId === DND_5E_SRD_SYSTEM_ID,
       );
-      if (!item) return notFound(reply, "Inventory item not found");
+      if (!item || !dnd5eInventoryItem(item)) return notFound(reply, "Inventory item not found");
       const owner = dnd5eInventoryOwner(item);
       if (!owner) return badRequest(reply, "Item is not in an actor inventory or party stash");
       const ownerResource = dndInventoryOwnerResource(store, item.campaignId, owner);
@@ -336,6 +344,15 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       let candidate: Item;
       try {
         candidate = dnd5eInventoryApplyPatch(item, request.body ?? {});
+        if (owner.kind === "actor") {
+          const actor = ownerResource as Actor;
+          if ((request.body?.adjustUses ?? 0) < 0 && !dnd5eSrdItemModifiersAreActive(actor, item)) {
+            throw new Error("Attune the item before spending its uses");
+          }
+          if (!dnd5eInventoryMetadata(candidate).quantity && dnd5eSrdAttunementState(actor).attunedItemIds.includes(item.id)) {
+            throw new Error("Unattune this item before removing its last copy");
+          }
+        }
         const candidateItems = store.state.items.map((current) =>
           current.id === item.id ? candidate : current,
         );
@@ -389,8 +406,8 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           owner,
           store.state.items,
           owner.kind === "actor"
-            ? { actor: ownerResource as Actor }
-            : { capacityLb: dnd5ePartyStashData(ownerResource as Item)?.capacityLb },
+            ? { actor: ownerResource as Actor, activeAttunedItemIds: dnd5eSrdAttunementState(ownerResource as Actor).activeAttunedItemIds }
+            : { capacityLb: dnd5ePartyStashData(ownerResource as Item)?.capacityLb, currency: dnd5ePartyStashData(ownerResource as Item)?.currency },
         ),
       };
     },
@@ -405,7 +422,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           candidate.campaignId === request.params.campaignId &&
           candidate.systemId === DND_5E_SRD_SYSTEM_ID,
       );
-      if (!item) return notFound(reply, "Inventory item not found");
+      if (!item || !dnd5eInventoryItem(item)) return notFound(reply, "Inventory item not found");
       const sourceOwner = dnd5eInventoryOwner(item);
       const destinationOwner = dndInventoryOwnerRef(request.body?.destination);
       if (!sourceOwner || !destinationOwner)
@@ -483,6 +500,9 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       } catch (error) {
         return badRequest(reply, error instanceof Error ? error.message : "Inventory transfer failed");
       }
+      if (sourceOwner.kind === "actor" && dnd5eSrdAttunementState(sourceResource as Actor).attunedItemIds.some((id) => plan.movedItemIds.includes(id))) {
+        return conflict(reply, "Unattune items before moving them or their container to another inventory");
+      }
       const audiences = new Map<string, ReturnType<typeof itemAudienceChange>>();
       // A split emits the new slice only. Readers of the original stack
       // also need its lower quantity, even if the destination is private.
@@ -535,6 +555,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       return {
         sourceOwner,
         destinationOwner,
+        ...(plan.createdItem ? { remainingItem: itemPayloadForUser(store, userId, item) } : {}),
         movedItems: plan.movedItemIds.map((id) => {
           const moved = store.state.items.find((candidate) => candidate.id === id)!;
           return itemPayloadForUser(store, userId, moved);
@@ -554,7 +575,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           candidate.campaignId === request.params.campaignId &&
           candidate.systemId === DND_5E_SRD_SYSTEM_ID,
       );
-      if (!weapon) return notFound(reply, "Weapon item not found");
+      if (!weapon || !dnd5eInventoryItem(weapon)) return notFound(reply, "Weapon item not found");
       const owner = dnd5eInventoryOwner(weapon);
       if (!owner || owner.kind !== "actor")
         return badRequest(reply, "Ammunition can only be consumed for an actor-owned weapon");
@@ -574,7 +595,13 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
             (candidate) => candidate.id === ammunitionItemId && candidate.campaignId === weapon.campaignId,
           )
         : undefined;
-      if (!ammunition) return notFound(reply, "Linked ammunition item not found");
+      if (!ammunition || ammunition.actorId !== actor.id || !dnd5eInventoryItem(ammunition)) {
+        return notFound(reply, "Linked ammunition item not found");
+      }
+      if (!dnd5eInventoryCanSupply(weapon, ammunition)) return badRequest(reply, "Choose a matching ammunition stack");
+      if (!dnd5eInventoryMetadata(weapon).quantity || !dnd5eSrdItemModifiersAreActive(actor, weapon) || !dnd5eSrdItemModifiersAreActive(actor, ammunition)) {
+        return conflict(reply, "Check this weapon's quantity and attunement before spending ammunition");
+      }
       const weaponRevision = requireInventoryRevision(
         reply,
         "item",
@@ -607,7 +634,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       let nextAmmunition: Item;
       try {
         nextWeapon = dnd5eInventoryApplyPatch(weapon, { ammunitionSourceItemId: ammunition.id });
-        nextAmmunition = dnd5eInventoryApplyPatch(ammunition, { quantity: currentQuantity - amount });
+        nextAmmunition = dnd5eAttackAmmunition(nextWeapon, [ammunition], amount)!;
         const candidateItems = store.state.items.map((item) =>
           item.id === weapon.id ? nextWeapon : item.id === ammunition.id ? nextAmmunition : item,
         );
@@ -719,7 +746,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           item.actorId === actor.id &&
           item.data.merchantId === merchant.id &&
           item.data.merchantCatalogEntryId === catalogEntry.id &&
-          !dnd5eInventoryMetadata(item).container,
+          !dnd5eInventoryMetadata(item).container && !dnd5eAmmunitionCapacity(item) && !dnd5eGearUses(item),
       );
       const changedAt = nextRevisionTimestamp(
         [actor.updatedAt, merchant.updatedAt, existing?.updatedAt ?? ""].sort().at(-1)!,
@@ -733,16 +760,16 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity),
       }) satisfies Item;
       let candidatePurchasedItem: Item = createdItem;
-      if (existing) {
-        const currentQuantity = dnd5eInventoryMetadata(existing).quantity;
-        const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + quantity });
-        candidatePurchasedItem = {
-          ...existing,
-          data: { ...next.data, purchasedForGp: Number(existing.data.purchasedForGp ?? 0) + totalCopper / 100 },
-          updatedAt: changedAt,
-        };
-      }
       try {
+        if (existing) {
+          const currentQuantity = dnd5eInventoryMetadata(existing).quantity;
+          const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + dnd5eInventoryMetadata(createdItem).quantity });
+          candidatePurchasedItem = {
+            ...existing,
+            data: { ...next.data, purchasedForGp: Number(existing.data.purchasedForGp ?? 0) + totalCopper / 100 },
+            updatedAt: changedAt,
+          };
+        }
         const candidateItems = existing
           ? store.state.items.map((item) => (item.id === existing.id ? candidatePurchasedItem : item))
           : [...store.state.items, candidatePurchasedItem];
@@ -837,7 +864,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
               candidate.campaignId === request.params.campaignId,
           )
         : undefined;
-      if (!merchant || !actor || !item)
+      if (!merchant || !actor || !item || !dnd5eInventoryItem(item))
         return notFound(reply, "Merchant, D&D actor, or inventory item not found");
       const userId = activeInventoryUser(dependencies, reply, request.headers, actor.campaignId);
       if (typeof userId !== "string") return userId;
@@ -876,25 +903,38 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity)
         return badRequest(reply, `quantity must be an integer from 1 to ${metadata.quantity}`);
       if (
-        metadata.container ||
+        metadata.container || dnd5eAmmunitionCapacity(item) ||
         store.state.items.some((candidate) => dnd5eInventoryMetadata(candidate).parentItemId === item.id)
       )
         return badRequest(reply, "Containers and their contents require manual GM sale handling");
       const merchantData = dnd5eMerchantData(merchant)!;
       const catalogEntry = dndMerchantCatalogEntryForSoldItem(merchant, merchantData, item);
+      if (dnd5eSrdAttunementState(actor).attunedItemIds.includes(item.id)) {
+        return conflict(reply, "Unattune the item before selling it");
+      }
+      const counter = dnd5eGearUses(item);
+      if (counter && counter.current < counter.max) return conflict(reply, "Partially used gear requires a GM valuation");
+      const bundle = dndSaleUnit(store, item, catalogEntry);
+      if (quantity % bundle) return badRequest(reply, `Sell this ammunition in complete packs of ${bundle} shots`);
+      const soldUnits = quantity / bundle;
       const baseCostGp =
         typeof item.data.costGp === "number" && Number.isFinite(item.data.costGp) && item.data.costGp >= 0
           ? item.data.costGp
           : 0;
-      const unitPriceGp =
-        catalogEntry?.sellPriceGp ?? (catalogEntry?.unitPriceGp ?? baseCostGp) * merchantData.buybackRate;
-      const totalCopper = Math.round(unitPriceGp * 100 * quantity);
+      const pricePerUnit = catalogEntry?.sellPriceGp ?? (catalogEntry?.unitPriceGp ?? baseCostGp) * merchantData.buybackRate;
+      const unitPriceGp = pricePerUnit / bundle;
+      const totalCopper = Math.round(pricePerUnit * 100 * soldUnits);
       if (merchantData.currency && dnd5eCurrencyToCopper(merchantData.currency) < totalCopper)
         return conflict(reply, "Merchant has insufficient tracked currency");
       const nextItem = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
       const resaleData = cloneRecord(item.data);
       delete resaleData[DND5E_INVENTORY_METADATA_KEY];
       delete resaleData[DND5E_LOOT_DATA_KEY];
+      if (bundle > 1) {
+        resaleData.sellByBundle = true;
+        resaleData.amountPerPurchase = bundle;
+        resaleData.weightLb = metadata.weightLb * bundle;
+      }
       const resaleEntry: Dnd5eMerchantCatalogEntry = catalogEntry ?? {
         id: `resale-${item.id}`.slice(0, 80),
         name: item.name,
@@ -912,10 +952,10 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         catalog: catalogEntry
           ? merchantData.catalog.map((entry) =>
               entry.id === catalogEntry.id
-                ? { ...entry, availableQuantity: (entry.availableQuantity ?? 0) + quantity }
+                ? { ...entry, availableQuantity: (entry.availableQuantity ?? 0) + soldUnits }
                 : entry,
             )
-          : [...merchantData.catalog, { ...resaleEntry, availableQuantity: quantity }],
+          : [...merchantData.catalog, { ...resaleEntry, availableQuantity: soldUnits }],
       };
       try {
         dnd5eAssertMerchantData(nextMerchantData);

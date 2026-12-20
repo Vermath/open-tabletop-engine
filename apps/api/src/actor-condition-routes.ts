@@ -2,7 +2,7 @@ import { compendiumEntryForSystem, removeSystemCondition } from "./system-catalo
 import { canCampaign } from "./campaign-record-access.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
-import { badRequest, forbidden, notFound } from "./route-errors.js";
+import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { DND_5E_SRD_SYSTEM_ID, applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
@@ -86,7 +86,7 @@ export function registerActorConditionRoutes(app: FastifyInstance, dependencies:
 
   app.post<{
     Params: SystemActorParams;
-    Body: { itemId?: unknown; attuned?: unknown; expectedUpdatedAt?: unknown; overrideReason?: unknown; breakCurse?: unknown };
+    Body: { itemId?: unknown; attuned?: unknown; expectedItemUpdatedAt?: unknown; expectedUpdatedAt?: unknown; overrideReason?: unknown; breakCurse?: unknown };
   }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/attunement", async (request, reply) => {
     const editor = requireSystemActorEditor(dependencies, request, reply);
     if ("response" in editor) return editor.response;
@@ -114,6 +114,9 @@ export function registerActorConditionRoutes(app: FastifyInstance, dependencies:
         candidate.systemId === actor.systemId,
     );
     if (!item) return badRequest(reply, "Attunement item must exist and belong to this actor");
+    if (body.expectedItemUpdatedAt !== undefined && body.expectedItemUpdatedAt !== item.updatedAt) {
+      return conflict(reply, "The item changed. Check its latest attunement requirements and try again.");
+    }
     const overrideReason = typeof body.overrideReason === "string" ? body.overrideReason.trim() : "";
     if (body.overrideReason !== undefined && !overrideReason) return badRequest(reply, "Attunement overrideReason cannot be empty");
     if (body.breakCurse === true && !overrideReason) return badRequest(reply, "Breaking a cursed attunement requires a documented overrideReason");
@@ -129,6 +132,7 @@ export function registerActorConditionRoutes(app: FastifyInstance, dependencies:
     const previousUpdatedAt = actor.updatedAt;
     try {
       actor.data = applyDnd5eSrdAttunement(actor, item, body.attuned, {
+        items: store.state.items,
         ...(overrideReason ? { overrideReason } : {}),
         ...(body.breakCurse === true ? { breakCurse: true } : {}),
       });
@@ -137,7 +141,7 @@ export function registerActorConditionRoutes(app: FastifyInstance, dependencies:
     }
     actor.updatedAt = nextRevisionTimestamp(previousUpdatedAt);
     const attunement = dnd5eSrdAttunementState(actor);
-    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item);
+    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item, store.state.items);
     saveActorChange(dependencies, editor, {
       action: body.attuned ? "actor.itemAttuned" : "actor.itemUnattuned",
       before,
