@@ -67,6 +67,41 @@
   .live-table-actions .party-roll-control > .primary-button { white-space: normal; overflow-wrap: anywhere; }
   .live-table-actions .table-tools-control .table-tools-launcher { max-width: 82px; }
 }
+/* A landscape phone shares the bottom edge between map tools and hotbar
+   slots. Keep Layers on the zoom row even with multiple scene folders. */
+@media (min-width: 568px) and (max-width: 900px) and (max-height: 520px) {
+  .rail-live + .workspace:has(> .table-grid[data-inspector-open="false"]) > .topbar:has(> .scene-tabs):not(:has(.quick-create-form:not([hidden]), .party-roll-control > .primary-button)) {
+    grid-template-columns: minmax(144px, 1.2fr) auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "title rolls actions scenes create";
+    padding: 4px 6px;
+    align-items: center;
+  }
+  .rail-live + .workspace .workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+  .rail-live + .workspace .workspace-heading h1 { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .rail-live + .workspace .workspace-heading :is(.session-pulse, .scene-visibility-badge) { margin: 0; padding: 0; }
+  /* The second navigation row already names the current campaign. */
+  .rail-live:has(> .campaign-switcher) + .workspace .workspace-heading .eyebrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    top: 7px;
+    right: 8px;
+    width: max-content;
+    max-width: calc(100% - 76px);
+    max-height: none;
+  }
+  .map-layer-dock[data-collapsed] :is(.map-zoom-control, .map-selection-status) { width: auto; }
+  .map-layer-dock[data-collapsed] :is(.tool, .map-atmosphere-button, .map-layer-dock-toggle) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 @media (max-width: 470px) {
   .rail-live + .workspace .topbar:has(> .live-table-actions),
   .rail-prep + .workspace .topbar { padding: 8px; }
