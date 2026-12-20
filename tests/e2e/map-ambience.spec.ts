@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Scene, Token } from "../../packages/core/src/types.js";
-import { test } from "./active-scene-fixture.js";
+import { selectTestScene, test } from "./active-scene-fixture.js";
 import { button, capture, clean, cueResponse, observePlayback, playback, tracks } from "./audio-fixture.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -30,7 +30,7 @@ test("a GM places a stream and a phone hears distance and closed doors from its 
   const heard = listener.locator(".audio-nearby");
   const gains = async () => (await playback(player)).loops.map((gain) => Math.round(gain * 10000));
   try {
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     await expect(player.locator(".scene-board")).toHaveAttribute("data-scene-id", activeTestScene.id);
     await button(player, "Table audio").tap();
     await button(listener, "Mute").tap();

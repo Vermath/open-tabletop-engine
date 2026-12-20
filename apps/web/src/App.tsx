@@ -3231,7 +3231,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       importMap: () => setUniversalVttImportOpen(true),
       macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
       destinations: paletteDestinations({
-        mode: workspaceMode, seat: deviceSeat, snapshot, actor: selectedActor, token: selectedToken, scene: selectedScene, map: selectedMapAsset,
+        mode: workspaceMode, seat: deviceSeat, snapshot, actor: selectedActor, token: selectedToken, scene: sceneSwitchTarget ? undefined : selectedScene, map: selectedMapAsset,
         prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls,
         open(target, { mode, tab }) {
           if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
@@ -3862,6 +3862,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <div className="map-layer-dock" aria-label="Map controls and layers" data-collapsed={mapDockOpen ? undefined : "true"}>
               <div className="map-motion-controls">
                 {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
+                  switching={Boolean(sceneSwitchTarget)}
                   lampMotion={snapshot.vision?.sceneId === selectedScene.id && hasLampMotion(snapshot.vision.polygons)}
                   canSetDaylight={hasPermission("token.reveal") && !playerPreview.open}
                   onSave={hasPermission("scene.update") ? async (weather, daylight) => {
