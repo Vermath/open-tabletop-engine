@@ -6,6 +6,8 @@ describe("D&D custom content API contract", () => {
   it("provides encoded route helpers for preview, collection, and entries", () => {
     expect(routes.dndCustomContent("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/custom-content");
     expect(routes.dndCustomContentPreview("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/custom-content/preview");
+    expect(routes.dndHomebrewPreview("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/custom-content/characters/preview");
+    expect(routes.dndHomebrewApply("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/custom-content/characters/apply");
     expect(routes.dndCustomContentItem("campaign/one", "item/two")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/custom-content/item%2Ftwo");
     expect(routes.dndMonsterTemplates("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/monster-templates");
     expect(routes.dndMonsterTemplatesPreview("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/dnd/monster-templates/preview");
@@ -55,7 +57,7 @@ describe("D&D custom content API contract", () => {
     expect(variantCreate?.requestBody).toEqual(expect.any(Object));
   });
 
-  it("documents the eight D&D-specific builders and provenance declaration", () => {
+  it("documents the D&D-specific builders and provenance declaration", () => {
     const draft = openApiSpec.components.schemas.DndCustomContentDraft;
     expect(draft.required).toEqual(expect.arrayContaining([
       "kind",
@@ -74,10 +76,23 @@ describe("D&D custom content API contract", () => {
       "feat",
       "species",
       "background",
+      "class",
       "subclass",
       "condition"
     ]);
     expect(draft.properties.data.description).toContain("not a universal rules DSL");
+  });
+
+  it("uses the reviewed revisions and preview hash to commit homebrew without returning a private sheet", () => {
+    const root = "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters";
+    const schemas = openApiSpec.components.schemas;
+    expect(openApiSpec.paths[`${root}/preview`]?.post?.responses["200"]).toBeDefined();
+    expect(openApiSpec.paths[`${root}/apply`]?.post?.parameters).toContainEqual(
+      expect.objectContaining({ name: "Idempotency-Key", required: true }),
+    );
+    expect(schemas.DndHomebrewApply.required).toContain("reviewHash");
+    expect(schemas.DndHomebrewApply.properties.entries.items.required).toEqual(["itemId", "updatedAt"]);
+    expect(Object.keys(schemas.DndHomebrewReceipt.properties)).toEqual(["actorId", "updatedAt", "campaignUpdatedAt", "itemCount"]);
   });
 
   it("requires replay keys and supports reviewed delete revisions in a body or query", () => {

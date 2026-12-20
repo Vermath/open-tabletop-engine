@@ -1,7 +1,9 @@
+import type { AdvancementTrainingSelection } from "@open-tabletop/api-contracts/character-progression";
+import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
-import { dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
+import { dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
 import {
   DND_5E_SRD_SYSTEM_ID,
   DND_5E_SRD_VERSION,
@@ -15,13 +17,16 @@ import {
   dnd5eSrdClassAdvancementProfile,
   dnd5eSrdClassHitDieSize,
   dnd5eSrdCompendiumEntry,
-  dnd5eSrdFeatEntry,
+  dnd5eSrdCanMulticlassInto,
   dnd5eSrdHitDicePools,
-  dnd5eSrdMulticlassPrerequisites,
+  dnd5eSrdMulticlassTraining,
+  dnd5eSrdStoredSubclassId,
+  dnd5eSrdStoredWeaponMasteryIds,
   dnd5eSrdSubclassOptionsForActor,
   dnd5eSrdWeaponMasteryChoiceCount,
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   dnd5eSrdResolveDamageComponents,
+  type Dnd5eSrdDamageComponent,
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
   type RulesResolutionPendingSave,
@@ -224,7 +229,7 @@ export interface Dnd5eSrdServerRollRequirement {
   reason: string;
 }
 
-export interface Dnd5eSrdAdvancementPreviewRequest {
+export interface Dnd5eSrdAdvancementPreviewRequest extends AdvancementTrainingSelection {
   operation: "advancement";
   actor: Actor;
   optionId?: string;
@@ -536,7 +541,7 @@ export function validateDnd5eSrdActor(actor: Actor, options: { requireCharacterC
   else validateFiniteNumber(issues, data.level, "/data/level", { minimum: 0 });
   if (isCharacter && (requireCharacterCore || data.class !== undefined)) {
     if (typeof data.class !== "string" || !data.class.trim()) issues.push(issue("/data/class", "error", requireCharacterCore ? "schema.required" : "schema.string", requireCharacterCore ? "A character class is required." : "Character class must be a non-empty string."));
-    else if (!Object.keys(dnd5eSrdMulticlassPrerequisites).some((className) => className.toLowerCase() === data.class!.toString().toLowerCase())) {
+    else if (!dnd5eSrdClassAdvancementProfile(actor, data.class)) {
       issues.push(issue("/data/class", "warning", "rules.homebrew_class", "This class is not automated by the SRD rules helper; its fields are preserved."));
     }
   }
@@ -922,53 +927,8 @@ function finalize(envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewE
   return envelope;
 }
 
-function actorClassLevel(actor: Actor, className: string): number {
-  if (Array.isArray(actor.data.classes)) {
-    for (const raw of actor.data.classes) {
-      if (!isRecord(raw)) continue;
-      const entryName = typeof raw.className === "string" ? raw.className : typeof raw.class === "string" ? raw.class : undefined;
-      if (entryName?.toLowerCase() !== className.toLowerCase()) continue;
-      return typeof raw.level === "number" && Number.isFinite(raw.level) ? Math.max(0, Math.floor(raw.level)) : 0;
-    }
-  }
-  return typeof actor.data.class === "string" && actor.data.class.toLowerCase() === className.toLowerCase() && typeof actor.data.level === "number"
-    ? Math.max(0, Math.floor(actor.data.level))
-    : 0;
-}
-
 function normalizedSpellId(value: string): string {
   return value.trim().toLowerCase();
-}
-
-function actorClassNames(actor: Actor): string[] {
-  if (!Array.isArray(actor.data.classes)) {
-    return typeof actor.data.class === "string" && actor.data.class.trim() ? [actor.data.class.trim()] : [];
-  }
-  return actor.data.classes.flatMap((raw) => {
-    if (!isRecord(raw)) return [];
-    const className = typeof raw.className === "string" ? raw.className : typeof raw.class === "string" ? raw.class : undefined;
-    return className?.trim() ? [className.trim()] : [];
-  });
-}
-
-function actorPreparedSpellIdsForClass(actor: Actor, className: string): string[] {
-  const spellcasting = isRecord(actor.data.spellcasting) ? actor.data.spellcasting : {};
-  const byClass = isRecord(spellcasting.preparedSpellsByClass) ? spellcasting.preparedSpellsByClass : {};
-  const classList = Object.entries(byClass).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
-  if (Array.isArray(classList)) {
-    return classList
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-      .map(normalizedSpellId);
-  }
-
-  const existingClassLevel = actorClassLevel(actor, className);
-  if (existingClassLevel < 1 || !Array.isArray(spellcasting.preparedSpells)) return [];
-  const classNames = [...new Set(actorClassNames(actor).map((value) => value.toLowerCase()))];
-  const declaredClass = typeof spellcasting.className === "string" ? spellcasting.className.toLowerCase() : undefined;
-  if ((classNames.length !== 1 || classNames[0] !== className.toLowerCase()) && declaredClass !== className.toLowerCase()) return [];
-  return spellcasting.preparedSpells
-    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-    .map(normalizedSpellId);
 }
 
 function spellAdvancementPlan(
@@ -1055,15 +1015,17 @@ function spellAdvancementPlan(
   });
 
   const replacementLimit = dnd5eSrdSpellReplacementLimit(canonicalClassName);
-  if (profile.acquisitionMode === "prepared-class-level" && typeof replacementLimit === "number" && nextClassLevel > 1) {
-    const currentSpellIds = actorPreparedSpellIdsForClass(request.actor, canonicalClassName);
+  if (typeof replacementLimit === "number" && nextClassLevel > 1) {
+    const currentSpellIds = dnd5eSrdPreparedSpellIdsForClass(request.actor, canonicalClassName).filter((id) => !alwaysPrepared.has(id));
     const replacementCount = dnd5eSrdSpellReplacementCount(currentSpellIds, preparedSpellIds, preparedSpellCapacity);
     if (replacementCount > replacementLimit) {
       block(
         envelope,
         "/classPreparedSpellChoices",
         "rules.spell_replacement_limit",
-        `${canonicalClassName} can replace only one known spell when gaining a class level; this list replaces ${replacementCount}.`
+        profile.acquisitionMode === "prepared-class-level"
+          ? `${canonicalClassName} can replace only one known spell when gaining a class level; this list replaces ${replacementCount}.`
+          : `${canonicalClassName} can replace one prepared spell per Long Rest. Keep at least ${Math.max(0, currentSpellIds.length - replacementLimit)} current spells.`
       );
     }
   }
@@ -1121,38 +1083,44 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   if (envelope.blockers.length > 0) return finalize(envelope);
   const optionId = typeof request.optionId === "string" ? request.optionId : "level-up";
   if (request.hitPointMode !== "fixed" && request.hitPointMode !== "roll") block(envelope, "/hitPointMode", "rules.choice_required", "Choose fixed or rolled Hit Points.");
-  const requestedClassName = typeof request.className === "string" && request.className.trim() ? request.className.trim() : undefined;
-  const className = requestedClassName
-    ? Object.keys(dnd5eSrdMulticlassPrerequisites).find((candidate) => candidate.toLowerCase() === requestedClassName.toLowerCase()) ?? requestedClassName
-    : dnd5eSrdAdvancementClassName(request.actor);
-  const nextClassLevel = actorClassLevel(request.actor, className) + 1;
-  const nextCharacterLevel = Math.max(1, Math.floor(typeof request.actor.data.level === "number" ? request.actor.data.level : 1)) + 1;
-  const classProfile = dnd5eSrdClassAdvancementProfile(request.actor, className);
-  if (!classProfile) block(envelope, "/className", "rules.unsupported_class", `${className} has no reviewed advancement progression attached to this actor.`);
+  const requestedClassName = request.className?.trim() || dnd5eSrdAdvancementClassName(request.actor);
+  const classProfile = dnd5eSrdClassAdvancementProfile(request.actor, requestedClassName);
+  if (!classProfile) {
+    block(envelope, "/className", "rules.unsupported_class", `${requestedClassName} has no reviewed advancement progression attached to this actor.`);
+    return finalize(envelope);
+  }
+  const className = classProfile.name;
+  const eligibility = dnd5eSrdCanMulticlassInto(request.actor, className);
+  if (!eligibility.eligible) {
+    block(envelope, "/className", "rules.class_ineligible", eligibility.reasons.join("; "));
+    return finalize(envelope);
+  }
+  const nextClassLevel = dnd5eSrdClassLevel(request.actor, className) + 1;
+  const nextCharacterLevel = dnd5eSrdCharacterLevel(request.actor) + 1;
   const featGrant = dnd5eSrdAdvancementFeatGrant(className, nextClassLevel, request.actor);
   const grantsFeat = featGrant !== undefined;
-  const subclassSelectionLevel = classProfile?.subclassSelectionLevel ?? 3;
-  const subclassOptions = dnd5eSrdSubclassOptionsForActor(request.actor, className);
-  if (nextClassLevel === subclassSelectionLevel && !request.subclassId) block(envelope, "/subclassId", "rules.choice_required", `${className} level ${subclassSelectionLevel} requires an explicit subclass choice.`);
-  if (nextClassLevel !== subclassSelectionLevel && request.subclassId) block(envelope, "/subclassId", "rules.choice_not_available", `A subclass can only be selected when this class reaches level ${subclassSelectionLevel}.`);
-  if (request.subclassId && !subclassOptions.some((option) => option.id.toLowerCase() === request.subclassId!.toLowerCase() || option.name.toLowerCase() === request.subclassId!.toLowerCase())) {
-    block(envelope, "/subclassId", "rules.unknown_subclass", `${request.subclassId} is not an available subclass for ${className}.`);
+  const training = dnd5eSrdMulticlassTraining(request.actor, className);
+  for (const [field, options, label] of [
+    ["multiclassSkillId", training?.skillChoices, "skill"],
+    ["multiclassToolId", training?.toolChoices, "instrument"]
+  ] as const) {
+    const selection = request[field];
+    if (selection === undefined && options?.length) block(envelope, `/${field}`, "rules.choice_required", `Choose a new ${className} ${label} proficiency.`);
+    if (selection !== undefined && !options?.includes(selection)) block(envelope, `/${field}`, "rules.choice_not_available", `That ${label} is not an available ${className} multiclass proficiency.`);
+  }
+  const needsSubclass = nextClassLevel >= classProfile.subclassSelectionLevel && !dnd5eSrdStoredSubclassId(request.actor, className);
+  if (needsSubclass && !request.subclassId) block(envelope, "/subclassId", "rules.choice_required", `${className} level ${nextClassLevel} requires an explicit subclass choice.`);
+  if (!needsSubclass && request.subclassId) block(envelope, "/subclassId", "rules.choice_not_available", `Choose a subclass once, at ${className} level ${classProfile.subclassSelectionLevel}.`);
+  if (request.subclassId) {
+    const selected = request.subclassId.toLowerCase();
+    if (!dnd5eSrdSubclassOptionsForActor(request.actor, className).some((option) => option.selectionLevel <= nextClassLevel && (option.id.toLowerCase() === selected || option.name.toLowerCase() === selected))) {
+      block(envelope, "/subclassId", "rules.unknown_subclass", `${request.subclassId} is not an available subclass for ${className}.`);
+    }
   }
   const priorMasteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel - 1);
   const requiredMasteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel);
-  const primaryClass = typeof request.actor.data.class === "string" ? request.actor.data.class : undefined;
-  const byClass = isRecord(request.actor.data.weaponMasteriesByClass) ? request.actor.data.weaponMasteriesByClass : {};
-  const storedByClass = Object.entries(byClass).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
-  const storedMasteryIds = Array.isArray(storedByClass)
-    ? storedByClass.flatMap((entry) => isRecord(entry) && typeof entry.weaponId === "string" ? [entry.weaponId] : typeof entry === "string" ? [entry] : [])
-    : Array.isArray(request.actor.data.weaponMasteries)
-      ? request.actor.data.weaponMasteries.flatMap((entry) => {
-          if (!isRecord(entry) || typeof entry.weaponId !== "string") return [];
-          const entryClass = typeof entry.className === "string" ? entry.className : primaryClass;
-          return entryClass?.toLowerCase() === className.toLowerCase() ? [entry.weaponId] : [];
-        })
-      : [];
-  const needsMasterySelection = requiredMasteryCount > 0 && (requiredMasteryCount !== priorMasteryCount || new Set(storedMasteryIds).size !== requiredMasteryCount);
+  const storedMasteryIds = dnd5eSrdStoredWeaponMasteryIds(request.actor, className);
+  const needsMasterySelection = requiredMasteryCount > 0 && (requiredMasteryCount !== priorMasteryCount || storedMasteryIds.length !== requiredMasteryCount);
   if (needsMasterySelection && request.weaponMasteryChoices === undefined) {
     block(envelope, "/weaponMasteryChoices", "rules.choice_required", `${className} level ${nextClassLevel} requires an explicit complete selection of ${requiredMasteryCount} Weapon Mastery weapons.`);
   } else if (!needsMasterySelection && request.weaponMasteryChoices !== undefined) {
@@ -1171,9 +1139,6 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   if (grantsFeat && request.featId) {
     const eligibility = dnd5eSrdAdvancementFeatEligibility(request.actor, request.featId, { nextClassLevel, nextCharacterLevel });
     if (!eligibility.eligible) block(envelope, "/featId", "rules.feat_ineligible", eligibility.reasons.join("; "));
-    const selectedFeat = dnd5eSrdFeatEntry(request.featId);
-    if (featGrant === "epic-boon" && selectedFeat?.category !== "epic-boon") block(envelope, "/featId", "rules.feat_ineligible", `${className} level 19 grants an Epic Boon.`);
-    if (featGrant === "general" && selectedFeat?.category === "epic-boon") block(envelope, "/featId", "rules.feat_ineligible", `${className} level ${nextClassLevel} grants a General Feat, not an Epic Boon.`);
   }
   if (request.hitPointMode === "fixed" && request.hitPointRoll !== undefined) block(envelope, "/hitPointRoll", "rules.roll_not_allowed", "A fixed Hit Point advancement cannot include a roll result.");
   if (request.hitPointMode === "roll" && request.hitPointRoll === undefined) {
@@ -1186,6 +1151,8 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
     const choices = {
       ...(request.hitPointMode === "roll" ? { hitPointRoll: request.hitPointRoll } : {}),
       ...(request.subclassId ? { subclassId: request.subclassId } : {}),
+      ...(request.multiclassSkillId ? { multiclassSkillId: request.multiclassSkillId } : {}),
+      ...(request.multiclassToolId ? { multiclassToolId: request.multiclassToolId } : {}),
       ...(request.weaponMasteryChoices ? { weaponMasteryChoices: [...request.weaponMasteryChoices] } : {})
     };
     const defaultClassName = dnd5eSrdAdvancementClassName(actor);
@@ -1202,10 +1169,21 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
       const preparedSpellCapacityByClass = isRecord(spellcasting.preparedSpellCapacityByClass) ? cloneValue(spellcasting.preparedSpellCapacityByClass) : {};
       const preparedSpellsByClass = isRecord(spellcasting.preparedSpellsByClass) ? cloneValue(spellcasting.preparedSpellsByClass) : {};
       const spellcastingAbilityByClass = isRecord(spellcasting.spellcastingAbilityByClass) ? cloneValue(spellcasting.spellcastingAbilityByClass) : {};
+      // Preserve the first caster's legacy flat list on entry to a second
+      // class. Subsequent swaps and class-level limits use the keyed lists.
+      for (const current of dnd5eSrdActorClassLevels(actor)) {
+        const previous = dnd5eSrdSpellcastingClassProfile(current.className, current.level);
+        if (!previous) continue;
+        const storedName = Object.keys(preparedSpellsByClass).find((key) => key.toLowerCase() === previous.className.toLowerCase());
+        if (storedName && storedName !== previous.className) delete preparedSpellsByClass[storedName];
+        preparedSpellsByClass[previous.className] = dnd5eSrdPreparedSpellIdsForClass(actor, previous.className);
+        preparedSpellCapacityByClass[previous.className] ??= { classLevel: previous.classLevel, capacity: previous.preparedSpellCapacity };
+        spellcastingAbilityByClass[previous.className] ??= previous.spellcastingAbility;
+      }
       preparedSpellCapacityByClass[spellPlan.className] = { classLevel: spellPlan.classLevel, capacity: spellPlan.preparedSpellCapacity };
       preparedSpellsByClass[spellPlan.className] = [...spellPlan.preparedSpellIds];
       spellcastingAbilityByClass[spellPlan.className] = spellPlan.spellcastingAbility;
-      const multiclass = new Set(actorClassNames({ ...actor, data: proposedData }).map((value) => value.toLowerCase())).size > 1;
+      const multiclass = dnd5eSrdActorClassLevels({ data: proposedData }).length > 1;
       proposedData = {
         ...proposedData,
         spellcasting: {
@@ -1312,6 +1290,40 @@ function reviewDamageSaves(
   return { pendingSaves: passed ? [] : cloneValue(pending), ...(check ? { concentrationCheck: { ...check, passed } } : {}) };
 }
 
+/** Resolve an incoming hit before any concentration effects are removed. A
+ * simultaneous batch must evaluate every defense against the pre-hit state. */
+export function applyDnd5eSrdDamageComponents(
+  actor: Actor, items: Item[], components: readonly Dnd5eSrdDamageComponent[],
+  options: { criticalHit?: boolean; now: string },
+) {
+  if (!components.length || components.some(({ damageType, amount }) =>
+    !DND_DAMAGE_TYPES.has(damageType.trim().toLowerCase()) || !Number.isSafeInteger(amount) || amount < 0
+  )) throw new Error("Each component requires a supported damage type and nonnegative whole amount");
+  const result = dnd5eSrdResolveDamageComponents(actor, items, components, { criticalHit: options.criticalHit === true });
+  const hp = isRecord(actor.data.hp) ? actor.data.hp : {};
+  const temporaryKey = ["temporaryHitPoints", "temporaryHp", "tempHp"].find((key) => key in actor.data) ?? "temporaryHitPoints";
+  const temporaryValue = actor.data[temporaryKey];
+  const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).filter((condition) => {
+    const id = typeof condition === "string" ? condition : isRecord(condition) && typeof condition.id === "string" ? condition.id : undefined;
+    return id !== "unconscious" && id !== "stable" && id !== "dead";
+  });
+  for (const conditionId of result.lifecycle.conditionIds) conditions.push({ id: conditionId, appliedAt: options.now });
+  // A fully absorbed defense or a zero ruling leaves the current lifecycle alone.
+  // As with a single hit, temporary HP absorbs damage after defenses.
+  const damaged = result.totalDamage === 0 ? actor.data : {
+    ...actor.data,
+    hp: { ...hp, current: result.hitPointsAfter },
+    ...(result.absorbedByTemporaryHitPoints > 0 ? {
+      [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter
+    } : {}),
+    conditions,
+    deathSaves: { successes: result.lifecycle.deathSaveSuccesses, failures: result.lifecycle.deathSaveFailures },
+    lifeState: result.lifecycle.state,
+    ...(result.lifecycle.state === "defeated" || result.lifecycle.state === "dead" ? { defeated: true } : {})
+  };
+  return { result, damaged };
+}
+
 function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewEnvelope {
   if (envelope.blockers.length > 0) return finalize(envelope);
   const rawCriticalHit = (request as unknown as Record<string, unknown>).criticalHit;
@@ -1354,28 +1366,9 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
     const actor = cloneValue(request.actor);
     const items = cloneValue(request.items ?? []);
     if (hasComponents) {
-      const result = dnd5eSrdResolveDamageComponents(actor, items, components, { criticalHit: request.criticalHit === true });
-      const hp = isRecord(actor.data.hp) ? actor.data.hp : {};
-      const temporaryKey = ["temporaryHitPoints", "temporaryHp", "tempHp"].find((key) => key in actor.data) ?? "temporaryHitPoints";
-      const temporaryValue = actor.data[temporaryKey];
-      const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).filter((condition) => {
-        const id = typeof condition === "string" ? condition : isRecord(condition) && typeof condition.id === "string" ? condition.id : undefined;
-        return id !== "unconscious" && id !== "stable" && id !== "dead";
+      const { result, damaged } = applyDnd5eSrdDamageComponents(actor, items, components, {
+        criticalHit: request.criticalHit === true, now: "1970-01-01T00:00:00.000Z"
       });
-      for (const conditionId of result.lifecycle.conditionIds) conditions.push({ id: conditionId, appliedAt: "1970-01-01T00:00:00.000Z" });
-      // A fully absorbed defense or a zero ruling leaves the current lifecycle alone.
-      // As with a single hit, temporary HP absorbs damage after defenses.
-      const damaged = result.totalDamage === 0 ? actor.data : {
-        ...actor.data,
-        hp: { ...hp, current: result.hitPointsAfter },
-        ...(result.absorbedByTemporaryHitPoints > 0 ? {
-          [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter
-        } : {}),
-        conditions,
-        deathSaves: { successes: result.lifecycle.deathSaveSuccesses, failures: result.lifecycle.deathSaveFailures },
-        lifeState: result.lifecycle.state,
-        ...(result.lifecycle.state === "defeated" || result.lifecycle.state === "dead" ? { defeated: true } : {})
-      };
       const concentration = result.totalDamage > 0
         ? resolveDnd5eSrdConcentrationDamage({ ...actor, data: damaged }, result.totalDamage, undefined, "1970-01-01T00:00:00.000Z", "preview-typed-damage")
         : undefined;

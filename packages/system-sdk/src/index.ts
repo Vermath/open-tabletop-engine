@@ -14,6 +14,7 @@ import {
 } from "./dnd-check-proficiencies.js";
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
+import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
 import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
@@ -33,7 +34,7 @@ import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdD
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
 import { applyDnd5eSrdStandardActionUse, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
-import { dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
+import { dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, type Dnd5eSrdD20Automation } from "./dnd-roll-mode.js";
 import { DND_5E_SRD_ARMOR_CLASS_INTENT_KEY, DND_5E_SRD_ARMOR_CLASS_REVIEW_KEY, classifyDnd5eSrdStoredArmorClass, dnd5eSrdArmorClassOverrideIntent, dnd5eSrdArmorClassReview, dnd5eSrdArmorClassSheetData } from "./dnd-armor-class-intent.js";
@@ -41,22 +42,41 @@ import { dnd5eSrdActiveRageEffect, dnd5eSrdIsRageWeapon, dnd5eSrdRageDamageBonus
 import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryPreflight, dnd5eSrdWeaponMasteryRollModeSources, dnd5eSrdWeaponMasterySpeedPenalty, resolveDnd5eSrdWeaponMastery, type Dnd5eSrdWeaponMasteryResolution, type Dnd5eSrdWeaponMasteryUse } from "./dnd-weapon-mastery.js";
 import { createDnd5eSrdDerivedStats } from "./dnd-derived-stats.js";
 import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
+import { characterScoreIssue, pointBuyCost, type CharacterScores, type CharacterPreviewDetails } from "@open-tabletop/api-contracts/character-scores";
 import { dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
+import { classAbilityBoost, entryTraining, subclassHitPoints } from "./dnd-level-effects.js";
+import { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
+export { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
+import {
+  unmetClassRequirements, progressionBoost, type AdvancementTraining, type AdvancementTrainingSelection,
+  type CharacterProgression, type ProgressionClass, type ProgressionFeat, type ProgressionMilestone
+} from "@open-tabletop/api-contracts/character-progression";
+import {
+  channelUsesByClass, defaultDnd5eSrdClassResources, dnd5eSrdClassResourcePlan,
+  dnd5eSrdFavoredEnemyMax, dnd5eSrdLayOnHandsMax, dnd5eSrdMonkFocusMax,
+  dnd5eSrdSorceryPointsMax, dnd5eSrdWildShapeMax, paladinChannelKey
+} from "./dnd-progression-resources.js";
 import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.js";
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
+import { activeRuleModifiers } from "@open-tabletop/api-contracts/table-rules";
+export * from "./game-rules.js";
 import { validateDeclarativeSystemManifest } from "./declarative-system.js";
 export * from "./declarative-system.js";
 export * from "./dnd-calculation-explanations.js";
 export * from "./dnd-roll-identifiers.js";
 export { dnd5eSrdCastingRequestError, dnd5eSrdPactLevel } from "./dnd-casting.js";
-export { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, dnd5eSrdXpThresholds, dnd5eSrdMulticlassPrerequisites, dnd5eSrdAbilityScoreImprovementLevels } from "./dnd-static-content.js";
+export { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_DAMAGE_TYPE_IDS, dnd5eSrdXpThresholds, dnd5eSrdMulticlassPrerequisites, dnd5eSrdAbilityScoreImprovementLevels } from "./dnd-static-content.js";
 export * from "./dnd-validation-preview.js";
 export * from "./dnd-effect-lifecycle.js";
 export * from "./dnd-custom-content.js";
+import { dndHomebrewFeatureRolls } from "./dnd-homebrew.js";
+import { dndHomebrewCastingAbility } from "./dnd-homebrew-equipment.js";
+export * from "./dnd-homebrew-equipment.js";
+export * from "./dnd-homebrew.js";
 export * from "./dnd-monster-variants.js";
 export * from "./dnd-inventory-commerce.js";
 export * from "./dnd-controlled-creatures.js";
@@ -317,11 +337,9 @@ export interface Dnd5eSrdCharacterOrigins {
   spellcastingAbilities: string[];
 }
 
-export interface Dnd5eSrdCharacterOriginOptions {
+export interface Dnd5eSrdCharacterOriginOptions extends Omit<CharacterScores, "standardArrayAssignment"> {
   backgroundId?: string;
   speciesId?: string;
-  /** Omitted only for legacy/template-default creation. */
-  abilityScoreMethod?: "standard-array";
   /** Optional complete SRD standard-array assignment, before background increases. */
   standardArrayAssignment?: unknown;
   abilityScoreIncreases?: unknown;
@@ -376,6 +394,7 @@ export interface Dnd5eSrdCharacterOriginPreview {
   proposedData?: Record<string, unknown>;
   proposedItems?: CharacterTemplateItem[];
   derived?: {
+    details: CharacterPreviewDetails;
     abilityScores: Record<Dnd5eSrdAbility, number>;
     abilityModifiers: Record<Dnd5eSrdAbility, number>;
     savingThrows: Record<Dnd5eSrdAbility, number>;
@@ -422,7 +441,7 @@ export interface AdvancementOption {
   nextValue: number;
 }
 
-export interface Dnd5eSrdAdvancementChoices {
+export interface Dnd5eSrdAdvancementChoices extends AdvancementTrainingSelection {
   /** Optional rolled Hit Point Die result. Omit to use the class's fixed value. */
   hitPointRoll?: number;
   /** Required when the advanced class first reaches its subclass level. */
@@ -682,6 +701,8 @@ export interface Dnd5eSrdAttunementState {
 }
 
 export interface Dnd5eSrdAttunementChangeOptions {
+  /** Pass the actor's items to reject a second copy of an attuned catalog item. */
+  items?: readonly Item[];
   /** Required to intentionally exceed the normal active-attunement limit. */
   overrideReason?: string;
   /** Records that Remove Curse or an equivalent table ruling broke a cursed attunement. */
@@ -1186,6 +1207,7 @@ function additionalActionRolls(actor: Actor, items: Item[]): QuickRoll[] {
     ...dnd5eSrdToolProficiencies(actor, "toolProficiencies").map((toolId) => dnd5eSrdToolCheck(actor, toolId)),
     ...dnd5eSrdClassFeatureRolls(actor),
     ...dnd5eSrdSpeciesTraitRolls(actor),
+    ...dndHomebrewFeatureRolls(actor),
     ...dnd5eSrdMonsterActionRolls(actor),
     ...dnd5eSrdActionRolls(actor, items)
   ];
@@ -1770,7 +1792,7 @@ export function dnd5eSrdClassFeatureRolls(actor: Actor): QuickRoll[] {
     });
   }
   if (dnd5eSrdHasClericChannelDivinity(actor)) {
-    const saveDc = dnd5eSrdSpellSaveDc(actor);
+    const saveDc = dnd5eSrdSpellSaveDc(actor, "wisdom");
     const searUndead = dnd5eSrdHasSearUndead(actor) ? { formula: dnd5eSrdSearUndeadFormula(actor), damageType: "Radiant" } : undefined;
     rolls.push(
       {
@@ -2205,6 +2227,7 @@ function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
   for (const candidate of items) {
     if (!itemBelongsToActor(actor, candidate) || candidate.campaignId !== actor.campaignId || candidate.systemId !== actor.systemId) continue;
     const item = dnd5eSrdCurrentSpellGrant(actor, candidate);
+    if (dnd5eInventoryItem(item) && dnd5eInventoryMetadata(item).quantity === 0) continue;
     if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) continue;
     const data = recordValue(item.data);
     if (item.type === "spell" && data.prepared === false && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) continue;
@@ -2270,7 +2293,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
 
 function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, equippedBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus>): QuickRoll {
   const className = stringValue(actor.data.class) || "Fighter";
-  const ability = stringValue(data.spellcastingAbility) || dnd5eSrdPrimaryAbility(className);
+  const ability = stringValue(data.spellcastingAbility) || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className);
   const { conditionRoll, proficiencyBonus } = context;
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
   const directBonus = numericValue(data.spellAttackBonus, 0);
@@ -2728,6 +2751,12 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
   const effects = dnd5eSrdConditionEffects(conditions);
   const conditionAdvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "advantage");
   const conditionDisadvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "disadvantage");
+  const rollKind = context === "attack-roll" ? "attack" : context === "saving-throw" ? "save" : "check";
+  for (const modifier of activeRuleModifiers(actor.data)) {
+    if ("roll" in modifier && modifier.roll === rollKind) {
+      (modifier.kind === "advantage" ? conditionAdvantageSources : conditionDisadvantageSources).push("table-rule");
+    }
+  }
   const automaticFailureSources =
     context === "saving-throw" && ability
       ? effects.filter((effect) => normalizeStringArray(effect.data.savingThrowsFail).includes(ability)).map((effect) => effect.sourceId)
@@ -3052,7 +3081,7 @@ function dnd5eSrdStoredHitDicePools(actor: Actor, classes: Dnd5eSrdClassLevel[])
   });
   if (stored.length === 0) return undefined;
   const pools = classes.map((entry) => {
-    const current = Math.max(0, Math.min(entry.level, numericValue(stored.find((pool) => pool.className === entry.className)?.current, entry.level)));
+    const current = Math.max(0, Math.min(entry.level, numericValue(stored.find((pool) => pool.className.toLowerCase() === entry.className.toLowerCase())?.current, entry.level)));
     return { className: entry.className, size: dnd5eSrdClassHitDieSize(entry.className, actor), current, max: entry.level };
   });
   const aggregate = recordValue(actor.data.hitDice);
@@ -3106,11 +3135,14 @@ function dnd5eSrdCustomCatalogEntries(actor: Actor, key: "dnd5eCustomClasses" | 
 }
 
 function dnd5eSrdCustomClassProfile(actor: Actor, selection: string): Dnd5eSrdClassAdvancementProfile | undefined {
+  if (!Array.isArray(actor.data.dnd5eCustomClasses)) return;
   const normalized = selection.trim().toLowerCase();
+  if (dnd5eSrdStandardClassNames.some((name) => name.toLowerCase() === normalized)) return;
   for (const entry of dnd5eSrdCustomCatalogEntries(actor, "dnd5eCustomClasses", "class")) {
     const id = stringValue(entry.id);
     const name = stringValue(entry.name);
     if (!id || !name || (id.toLowerCase() !== normalized && name.toLowerCase() !== normalized)) continue;
+    if (dnd5eSrdStandardClassNames.some((standard) => standard.toLowerCase() === name.toLowerCase())) continue;
     const data = recordValue(entry.data);
     const hitDie = stringValue(data.hitDie);
     if (hitDie !== "d6" && hitDie !== "d8" && hitDie !== "d10" && hitDie !== "d12") continue;
@@ -3158,7 +3190,7 @@ export function dnd5eSrdClassAdvancementProfile(actor: Actor, className: string)
       name: standard,
       custom: false,
       hitDie: dnd5eSrdHitDieSize(standard),
-      featLevels: [4, 8, 12, 16, 19, ...(standard === "Fighter" ? [6, 14] : []), ...(standard === "Rogue" ? [10] : [])].sort((left, right) => left - right),
+      featLevels: dnd5eSrdXpThresholds.map((_, index) => index + 1).filter((level) => dnd5eSrdFeatGrantAtClassLevel(standard, level)),
       subclassSelectionLevel: 3,
       spellcastingProgression: dnd5eSrdFullCasterClasses.includes(standard) ? "full" : dnd5eSrdHalfCasterClasses.includes(standard) ? "half" : standard === "Warlock" ? "pact" : "none",
       features: [],
@@ -3168,6 +3200,21 @@ export function dnd5eSrdClassAdvancementProfile(actor: Actor, className: string)
     };
   }
   return dnd5eSrdCustomClassProfile(actor, className);
+}
+
+/** The same class set is used for progression forecasts and actionable choices. */
+export function dnd5eSrdClassProfilesForActor(actor: Actor): Dnd5eSrdClassAdvancementProfile[] {
+  const profiles = dnd5eSrdStandardClassNames.map((name) => dnd5eSrdClassAdvancementProfile(actor, name)!);
+  const occupied = new Set(profiles.map((profile) => profile.id));
+  for (const entry of dnd5eSrdCustomCatalogEntries(actor, "dnd5eCustomClasses", "class")) {
+    const name = stringValue(entry.name);
+    const profile = name && dnd5eSrdCustomClassProfile(actor, name);
+    if (!profile || occupied.has(profile.name.toLowerCase()) || occupied.has(profile.id.toLowerCase())) continue;
+    occupied.add(profile.name.toLowerCase());
+    occupied.add(profile.id.toLowerCase());
+    profiles.push(profile);
+  }
+  return profiles;
 }
 
 /** Standard and actor-attached user-authored subclass options for one class. */
@@ -3200,7 +3247,17 @@ export function dnd5eSrdSubclassOptionsForActor(actor: Actor, className: string)
       features: [...grouped.entries()].sort(([left], [right]) => left - right).map(([level, names]) => ({ level, names }))
     }];
   });
-  return [...standard, ...custom].sort((left, right) => left.name.localeCompare(right.name));
+  // Keep a pinned campaign option from shadowing a standard id or name,
+  // including in profiles that predate the catalog validation.
+  const names = new Set<string>();
+  return [...standard, ...custom].filter((option) => {
+    const id = option.id.toLowerCase();
+    const name = option.name.toLowerCase();
+    if (names.has(id) || names.has(name)) return false;
+    names.add(id);
+    names.add(name);
+    return true;
+  }).sort((left, right) => left.name.localeCompare(right.name));
 }
 
 function dnd5eSrdSubclassOptionForActor(actor: Actor, className: string, selection: string): Dnd5eSrdSubclassOption | undefined {
@@ -3221,36 +3278,32 @@ export function dnd5eSrdClassHitDieSize(className: string, actor?: Actor): Dnd5e
 }
 
 export function dnd5eSrdMeetsMulticlassPrerequisite(actor: Actor, className: string): { eligible: boolean; requirement: string; missing: string[] } {
-  const standardName = Object.keys(dnd5eSrdMulticlassPrerequisites).find((name) => name.toLowerCase() === className.toLowerCase());
-  const standard = standardName ? dnd5eSrdMulticlassPrerequisites[standardName] : undefined;
-  const custom = standard ? undefined : dnd5eSrdCustomClassProfile(actor, className);
-  const customChecks = custom?.multiclassPrerequisites ?? [];
-  if (!standard && (!custom || customChecks.length === 0)) return { eligible: false, requirement: custom ? "Authored multiclass prerequisites" : "Unknown class", missing: [className] };
-  const prerequisite = standard ?? (custom?.multiclassPrerequisiteMode === "any" ? { any: customChecks } : { all: customChecks });
-  const attributes = recordValue(actor.data.attributes);
-  const scoreOf = (ability: string) => numericValue(attributes[ability], 10);
-  const describe = (checks: Array<{ ability: string; minimum: number }>, joiner: string) => checks.map((check) => `${titleCaseWords(check.ability)} ${check.minimum}`).join(joiner);
-  if (prerequisite.any) {
-    const eligible = prerequisite.any.some((check) => scoreOf(check.ability) >= check.minimum);
-    return {
-      eligible,
-      requirement: describe(prerequisite.any, " or "),
-      missing: eligible ? [] : prerequisite.any.map((check) => titleCaseWords(check.ability))
-    };
+  const profile = dnd5eSrdClassAdvancementProfile(actor, className);
+  if (!profile?.multiclassPrerequisites.length) {
+    return { eligible: false, requirement: profile ? "Authored multiclass prerequisites" : "Unknown class", missing: [className] };
   }
-  const checks = prerequisite.all ?? [];
-  const missing = checks.filter((check) => scoreOf(check.ability) < check.minimum).map((check) => titleCaseWords(check.ability));
-  return { eligible: missing.length === 0, requirement: describe(checks, " and "), missing };
+  const attributes = recordValue(actor.data.attributes);
+  const checks = profile.multiclassPrerequisites;
+  const scores = Object.fromEntries(checks.map(({ ability }) => [ability, numericValue(attributes[ability], 10)]));
+  const missing = unmetClassRequirements(profile, scores).map(({ ability }) => titleCaseWords(ability));
+  const joiner = profile.multiclassPrerequisiteMode === "any" ? " or " : " and ";
+  const requirement = checks.map(({ ability, minimum }) => `${titleCaseWords(ability)} ${minimum}`).join(joiner);
+  return { eligible: missing.length === 0, requirement, missing };
 }
 
 export function dnd5eSrdCanMulticlassInto(actor: Actor, targetClassName: string): { eligible: boolean; reasons: string[] } {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (classes.reduce((total, entry) => total + entry.level, 0) >= 20) return { eligible: false, reasons: ["Cannot advance beyond total level 20"] };
+  const targetName = dnd5eSrdClassAdvancementProfile(actor, targetClassName)?.name;
+  // Prerequisites apply when entering a new class, never to another level in a class already held.
+  if (targetName && classes.some((entry) => entry.className.toLowerCase() === targetName.toLowerCase())) return { eligible: true, reasons: [] };
   const reasons: string[] = [];
-  for (const entry of dnd5eSrdActorClassLevels(actor)) {
+  for (const entry of classes) {
     const current = dnd5eSrdMeetsMulticlassPrerequisite(actor, entry.className);
     if (!current.eligible) reasons.push(`Current class ${entry.className} requires ${current.requirement}`);
   }
   const target = dnd5eSrdMeetsMulticlassPrerequisite(actor, targetClassName);
-  if (!target.eligible) reasons.push(`${targetClassName} requires ${target.requirement}`);
+  if (!target.eligible) reasons.push(`${targetName ?? targetClassName} requires ${target.requirement}`);
   return { eligible: reasons.length === 0, reasons };
 }
 
@@ -3291,7 +3344,7 @@ export function dnd5eSrdMulticlassSpellcasting(actor: Actor): {
     slots: dnd5eSrdMulticlassSpellSlots(classes, actor),
     warlockLevels,
     pactSlots: warlockLevels > 0
-      ? normalizeExactResourcePools(actor.data.pactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevels), { raiseMaxToDefault: true })
+      ? normalizeExactResourcePools(classes.length === 1 ? actor.data.spellSlots : actor.data.pactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevels), { raiseMaxToDefault: true })
       : {}
   };
 }
@@ -3339,44 +3392,72 @@ export function dnd5eSrdGeneralFeats(): Dnd5eSrdFeat[] {
     { id: "fighting-style-thrown-weapon-fighting", name: "Fighting Style: Thrown Weapon Fighting", category: "fighting-style", summary: "+2 damage with thrown weapon attacks.", data: { thrownDamageBonus: 2 } },
     { id: "fighting-style-two-weapon-fighting", name: "Fighting Style: Two-Weapon Fighting", category: "fighting-style", summary: "Add your ability modifier to the damage of the extra attack of two-weapon fighting.", data: { offhandDamageAddsAbilityModifier: true } },
     { id: "fighting-style-unarmed-fighting", name: "Fighting Style: Unarmed Fighting", category: "fighting-style", summary: "Unarmed strikes deal 1d6 (1d8 with both hands free); 1d4 damage to grappled creatures at the start of your turn.", data: { unarmedDamageFormula: "1d6", bothHandsFreeFormula: "1d8", grappleDamageFormula: "1d4" } },
-    { id: "boon-of-combat-prowess", name: "Boon of Combat Prowess", category: "epic-boon", summary: "+1 to an ability score (max 30); once per turn, turn a missed melee attack into a hit.", data: { abilityIncrease: 1, maximumScore: 30, missToHitPerTurn: 1 } },
+    { id: "boon-of-combat-prowess", name: "Boon of Combat Prowess", category: "epic-boon", summary: "+1 to an ability score (max 30). Turn a missed attack into a hit once, then regain this benefit at the start of your next turn.", data: { abilityIncrease: 1, maximumScore: 30, missToHitPerTurn: 1 } },
     { id: "boon-of-dimensional-travel", name: "Boon of Dimensional Travel", category: "epic-boon", summary: "+1 to an ability score (max 30); teleport 30 feet after the Attack or Magic action.", data: { abilityIncrease: 1, maximumScore: 30, teleportFt: 30 } },
     { id: "boon-of-energy-resistance", name: "Boon of Energy Resistance", category: "epic-boon", summary: "+1 to an ability score (max 30); resistance to two damage types of your choice.", data: { abilityIncrease: 1, maximumScore: 30, resistanceChoices: 2 } },
     { id: "boon-of-fate", name: "Boon of Fate", category: "epic-boon", summary: "+1 to an ability score (max 30); add or subtract 2d4 from a nearby d20 test after seeing the roll.", data: { abilityIncrease: 1, maximumScore: 30, fateFormula: "2d4", rangeFt: 60, recovery: "short" } },
     { id: "boon-of-fortitude", name: "Boon of Fortitude", category: "epic-boon", summary: "+1 to an ability score (max 30); hit point maximum increases by 40; regain extra hit points when healed.", data: { abilityIncrease: 1, maximumScore: 30, hpMaximumBonus: 40 } },
-    { id: "boon-of-irresistible-offense", name: "Boon of Irresistible Offense", category: "epic-boon", summary: "+1 to Strength or Dexterity (max 30); your weapon damage bypasses resistance.", data: { abilityChoices: ["strength", "dexterity"], abilityIncrease: 1, maximumScore: 30, bypassesResistance: true } },
+    { id: "boon-of-irresistible-offense", name: "Boon of Irresistible Offense", category: "epic-boon", summary: "+1 Strength or Dexterity (max 30). Bludgeoning, Piercing, and Slashing ignore resistance. A natural 20 can deal extra damage equal to the increased score.", data: { abilityChoices: ["strength", "dexterity"], abilityIncrease: 1, maximumScore: 30, bypassesResistance: true } },
     { id: "boon-of-recovery", name: "Boon of Recovery", category: "epic-boon", summary: "+1 to an ability score (max 30); drop to 1 HP instead of 0 once per long rest; regain hit dice.", data: { abilityIncrease: 1, maximumScore: 30, deathWard: true, recovery: "long" } },
     { id: "boon-of-skill", name: "Boon of Skill", category: "epic-boon", summary: "+1 to an ability score (max 30); gain proficiency in all skills.", data: { abilityIncrease: 1, maximumScore: 30, allSkillProficiency: true } },
     { id: "boon-of-speed", name: "Boon of Speed", category: "epic-boon", summary: "+1 to an ability score (max 30); speed increases by 30 feet; Disengage as a bonus action.", data: { abilityIncrease: 1, maximumScore: 30, speedBonusFt: 30 } },
-    { id: "boon-of-spell-recall", name: "Boon of Spell Recall", category: "epic-boon", summary: "+1 to an ability score (max 30); casting a level 1-4 spell can avoid expending the slot.", data: { abilityIncrease: 1, maximumScore: 30, freeSlotChance: "d4 matching slot level", slotLevels: [1, 2, 3, 4] } },
+    { id: "boon-of-spell-recall", name: "Boon of Spell Recall", category: "epic-boon", summary: "+1 Intelligence, Wisdom, or Charisma (max 30). When casting with a level 1–4 slot, a d4 matching that level saves the slot.", data: { abilityChoices: ["intelligence", "wisdom", "charisma"], abilityIncrease: 1, maximumScore: 30, requiresFeature: "Spellcasting", freeSlotChance: "d4 matching slot level", slotLevels: [1, 2, 3, 4] } },
     { id: "boon-of-the-night-spirit", name: "Boon of the Night Spirit", category: "epic-boon", summary: "+1 to an ability score (max 30); merge with shadows for resistance to all but psychic and radiant damage.", data: { abilityIncrease: 1, maximumScore: 30, requiresDimLightOrDarkness: true } },
     { id: "boon-of-truesight", name: "Boon of Truesight", category: "epic-boon", summary: "+1 to an ability score (max 30); truesight with a range of 60 feet.", data: { abilityIncrease: 1, maximumScore: 30, truesightFt: 60 } }
   ];
 }
 
-export function dnd5eSrdFeatEntry(featId: string): Dnd5eSrdFeat | undefined {
-  return dnd5eSrdGeneralFeats().find((feat) => feat.id === featId);
+export function dnd5eSrdFeatEntry(featId: string, actor?: Actor): Dnd5eSrdFeat | undefined {
+  const choices = actor && featId.startsWith("campaign-item:") ? dnd5eSrdCustomAdvancementFeats(actor) : dnd5eSrdGeneralFeats();
+  return choices.find((feat) => feat.id === featId);
 }
 
 const dnd5eSrdAbilityNames: readonly string[] = DND_5E_SRD_ABILITIES;
 
+// A handful of pre-existing table options are outside the SRD feat list.
+// Keep them available to existing tables without presenting them as SRD.
+const srdAdvancementFeatIds = new Set([
+  "ability-score-improvement", "grappler", "boon-of-combat-prowess", "boon-of-dimensional-travel",
+  "boon-of-fate", "boon-of-irresistible-offense", "boon-of-spell-recall", "boon-of-the-night-spirit", "boon-of-truesight"
+]);
+
+export function dnd5eSrdProgressionFeat(actor: Actor, feat: Dnd5eSrdFeat): ProgressionFeat {
+  const { id, name, category, summary, data } = feat;
+  const prerequisite = recordValue(data.prerequisite);
+  const minimum = category === "epic-boon" ? 19 : category === "general" ? 4 : 1;
+  const anyAbility = normalizeStringArray(prerequisite.anyAbility);
+  const abilityPoints = numericValue(data.abilityPoints, numericValue(data.abilityIncrease, 0));
+  const choices = normalizeStringArray(data.abilityChoices);
+  const hitPointBonus = numericValue(data.hpMaximumBonus, 0);
+  return {
+    id, name, category, summary, abilityPoints,
+    source: id.startsWith("campaign-item:") ? "Campaign" : srdAdvancementFeatIds.has(id) ? "SRD 5.2.1" : "Table option",
+    repeatable: data.repeatable === true,
+    alreadySelected: normalizeStringArray(actor.data.feats).includes(id) || normalizeStringArray(actor.data.features).includes(name),
+    maximumScore: numericValue(data.maximumScore, 20),
+    abilityChoices: abilityPoints > 0 && choices.length === 0 ? [...dnd5eSrdAbilityNames] : choices,
+    minimumLevel: Math.max(minimum, Math.floor(numericValue(prerequisite.minimumLevel, minimum))),
+    ...(anyAbility.length ? { prerequisite: { anyAbility, minimumScore: Math.max(1, Math.floor(numericValue(prerequisite.minimumScore, 1))) } } : {}),
+    ...(typeof data.requiresFeature === "string" ? { requiresFeature: data.requiresFeature } : {}),
+    ...(hitPointBonus > 0 ? { hitPointBonus } : {})
+  };
+}
+
 function dnd5eSrdFeatEligibilityReasons(actor: Actor, feat: Dnd5eSrdFeat, characterLevel: number): string[] {
+  const choice = dnd5eSrdProgressionFeat(actor, feat);
   const reasons: string[] = [];
-  const feats = normalizeStringArray(actor.data.feats);
+  if (choice.alreadySelected && !choice.repeatable) reasons.push(`${feat.name} is not repeatable and has already been selected`);
+  if (characterLevel < choice.minimumLevel) reasons.push(`${feat.name} requires character level ${choice.minimumLevel}`);
   const features = normalizeStringArray(actor.data.features);
-  if ((feats.includes(feat.id) || features.includes(feat.name)) && feat.data.repeatable !== true) {
-    reasons.push(`${feat.name} is not repeatable and has already been selected`);
-  }
-  const categoryMinimumLevel = feat.category === "epic-boon" ? 19 : feat.category === "general" ? 4 : 1;
-  const prerequisite = recordValue(feat.data.prerequisite);
-  const minimumLevel = Math.max(categoryMinimumLevel, Math.floor(numericValue(prerequisite.minimumLevel, categoryMinimumLevel)));
-  if (characterLevel < minimumLevel) reasons.push(`${feat.name} requires character level ${minimumLevel}`);
   if (feat.category === "fighting-style" && !features.some((feature) => feature.toLowerCase().includes("fighting style"))) {
     reasons.push(`${feat.name} requires the Fighting Style feature`);
   }
-  const anyAbility = normalizeStringArray(prerequisite.anyAbility);
-  const minimumScore = Math.max(1, Math.floor(numericValue(prerequisite.minimumScore, 1)));
-  if (anyAbility.length > 0) {
+  if (choice.requiresFeature && !features.includes(choice.requiresFeature) &&
+    !dnd5eSrdActorClassLevels(actor).some(({ className, level }) => dnd5eSrdClassFeaturesForLevel(className, level).includes(choice.requiresFeature!))) {
+    reasons.push(`${feat.name} requires the ${choice.requiresFeature} feature`);
+  }
+  if (choice.prerequisite) {
+    const { anyAbility, minimumScore } = choice.prerequisite;
     const attributes = recordValue(actor.data.attributes);
     const qualifies = anyAbility.some((ability) => numericValue(attributes[ability], 0) >= minimumScore);
     if (!qualifies) reasons.push(`${feat.name} requires ${anyAbility.map(titleCaseWords).join(" or ")} ${minimumScore}`);
@@ -3384,21 +3465,26 @@ function dnd5eSrdFeatEligibilityReasons(actor: Actor, feat: Dnd5eSrdFeat, charac
   return reasons;
 }
 
+function advancementFeatEligibility(actor: Actor, feat: Dnd5eSrdFeat, context: Dnd5eSrdAdvancementFeatContext): Dnd5eSrdFeatEligibility {
+  const reasons = dnd5eSrdFeatEligibilityReasons(actor, feat, context.nextCharacterLevel);
+  if (feat.category === "fighting-style") reasons.push(`${feat.name} cannot be selected through Ability Score Improvement advancement`);
+  if (feat.category === "epic-boon" && context.nextCharacterLevel < 19) {
+    reasons.push(`Choose ${feat.name} at class level 19 or another feat choice once your character reaches level 19.`);
+  }
+  return { featId: feat.id, eligible: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
 export function dnd5eSrdAdvancementFeatEligibility(
   actor: Actor,
   featId: string,
   context: Dnd5eSrdAdvancementFeatContext
 ): Dnd5eSrdFeatEligibility {
-  const feat = dnd5eSrdFeatEntry(featId);
-  if (!feat) return { featId, eligible: false, reasons: [`Unknown feat: ${featId}`] };
-  const reasons = dnd5eSrdFeatEligibilityReasons(actor, feat, context.nextCharacterLevel);
-  if (feat.category === "fighting-style") reasons.push(`${feat.name} cannot be selected through Ability Score Improvement advancement`);
-  if (feat.category === "epic-boon" && context.nextClassLevel < 19) reasons.push(`${feat.name} requires an Epic Boon advancement at class level 19 or higher`);
-  return { featId, eligible: reasons.length === 0, reasons: [...new Set(reasons)] };
+  const feat = dnd5eSrdFeatEntry(featId, actor);
+  return feat ? advancementFeatEligibility(actor, feat, context) : { featId, eligible: false, reasons: [`Unknown feat: ${featId}`] };
 }
 
 export function dnd5eSrdAdvancementEligibleFeats(actor: Actor, context: Dnd5eSrdAdvancementFeatContext): Dnd5eSrdFeat[] {
-  return dnd5eSrdGeneralFeats().filter((feat) => dnd5eSrdAdvancementFeatEligibility(actor, feat.id, context).eligible);
+  return [...dnd5eSrdGeneralFeats(), ...dnd5eSrdCustomAdvancementFeats(actor)].filter((feat) => advancementFeatEligibility(actor, feat, context).eligible);
 }
 
 export function applyDnd5eSrdFeat(
@@ -3406,11 +3492,11 @@ export function applyDnd5eSrdFeat(
   featId: string,
   choices: { abilities?: Record<string, number>; advancement?: Dnd5eSrdAdvancementFeatContext } = {}
 ): Record<string, unknown> {
-  const feat = dnd5eSrdFeatEntry(featId);
+  const feat = dnd5eSrdFeatEntry(featId, actor);
   if (!feat) throw new Error(`Unknown feat: ${featId}`);
   const reasons = choices.advancement
-    ? dnd5eSrdAdvancementFeatEligibility(actor, featId, choices.advancement).reasons
-    : dnd5eSrdFeatEligibilityReasons(actor, feat, Math.max(1, Math.floor(numericValue(actor.data.level, 1))));
+    ? advancementFeatEligibility(actor, feat, choices.advancement).reasons
+    : dnd5eSrdFeatEligibilityReasons(actor, feat, dnd5eSrdCharacterLevel(actor));
   if (reasons.length > 0) throw new Error(reasons.join("; "));
   const attributes = { ...((actor.data.attributes as Record<string, number> | undefined) ?? {}) };
   const constitutionModifierBefore = Math.floor((numericValue(attributes.constitution, 10) - 10) / 2);
@@ -3440,7 +3526,7 @@ export function applyDnd5eSrdFeat(
   const constitutionModifierAfter = Math.floor((numericValue(attributes.constitution, 10) - 10) / 2);
   const constitutionModifierDelta = constitutionModifierAfter - constitutionModifierBefore;
   if (constitutionModifierDelta !== 0) {
-    const characterLevel = Math.max(1, dnd5eSrdActorClassLevels(actor).reduce((sum, entry) => sum + entry.level, 0) || Math.floor(numericValue(actor.data.level, 1)));
+    const characterLevel = dnd5eSrdCharacterLevel(actor);
     const hp = normalizePool(actor.data.hp, 1);
     const retroactiveHitPoints = constitutionModifierDelta * characterLevel;
     data.hp = {
@@ -3454,10 +3540,15 @@ export function applyDnd5eSrdFeat(
     const hp = normalizePool(data.hp, 1);
     data.hp = { ...recordValue(data.hp), current: hp.current + hpMaximumBonus, max: hp.max + hpMaximumBonus };
   }
+  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom)) {
+    // Bardic Inspiration and subclass pools can increase with the newly
+    // selected score. A greater maximum does not restore spent uses.
+    data.resources = normalizeDnd5eSrdResources(data.resources, dnd5eSrdAdvancementClassName(actor), dnd5eSrdCharacterLevel(actor), data, { raiseMaxToDefault: true });
+  }
   return data;
 }
 
-function dnd5eSrdStoredSubclassId(actor: Actor, className: string): string | undefined {
+export function dnd5eSrdStoredSubclassId(actor: Actor, className: string): string | undefined {
   const subclasses = recordValue(actor.data.subclasses);
   const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
   if (typeof stored === "string") return dnd5eSrdSubclassOptionForActor(actor, className, stored)?.id;
@@ -3538,10 +3629,11 @@ function dnd5eSrdCombinedClassCombat(baseCombat: Record<string, unknown>, classe
 }
 
 /** Class resources are the union across classes (each at its own level) plus species resources. */
-function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
+function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean; previousClasses?: Dnd5eSrdClassLevel[] } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const defaults: Record<string, Record<string, unknown>> = { ...defaultDnd5eSrdSpeciesResourcesForData(data, totalLevel) };
   for (const entry of classes) Object.assign(defaults, defaultDnd5eSrdClassResources(entry.className, entry.level, data));
-  const pools = normalizeResourcePools(value, defaults, options);
+  const sources = defaults.paladinChannelDivinity ? channelUsesByClass(recordValue(value), options.previousClasses) : value;
+  const pools = normalizeResourcePools(sources, defaults, options);
   for (const [key, defaultPool] of Object.entries(defaults)) {
     const recovery = stringValue(defaultPool.recovery);
     if (recovery && pools[key]) pools[key] = { ...pools[key], recovery };
@@ -3549,12 +3641,6 @@ function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLe
   return pools;
 }
 
-/**
- * Recomputes an SRD character from an explicit per-class level breakdown so
- * multiclass sheets get each class's features, the best Extra Attack, combined
- * resources, and the shared multiclass spell-slot table — instead of treating
- * the whole character as a single class of the summed level.
- */
 function dnd5eSrdAdvancementHitPointGain(actor: Actor, className: string, choices: Dnd5eSrdAdvancementChoices): number {
   const profile = dnd5eSrdClassAdvancementProfile(actor, className);
   if (!profile) throw new Error(`${className} has no reviewed advancement progression attached to this actor`);
@@ -3564,16 +3650,33 @@ function dnd5eSrdAdvancementHitPointGain(actor: Actor, className: string, choice
   if (rolledHitPoints !== undefined && (!Number.isInteger(rolledHitPoints) || rolledHitPoints < 1 || rolledHitPoints > hitDieFaces)) {
     throw new Error(`${className} Hit Point Die result must be a whole number from 1 to ${hitDieFaces}`);
   }
-  return Math.max(1, (rolledHitPoints ?? averageHitDie(hitDieSize)) + genericFantasyAttributeModifier(actor, "constitution"));
+  const die = rolledHitPoints ?? averageHitDie(hitDieSize);
+  return Math.max(1, die + genericFantasyAttributeModifier(actor, "constitution")) + (dnd5eSrdHasDwarvenToughnessData(actor.data) ? 1 : 0);
 }
 
-function dnd5eSrdAdvancementSpellSlots(
+/** Pact Magic changes the tier of the same slots, so a tier change cannot refill spent slots. */
+function advancedPactSlots(actor: Actor, level: number) {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  const priorLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
+  const slots = defaultDnd5eSrdWarlockPactMagicSlots(level);
+  if (priorLevel < 1) return slots;
+  const prior = recordValue(classes.length === 1 ? actor.data.spellSlots : actor.data.pactSlots);
+  const before = recordValue(prior[`level${dnd5eSrdWarlockPactMagicSlotLevel(priorLevel)}`]);
+  const spent = Math.max(0, numericValue(before.max, dnd5eSrdWarlockPactMagicSlotCount(priorLevel)) - numericValue(before.current, dnd5eSrdWarlockPactMagicSlotCount(priorLevel)));
+  const tier = `level${dnd5eSrdWarlockPactMagicSlotLevel(level)}`;
+  slots[tier] = { ...before, ...slots[tier], current: Math.max(0, dnd5eSrdWarlockPactMagicSlotCount(level) - spent) };
+  return slots;
+}
+
+/** Single-class slot pools for initial creation and later advancement, including pinned class profiles. */
+export function dnd5eSrdAdvancementSpellSlots(
   actor: Actor,
   classes: Dnd5eSrdClassLevel[],
   className: string,
   classLevel: number,
 ): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const profile = dnd5eSrdClassAdvancementProfile(actor, className);
+  if (className === "Warlock") return normalizeResourcePools(advancedPactSlots(actor, classLevel));
   if (!profile?.custom) return normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, classLevel, { raiseMaxToDefault: true });
   if (profile.spellcastingProgression === "full" || profile.spellcastingProgression === "half" || profile.spellcastingProgression === "third") {
     return normalizeResourcePools(actor.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true });
@@ -3590,10 +3693,22 @@ function dnd5eSrdApplyClassLevels(
   choices: Dnd5eSrdAdvancementChoices = {}
 ): Record<string, unknown> {
   const totalLevel = classes.reduce((sum, entry) => sum + entry.level, 0);
+  if (totalLevel > 20) throw new Error("Cannot advance beyond total level 20");
+  if (new Set(classes.map(({ className }) => className.toLowerCase())).size !== classes.length) throw new Error("Each class must appear once in the class list");
   const primary = [...classes].sort((left, right) => right.level - left.level)[0]!.className;
+  const leveledClassLevel = classes.find((entry) => entry.className === leveledClassName)!.level;
   const subclasses = dnd5eSrdResolveAdvancementSubclasses(actor, classes, leveledClassName, choices);
   const primarySubclass = subclasses[primary] ? dnd5eSrdSubclassOptionForActor(actor, primary, subclasses[primary]!) : undefined;
-  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, leveledClassName, choices);
+  const attributes = { ...recordValue(actor.data.attributes) };
+  const boost = classAbilityBoost(leveledClassName, leveledClassLevel);
+  const beforeConstitution = abilityModifier(numericValue(attributes.constitution, 10));
+  if (boost) for (const ability of boost.abilities) {
+    attributes[ability] = progressionBoost(numericValue(attributes[ability], 10), boost.points, boost.maximum);
+  }
+  const retroactive = (abilityModifier(numericValue(attributes.constitution, 10)) - beforeConstitution) * totalLevel;
+  const bonus = subclassHitPoints(leveledClassName, subclasses[leveledClassName]);
+  const subclassGain = bonus ? (leveledClassLevel === 3 ? bonus.atSelection : bonus.perClassLevel) : 0;
+  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, leveledClassName, choices) + subclassGain + retroactive;
   const hp = normalizePool(actor.data.hp, 1);
   const previousClasses = dnd5eSrdActorClassLevels(actor);
   const previousPools = previousClasses.length === 1 ? dnd5eSrdLegacyHitDicePools(actor, previousClasses) : dnd5eSrdHitDicePoolsForClasses(actor, previousClasses);
@@ -3611,67 +3726,135 @@ function dnd5eSrdApplyClassLevels(
       })
     : [];
   const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const nextData = { ...actor.data, classes, level: totalLevel, class: primary, subclasses, features: combinedFeatures, ...(primarySubclass ? { subclass: primarySubclass.name } : {}) };
-  const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
-  const previousClassesWereSingleWarlock = previousClasses.length === 1 && previousClasses[0]?.className === "Warlock";
-  const priorPactSlots = Object.keys(recordValue(actor.data.pactSlots)).length > 0
-    ? actor.data.pactSlots
-    : previousClassesWereSingleWarlock
-      ? actor.data.spellSlots
-      : {};
-  const sharedSlotDefaults = dnd5eSrdMulticlassSpellSlots(classes, actor);
-  const sharedSpellSlots = normalizeExactResourcePools(
-    previousClassesWereSingleWarlock ? {} : actor.data.spellSlots,
-    sharedSlotDefaults,
-    { raiseMaxToDefault: true }
-  );
-  const pactSlots = warlockLevel > 0
-    ? normalizeExactResourcePools(priorPactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true })
-    : undefined;
   const advanced: Record<string, unknown> = {
-    ...actor.data,
-    class: primary,
-    classes,
-    subclasses,
-    ...(primarySubclass ? { subclass: primarySubclass.name } : {}),
-    level: totalLevel,
-    hp: { current: hp.current + hpGain, max: hp.max + hpGain },
+    ...actor.data, class: primary, classes, subclasses, level: totalLevel, attributes,
+    hp: { ...recordValue(actor.data.hp), current: hp.current + hpGain, max: hp.max + hpGain },
     hitDice: hitDicePools.length > 0
       ? dnd5eSrdAggregateHitDiceFromPools(actor, hitDicePools, primary)
       : {
-          current: numericValue(recordValue(actor.data.hitDice).current, totalLevel - 1) + 1,
-          max: numericValue(recordValue(actor.data.hitDice).max, totalLevel - 1) + 1,
-          size: stringValue(recordValue(actor.data.hitDice).size) ?? dnd5eSrdClassHitDieSize(primary, actor)
+          current: Math.min(totalLevel, numericValue(recordValue(actor.data.hitDice).current, totalLevel - 1) + 1),
+          max: totalLevel,
+          size: dnd5eSrdClassHitDieSize(primary, actor)
         },
     ...(hitDicePools.length > 0 ? { hitDicePools } : {}),
-    proficiencyBonus: Math.max(2, 2 + Math.floor((totalLevel - 1) / 4)),
+    proficiencyBonus: dnd5eSrdProficiencyBonusForLevel(totalLevel, undefined),
     features: combinedFeatures,
-    combat: dnd5eSrdCombinedClassCombat(recordValue(actor.data.combat), classes, actor.data.speed),
-    resources: dnd5eSrdCombinedClassResources(actor.data.resources, classes, nextData, totalLevel, { raiseMaxToDefault: true }),
-    spellSlots: sharedSpellSlots,
-    ...(pactSlots ? { pactSlots } : {}),
+    combat: classes.length > 1
+      ? dnd5eSrdCombinedClassCombat(recordValue(actor.data.combat), classes, actor.data.speed)
+      : dnd5eSrdApplyClassCombat(recordValue(actor.data.combat), primary, totalLevel, actor.data.speed),
     ruleset: DND_5E_SRD_VERSION
   };
+  if (primarySubclass) advanced.subclass = primarySubclass.name;
+  else delete advanced.subclass;
+  advanced.resources = dnd5eSrdCombinedClassResources(actor.data.resources, classes, advanced, totalLevel, { raiseMaxToDefault: true, previousClasses });
+  if (classes.length === 1) {
+    advanced.spellSlots = dnd5eSrdAdvancementSpellSlots(actor, classes, primary, totalLevel);
+  } else {
+    applyMulticlassTraining(actor, advanced, leveledClassName, choices);
+    // A single Warlock stores Pact Magic in spellSlots. Move those uses
+    // to the separate pact pool before deriving shared Spellcasting slots.
+    const wasWarlock = previousClasses.length === 1 && previousClasses[0]!.className === "Warlock";
+    const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level;
+    const sharedDefaults = dnd5eSrdMulticlassSpellSlots(classes, actor);
+    const hasManualPact = classes.some(({ className }) => dnd5eSrdCustomClassProfile(actor, className)?.spellcastingProgression === "pact");
+    const normalize = hasManualPact ? normalizeResourcePools : normalizeExactResourcePools;
+    advanced.spellSlots = normalize(wasWarlock ? {} : actor.data.spellSlots, sharedDefaults, { raiseMaxToDefault: true });
+    if (warlockLevel) advanced.pactSlots = advancedPactSlots(actor, warlockLevel);
+  }
   if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
-    const leveledClassLevel = classes.find((entry) => entry.className.toLowerCase() === leveledClassName.toLowerCase())?.level ?? 0;
     return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, leveledClassName, leveledClassLevel, choices.weaponMasteryChoices);
   }
   return advanced;
 }
 
+/** Milestones describe the same class-level totals used by reviewed changes.
+ * Future spell and proficiency choices never enter the actor or this request. */
+function progressionClass(actor: Actor, profile: Dnd5eSrdClassAdvancementProfile): ProgressionClass {
+  const { id, name, custom, hitDie, subclassSelectionLevel, spellcastingProgression, multiclassPrerequisites, multiclassPrerequisiteMode } = profile;
+  const seen = new Set(["Ability Score Improvement", "Epic Boon"]);
+  const levels = dnd5eSrdXpThresholds.map((_, index): ProgressionMilestone => {
+    const level = index + 1;
+    const current = custom
+      ? profile.features.filter((feature) => feature.level === level).map((feature) => feature.name)
+      : dnd5eSrdClassFeaturesForLevel(name, level).filter((feature) => !seen.has(feature));
+    for (const feature of current) seen.add(feature);
+    const milestone: ProgressionMilestone = { features: current };
+    if (profile.featLevels.includes(level)) milestone.feat = level === 19 ? "epic-boon" : "general";
+    const boost = classAbilityBoost(name, level);
+    if (boost) milestone.abilityBoost = boost;
+    const { attacksPerAction } = dnd5eSrdApplyClassCombat({}, name, level, actor.data.speed);
+    if (typeof attacksPerAction === "number" && attacksPerAction > 1) milestone.attacks = attacksPerAction;
+    const weaponMasteries = dnd5eSrdWeaponMasteryChoiceCount(name, level);
+    if (weaponMasteries > 0) milestone.weaponMasteries = weaponMasteries;
+    const resources = dnd5eSrdClassResourcePlan(name, level);
+    if (resources.length) milestone.resources = resources;
+    const casterLevel = dnd5eSrdMulticlassCasterLevel([{ className: name, level }], actor);
+    if (casterLevel > 0) milestone.casterLevel = casterLevel;
+    if (name === "Warlock") milestone.pact = { level: dnd5eSrdWarlockPactMagicSlotLevel(level), slots: dnd5eSrdWarlockPactMagicSlotCount(level) };
+    const spells = dnd5eSrdSpellcastingClassProfile(name, level);
+    if (spells) milestone.spells = {
+      ability: spells.spellcastingAbility, maximumLevel: spells.maxSpellLevel,
+      capacity: spells.preparedSpellCapacity, bookAdditions: spells.spellbookAdditions
+    };
+    return milestone;
+  });
+  const training = dnd5eSrdMulticlassTraining(actor, name);
+  return {
+    id, name, custom, hitDie, fixedHitPoints: averageHitDie(hitDie), levels,
+    spellcastingProgression, multiclassPrerequisites, multiclassPrerequisiteMode, subclassSelectionLevel,
+    ...(training ? { training } : {}),
+    subclasses: dnd5eSrdSubclassOptionsForActor(actor, name).map((option) => {
+      const hitPoints = subclassHitPoints(name, option.id);
+      return {
+        id: option.id, name: option.name, selectionLevel: option.selectionLevel,
+        features: option.features.map(({ level, names }) => ({ level, names: [...names] })),
+        ...(hitPoints ? { hitPoints } : {})
+      };
+    })
+  };
+}
+
+/** Opt-in, owner-visible projection for local planning. All actual choices
+ * still require a server review against the current sheet and spell items. */
+export function dnd5eSrdCharacterProgression(actor: Actor): CharacterProgression {
+  const attributes = recordValue(actor.data.attributes);
+  const feats = [...dnd5eSrdGeneralFeats(), ...dnd5eSrdCustomAdvancementFeats(actor)]
+    .filter((feat) => feat.category !== "fighting-style")
+    .map((feat) => dnd5eSrdProgressionFeat(actor, feat));
+  const features = normalizeStringArray(actor.data.features);
+  return {
+    actorUpdatedAt: actor.updatedAt, rulesVersion: DND_5E_SRD_VERSION,
+    attributes: Object.fromEntries(dnd5eSrdAbilityNames.map((ability) => [ability, numericValue(attributes[ability], 10)])),
+    hitPointMaximum: normalizePool(actor.data.hp, 1).max,
+    bonusHitPointsPerLevel: dnd5eSrdHasDwarvenToughnessData(actor.data) ? 1 : 0,
+    currentClasses: dnd5eSrdActorClassLevels(actor).map((entry) => {
+      const subclassId = dnd5eSrdStoredSubclassId(actor, entry.className);
+      return { ...entry, ...(subclassId ? { subclassId } : {}) };
+    }),
+    classes: dnd5eSrdClassProfilesForActor(actor).map((profile) => progressionClass(actor, profile)),
+    feats,
+    prerequisitesMet: uniqueStrings(feats.flatMap(({ requiresFeature }) => requiresFeature && features.includes(requiresFeature) ? [requiresFeature] : [])),
+    spellSlots: dnd5eSrdMulticlassSlotTable.map((row) => [...row]),
+    levels: dnd5eSrdXpThresholds.map((xp, index) => {
+      const level = index + 1;
+      const proficiencyBonus = dnd5eSrdProficiencyBonusForLevel(level, undefined);
+      const pools = defaultDnd5eSrdSpeciesResourcesForData({ ...actor.data, proficiencyBonus }, level);
+      const resources = Object.fromEntries(Object.entries(pools).map(([key, pool]) => [key, pool.max]));
+      return { xp, proficiencyBonus, ...(Object.keys(resources).length ? { resources } : {}) };
+    })
+  };
+}
+
 export function applyDnd5eSrdMulticlassLevel(actor: Actor, className: string, choices: Dnd5eSrdAdvancementChoices = {}): Record<string, unknown> {
   const eligibility = dnd5eSrdCanMulticlassInto(actor, className);
+  if (!eligibility.eligible) throw new Error(eligibility.reasons.join("; "));
+  const target = dnd5eSrdClassAdvancementProfile(actor, className)?.name ?? className;
   const existing = dnd5eSrdActorClassLevels(actor);
-  const totalLevel = existing.reduce((total, entry) => total + entry.level, 0);
-  if (totalLevel >= 20) throw new Error("Cannot advance beyond total level 20");
-  const alreadyIn = existing.some((entry) => entry.className === className);
-  if (!eligibility.eligible) {
-    throw new Error(eligibility.reasons[0] ?? `Cannot multiclass into ${className}`);
-  }
-  const classes = alreadyIn
-    ? existing.map((entry) => (entry.className === className ? { ...entry, level: entry.level + 1 } : entry))
-    : [...existing, { className, level: 1 }];
-  return dnd5eSrdApplyClassLevels(actor, classes, className, choices);
+  const current = existing.find((entry) => entry.className.toLowerCase() === target.toLowerCase());
+  const classes = current
+    ? existing.map((entry) => entry === current ? { className: target, level: entry.level + 1 } : entry)
+    : [...existing, { className: target, level: 1 }];
+  return dnd5eSrdApplyClassLevels(actor, classes, target, choices);
 }
 
 export function dnd5eSrdImprovisedWeapon(actor: Actor): QuickRoll {
@@ -4712,6 +4895,13 @@ function dnd5eSrdStoredWeaponMasteriesByClass(actor: Actor): Record<string, Reco
   return result;
 }
 
+/** Use the same class-scoped selection as the commit, including legacy flat records. */
+export function dnd5eSrdStoredWeaponMasteryIds(actor: Actor, className: string): string[] {
+  const entries = Object.entries(dnd5eSrdStoredWeaponMasteriesByClass(actor))
+    .find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1] ?? [];
+  return uniqueStrings(entries.map((entry) => String(entry.weaponId)));
+}
+
 /**
  * Applies a complete replacement mastery selection for the advanced class.
  * Existing complete selections are preserved; missing or newly increased
@@ -4918,6 +5108,37 @@ export function dnd5eSrdCharacterOrigins(): Dnd5eSrdCharacterOrigins {
     originFeats: DND_5E_SRD_ORIGIN_FEAT_OPTIONS.map((feat) => feat.id),
     spellcastingAbilities: [...DND_5E_SRD_SPECIES_SPELLCASTING_ABILITIES]
   };
+}
+
+/** Only a first level in a new class grants its limited additional training. */
+export function dnd5eSrdMulticlassTraining(actor: Actor, className: string): AdvancementTraining | undefined {
+  if (dnd5eSrdClassLevel(actor, className) > 0) return;
+  const startingClass = dnd5eSrdActorClassLevels(actor)[0]?.className;
+  if (!startingClass) return;
+  const existingSkills = dnd5eSrdSkillProficienciesForClass(startingClass, actor.data.skillProficiencies);
+  const existingTools = normalizeStringArray(actor.data.toolProficiencies);
+  const skills = dnd5eSrdClassSkillChoiceForTemplate(className.toLowerCase())?.skillIds.filter((skill) => !existingSkills.includes(skill)) ?? [];
+  return entryTraining(className, skills, DND_5E_SRD_MUSICAL_INSTRUMENT_IDS.filter((id) => !existingTools.includes(id)));
+}
+
+function applyMulticlassTraining(actor: Actor, data: Record<string, unknown>, className: string, choices: AdvancementTrainingSelection) {
+  const training = dnd5eSrdMulticlassTraining(actor, className);
+  const { multiclassSkillId, multiclassToolId } = choices;
+  if (multiclassSkillId !== undefined && !training?.skillChoices.includes(multiclassSkillId)) throw new Error(`Choose a new skill from the ${className} skill list.`);
+  if (multiclassToolId !== undefined && !training?.toolChoices.includes(multiclassToolId)) throw new Error(`Choose a new ${className} instrument.`);
+  // The most advanced class can change. Legacy sheets without explicit
+  // proficiencies must keep those granted by their original class.
+  const first = dnd5eSrdActorClassLevels(actor)[0]?.className;
+  if (!Array.isArray(data.saveProficiencies)) data.saveProficiencies = dnd5eSrdSaveProficienciesForClass(first, undefined);
+  const existingSkills = Array.isArray(data.skillProficiencies) ? data.skillProficiencies : dnd5eSrdSkillProficienciesForClass(first, undefined);
+  data.skillProficiencies = multiclassSkillId ? [...existingSkills, multiclassSkillId] : existingSkills;
+  if (!training) return;
+  if (training.weapons.length) data.weaponProficiencies = uniqueStrings([...normalizeStringArray(data.weaponProficiencies), ...training.weapons]);
+  if (training.armor.length) data.armorTraining = uniqueStrings([...normalizeStringArray(data.armorTraining), ...training.armor]);
+  if (training.tools.length || multiclassToolId) {
+    const known = Array.isArray(data.toolProficiencies) ? normalizeStringArray(data.toolProficiencies) : dnd5eSrdToolProficiencies(actor, "toolProficiencies");
+    data.toolProficiencies = uniqueStrings([...known, ...training.tools, ...(multiclassToolId ? [multiclassToolId] : [])]);
+  }
 }
 
 function dnd5eSrdClassSkillChoiceForTemplate(templateId: string): Dnd5eSrdClassSkillChoice | undefined {
@@ -5611,6 +5832,13 @@ function dnd5eSrdAssertLanguageSelections(
   };
 }
 
+// Earlier SDK callers could provide the standard array alone. HTTP creation
+// still validates the explicit method before it enters the SDK.
+function originScoreIssue(options: Dnd5eSrdCharacterOriginOptions) {
+  return characterScoreIssue(options.abilityScoreMethod === undefined && options.standardArrayAssignment !== undefined
+    ? { ...options, abilityScoreMethod: "standard-array" } : options);
+}
+
 /**
  * Validates the complete, guided level-one path exposed by the bundled SRD
  * creator. Template-only creation remains available for integrations that
@@ -5629,12 +5857,8 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     addIssue("templateId", "unsupported_template", "Choose a supported level-one D&D SRD class template");
   }
 
-  if (options.abilityScoreMethod !== undefined && options.abilityScoreMethod !== "standard-array") {
-    addIssue("abilityScoreMethod", "unsupported", "Only the standard-array ability-score method is supported.");
-  }
-  if (options.abilityScoreMethod === "standard-array" && options.standardArrayAssignment === undefined) {
-    addIssue("standardArrayAssignment", "required", "Assign every standard-array score to one ability.");
-  }
+  const scoreIssue = originScoreIssue(options);
+  if (scoreIssue) addIssue(scoreIssue.field, scoreIssue.code, scoreIssue.message);
   if (options.standardArrayAssignment !== undefined) {
     for (const issue of dnd5eSrdValidateStandardArrayAssignment(options.standardArrayAssignment).issues) {
       addIssue(issue.ability ? `standardArrayAssignment.${issue.ability}` : "standardArrayAssignment", issue.code, issue.message);
@@ -5867,9 +6091,8 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
   const data = cloneJsonRecord(template.data);
   const templateConstitution = numericValue(recordValue(template.data.attributes).constitution, 10);
   const templateConstitutionModifier = Math.floor((templateConstitution - 10) / 2);
-  if (options.abilityScoreMethod === "standard-array" && options.standardArrayAssignment === undefined) {
-    throw new Error("Assign every standard-array score to one ability");
-  }
+  const scoreIssue = originScoreIssue(options);
+  if (scoreIssue) throw new Error(scoreIssue.message);
   if (options.standardArrayAssignment !== undefined) {
     const standardArray = dnd5eSrdValidateStandardArrayAssignment(options.standardArrayAssignment);
     if (!standardArray.ok || !standardArray.assignment) throw new Error(standardArray.issues.map((issue) => issue.message).join(" "));
@@ -5878,6 +6101,15 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
       ...recordValue(data.origin),
       abilityScoreMethod: "standard-array",
       standardArrayAssignment: { ...standardArray.assignment }
+    };
+  } else if (options.abilityScores) {
+    data.attributes = { ...options.abilityScores };
+    data.origin = {
+      ...recordValue(data.origin),
+      abilityScoreMethod: options.abilityScoreMethod,
+      abilityScores: { ...options.abilityScores },
+      ...(options.abilityScoreMethod === "point-buy" ? { pointBuyCost: pointBuyCost(options.abilityScores) } : {}),
+      ...(options.scoreRoll ? { scoreRoll: { rollId: options.scoreRoll.rollId, dice: options.scoreRoll.dice.map((group) => [...group]) } } : {})
     };
   }
   const proficiencyBonus = dnd5eSrdProficiencyBonusForLevel(numericValue(data.level, 1), data.proficiencyBonus);
@@ -6001,7 +6233,10 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
   else if (species.senses?.length) data.senses = [...species.senses];
   if (species.id === "dwarf") dnd5eSrdApplyDwarvenToughness(data, level);
   dnd5eSrdApplyAbilityScoreIncreases(data, background, options.abilityScoreIncreases);
-  if (options.standardArrayAssignment !== undefined) {
+  if (options.standardArrayAssignment !== undefined || options.abilityScores !== undefined) {
+    // Rebuild the fresh pool from final Charisma. A template's three uses
+    // would otherwise floor the maximum even with a lower modifier.
+    if (className === "Bard" && level === 1) delete resources.bardicInspiration;
     const constitution = numericValue(recordValue(data.attributes).constitution, 10);
     const constitutionModifier = Math.floor((constitution - 10) / 2);
     const hitPointDelta = (constitutionModifier - templateConstitutionModifier) * Math.max(1, level);
@@ -6089,6 +6324,9 @@ export function previewDnd5eSrdCharacterOrigins(
   const savingThrowProficiencies = new Set(dnd5eSrdSaveProficiencies(actor));
   const savingThrows = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, abilityModifiers[ability] + (savingThrowProficiencies.has(ability) ? proficiencyBonus : 0)])) as Record<Dnd5eSrdAbility, number>;
   const hp = recordValue(build.data.hp);
+  const armor = dnd5eSrdArmorClass(actor, items);
+  const speed = dnd5eSrdSpeed(actor, items);
+  const { quickRolls } = dnd5eSrdSheet(actor, items);
   return {
     ok: validation.ok,
     issues: validation.issues.map((issue) => ({ ...issue })),
@@ -6098,9 +6336,22 @@ export function previewDnd5eSrdCharacterOrigins(
       abilityScores,
       abilityModifiers,
       savingThrows,
-      armorClass: dnd5eSrdArmorClass(actor, items).value,
+      armorClass: armor.value,
       hitPoints: { current: numericValue(hp.current, 0), max: numericValue(hp.max, 0) },
-      speed: dnd5eSrdSpeed(actor, items).value,
+      speed: speed.value,
+      details: {
+        initiative: quickRolls.find((roll) => roll.id === "initiative")!.formula,
+        armor: {
+          name: armor.armorName, base: armor.base, dexterity: armor.dexModifier, shield: armor.shieldBonus,
+          bonus: armor.value - armor.base - armor.dexModifier - armor.shieldBonus
+        },
+        armorPenalty: speed.armorPenalty,
+        actions: quickRolls.filter((roll) => /^(?:feature|species|item|spell)-/.test(roll.id))
+          .map((roll) => ({ label: roll.label, formula: roll.formula, kind: dnd5eSrdActionKind(roll) })),
+        equipment: items.filter((item) => item.type !== "spell").map((item) => ({
+          name: item.name, quantity: numericValue(item.data.quantity, 1), equipped: item.data.equipped === true
+        }))
+      },
       proficiencyBonus
     }
   };
@@ -6535,6 +6786,51 @@ export function genericFantasyCharacterImport(input: CharacterImportInput): Char
   };
 }
 
+/** Rebuild derived rules after a reviewed character import. This is a
+ * snapshot of existing levels, so never award a new level, score or HP. */
+export function dnd5eSrdImportedProgression(actor: Actor, projected: Record<string, unknown>): Record<string, unknown> {
+  const classes = dnd5eSrdActorClassLevels({ data: projected });
+  const primary = stringValue(projected.class);
+  const total = classes.reduce((sum, entry) => sum + entry.level, 0);
+  if (!primary || !classes.some((entry) => entry.className === primary) || total !== actor.data.level || total > 20 ||
+      classes.some((entry) => !dnd5eSrdStandardClassNames.includes(entry.className)) ||
+      new Set(classes.map((entry) => entry.className)).size !== classes.length) {
+    throw new Error("Check each class and its level before importing this character.");
+  }
+  const data: Record<string, unknown> = { ...actor.data, class: primary, classes };
+  const subclasses: Record<string, string> = {};
+  for (const { className, level } of classes) {
+    const selection = stringValue(recordValue(projected.subclasses)[className]);
+    if (!selection) continue;
+    const option = dnd5eSrdSubclassOptionForActor(actor, className, selection);
+    if (!option || level < option.selectionLevel) throw new Error("Check the " + className + " subclass and its required level.");
+    subclasses[className] = option.id;
+    if (className === primary) data.subclass = option.name;
+  }
+  data.subclasses = subclasses;
+  // Reinsert the class features alongside their matching subclasses in class
+  // order, so exporting and reviewing the same sheet again stays stable.
+  const derived = new Set(classes.flatMap((row) => dnd5eSrdClassFeaturesForLevel(row.className, row.level)));
+  const features = normalizeStringArray(projected.features).filter((entry) => !derived.has(entry));
+  data.features = dnd5eSrdCombinedClassFeatures(actor, features, classes, subclasses);
+  data.combat = dnd5eSrdCombinedClassCombat({}, classes, data.speed);
+  data.resources = dnd5eSrdCombinedClassResources(projected.resources, classes, data, total, { previousClasses: classes });
+  if (classes.length > 1) {
+    const restored = { ...actor, data: { ...data, hitDicePools: projected.hitDicePools, pactSlots: projected.pactSlots } };
+    const pools = dnd5eSrdHitDicePools(restored);
+    data.hitDicePools = pools;
+    data.hitDice = dnd5eSrdAggregateHitDiceFromPools(restored, pools, primary);
+    const slots = dnd5eSrdMulticlassSpellSlots(classes);
+    data.spellSlots = Object.fromEntries(Object.entries(slots).map(([key, slot]) => {
+      const remaining = numericValue(recordValue(recordValue(projected.spellSlots)[key]).current, slot.max);
+      return [key, { ...slot, current: Math.min(slot.max, Math.max(0, Math.floor(remaining))) }];
+    }));
+    const warlock = classes.find((entry) => entry.className === "Warlock");
+    if (warlock) data.pactSlots = advancedPactSlots(restored, warlock.level);
+  }
+  return data;
+}
+
 export function dnd5eSrdCharacterImport(input: CharacterImportInput): CharacterImportResult {
   const source = importSource(input);
   const imported = genericFantasyCharacterImport(input);
@@ -6715,9 +7011,7 @@ export function genericFantasyAdvancementOptions(actor: Actor): AdvancementOptio
 
 export function dnd5eSrdAdvancementOptions(actor: Actor): AdvancementOption[] {
   const classes = dnd5eSrdActorClassLevels(actor);
-  const effectiveActor = classes.length > 1
-    ? { ...actor, data: { ...actor.data, level: classes.reduce((total, entry) => total + entry.level, 0) } }
-    : actor;
+  const effectiveActor = { ...actor, data: { ...actor.data, level: dnd5eSrdCharacterLevel(actor) } };
   const advancementClassName = dnd5eSrdAdvancementClassName(actor);
   const nextClassLevel = (classes.find((entry) => entry.className.toLowerCase() === advancementClassName.toLowerCase())?.level ?? 0) + 1;
   const featGrant = dnd5eSrdAdvancementFeatGrant(advancementClassName, nextClassLevel, actor);
@@ -6725,7 +7019,7 @@ export function dnd5eSrdAdvancementOptions(actor: Actor): AdvancementOption[] {
     ...option,
     systemId: DND_5E_SRD_SYSTEM_ID,
     summary: featGrant
-      ? `Reach ${advancementClassName} level ${nextClassLevel}: increase hit points and choose ${featGrant === "epic-boon" ? "an Epic Boon" : "an Ability Score Improvement or a feat"}.`
+      ? `Reach ${advancementClassName} level ${nextClassLevel}: increase hit points and choose ${featGrant === "epic-boon" ? "an Epic Boon or another eligible feat" : "an Ability Score Improvement or a feat"}.`
       : "Increase level, hit point maximum, proficiency bonus, and class features for SRD 5.2.1 play."
   }));
 }
@@ -6767,57 +7061,12 @@ export function applyGenericFantasyAdvancement(actor: Actor, optionId: string): 
 export function applyDnd5eSrdAdvancement(actor: Actor, optionId: string, choices: Dnd5eSrdAdvancementChoices = {}): Record<string, unknown> {
   const option = dnd5eSrdAdvancementOptions(actor).find((item) => item.id === optionId);
   if (!option) throw new Error(`Unknown advancement: ${optionId}`);
-  // A multiclass character's plain level-up advances its primary class through
-  // the class-array recompute so features/resources stay per-class correct.
-  const existingClasses = dnd5eSrdActorClassLevels(actor);
-  if (existingClasses.length > 1) {
-    const primary = dnd5eSrdAdvancementClassName(actor);
-    const leveled = existingClasses.map((entry) => (entry.className === primary ? { ...entry, level: entry.level + 1 } : entry));
-    return dnd5eSrdApplyClassLevels(actor, leveled, primary, choices);
-  }
-  const className = typeof actor.data.class === "string" ? actor.data.class : "Fighter";
-  const level = option.nextValue;
-  const classes = [{ className, level }];
-  const subclasses = dnd5eSrdResolveAdvancementSubclasses(actor, classes, className, choices);
-  const selectedSubclass = subclasses[className] ? dnd5eSrdSubclassOptionForActor(actor, className, subclasses[className]!) : undefined;
-  const hitDieSize = dnd5eSrdClassHitDieSize(className, actor);
-  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, className, choices);
-  const hp = normalizePool(actor.data.hp, 1);
-  const hitDice = recordValue(actor.data.hitDice);
-  const nextHitDice = {
-    current: numericValue(hitDice.current, numericValue(hitDice.max, Math.max(1, level - 1))) + 1,
-    max: numericValue(hitDice.max, Math.max(1, level - 1)) + 1,
-    size: stringValue(hitDice.size) ?? hitDieSize
-  };
-  const attributes = { ...((actor.data.attributes as Record<string, number> | undefined) ?? {}) };
-  const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const baseData = {
-    ...actor.data,
-    level,
-    classes,
-    subclasses,
-    ...(selectedSubclass ? { subclass: selectedSubclass.name } : {}),
-    hp: { current: hp.current + hpGain, max: hp.max + hpGain },
-    hitDice: nextHitDice,
-    attributes,
-    proficiencyBonus: Math.max(2, 2 + Math.floor((level - 1) / 4)),
-    features: combinedFeatures
-  };
-  const advanced: Record<string, unknown> = {
-    ...baseData,
-    ruleset: DND_5E_SRD_VERSION,
-    features: combinedFeatures,
-    combat: dnd5eSrdApplyClassCombat(recordValue(actor.data.combat), className, level, actor.data.speed),
-    resources: dnd5eSrdClassAdvancementProfile(actor, className)?.custom
-      ? normalizeResourcePools(actor.data.resources)
-      : normalizeDnd5eSrdResources(actor.data.resources, className, level, baseData, { raiseMaxToDefault: true }),
-    spellSlots: dnd5eSrdAdvancementSpellSlots(actor, classes, className, level)
-  };
-  if (dnd5eSrdHasDwarvenToughnessData(actor.data)) dnd5eSrdApplyDwarvenToughness(advanced, 1);
-  if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
-    return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, className, level, choices.weaponMasteryChoices);
-  }
-  return advanced;
+  const primary = dnd5eSrdAdvancementClassName(actor);
+  const existing = dnd5eSrdActorClassLevels(actor);
+  const classes = existing.length
+    ? existing.map((entry) => entry.className === primary ? { ...entry, level: entry.level + 1 } : entry)
+    : [{ className: primary, level: option.nextValue }];
+  return dnd5eSrdApplyClassLevels(actor, classes, primary, choices);
 }
 
 export function applyGenericFantasyRest(actor: Actor, restType: SystemRestType): SystemRestResult {
@@ -7015,9 +7264,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
   const dataWithDefaults = {
     ...restHitDice.data,
-    resources: multiclass
-      ? dnd5eSrdCombinedClassResources(restHitDice.data.resources, classes, restHitDice.data, Math.floor(level), { raiseMaxToDefault: true })
-      : normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, actor.data, { raiseMaxToDefault: true }),
+    resources: normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, restHitDice.data, { raiseMaxToDefault: true }),
     spellSlots: multiclass
       ? normalizeExactResourcePools(restHitDice.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true })
       : normalizeDnd5eSrdSpellSlots(restHitDice.data.spellSlots, className, level, { raiseMaxToDefault: true }),
@@ -7362,6 +7609,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     ...(speed.classBonus ? [{ label: "Class movement", signedValue: speed.classBonus, source: featureSource(speed.classSources.join(" + ")) }] : []),
     ...(speed.armorPenalty ? [{ label: "Armor strength penalty", signedValue: speed.armorPenalty, source: armor.armorItemId ? itemSource(armor.armorItemId) : systemSource }] : []),
     ...(speed.conditionPenalty ? [{ label: "Exhaustion penalty", signedValue: speed.conditionPenalty, source: conditionSource("exhaustion") }] : []),
+    ...(speed.ruleModifier ? [{ label: "Table rule", signedValue: speed.ruleModifier, source: systemSource }] : []),
     ...(speed.weaponMasteryPenalty ? [{ label: "Slow Weapon Mastery", signedValue: speed.weaponMasteryPenalty, source: featureSource("Weapon Mastery: Slow") }] : []),
     ...(speed.conditionMultiplier !== 1 ? [{ label: "Condition multiplier", formula: `× ${speed.conditionMultiplier}`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : []),
     ...(speed.conditionSetTo !== undefined ? [{ label: "Condition maximum", formula: `min(result, ${speed.conditionSetTo} ft)`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : [])
@@ -7376,7 +7624,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
 
   const classIsSpellcaster = typeof className === "string" && DND_5E_SRD_SPELLCASTER_CLASSES.has(className.toLowerCase());
   const spellcastingApplicable = classIsSpellcaster || actorItems.some((item) => item.type === "spell") || Object.keys(recordValue(actor.data.spellSlots)).length > 0 || Object.keys(recordValue(actor.data.spellcasting)).length > 0;
-  const spellcastingAbility = dnd5eSrdPrimaryAbility(className ?? "");
+  const spellcastingAbility = dndHomebrewCastingAbility(actor, className ?? "") ?? dnd5eSrdPrimaryAbility(className ?? "");
   const spellAbilityBonus = genericFantasyAttributeModifier(actor, spellcastingAbility);
   const spellAttackItems = dnd5eSrdEquippedItemNumericBonus(actor, actorItems, "spellAttackBonus");
   const spellSaveUnsupportedItems = actorItems.filter((item) => dnd5eSrdItemModifiersAreActive(actor, item) && Number.isFinite(numericValue(recordValue(item.data).spellSaveDcBonus, Number.NaN)));
@@ -7587,6 +7835,7 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   if (rollId === DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID || rollId === DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID) return "0";
   if (rollId === DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID) return dnd5eSrdAdrenalineRushFormula(actor);
   if (dnd5eSrdSpeciesResourceAction(rollId)) return "0";
+  if (rollId.startsWith("homebrew-")) return dndHomebrewFeatureRolls(actor).find((roll) => roll.id === rollId)?.formula;
   if (rollId.startsWith("monster-")) return dnd5eSrdMonsterActionRolls(actor).find((roll) => roll.id === rollId)?.formula;
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
   if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) {
@@ -7846,20 +8095,25 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       ? dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options)
         ?? spellActionSlotLevel(Math.floor(numericValue(recordValue(requestedItem.data).level, 0)), options.spellSlotLevel)
       : undefined;
-    const grant = dnd5eSrdContinuationGrantForRoll({
-      roll: resolutionRoll,
-      available: dnd5eSrdQuickRolls(input.actor, items),
-      ...(requestedItem ? { requestedItem } : {}),
-      targets: targetInputs.map((target) => ({
+    const attackTargets = targetInputs.map((target) => ({
         actorId: target.actor.id,
         rollTotal: target.rollTotal,
         naturalD20: target.naturalD20,
         armorClass: dnd5eSrdArmorClassSheetData(target.actor, dnd5eSrdArmorClass(target.actor, target.items ?? [])).armorClass,
         criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
-      })),
+    }));
+    const grant = dnd5eSrdContinuationGrantForRoll({
+      roll: resolutionRoll,
+      available: dnd5eSrdQuickRolls(input.actor, items),
+      ...(requestedItem ? { requestedItem } : {}),
+      targets: attackTargets,
       ...(continuationSlotLevel !== undefined ? { spellSlotLevel: continuationSlotLevel } : {}),
       sneakAttackEligible: options.sneakAttackEligible
     });
+    if (metadata.effectKind === "attack" && attackTargets.some((target) => target.rollTotal !== undefined)) {
+      metadata.criticalOutcomes = grant?.criticalOutcomes ??
+        dnd5eSrdResolvedAttacks(resolutionRoll, attackTargets).map(({ criticalOutcome }) => criticalOutcome);
+    }
     if (grant) {
       const continuation = grantDnd5eSrdContinuations(actorData, input.actor.id, grant, input.combat, now);
       actorData = continuation.data;
@@ -7884,7 +8138,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       : `Attunement limit exceeded by ${attunement.overLimitBy}; ${attunement.inactiveAttunedItemIds.length} over-limit item effect${attunement.inactiveAttunedItemIds.length === 1 ? " is" : "s are"} inactive.`);
   }
 
-  if (JSON.stringify(actorData) !== JSON.stringify(input.actor.data)) {
+  // Inventory changes advance the owner revision too, including an item-only use outside combat.
+  if (itemUpdates.size > 0 || JSON.stringify(actorData) !== JSON.stringify(input.actor.data)) {
     actorUpdates.set(input.actor.id, {
       actorId: input.actor.id,
       before: cloneJsonRecord(input.actor.data),
@@ -8232,6 +8487,13 @@ function dnd5eSrdStartConcentration(
     ],
     ...(cleanup ? { cleanup } : {})
   };
+}
+
+/** Use the same turn ledger and incapacity check for a GM-authored reaction and a sheet action. */
+export function dnd5eSrdRuleReaction(actor: Actor, combat: Combat, now: string) {
+  const blocked = dnd5eSrdResolutionBlock(actor, "reaction");
+  if (blocked) return { data: actor.data, blocked };
+  return dnd5eSrdApplyReactionUse(actor.data, actor.id, "table-reaction", combat, now);
 }
 
 function dnd5eSrdApplyReactionUse(
@@ -8667,7 +8929,7 @@ function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[
   };
 }
 
-function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
+export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const rules = dnd5eSrdRulesEngineState(actor.data);
   const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.map((effect) => recordValue(effect)) : [];
   const activeItems = items
@@ -8922,6 +9184,10 @@ function dnd5eSrdApplyRollTotalEffectResolution(
 }
 
 function dnd5eSrdRollEffectType(roll: QuickRoll): "damage" | "healing" | undefined {
+  if (roll.id.startsWith("homebrew-")) {
+    const kind = roll.metadata?.effectKind;
+    return kind === "damage" || kind === "healing" ? kind : undefined;
+  }
   const id = roll.id.toLowerCase();
   const label = roll.label.toLowerCase();
   if (id.endsWith("-healing") || /\bhealing\b/.test(label)) return "healing";
@@ -9183,21 +9449,22 @@ export function applyDnd5eSrdAttunement(
     throw new Error(`${item.name || normalizedItemId} does not belong to ${actor.name}`);
   }
   if (!dnd5eSrdItemRequiresAttunement(item)) throw new Error(`${item.name || normalizedItemId} does not require attunement`);
+  const state = dnd5eSrdAttunementStateForData(actor.data);
+  if (state.attunedItemIds.includes(normalizedItemId) === attuned) return { ...actor.data };
   if (attuned) {
-    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item);
-    if (!prerequisite.eligible && !stringValue(options.overrideReason)) throw new Error(prerequisite.reason ?? `${actor.name} does not meet the attunement prerequisite for ${item.name}`);
+    if (!dnd5eInventoryMetadata(item).quantity) throw new Error(`${item.name} is not in stock`);
+    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item, options.items);
+    if (!prerequisite.eligible && !stringValue(options.overrideReason)?.trim()) throw new Error(prerequisite.reason ?? `${actor.name} does not meet the attunement prerequisite for ${item.name}`);
   } else {
     const itemData = recordValue(item.data);
-    if ((booleanValue(itemData.cursed) || booleanValue(itemData.cursePersistsAfterRemovingShield) || booleanValue(itemData.cannotUnattune)) && !options.breakCurse) {
+    if ((booleanValue(itemData.cursed) || booleanValue(itemData.cursePersistsAfterRemovingShield) || booleanValue(itemData.cannotUnattune) || booleanValue(itemData.cannotVoluntarilyEndAttunement)) && !options.breakCurse) {
       throw new Error(`${item.name || normalizedItemId} is cursed and cannot be unattuned until the curse is broken`);
     }
   }
-  const state = dnd5eSrdAttunementStateForData(actor.data);
-  const isAdding = attuned && !state.attunedItemIds.includes(normalizedItemId);
   const nextIds = state.attunedItemIds.filter((candidate) => candidate !== normalizedItemId);
-  if (isAdding) nextIds.push(normalizedItemId);
-  const overrideReason = stringValue(options.overrideReason)?.trim() || state.overrideReason;
-  if (isAdding && nextIds.length > state.limit && !overrideReason) {
+  if (attuned) nextIds.push(normalizedItemId);
+  const overrideReason = attuned ? stringValue(options.overrideReason)?.trim() : state.overrideReason;
+  if (attuned && nextIds.length > state.limit && !overrideReason) {
     throw new Error(`Attuning ${normalizedItemId} would exceed the attunement limit of ${state.limit}; an override reason is required`);
   }
   const rules = dnd5eSrdRulesEngineState(actor.data);
@@ -9218,7 +9485,15 @@ const DND_5E_SRD_CLASS_NAMES = [...Object.keys(dnd5eSrdMulticlassPrerequisites)]
  * unsupported so callers can leave it to the GM instead of rejecting it on a
  * brittle text interpretation.
  */
-export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item): Dnd5eSrdAttunementPrerequisiteResult {
+export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item, items: readonly Item[] = []): Dnd5eSrdAttunementPrerequisiteResult {
+  const entryId = stringValue(item.data.compendiumId);
+  if (entryId && items.length) {
+    const attuned = dnd5eSrdAttunementState(actor).attunedItemIds;
+    if (items.some((other) => other.id !== item.id && other.actorId === actor.id && other.campaignId === actor.campaignId &&
+        other.systemId === actor.systemId && other.data.compendiumId === entryId && attuned.includes(other.id))) {
+      return { supported: true, eligible: false, reason: `${actor.name} is already attuned to another copy of ${item.name}` };
+    }
+  }
   const requirement = stringValue(recordValue(item.data).attunementRequirement)?.trim();
   if (!requirement) return { supported: true, eligible: true };
   const normalized = requirement.toLowerCase();
@@ -9260,12 +9535,12 @@ export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item): Dnd5eS
   return { requirement, supported: false, eligible: false, reason: `${item.name} has an unsupported attunement prerequisite (${requirement}); a reviewed override is required` };
 }
 
-function dnd5eSrdItemRequiresAttunement(item: Item): boolean {
+export function dnd5eSrdItemRequiresAttunement(item: Item): boolean {
   const data = recordValue(item.data);
   return booleanValue(data.requiresAttunement) || Boolean(stringValue(data.attunementRequirement));
 }
 
-function dnd5eSrdItemModifiersAreActive(actor: Actor, item: Item): boolean {
+export function dnd5eSrdItemModifiersAreActive(actor: Actor, item: Item): boolean {
   if (!dnd5eSrdItemRequiresAttunement(item)) return true;
   return dnd5eSrdAttunementStateForData(actor.data).activeAttunedItemIds.includes(item.id);
 }
@@ -9286,12 +9561,13 @@ export function useGenericFantasyAction(actor: Actor, items: Item[] = [], rollId
       consumed.push(result.consumed);
       slotPool = "spellSlots";
     }
-  } else if (item?.type === "item" && rollId.startsWith(`item-${item.id}-`) && booleanValue(recordValue(item.data).consumable)) {
+  } else if (item && (item.type === "item" || dnd5eInventoryItem(item)) && rollId.startsWith(`item-${item.id}-`) && booleanValue(recordValue(item.data).consumable)) {
     const itemData = recordValue(item.data);
-    const quantity = Math.floor(itemQuantity(itemData));
+    const tracked = dnd5eInventoryItem(item);
+    const quantity = tracked ? dnd5eInventoryMetadata(item).quantity : Math.floor(itemQuantity(itemData));
     if (quantity < 1) throw new Error(`${item.name} has no remaining uses`);
     const remaining = quantity - 1;
-    updatedItems.push({ ...item, data: { ...itemData, quantity: remaining } });
+    updatedItems.push(tracked ? dnd5eInventoryApplyPatch(item, { quantity: remaining }) : { ...item, data: { ...itemData, quantity: remaining } });
     consumed.push({ type: "itemQuantity", key: item.id, label: item.name, amount: 1, remaining });
   }
   if (item) {
@@ -9325,6 +9601,9 @@ function applyGenericFantasyActionSideEffects(data: Record<string, unknown>, ite
 
 export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}): SystemActionUseResult {
   const requestedItem = actionItemForRoll(actor, items, rollId, ["spell", "item"]);
+  if (requestedItem && dnd5eInventoryItem(requestedItem) && !dnd5eInventoryMetadata(requestedItem).quantity) {
+    throw new Error(`${requestedItem.name} has no remaining uses`);
+  }
   if (dnd5eSrdActiveRageEffect(actor) && (requestedItem?.type === "spell" || rollId.startsWith("spell-"))) {
     throw new Error("Rage is active, so this actor cannot cast spells. End Rage before using this spell action");
   }
@@ -9413,7 +9692,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const bardicInspiration = resources.bardicInspiration;
     if (!bardicInspiration || bardicInspiration.current >= bardicInspiration.max) throw new Error("Bardic Inspiration is already full");
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.bardicInspiration = { ...bardicInspiration, current: Math.min(bardicInspiration.max, bardicInspiration.current + 1) };
     return {
@@ -9458,7 +9737,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
         items: []
       };
     }
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -9486,7 +9765,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   if (rollId === DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID) {
     const className = stringValue(actor.data.class) || "Paladin";
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, numericValue(actor.data.level, 1), actor.data, { raiseMaxToDefault: true });
-    const result = consumeResourcePool(resources, "channelDivinity", 1, "Channel Divinity", "resource");
+    const result = consumeResourcePool(resources, paladinChannelKey(actor.data), 1, "Channel Divinity", "resource");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,
@@ -9529,7 +9808,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
         items: []
       };
     }
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -9645,7 +9924,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const sorceryPoints = resources.sorceryPoints;
     if (!sorceryPoints) throw new Error("Sorcery Points are unavailable");
     if (sorceryPoints.current >= sorceryPoints.max) throw new Error("Sorcery Points are already full");
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.sorceryPoints = { ...sorceryPoints, current: Math.min(sorceryPoints.max, sorceryPoints.current + slotLevel) };
     return {
@@ -9662,9 +9941,9 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const className = stringValue(actor.data.class) || "Sorcerer";
     const level = numericValue(actor.data.level, 1);
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const cost = dnd5eSrdCreateSpellSlotCost(slotLevel, level);
+    const cost = dnd5eSrdCreateSpellSlotCost(slotLevel, dnd5eSrdClassLevel(actor, "Sorcerer"));
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const slotKey = `level${slotLevel}`;
     const slot = spellSlots[slotKey];
     if (!slot) throw new Error(`No ${formatOrdinal(slotLevel)}-level spell slot pool is available`);
@@ -9761,30 +10040,20 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     return { systemId: DND_5E_SRD_SYSTEM_ID, actorId: actor.id, rollId, consumed: [], data: { ...actor.data }, items: [] };
   }
   if (rollId === DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID) {
-    const className = stringValue(actor.data.class) || "Warlock";
-    const level = numericValue(actor.data.level, 1);
-    const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
-    const recoverableEntries = Object.entries(spellSlots)
-      .filter(([, slot]) => stringValue(slot.recovery) === "short")
-      .sort(([left], [right]) => Number(right.replace("level", "")) - Number(left.replace("level", "")));
-    const expended = recoverableEntries.reduce((total, [, slot]) => total + Math.max(0, slot.max - slot.current), 0);
-    if (expended <= 0) throw new Error("Pact Magic spell slots are already full");
-    const cunningResult = consumeResourcePool(resources, "magicalCunning", 1, "Magical Cunning", "resource");
-    let remainingRecovery = dnd5eSrdMagicalCunningLimit(level);
-    for (const [key, slot] of recoverableEntries) {
-      if (remainingRecovery <= 0) break;
-      const recovered = Math.min(remainingRecovery, Math.max(0, slot.max - slot.current));
-      if (recovered <= 0) continue;
-      spellSlots[key] = { ...slot, current: Math.min(slot.max, slot.current + recovered) };
-      remainingRecovery -= recovered;
-    }
+    const { classes, warlockLevels, pactSlots } = dnd5eSrdMulticlassSpellcasting(actor);
+    const key = `level${dnd5eSrdWarlockPactMagicSlotLevel(warlockLevels)}`;
+    const slot = pactSlots[key];
+    if (!slot || slot.current >= slot.max) throw new Error("Pact Magic spell slots are already full");
+    const resources = normalizeDnd5eSrdResources(actor.data.resources, "Warlock", warlockLevels, actor.data, { raiseMaxToDefault: true });
+    const cunning = consumeResourcePool(resources, "magicalCunning", 1, "Magical Cunning", "resource");
+    const current = Math.min(slot.max, slot.current + dnd5eSrdMagicalCunningLimit(warlockLevels));
+    const pool = classes.length > 1 ? "pactSlots" : "spellSlots";
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,
       rollId,
-      consumed: [cunningResult.consumed],
-      data: { ...actor.data, resources: cunningResult.pools, spellSlots },
+      consumed: [cunning.consumed],
+      data: { ...actor.data, resources: cunning.pools, [pool]: { [key]: { ...slot, current } } },
       items: []
     };
   }
@@ -9818,7 +10087,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
       };
     }
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -9853,7 +10122,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
     if (typeof options.spellSlotLevel === "number") {
       const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-      const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+      const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
       const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
       const hurl = resources.hurlThroughHell;
       if (hurl) resources.hurlThroughHell = { ...hurl, current: Math.min(hurl.max, hurl.current + 1) };
@@ -9885,7 +10154,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     if (!wildShape || wildShape.max <= 0) throw new Error("Wild Shape is unavailable");
     if (wildShape.current > 0) throw new Error("Wild Shape uses remain");
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.wildShape = { ...wildShape, current: Math.min(wildShape.max, wildShape.current + 1) };
     return {
@@ -9902,7 +10171,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const className = stringValue(actor.data.class) || "Druid";
     const level = numericValue(actor.data.level, 1);
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const levelOne = spellSlots.level1;
     if (!levelOne) throw new Error("Level 1 Spell Slot is unavailable");
     if (levelOne.current >= levelOne.max) throw new Error("Level 1 Spell Slot is already full");
@@ -9928,7 +10197,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     if (typeof options.spellSlotLevel === "number") {
       const slotLevel = spellActionSlotLevel(2, options.spellSlotLevel);
       if (slotLevel < 2) throw new Error("Moonlight Step restoration requires a level 2 or higher spell slot");
-      const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+      const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
       const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
       const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
       const moonlightStep = resources.moonlightStep;
@@ -10033,7 +10302,23 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
   const spellAction = useDnd5eSrdSpellAction(actor, actionItems, rollId, options);
   if (spellAction) return spellAction;
-  return { ...useGenericFantasyAction(actor, actionItems, rollId, options), systemId: DND_5E_SRD_SYSTEM_ID };
+  const usage = useGenericFantasyAction(actor, actionItems, rollId, options);
+  const chargeCost = requestedItem?.data.chargeCost;
+  if (requestedItem && rollId === `item-${requestedItem.id}-effect` && !requestedItem.data.consumable &&
+      typeof chargeCost === "number" && chargeCost > 0 && dnd5eGearUses(requestedItem)?.kind === "charges") {
+    const charged = dnd5eInventoryApplyPatch(requestedItem, { adjustUses: -chargeCost });
+    usage.items.push(charged);
+    usage.consumed.push({ type: "resource", key: requestedItem.id, label: `${requestedItem.name} charges`, amount: chargeCost, remaining: dnd5eGearUses(charged)!.current });
+  }
+  if (requestedItem && rollId === `item-${requestedItem.id}-attack`) {
+    const stack = dnd5eAttackAmmunition(requestedItem, items);
+    if (stack) {
+      if (!actionItems.some((item) => item.id === stack.id)) throw new Error(`${stack.name} is not available for this attack`);
+      usage.items.push(stack);
+      usage.consumed.push({ type: "itemQuantity", key: stack.id, label: stack.name, amount: 1, remaining: dnd5eInventoryMetadata(stack).quantity });
+    }
+  }
+  return { ...usage, systemId: DND_5E_SRD_SYSTEM_ID };
 }
 
 export function dnd5eSrdEquipmentPurchase(actor: Actor, entry: GenericFantasyCompendiumEntry, quantity = 1): Dnd5eSrdEquipmentPurchaseResult {
@@ -10056,7 +10341,7 @@ export function dnd5eSrdEquipmentPurchase(actor: Actor, entry: GenericFantasyCom
     totalCostGp,
     currency,
     data: { ...actor.data, currency },
-    itemData: { ...entry.data, compendiumId: entry.id, quantity: purchaseQuantity, purchasedForGp: totalCostGp }
+    itemData: { ...dnd5eGearStack(entry.data, purchaseQuantity), compendiumId: entry.id, purchasedForGp: totalCostGp }
   };
 }
 
@@ -11063,7 +11348,7 @@ function dnd5eSrdToolDefinition(toolId: string): { id: string; label: string; ab
 }
 
 function dnd5eSrdProficiencyBonus(actor: Actor): number {
-  return dnd5eSrdProficiencyBonusForLevel(numericValue(actor.data.level, 1), actor.data.proficiencyBonus);
+  return dnd5eSrdProficiencyBonusForLevel(dnd5eSrdCharacterLevel(actor), actor.data.proficiencyBonus);
 }
 
 function dnd5eSrdProficiencyBonusForLevel(level: number, explicit: unknown): number {
@@ -11578,7 +11863,8 @@ function dnd5eSrdHasSpeciesFeature(actor: Actor, featureName: string, resourceKe
 }
 
 function dnd5eSrdHasDwarvenToughnessData(data: Record<string, unknown>): boolean {
-  return stringValue(data.species) === "Dwarf" || normalizeStringArray(data.features).includes("Dwarven Toughness");
+  const species = stringValue(recordValue(data.origin).speciesId) ?? stringValue(data.species);
+  return species?.toLowerCase() === "dwarf" || normalizeStringArray(data.features).includes("Dwarven Toughness");
 }
 
 function dnd5eSrdHasDragonbornBreathWeapon(actor: Actor): boolean {
@@ -12545,7 +12831,7 @@ function dnd5eSrdDivineSmiteMetadata(actor: Actor): Record<string, unknown> {
 
 function dnd5eSrdDevotionSacredWeaponMetadata(actor: Actor): Record<string, unknown> {
   return {
-    resource: "channelDivinity",
+    resource: paladinChannelKey(actor.data),
     action: "part of the Attack action",
     target: "one Melee weapon you are holding",
     duration: "10 minutes",
@@ -12848,7 +13134,7 @@ function dnd5eSrdInnateSorceryMetadata(actor: Actor): Record<string, unknown> {
     action: "Bonus Action",
     duration: "1 minute",
     spellSaveDcBonus: 1,
-    spellSaveDc: dnd5eSrdSpellSaveDc(actor) + 1,
+    spellSaveDc: dnd5eSrdSpellSaveDc(actor, "charisma") + 1,
     spellAttackAdvantage: true
   };
 }
@@ -13009,7 +13295,7 @@ function dnd5eSrdFiendHurlThroughHellMetadata(actor: Actor): Record<string, unkn
     resource: "hurlThroughHell", activation: "on-hit",
     continuation: dnd5eSrdContinuationTrigger("any-attack-hit"),
     trigger: "once per turn when you hit a creature with an attack roll",
-    save: { ability: "charisma", dc: dnd5eSrdSpellSaveDc(actor) },
+    save: { ability: "charisma", dc: dnd5eSrdSpellSaveDc(actor, "charisma") },
     damageType: "Psychic",
     formula: "8d10",
     noDamageCreatureType: "Fiend",
@@ -13311,9 +13597,17 @@ function dnd5eSrdRelentlessEnduranceMetadata(): Record<string, unknown> {
   };
 }
 
+/** Feature costs (Divine Smite, Flexible Casting, etc.) share the same
+ * multiclass table as spells. Keep explicitly created temporary slots. */
+function dnd5eSrdActionSpellSlots(actor: Actor, className: string, level: number) {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (classes.length < 2) return normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+  return normalizeResourcePools(actor.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true });
+}
+
 function dnd5eSrdAvailableSpellSlotLevels(actor: Actor): number[] {
   const className = stringValue(actor.data.class) || "Sorcerer";
-  const slots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, numericValue(actor.data.level, 1), { raiseMaxToDefault: true });
+  const slots = dnd5eSrdActionSpellSlots(actor, className, numericValue(actor.data.level, 1));
   return Object.keys(slots)
     .map((key) => /^level(\d+)$/.exec(key)?.[1])
     .filter((value): value is string => Boolean(value))
@@ -13597,7 +13891,7 @@ function dnd5eSrdRogueSaveDc(actor: Actor): number {
 
 function dnd5eSrdSpellSaveDc(actor: Actor, abilityOverride?: string): number {
   const className = stringValue(actor.data.class) || "Fighter";
-  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, abilityOverride || dnd5eSrdPrimaryAbility(className));
+  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, abilityOverride || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className));
 }
 
 function dnd5eSrdAttacksPerAction(actor: Actor): number {
@@ -13728,12 +14022,14 @@ function dnd5eSrdWeaponProficiencyMultiplier(actor: Actor, weaponProficiencies: 
   if (data.proficient === true) return 1;
   const weaponCategory = (stringValue(data.weaponCategory) || "simple").toLowerCase();
   if (weaponCategory === "simple") return 1;
-  const className = (stringValue(actor.data.class) || "Fighter").toLowerCase();
-  if (["barbarian", "fighter", "paladin", "ranger"].includes(className)) return 1;
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (!classes.length || classes.some(({ className }) => ["Barbarian", "Fighter", "Paladin", "Ranger"].includes(className))) return 1;
   const explicitProficiencies = weaponProficiencies();
   if (explicitProficiencies.size && dnd5eSrdWeaponMatchesProficiency(explicitProficiencies, data)) return 1;
-  if (className === "rogue") {
+  // Rogue and Monk do not grant their weapon training on a later multiclass entry.
+  if (classes[0]?.className === "Rogue" || classes[0]?.className === "Monk") {
     const properties = normalizeStringArray(data.properties).map((property) => property.toLowerCase());
+    if (classes[0].className === "Monk") return properties.includes("light") && data.weaponKind === "melee" ? 1 : 0;
     return properties.includes("finesse") || properties.includes("light") ? 1 : 0;
   }
   return 0;
@@ -13796,13 +14092,8 @@ function dnd5eSrdApplyShortRestResourceLimits(actor: Actor, data: Record<string,
   if (Object.keys(limitedRecovery).length === 0) return data;
   const className = stringValue(actor.data.class) || "Fighter";
   const level = numericValue(actor.data.level, 1);
-  const classes = dnd5eSrdActorClassLevels(actor);
-  const beforeResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(actor.data.resources, classes, actor.data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-  const afterResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(data.resources, classes, data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
+  const beforeResources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
+  const afterResources = normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
   const resources = { ...afterResources };
   for (const [resourceId, maxRecovered] of Object.entries(limitedRecovery)) {
     const before = beforeResources[resourceId];
@@ -13820,10 +14111,7 @@ function dnd5eSrdApplyShortRestResourceLimits(actor: Actor, data: Record<string,
 function dnd5eSrdApplyLongRestResourceLimits(actor: Actor, data: Record<string, unknown>): Record<string, unknown> {
   const className = stringValue(actor.data.class) || "Fighter";
   const level = numericValue(actor.data.level, 1);
-  const classes = dnd5eSrdActorClassLevels(actor);
-  const afterResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(data.resources, classes, data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
+  const afterResources = normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
   return {
     ...data,
     resources: Object.fromEntries(Object.entries(afterResources).map(([key, pool]) => [key, { ...pool, current: stringValue(pool.recovery) === "long" || stringValue(pool.recovery) === "short" ? pool.max : pool.current }]))
@@ -13955,6 +14243,7 @@ function dnd5eSrdShortRestLimitedResources(actor: Actor): Record<string, number>
   if (dnd5eSrdHasSecondWind(actor) || "secondWind" in resources) limited.secondWind = 1;
   if (dnd5eSrdHasRage(actor) || "rage" in resources) limited.rage = 1;
   if (dnd5eSrdHasChannelDivinity(actor) || "channelDivinity" in resources) limited.channelDivinity = 1;
+  if (paladinChannelKey(actor.data) === "paladinChannelDivinity") limited.paladinChannelDivinity = 1;
   if (dnd5eSrdHasWildShape(actor) || "wildShape" in resources) limited.wildShape = 1;
   return limited;
 }
@@ -14262,32 +14551,10 @@ function normalizeDnd5eSrdResources(
   data: Record<string, unknown> = {},
   options: { raiseMaxToDefault?: boolean } = {}
 ): Record<string, Record<string, unknown> & { current: number; max: number }> {
-  const storedClasses = Array.isArray(data.classes) ? data.classes.flatMap((entry) => {
-    const record = recordValue(entry);
-    const storedClassName = stringValue(record.className) ?? stringValue(record.class);
-    const storedLevel = Math.max(0, Math.floor(numericValue(record.level, 0)));
-    return storedClassName && storedLevel > 0 ? [{ className: storedClassName, level: storedLevel }] : [];
-  }) : [];
-  const legacyClassName = stringValue(data.class);
-  const classes = storedClasses.length > 0
-    ? storedClasses
-    : legacyClassName
-      ? [{ className: legacyClassName, level: Math.max(1, Math.floor(numericValue(data.level, 1))) }]
-      : [];
-  const defaults: Record<string, Record<string, unknown>> = classes.length > 1
-    ? {
-        ...defaultDnd5eSrdSpeciesResourcesForData(data, classes.reduce((sum, entry) => sum + entry.level, 0)),
-        ...Object.assign({}, ...classes.map((entry) => defaultDnd5eSrdClassResources(entry.className, entry.level, data)))
-      }
-    : classes.length === 1
-      ? defaultDnd5eSrdResources(classes[0]!.className, classes[0]!.level, data)
-      : defaultDnd5eSrdResources(className, level, data);
-  const pools = normalizeResourcePools(value, defaults, options);
-  for (const [key, defaultPool] of Object.entries(defaults)) {
-    const recovery = stringValue(defaultPool.recovery);
-    if (recovery && pools[key]) pools[key] = { ...pools[key], recovery };
-  }
-  return pools;
+  const classes = dnd5eSrdActorClassLevels({ data });
+  if (!classes.length) classes.push({ className, level });
+  const total = classes.reduce((sum, entry) => sum + entry.level, 0);
+  return dnd5eSrdCombinedClassResources(value, classes, data, total, options);
 }
 
 function normalizeDnd5eSrdSpellSlots(
@@ -14308,162 +14575,9 @@ function normalizeDnd5eSrdSpellSlots(
   return pools;
 }
 
-function defaultDnd5eSrdResources(className: string, level = 1, data: Record<string, unknown> = {}): Record<string, Record<string, unknown>> {
-  return {
-    ...defaultDnd5eSrdClassResources(className, level, data),
-    ...defaultDnd5eSrdSpeciesResourcesForData(data, level)
-  };
-}
-
-function defaultDnd5eSrdClassResources(className: string, level = 1, data: Record<string, unknown> = {}): Record<string, Record<string, unknown>> {
-  if (className === "Fighter") {
-    const resources: Record<string, Record<string, unknown>> = {
-      secondWind: { current: dnd5eSrdSecondWindMax(level), max: dnd5eSrdSecondWindMax(level), recovery: "short" }
-    };
-    const actionSurgeMax = dnd5eSrdActionSurgeMax(level);
-    if (actionSurgeMax > 0) resources.actionSurge = { current: actionSurgeMax, max: actionSurgeMax, recovery: "short" };
-    return resources;
-  }
-  if (className === "Cleric") {
-    const channelDivinityMax = dnd5eSrdChannelDivinityMax(level);
-    return channelDivinityMax > 0 ? { channelDivinity: { current: channelDivinityMax, max: channelDivinityMax, recovery: "short" } } : {};
-  }
-  if (className === "Barbarian") {
-    return { rage: { current: dnd5eSrdRageMax(level), max: dnd5eSrdRageMax(level), recovery: "short" } };
-  }
-  if (className === "Bard") {
-    const max = dnd5eSrdBardicInspirationMax(data);
-    return { bardicInspiration: { current: max, max, recovery: Math.max(1, Math.floor(level)) >= 5 ? "short" : "long" } };
-  }
-  if (className === "Paladin") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {
-      layOnHands: { current: dnd5eSrdLayOnHandsMax(normalized), max: dnd5eSrdLayOnHandsMax(normalized), recovery: "long" }
-    };
-    if (normalized >= 2) resources.paladinsSmite = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 3) resources.channelDivinity = { current: dnd5eSrdChannelDivinityMax(normalized), max: dnd5eSrdChannelDivinityMax(normalized), recovery: "short" };
-    if (normalized >= 5) resources.faithfulSteed = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 20 && normalizeStringArray(data.features).includes("Holy Nimbus")) resources.holyNimbus = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Ranger") {
-    const max = dnd5eSrdFavoredEnemyMax(level);
-    return { favoredEnemy: { current: max, max, recovery: "long" } };
-  }
-  if (className === "Monk") {
-    const normalized = Math.max(1, Math.floor(level));
-    if (normalized < 2) return {};
-    const resources: Record<string, Record<string, unknown>> = {
-      focus: { current: dnd5eSrdMonkFocusMax(normalized), max: dnd5eSrdMonkFocusMax(normalized), recovery: "short" },
-      uncannyMetabolism: { current: 1, max: 1, recovery: "long" }
-    };
-    if (normalized >= 6 && normalizeStringArray(data.features).includes("Wholeness of Body")) {
-      const wholenessMax = dnd5eSrdOpenHandWholenessMaxFromData(data);
-      resources.wholenessOfBody = { current: wholenessMax, max: wholenessMax, recovery: "long" };
-    }
-    return resources;
-  }
-  if (className === "Sorcerer") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {
-      innateSorcery: { current: 2, max: 2, recovery: "long" }
-    };
-    const sorceryPointsMax = dnd5eSrdSorceryPointsMax(normalized);
-    if (sorceryPointsMax > 0) resources.sorceryPoints = { current: sorceryPointsMax, max: sorceryPointsMax, recovery: "long" };
-    if (normalized >= 5) resources.sorcerousRestoration = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Dragon Wings")) resources.dragonWings = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 18 && normalizeStringArray(data.features).includes("Dragon Companion")) resources.dragonCompanion = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Warlock") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {};
-    if (normalized >= 2) resources.magicalCunning = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 6 && normalizeStringArray(data.features).includes("Dark One's Own Luck")) {
-      const attributes = recordValue(data.attributes);
-      const max = Math.max(1, abilityModifier(numericValue(attributes.charisma, 10)));
-      resources.fiendLuck = { current: max, max, recovery: "long" };
-    }
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Hurl Through Hell")) resources.hurlThroughHell = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Druid") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {};
-    const wildShapeMax = dnd5eSrdWildShapeMax(normalized);
-    if (wildShapeMax > 0) resources.wildShape = { current: wildShapeMax, max: wildShapeMax, recovery: "short" };
-    if (normalized >= 5) resources.wildResurgence = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 10 && normalizeStringArray(data.features).includes("Moonlight Step")) {
-      const attributes = recordValue(data.attributes);
-      const moonlightStepMax = Math.max(1, abilityModifier(numericValue(attributes.wisdom, 10)));
-      resources.moonlightStep = { current: moonlightStepMax, max: moonlightStepMax, recovery: "long" };
-    }
-    return resources;
-  }
-  if (className === "Wizard") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = { arcaneRecovery: { current: 1, max: 1, recovery: "long" } };
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Overchannel")) resources.overchannel = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  return {};
-}
-
-function dnd5eSrdSecondWindMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 10) return 4;
-  if (normalized >= 4) return 3;
-  return 2;
-}
-
-function dnd5eSrdActionSurgeMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 17 ? 2 : normalized >= 2 ? 1 : 0;
-}
-
-function dnd5eSrdChannelDivinityMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 18) return 4;
-  if (normalized >= 6) return 3;
-  if (normalized >= 2) return 2;
-  return 0;
-}
-
-function dnd5eSrdRageMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 6;
-  if (normalized >= 12) return 5;
-  if (normalized >= 6) return 4;
-  if (normalized >= 3) return 3;
-  return 2;
-}
-
 function dnd5eSrdBardicInspirationMax(data: Record<string, unknown>): number {
   const attributes = recordValue(data.attributes);
   return Math.max(1, abilityModifier(numericValue(attributes.charisma, 16)));
-}
-
-function dnd5eSrdLayOnHandsMax(level: number): number {
-  return Math.max(1, Math.floor(level)) * 5;
-}
-
-function dnd5eSrdFavoredEnemyMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 6;
-  if (normalized >= 13) return 5;
-  if (normalized >= 9) return 4;
-  if (normalized >= 5) return 3;
-  return 2;
-}
-
-function dnd5eSrdMonkFocusMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 2 ? normalized : 0;
-}
-
-function dnd5eSrdSorceryPointsMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 2 ? normalized : 0;
 }
 
 function dnd5eSrdEldritchInvocationsKnown(level: number): number {
@@ -14492,14 +14606,6 @@ function dnd5eSrdMagicalCunningLimit(level: number): number {
   return normalized >= 20 ? maxSlots : Math.ceil(maxSlots / 2);
 }
 
-function dnd5eSrdWildShapeMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 4;
-  if (normalized >= 6) return 3;
-  if (normalized >= 2) return 2;
-  return 0;
-}
-
 function dnd5eSrdWildShapeKnownForms(level: number): number {
   const normalized = Math.max(1, Math.floor(level));
   if (normalized >= 8) return 8;
@@ -14517,79 +14623,13 @@ function dnd5eSrdWildShapeMaxChallengeRating(level: number): string {
 
 function defaultDnd5eSrdSpellSlots(className: string, level: number): Record<string, Record<string, unknown>> {
   if (className === "Warlock") return defaultDnd5eSrdWarlockPactMagicSlots(level);
-  if (className === "Paladin" || className === "Ranger") return defaultDnd5eSrdHalfCasterSpellSlots(level);
-  if (className !== "Bard" && className !== "Cleric" && className !== "Druid" && className !== "Sorcerer" && className !== "Wizard") return {};
-  return defaultDnd5eSrdFullCasterSpellSlots(level);
-}
-
-function defaultDnd5eSrdFullCasterSpellSlots(level: number): Record<string, Record<string, unknown>> {
-  const normalized = Math.max(1, Math.min(20, Math.floor(level)));
-  const table: Record<number, number[]> = {
-    1: [2],
-    2: [3],
-    3: [4, 2],
-    4: [4, 3],
-    5: [4, 3, 2],
-    6: [4, 3, 3],
-    7: [4, 3, 3, 1],
-    8: [4, 3, 3, 2],
-    9: [4, 3, 3, 3, 1],
-    10: [4, 3, 3, 3, 2],
-    11: [4, 3, 3, 3, 2, 1],
-    12: [4, 3, 3, 3, 2, 1],
-    13: [4, 3, 3, 3, 2, 1, 1],
-    14: [4, 3, 3, 3, 2, 1, 1],
-    15: [4, 3, 3, 3, 2, 1, 1, 1],
-    16: [4, 3, 3, 3, 2, 1, 1, 1],
-    17: [4, 3, 3, 3, 2, 1, 1, 1, 1],
-    18: [4, 3, 3, 3, 3, 1, 1, 1, 1],
-    19: [4, 3, 3, 3, 3, 2, 1, 1, 1],
-    20: [4, 3, 3, 3, 3, 2, 2, 1, 1]
-  };
-  return Object.fromEntries(
-    (table[normalized] ?? table[1]!).map((slotCount, index) => {
-      const key = `level${index + 1}`;
-      return [key, { current: slotCount, max: slotCount, recovery: "long" }];
-    })
-  );
+  return dnd5eSrdMulticlassSpellSlots([{ className, level: Math.max(1, level) }]);
 }
 
 function defaultDnd5eSrdWarlockPactMagicSlots(level: number): Record<string, Record<string, unknown>> {
   const slotLevel = dnd5eSrdWarlockPactMagicSlotLevel(level);
   const slotCount = dnd5eSrdWarlockPactMagicSlotCount(level);
   return { [`level${slotLevel}`]: { current: slotCount, max: slotCount, recovery: "short" } };
-}
-
-function defaultDnd5eSrdHalfCasterSpellSlots(level: number): Record<string, Record<string, unknown>> {
-  const normalized = Math.max(1, Math.min(20, Math.floor(level)));
-  const table: Record<number, number[]> = {
-    1: [2],
-    2: [2],
-    3: [3],
-    4: [3],
-    5: [4, 2],
-    6: [4, 2],
-    7: [4, 3],
-    8: [4, 3],
-    9: [4, 3, 2],
-    10: [4, 3, 2],
-    11: [4, 3, 3],
-    12: [4, 3, 3],
-    13: [4, 3, 3, 1],
-    14: [4, 3, 3, 1],
-    15: [4, 3, 3, 2],
-    16: [4, 3, 3, 2],
-    17: [4, 3, 3, 3, 1],
-    18: [4, 3, 3, 3, 1],
-    19: [4, 3, 3, 3, 2],
-    20: [4, 3, 3, 3, 2]
-  };
-  return Object.fromEntries(
-    (table[normalized] ?? table[1]!).map((slotCount, index) => {
-      const key = `level${index + 1}`;
-      return [key, { current: slotCount, max: slotCount, recovery: "long" }];
-    })
-  );
 }
 
 function averageHitDie(hitDieSize: string): number {
@@ -14623,10 +14663,19 @@ function conditionClearsOnRest(entry: RulesCompendiumEntry, restType: SystemRest
   return booleanValue(data.shortRestClears);
 }
 
+export function dnd5eSrdActionItem(actor: Actor, items: Item[], rollId: string): Item | undefined {
+  return actionItemForRoll(actor, items, rollId, ["spell", "item"]);
+}
+
 function actionItemForRoll(actor: Actor, items: Item[], rollId: string, prefixes: string[]): Item | undefined {
-  return items
-    .filter((item) => itemBelongsToActor(actor, item))
-    .find((item) => prefixes.some((prefix) => rollId.startsWith(`${prefix}-${item.id}-`)));
+  // Imported identifiers can contain dashes. A shorter prefix must not spend a different stack.
+  let matched: Item | undefined;
+  for (const item of items) {
+    if (matched && item.id.length <= matched.id.length) continue;
+    if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) continue;
+    if (prefixes.some((prefix) => rollId.startsWith(`${prefix}-${item.id}-`))) matched = item;
+  }
+  return matched;
 }
 
 function titleCaseWords(value: string): string {

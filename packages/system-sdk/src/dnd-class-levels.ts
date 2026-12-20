@@ -1,4 +1,7 @@
 import type { Actor } from "@open-tabletop/api-contracts";
+import { dnd5eSrdMulticlassPrerequisites } from "./dnd-static-content.js";
+
+const standardClasses = new Map(Object.keys(dnd5eSrdMulticlassPrerequisites).map((name) => [name.toLowerCase(), name]));
 
 export interface Dnd5eSrdClassLevel {
   className: string;
@@ -13,6 +16,11 @@ function stringValue(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function classNameOf(value: unknown) {
+  const name = stringValue(value);
+  return name && (standardClasses.get(name.toLowerCase()) ?? name);
+}
+
 function numericValue(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -23,13 +31,13 @@ export function dnd5eSrdActorClassLevels(actor: Pick<Actor, "data">): Dnd5eSrdCl
   if (Array.isArray(actor.data.classes)) {
     const parsed = actor.data.classes.flatMap((entry) => {
       const record = recordValue(entry);
-      const className = stringValue(record.className) ?? stringValue(record.class);
+      const className = classNameOf(record.className) ?? classNameOf(record.class);
       const level = Math.floor(numericValue(record.level, 0));
       return className && level > 0 ? [{ className, level }] : [];
     });
     if (parsed.length > 0) return parsed;
   }
-  const className = stringValue(actor.data.class);
+  const className = classNameOf(actor.data.class);
   return className ? [{ className, level: Math.max(1, Math.floor(numericValue(actor.data.level, 1))) }] : [];
 }
 

@@ -5,7 +5,7 @@ import type {
   Dnd5eSrdSpellPreparationTiming,
   Item
 } from "@open-tabletop/api-contracts";
-import { dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
+import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 
 interface SpellPreparationInput {
   selectedSpellIds: string[];
@@ -284,6 +284,36 @@ function eligibilityForSpell(
   return { item, candidates: result.candidates, assignedClass };
 }
 
+/** Actor-level preparation lists contain compendium ids. Legacy flat lists
+ * are valid only for the one class that originally prepared them. */
+export function dnd5eSrdPreparedSpellIdsForClass(actor: Actor, className: string): string[] {
+  const spellcasting = recordValue(actor.data.spellcasting);
+  const target = className.toLowerCase();
+  const byClass = recordValue(spellcasting.preparedSpellsByClass);
+  let list = Object.entries(byClass).find(([key]) => key.toLowerCase() === target)?.[1];
+  if (!Array.isArray(list)) {
+    if (dnd5eSrdClassLevel(actor, className) < 1) return [];
+    const declared = normalizedString(spellcasting.className)?.toLowerCase();
+    if (dnd5eSrdActorClassLevels(actor).length !== 1 && declared !== target) return [];
+    list = spellcasting.preparedSpells;
+  }
+  return Array.isArray(list) ? list.flatMap((entry) => normalizedString(entry)?.toLowerCase() ?? []) : [];
+}
+
+/** A validated spell preparation is a complete replacement, including
+ * classes with no selected spells. Resolve sources by the preview's rules. */
+export function dnd5eSrdPreparedSpellLists(actor: Actor, selected: Item[]): Record<string, string[]> {
+  const classes = actorSpellcastingClasses(actor);
+  const book = spellbookIds(actor);
+  const lists: Record<string, string[]> = Object.fromEntries(classes.map(({ className }) => [className, []]));
+  for (const item of selected) {
+    const entry = compendiumEntryId(item);
+    const source = eligibilityForSpell(item, classes, book).assignedClass;
+    if (entry && source) lists[source.className]!.push(entry);
+  }
+  return lists;
+}
+
 /** A merged item can be prepared by a class before its lineage grants a free
  * cast. Project just the active grant, preserving the stored item for later levels. */
 export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item): Item {
@@ -297,8 +327,9 @@ export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item): Item {
       ? { ...item, data: { ...item.data, prepared: true } } : item;
   }
   const entryId = compendiumEntryId(item);
-  const prepared = recordValue(actor.data.spellcasting).preparedSpells;
-  if (!entryId || !Array.isArray(prepared) || !candidateClasses(item, actorSpellcastingClasses(actor), spellbookIds(actor)).candidates.length) return item;
+  const source = eligibilityForSpell(item, actorSpellcastingClasses(actor), spellbookIds(actor)).assignedClass;
+  if (!entryId || !source) return item;
+  const prepared = dnd5eSrdPreparedSpellIdsForClass(actor, source.className);
   const data: Record<string, unknown> = { ...item.data, alwaysPrepared: false, prepared: item.data.prepared !== false && prepared.includes(entryId) };
   delete data.minimumCharacterLevel;
   delete data.speciesSpellResource;

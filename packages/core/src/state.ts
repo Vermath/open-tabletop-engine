@@ -29,10 +29,12 @@ export function emptyState(): EngineState {
     items: [],
     dndRulesMutations: [],
     pendingAdvancements: [],
+    characterHistories: [],
     journals: [],
     handouts: [],
     chat: [],
     partyRollRequests: [],
+    areaSpells: [],
     tableRules: [],
     tableTools: [],
     sceneMemories: [],
@@ -337,11 +339,15 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     items: state.items.filter((item) => item.campaignId === campaignId),
     dndRulesMutations: state.dndRulesMutations.filter((item) => item.campaignId === campaignId),
     pendingAdvancements: state.pendingAdvancements.filter((item) => item.campaignId === campaignId),
+    // A summary can travel, but never an inverse capable of rewriting a sheet.
+    characterHistories: state.characterHistories.filter((item) => item.campaignId === campaignId)
+      .map(({ checkpoint: _checkpoint, ...history }) => history),
     journals: state.journals.filter((item) => item.campaignId === campaignId),
     handouts: state.handouts.filter((item) => item.campaignId === campaignId),
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
     partyRollRequests: [],
+    areaSpells: [],
     // Rules travel as paused drafts. An import must never run an action as the source GM.
     tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
       ...row, paused: true, pending: [], history: [], receipts: [],

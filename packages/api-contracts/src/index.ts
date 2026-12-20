@@ -2,12 +2,23 @@ import { tableRuleSchemas } from "./table-rules.js";
 import { pluginLifecycleSchemas } from "./plugin-lifecycle.js";
 export type * from "./plugin-lifecycle.js";
 import { tableToolsSchemas } from "./table-tools.js";
+import { areaSpellSchemas } from "./area-spells.js";
+export type * from "./area-spells.js";
 import { audioCueSchemas, sceneMixSchema, soundZonesSchema } from "./audio-cue.js";
 export { validSceneMix, type SceneMixLayer } from "./audio-cue.js";
 export { zoneSounds, mapLayerLimit, soundZoneLimit, type ZoneSound, type AmbientLayer, type SceneSoundZone, type MapAmbience } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
+import { characterManagementSchemas } from "./character-management.js";
+export type * from "./character-management.js";
+import { dndHomebrewSchemas } from "./dnd-homebrew.js";
+import { dndCustomContentKinds } from "./domain-types.js";
+export type * from "./dnd-homebrew.js";
+import { characterScoreProperties } from "./character-scores.js";
+export type * from "./character-scores.js";
+import { characterProgressionSchema } from "./character-progression.js";
+export type * from "./character-progression.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
 import { dnd5eAbilities, dnd5eStandardArray, terrainSurfaces } from "./domain-types.js";
 export { terrainSurfaces };
@@ -128,6 +139,7 @@ export const routes = {
   characterClaimOffer: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim-offer`,
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
+  areaSpells: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/area-spells`,
   tableRules: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-rules`,
   tableTools: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-tools`,
   partyRollChoices: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/choices`,
@@ -433,6 +445,12 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import/preview`,
   systemCharacterExport: (campaignId: string, systemId: string, actorId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/character-export`,
+  systemCharacterHistory: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/advancement/history`,
+  systemCharacterUndo: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/advancement/undo`,
+  systemCharacterDuplicate: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/duplicate`,
   systemEncounterThreats: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/encounter-threats`,
   systemEncounterPlan: (campaignId: string, systemId: string) =>
@@ -449,6 +467,10 @@ export const routes = {
   },
   dndCustomContent: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content`,
+  dndHomebrewPreview: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/characters/preview`,
+  dndHomebrewApply: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/characters/apply`,
   dndCustomContentPreview: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/preview`,
   dndCustomContentItem: (campaignId: string, itemId: string) =>
@@ -847,6 +869,7 @@ const endpointSpecs = [
   ["GET", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests"],
+  ["POST", "/api/v1/campaigns/{campaignId}/area-spells"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll"],
   ["GET", "/api/v1/campaigns/{campaignId}/character-transfers"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/transfers"],
@@ -1096,6 +1119,10 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
   ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/history"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/undo"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/monsters"],
   [
     "POST",
@@ -1109,6 +1136,8 @@ const endpointSpecs = [
   ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/compendium"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/spell-helper/preview"],
   ["GET", "/api/v1/campaigns/{campaignId}/dnd/custom-content"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/apply"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/preview"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content"],
   ["PATCH", "/api/v1/campaigns/{campaignId}/dnd/custom-content/{itemId}"],
@@ -1723,7 +1752,10 @@ const componentSchemas = {
   ...tableRuleSchemas,
   ...pluginLifecycleSchemas,
   ...tableToolsSchemas,
+  ...areaSpellSchemas,
   ...characterPortabilitySchemas,
+  ...characterManagementSchemas,
+  ...dndHomebrewSchemas,
   ...sceneLevelSchemas,
   ErrorResponse: {
     type: "object",
@@ -5459,6 +5491,7 @@ const componentSchemas = {
       actors: arrayOf(schemaRef("Actor")),
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
+      areaSpells: arrayOf(schemaRef("AreaSpell")),
       tokenFaceSets: arrayOf(schemaRef("TokenFaceSet")),
       tableRules: schemaRef("TableRules"),
       tableTools: schemaRef("TableTools"),
@@ -8953,6 +8986,8 @@ const componentSchemas = {
       containerCapacityLb: { anyOf: [{ type: "number", exclusiveMinimum: 0, maximum: 1_000_000 }, { type: "null" }] },
       extradimensional: { type: "boolean" },
       ammunitionSourceItemId: { anyOf: [idSchema, { type: "null" }] },
+      ammunitionRecovery: { type: "string", enum: ["recover", "forfeit"] },
+      adjustUses: { type: "integer", minimum: -999_999, maximum: 999_999, not: { const: 0 } },
       expectedUpdatedAt: { type: "string", format: "date-time" },
       expectedOwnerUpdatedAt: { type: "string", format: "date-time" },
     },
@@ -11245,7 +11280,7 @@ const componentSchemas = {
     additionalProperties: true,
     properties: {
       creationMode: { type: "string", enum: ["level-one-srd"] },
-      abilityScoreMethod: { type: "string", enum: ["standard-array"] },
+      ...characterScoreProperties,
       templateId: idSchema,
       name: stringSchema,
       ownerUserId: idSchema,
@@ -11707,6 +11742,7 @@ const componentSchemas = {
       alwaysPreparedSpells: arrayOf(idSchema),
     },
   },
+  CharacterProgression: characterProgressionSchema,
   SystemActorAdvancementInfo: {
     type: "object",
     additionalProperties: true,
@@ -11715,6 +11751,7 @@ const componentSchemas = {
       actorId: idSchema,
       options: arrayOf({ type: "object", additionalProperties: true }),
       advancementClassName: stringSchema,
+      progression: schemaRef("CharacterProgression"),
       nextClassLevel: { type: "integer", minimum: 1, maximum: 20 },
       grantsFeat: { type: "boolean" },
       requiresSubclass: { type: "boolean" },
@@ -11980,6 +12017,8 @@ const componentSchemas = {
           optionId: idSchema,
           className: stringSchema,
           subclassId: idSchema,
+          multiclassSkillId: idSchema,
+          multiclassToolId: idSchema,
           weaponMasteryChoices: {
             type: "array",
             maxItems: 10,
@@ -12830,7 +12869,7 @@ const componentSchemas = {
     additionalProperties: false,
     required: ["kind", "name", "summary", "sourceName", "sourceVersion", "contentVersion", "license", "data"],
     properties: {
-      kind: { type: "string", enum: ["monster", "spell", "item", "feat", "species", "background", "subclass", "condition"] },
+      kind: { type: "string", enum: dndCustomContentKinds },
       name: { type: "string", minLength: 1, maxLength: 120 },
       summary: { type: "string", minLength: 1, maxLength: 600 },
       sourceName: { type: "string", minLength: 1, maxLength: 160 },
@@ -14974,6 +15013,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("Stale revision, unavailable action or reused key", schemaRef("ErrorResponse")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/area-spells": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AreaSpellCommand")),
+    responses: {
+      "200": jsonResponse("Area spell receipt. The campaign snapshot contains only this seat's pending actions.", schemaRef("AreaSpellReceipt")),
+      "403": jsonResponse("Action unavailable to this seat", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Spell, map, combat, sheet or seat changed. Review the aim again.", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/party-roll-requests": {
     parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1, maxLength: 160 } }],
     requestBody: jsonRequestBody({ oneOf: [schemaRef("PartyRollCreate"), schemaRef("PartyRollClose")] }),
@@ -17037,6 +17085,37 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "422": unsupportedSystemCapabilityResponse,
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/history": {
+    responses: {
+      "200": jsonResponse("Private advancement summaries, newest first", schemaRef("CharacterAdvancementHistory")),
+      "403": jsonResponse("Private actor data required", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/undo": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("UndoCharacterAdvancement")),
+    responses: {
+      "200": jsonResponse("Advancement undone and inventory restored", schemaRef("CharacterChangeReceipt")),
+      "403": jsonResponse("Actor update and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("The sheet or its history changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate": {
+    responses: {
+      "200": jsonResponse("Review a copy at the same table", schemaRef("CharacterDuplicatePreview")),
+      "403": jsonResponse("Actor creation and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Character cannot be copied in its current state", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DuplicateCharacter")),
+    responses: {
+      "201": jsonResponse("Independent character created", schemaRef("CharacterChangeReceipt")),
+      "403": jsonResponse("Actor creation and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Source or proposed name changed", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-threats": {
     responses: {
       "200": jsonResponse(
@@ -17075,6 +17154,23 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Campaign D&D custom content editable by a GM or campaign editor", arrayOf(schemaRef("DndCustomContentResponse"))),
       "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview": {
+    requestBody: jsonRequestBody(schemaRef("DndHomebrewInput")),
+    responses: {
+      "200": jsonResponse("Review campaign homebrew on a new or existing character without saving", schemaRef("DndHomebrewPreview")),
+      "403": jsonResponse("Campaign editor and character access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("A reviewed record changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/apply": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DndHomebrewApply")),
+    responses: {
+      "200": jsonResponse("Applied the reviewed choices to the character", schemaRef("DndHomebrewReceipt")),
+      "403": jsonResponse("Campaign editor and character access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Review the latest character and library before applying", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/preview": {
@@ -17488,6 +17584,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         properties: {
           itemId: idSchema,
           attuned: { type: "boolean" },
+          expectedItemUpdatedAt: { type: "string", format: "date-time" },
           expectedUpdatedAt: { type: "string", format: "date-time" },
           overrideReason: stringSchema,
           breakCurse: { type: "boolean" },
@@ -17511,6 +17608,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement":
     {
+      parameters: [{ in: "query", name: "include", schema: { type: "string", enum: ["progression"] }, description: "Add private class and character milestones for local D&D build planning." }],
       responses: {
         "200": jsonResponse("System actor advancement options", schemaRef("SystemActorAdvancementInfo")),
         "422": unsupportedSystemCapabilityResponse,
@@ -18485,6 +18583,7 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (path === "/api/v1/admin/users/{userId}/password-reset") return false;
   if (
     path === "/api/v1/campaigns/{campaignId}/dnd/custom-content/preview" ||
+    path === "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview" ||
     path === "/api/v1/campaigns/{campaignId}/dnd/monster-templates/preview" ||
     path === "/api/v1/campaigns/{campaignId}/dnd/monster-variants/preview"
   ) return false;

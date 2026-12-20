@@ -196,6 +196,28 @@ function attackOutcome(target: Target, criticalMinimum: number): "miss" | "hit" 
   return total >= target.armorClass ? "hit" : "miss";
 }
 
+/** Misses and attacks without a second roll are outcomes too, even though they grant no continuation. */
+export function dnd5eSrdResolvedAttacks(roll: Roll, targets: Target[], isConfirmedHit = false) {
+  const criticalMinimum = criticalHitMinimum(roll);
+  return targets.map((target) => {
+    const outcome = isConfirmedHit ? "hit" as const : attackOutcome(target, criticalMinimum);
+    const naturalD20 = typeof target.naturalD20 === "number" && Number.isInteger(target.naturalD20) && target.naturalD20 >= 1 && target.naturalD20 <= 20 ? target.naturalD20 : undefined;
+    const criticalNegated = !isConfirmedHit && outcome === "critical-hit" && target.criticalHitsBecomeNormalHits === true;
+    return {
+      target,
+      outcome,
+      criticalOutcome: {
+        targetActorId: target.actorId,
+        ...(naturalD20 !== undefined ? { naturalD20 } : {}),
+        criticalMinimum,
+        outcome: outcome ?? "unresolved",
+        criticalNegated,
+        finalCritical: !isConfirmedHit && outcome === "critical-hit" && !criticalNegated
+      } satisfies Dnd5eSrdCriticalOutcome
+    };
+  });
+}
+
 function continuationSourceMatches(roll: Roll, requestedItem: Item | undefined, candidate: Dnd5eSrdContinuationRollMetadata): boolean {
   const clauses = candidate.sourceTriggers ?? [];
   if (clauses.length === 0) return true;
@@ -225,24 +247,7 @@ export function dnd5eSrdContinuationGrantForRoll(input: { roll: Roll; available:
   const isAttack = sourceEffectKind === "attack" && sourceContinuation?.role === "attack";
   const isConfirmedHit = sourceEffectKind === "damage" && sourceContinuation?.role === "attack" && sourceContinuation.confirmedHit === true;
   if (isAttack || isConfirmedHit) {
-    const criticalMinimum = criticalHitMinimum(input.roll);
-    const targetOutcomes = input.targets.map((target) => {
-      const outcome = isConfirmedHit ? "hit" as const : attackOutcome(target, criticalMinimum);
-      const naturalD20 = typeof target.naturalD20 === "number" && Number.isInteger(target.naturalD20) && target.naturalD20 >= 1 && target.naturalD20 <= 20 ? target.naturalD20 : undefined;
-      const criticalNegated = !isConfirmedHit && outcome === "critical-hit" && target.criticalHitsBecomeNormalHits === true;
-      return {
-        target,
-        outcome,
-        criticalOutcome: {
-          targetActorId: target.actorId,
-          ...(naturalD20 !== undefined ? { naturalD20 } : {}),
-          criticalMinimum,
-          outcome: outcome ?? "unresolved",
-          criticalNegated,
-          finalCritical: !isConfirmedHit && outcome === "critical-hit" && !criticalNegated
-        } satisfies Dnd5eSrdCriticalOutcome
-      };
-    });
+    const targetOutcomes = dnd5eSrdResolvedAttacks(input.roll, input.targets, isConfirmedHit);
     const targetActorIds = targetOutcomes.flatMap(({ target, outcome }) => outcome === "hit" || outcome === "critical-hit" ? [target.actorId] : []);
     const criticalHitTargetActorIds = targetOutcomes.flatMap(({ target, outcome }) =>
       outcome === "critical-hit" && target.criticalHitsBecomeNormalHits !== true ? [target.actorId] : []

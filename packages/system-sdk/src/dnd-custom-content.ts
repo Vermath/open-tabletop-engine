@@ -1,19 +1,11 @@
+import { readDndHomebrewRoll, type DndHomebrewRoll } from "@open-tabletop/api-contracts/dnd-homebrew";
 import { DND_5E_SRD_ABILITIES as abilityIds } from "./dnd-standard-array.js";
+import { dndCustomContentKinds as DND_CUSTOM_CONTENT_KINDS } from "@open-tabletop/api-contracts/domain-types";
 import type { CompendiumCatalogEntry, ContentImportLicense } from "@open-tabletop/api-contracts";
 
 import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./index.js";
 
-export const DND_CUSTOM_CONTENT_KINDS = [
-  "monster",
-  "spell",
-  "item",
-  "feat",
-  "species",
-  "background",
-  "class",
-  "subclass",
-  "condition"
-] as const;
+export { DND_CUSTOM_CONTENT_KINDS };
 
 export type DndCustomContentKind = (typeof DND_CUSTOM_CONTENT_KINDS)[number];
 
@@ -74,7 +66,8 @@ const allowedAbilities = new Set<string>(abilityIds);
 const spellSchools = new Set(["abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation"]);
 const sizes = new Set(["tiny", "small", "medium", "large", "huge", "gargantuan"]);
 const featCategories = new Set(["origin", "general", "fighting-style", "epic-boon"]);
-const itemCategories = new Set(["weapon", "armor", "adventuring-gear", "tool", "consumable", "treasure"]);
+const itemCategories = new Set(["weapon", "armor", "adventuring-gear", "tool", "consumable", "ammunition", "treasure"]);
+const castingAbilities = new Set(["intelligence", "wisdom", "charisma"]);
 
 export function buildDndCustomContent(draft: DndCustomContentDraft): DndCustomContentBuildResult {
   const errors: DndCustomContentIssue[] = [];
@@ -197,6 +190,7 @@ function validateClass(data: Record<string, unknown>, errors: DndCustomContentIs
     subclassSelectionLevel,
     multiclassPrerequisiteMode: optionalEnum(data.multiclassPrerequisiteMode, "data.multiclassPrerequisiteMode", new Set(["all", "any"]), errors) ?? "all",
     multiclassPrerequisites,
+    spellcastingAbility: optionalEnum(data.spellcastingAbility, "data.spellcastingAbility", castingAbilities, errors),
     spellcastingProgression: optionalEnum(data.spellcastingProgression, "data.spellcastingProgression", new Set(["none", "full", "half", "third", "pact"]), errors) ?? "none",
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
@@ -309,7 +303,11 @@ function validateSpell(data: Record<string, unknown>, errors: DndCustomContentIs
     components: { verbal, somatic, ...(material ? { material } : {}) },
     higherLevels: optionalText(data.higherLevels, "data.higherLevels", 4_000, errors),
     damageFormula: optionalFormula(data.damageFormula, "data.damageFormula", errors),
+    damageType: optionalText(data.damageType, "data.damageType", 40, errors),
+    healingFormula: optionalFormula(data.healingFormula, "data.healingFormula", errors),
+    spellcastingAbility: optionalEnum(data.spellcastingAbility, "data.spellcastingAbility", castingAbilities, errors),
     saveAbility: optionalAbility(data.saveAbility, "data.saveAbility", errors),
+    saveSuccess: optionalEnum(data.saveSuccess, "data.saveSuccess", new Set(["half", "none"]), errors),
     attackType: optionalEnum(data.attackType, "data.attackType", new Set(["melee", "ranged"]), errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
@@ -334,9 +332,17 @@ function validateItem(data: Record<string, unknown>, errors: DndCustomContentIss
     requiresAttunement: booleanValue(data.requiresAttunement, "data.requiresAttunement", errors),
     consumable: booleanValue(data.consumable, "data.consumable", errors),
     ammunitionType: optionalText(data.ammunitionType, "data.ammunitionType", 80, errors),
+    quantity: optionalInteger(data.quantity, "data.quantity", 1, 1_000, errors),
+    capacityLb: optionalNumber(data.capacityLb, "data.capacityLb", 0, 1_000_000, errors),
+    weaponKind: optionalEnum(data.weaponKind, "data.weaponKind", new Set(["melee", "ranged"]), errors),
+    weaponCategory: optionalEnum(data.weaponCategory, "data.weaponCategory", new Set(["simple", "martial"]), errors),
+    ability: optionalEnum(data.ability, "data.ability", new Set(["strength", "dexterity"]), errors),
+    range: optionalText(data.range, "data.range", 120, errors),
+    armorType: optionalEnum(data.armorType, "data.armorType", new Set(["light", "medium", "heavy", "shield"]), errors),
     armorClass: optionalInteger(data.armorClass, "data.armorClass", 1, 30, errors),
     damageFormula: optionalFormula(data.damageFormula, "data.damageFormula", errors),
     damageType: optionalText(data.damageType, "data.damageType", 40, errors),
+    healingFormula: optionalFormula(data.healingFormula, "data.healingFormula", errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
@@ -344,12 +350,15 @@ function validateItem(data: Record<string, unknown>, errors: DndCustomContentIss
 function validateFeat(data: Record<string, unknown>, errors: DndCustomContentIssue[], warnings: DndCustomContentIssue[]): Record<string, unknown> {
   const category = enumText(data.category, "data.category", featCategories, errors);
   const description = boundedText(data.description, "data.description", 8_000, errors);
-  const benefits = namedDescriptions(data.benefits, "data.benefits", 1, errors);
+  const benefits = namedDescriptions(data.benefits, "data.benefits", 1, errors, true);
   if (benefits.length === 0) warnings.push({ path: "data.benefits", code: "manual_only", message: "No structured benefit is available; the feat remains descriptive only." });
   return {
     category,
     description,
     prerequisites: textList(data.prerequisites, "data.prerequisites", 20, 160, errors),
+    minimumLevel: optionalInteger(data.minimumLevel, "data.minimumLevel", 1, 20, errors),
+    abilityIncrease: optionalAbility(data.abilityIncrease, "data.abilityIncrease", errors),
+    grantedSkill: optionalText(data.grantedSkill, "data.grantedSkill", 80, errors),
     repeatable: booleanValue(data.repeatable, "data.repeatable", errors),
     benefits,
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
@@ -360,7 +369,7 @@ function validateSpecies(data: Record<string, unknown>, errors: DndCustomContent
   const description = boundedText(data.description, "data.description", 8_000, errors);
   const sizeOptions = enumList(data.sizeOptions, "data.sizeOptions", sizes, 4, errors);
   const speed = movement(data.speed, "data.speed", errors);
-  const traits = namedDescriptions(data.traits, "data.traits", 1, errors);
+  const traits = namedDescriptions(data.traits, "data.traits", 1, errors, true);
   if (traits.length === 0) warnings.push({ path: "data.traits", code: "no_traits", message: "A species should normally define at least one trait." });
   return {
     description,
@@ -536,7 +545,15 @@ function integerList(value: unknown, path: string, min: number, max: number, max
   return [...new Set(values)].sort((left, right) => left - right);
 }
 
-function namedDescriptions(value: unknown, path: string, minimum: number, errors: DndCustomContentIssue[]): Array<{ name: string; description: string }> {
+function optionalFeatureRoll(value: unknown, path: string, errors: DndCustomContentIssue[]): { roll?: DndHomebrewRoll } {
+  if (value === undefined) return {};
+  const roll = readDndHomebrewRoll(value);
+  if (roll) return { roll };
+  errors.push({ path, code: "invalid_roll", message: "Use a roll like 2d6+1 with an action cost and result. Damage needs a type." });
+  return {};
+}
+
+function namedDescriptions(value: unknown, path: string, minimum: number, errors: DndCustomContentIssue[], rolls = false): Array<{ name: string; description: string; roll?: DndHomebrewRoll }> {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     errors.push({ path, code: "invalid_list", message: `${path} must be a list.` });
@@ -547,7 +564,8 @@ function namedDescriptions(value: unknown, path: string, minimum: number, errors
     const entry = record(item);
     const name = boundedText(entry.name, `${path}.${index}.name`, 120, errors);
     const description = boundedText(entry.description, `${path}.${index}.description`, 4_000, errors);
-    return name && description ? [{ name, description }] : [];
+    const action = rolls ? optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors) : {};
+    return name && description ? [{ name, description, ...action }] : [];
   });
   if (result.length < minimum) errors.push({ path, code: "minimum_items", message: `${path} must contain at least ${minimum} entry.` });
   return result;
@@ -569,7 +587,7 @@ function abilityRequirements(value: unknown, path: string, errors: DndCustomCont
   return [...new Map(result.map((entry) => [entry.ability, entry])).values()];
 }
 
-function levelFeatures(value: unknown, path: string, errors: DndCustomContentIssue[]): Array<{ level: number; name: string; description: string }> {
+function levelFeatures(value: unknown, path: string, errors: DndCustomContentIssue[]): Array<{ level: number; name: string; description: string; roll?: DndHomebrewRoll }> {
   if (!Array.isArray(value)) {
     errors.push({ path, code: "invalid_list", message: `${path} must be a list.` });
     return [];
@@ -580,7 +598,8 @@ function levelFeatures(value: unknown, path: string, errors: DndCustomContentIss
     const level = integer(entry.level, `${path}.${index}.level`, 1, 20, errors);
     const name = boundedText(entry.name, `${path}.${index}.name`, 120, errors);
     const description = boundedText(entry.description, `${path}.${index}.description`, 4_000, errors);
-    return level && name && description ? [{ level, name, description }] : [];
+    const action = optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors);
+    return level && name && description ? [{ level, name, description, ...action }] : [];
   }).sort((left, right) => left.level - right.level || left.name.localeCompare(right.name));
 }
 

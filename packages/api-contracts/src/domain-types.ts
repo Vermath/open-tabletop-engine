@@ -1,7 +1,9 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
+import type { StoredCharacterHistory } from "./character-management.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
+import type { StoredAreaSpell } from "./area-spells.js";
 export type ID = string;
 
 export type Visibility = "gm_only" | "public" | "specific_players" | "specific_characters";
@@ -1242,7 +1244,7 @@ export type DndRulesMutationStatus = "applied" | "undone";
 
 /**
  * Exact pre-commit actor root plus the revision written by the commit.
- * Undo must require the current Actor.updatedAt to equal `afterRevision`.
+ * Undo requires the exact afterRevision or a recorded restoration of it by the host.
  */
 export interface DndRulesMutationActorRoot {
   actorId: ID;
@@ -1294,6 +1296,8 @@ export interface DndRulesMutation extends Timestamps {
   committedByUserId: ID;
   status: DndRulesMutationStatus;
   roots: DndRulesMutationRoots;
+  /** Private guard for linked automation. A verified inverse can restore a root at a new revision. */
+  tableEffects?: { outstanding: number; actors: Array<{ actorId: ID; updatedAt: string }>; combatUpdatedAt?: string };
   undoneAt?: string;
   undoneByUserId?: ID;
 }
@@ -1842,10 +1846,14 @@ export interface DndCharacterReviewPolicy {
   updatedByUserId: ID;
 }
 
+/** The same builder inventory drives the web editor, SDK and OpenAPI contract. */
+export const dndCustomContentKinds = Object.freeze(["monster", "spell", "item", "feat", "species", "background", "class", "subclass", "condition"] as const);
+export type DndCustomContentKind = typeof dndCustomContentKinds[number];
+
 export const dnd5eAbilities = Object.freeze(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const);
 export const dnd5eStandardArray: readonly number[] = Object.freeze([15, 14, 13, 12, 10, 8]);
 export type Dnd5eAbility = typeof dnd5eAbilities[number];
-export type Dnd5eAbilityScoreMethod = "standard-array";
+export type Dnd5eAbilityScoreMethod = "standard-array" | "point-buy" | "rolled" | "manual";
 export type Dnd5eStandardArrayAssignment = Record<Dnd5eAbility, number>;
 
 export interface DndCharacterReviewValidationIssue {
@@ -1942,6 +1950,10 @@ export interface Dnd5eInventoryMetadata {
     capacityLb: number;
     extradimensional?: boolean;
   };
+  /** Shots spent from this stack since the last post-fight decision. */
+  ammunitionSpent?: number;
+  /** Initial capacity for consumable gear with a fixed use counter. */
+  useLimit?: number;
   /** Selected ammunition stack for a weapon. The stack must share the same owner and match the weapon's ammunition kind. */
   ammunitionSourceItemId?: ID;
 }
@@ -1962,6 +1974,9 @@ export interface Dnd5eCarryingSummary {
   itemCount: number;
   totalQuantity: number;
   carriedWeightLb: number;
+  /** Already included in carriedWeightLb, at 50 coins per pound. */
+  coinWeightLb?: number;
+  pushDragLiftLb?: number;
   capacityLb?: number;
   remainingCapacityLb?: number;
   overCapacityByLb: number;
@@ -2020,6 +2035,13 @@ export interface Dnd5eInventoryOverview {
   actor?: Actor;
   actorItems: Item[];
   actorSummary?: Dnd5eCarryingSummary;
+  attunement?: {
+    limit: number;
+    activeAttunedItemIds: ID[];
+    inactiveAttunedItemIds: ID[];
+    overrideReason?: string;
+    restrictions: { itemId: ID; reason: string }[];
+  };
   partyStash?: Item;
   partyStashItems: Item[];
   partyStashSummary?: Dnd5eCarryingSummary;
@@ -3936,11 +3958,13 @@ export interface EngineState {
   items: Item[];
   dndRulesMutations: DndRulesMutation[];
   pendingAdvancements: Dnd5eSrdPendingAdvancement[];
+  characterHistories: StoredCharacterHistory[];
   journals: JournalEntry[];
   handouts: Handout[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
+  areaSpells: StoredAreaSpell[];
   tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];
   sceneMemories: StoredSceneMemory[];

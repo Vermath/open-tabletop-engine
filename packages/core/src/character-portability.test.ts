@@ -45,3 +45,46 @@ describe("portable character projection", () => {
     expect(result.omitted).toContain("items");
   });
 });
+
+describe("portable training and carried links", () => {
+  const project = (data: Record<string, unknown>, items?: unknown[]) =>
+    projectCharacterDraft({ name: "Arden", data, items }, "dnd-5e-srd");
+
+  it("filters nested state, keeps the order of classes and remaps only file-local links", () => {
+    const { draft, omitted } = project({
+      class: "rogue", level: 4,
+      classes: [{ className: "Rogue", level: 3, id: "PRIVATE" }, { className: "Warlock", level: 1 }],
+      hitDicePools: [{ className: "Rogue", current: 2, custom: "PRIVATE" }, { className: "Warlock", current: 0 }],
+      pactSlots: { level1: { current: 0, max: 1, hidden: "PRIVATE" } },
+      weaponMasteries: [{ weaponId: "dagger", grant: "PRIVATE" }, { className: "Rogue", weaponId: "itm_PRIVATE" }],
+      subclasses: { Rogue: "thief", Warlock: "campaign-item:PRIVATE" },
+    }, [
+      { entryId: "shortbow", ammunitionIndex: 2 }, { entryId: "itm_PRIVATE" },
+      { entryId: "arrows", parentIndex: 3, parentItemId: "PRIVATE", ammunitionSpent: 3 },
+      { entryId: "quiver" }, { entryId: "arrows", parentIndex: 1 },
+      { entryId: "light", spellcastingClass: "bard", prepared: true, classSpell: true, alwaysPrepared: true, cost: 0 },
+    ]);
+    expect(draft.data).toMatchObject({
+      class: "Rogue", subclasses: { Rogue: "thief" }, weaponMasteriesByClass: { Rogue: ["dagger"] },
+      classes: [{ className: "Rogue", level: 3 }, { className: "Warlock", level: 1 }],
+      hitDicePools: [{ className: "Rogue", current: 2 }, { className: "Warlock", current: 0 }],
+      pactSlots: { level1: { current: 0, max: 1 } },
+    });
+    expect(draft.items).toEqual([
+      { entryId: "shortbow", quantity: 1, ammunitionIndex: 1 }, { entryId: "arrows", quantity: 1, parentIndex: 2 },
+      { entryId: "quiver", quantity: 1 }, { entryId: "arrows", quantity: 1 },
+      { entryId: "light", quantity: 1, spellcastingClass: "Bard", prepared: true },
+    ]);
+    expect(omitted).toContain("inventory links");
+    expect(JSON.stringify(draft)).not.toMatch(/PRIVATE|alwaysPrepared|ammunitionSpent/);
+    expect(projectCharacterDraft(draft, "dnd-5e-srd").draft).toEqual(draft);
+  });
+
+  it("cannot silently flatten class splits, invent a class, or move more dice than earned", () => {
+    const rogue = { className: "Rogue", level: 3 };
+    expect(() => project({ classes: [rogue, rogue] })).toThrow(/each class once/);
+    expect(() => project({ level: 4, classes: [rogue] })).toThrow(/add up/);
+    expect(() => project({ classes: [rogue, { className: "Local class", level: 1 }] })).toThrow(/campaign rules/);
+    expect(() => project({ classes: [rogue], hitDicePools: [{ ...rogue, current: 4 }] })).toThrow(/remaining dice/);
+  });
+});

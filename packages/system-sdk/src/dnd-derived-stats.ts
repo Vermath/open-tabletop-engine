@@ -1,3 +1,4 @@
+import { tableRuleSpeedDelta } from "@open-tabletop/api-contracts/table-rules";
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 
 type JsonRecord = Record<string, unknown>;
@@ -25,6 +26,7 @@ export interface Dnd5eSrdSpeedDetails {
   armorPenalty: number;
   conditionPenalty: number;
   weaponMasteryPenalty?: number;
+  ruleModifier?: number;
   conditionMultiplier: number;
   conditionSetTo?: number;
   conditionSources: string[];
@@ -191,7 +193,8 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
     }
     if (exhaustionLevel > 0) conditionSources.push("exhaustion");
     if (weaponMasteryPenalty) conditionSources.push("weapon-mastery-slow");
-    const penalizedSpeed = Math.max(0, base + classBonus + armorPenalty + exhaustionPenalty + weaponMasteryPenalty);
+    const ruleModifier = tableRuleSpeedDelta(actor.data);
+    const penalizedSpeed = Math.max(0, base + classBonus + armorPenalty + exhaustionPenalty + weaponMasteryPenalty + ruleModifier);
     const multipliedSpeed = Math.floor(penalizedSpeed * conditionMultiplier);
     const value = Math.max(0, conditionSetTo === undefined ? multipliedSpeed : Math.min(conditionSetTo, multipliedSpeed));
     return {
@@ -202,6 +205,7 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
       armorPenalty,
       conditionPenalty: exhaustionPenalty,
       ...(weaponMasteryPenalty ? { weaponMasteryPenalty } : {}),
+      ...(ruleModifier ? { ruleModifier } : {}),
       conditionMultiplier,
       ...(conditionSetTo !== undefined ? { conditionSetTo } : {}),
       conditionSources: [...new Set(conditionSources)]

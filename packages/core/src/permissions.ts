@@ -1,4 +1,4 @@
-import type { Actor, CampaignMember, ChatMessage, ChatSpeaker, DiceRoll, PermissionGrant, PermissionName, UserRole } from "./types.js";
+import type { Actor, CampaignMember, ChatMessage, ChatSpeaker, DiceRoll, Item, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
@@ -151,6 +151,16 @@ const rolePermissions: Record<UserRole, PermissionName[]> = {
 
 export function permissionsForRole(role: UserRole): PermissionName[] {
   return [...rolePermissions[role]];
+}
+
+/** The builder's campaign originals are preparation records. A granted copy
+ * keeps its compendiumId even if later moved to shared equipment. */
+export function isDndCustomLibraryItem(item: Item): boolean {
+  if (item.systemId !== "dnd-5e-srd" || item.actorId || item.data.compendiumId) return false;
+  if (item.type === "dnd-monster-template") return item.data.dndMonsterTemplate === true && item.data.schemaVersion === "1.0.0";
+  const source = item.data.compendiumProvenance;
+  return item.data.builderSchemaVersion === "1.0.0" && item.data.customContentKind === item.type &&
+    !!source && typeof source === "object" && "sourceKind" in source && source.sourceKind === "user";
 }
 
 type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;

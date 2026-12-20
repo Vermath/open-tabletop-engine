@@ -3773,7 +3773,7 @@ describe("dnd 5.5e srd rules", () => {
     expect(purchasedHealersKit.itemData).toEqual(expect.objectContaining({ compendiumId: "healers-kit", quantity: 1, purchasedForGp: 5, uses: 10, stabilizesAtZeroHp: true }));
     const purchasedArrows = dnd5eSrdEquipmentPurchase(srdActor, dnd5eSrdCompendiumEntry("arrows")!, 2);
     expect(purchasedArrows).toEqual(expect.objectContaining({ entryId: "arrows", quantity: 2, unitCostGp: 1, totalCostGp: 2, currency: { gp: 48, sp: 0, cp: 0 } }));
-    expect(purchasedArrows.itemData).toEqual(expect.objectContaining({ compendiumId: "arrows", quantity: 2, purchasedForGp: 2, ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" }));
+    expect(purchasedArrows.itemData).toEqual(expect.objectContaining({ compendiumId: "arrows", quantity: 40, weightLb: 0.05, purchasedForGp: 2, ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" }));
     expect(() => dnd5eSrdEquipmentPurchase({ ...srdActor, data: { ...srdActor.data, currency: { gp: 1 } } }, dnd5eSrdCompendiumEntry("longsword")!, 1)).toThrow("Insufficient currency");
     expect(() => dnd5eSrdEquipmentPurchase(srdActor, dnd5eSrdCompendiumEntry("magic-initiate")!, 1)).toThrow("not purchasable");
   });
