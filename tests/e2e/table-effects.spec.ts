@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "./active-scene-fixture.js";
+import { selectTestScene, test } from "./active-scene-fixture.js";
 import { tableSeat } from "./table-seats.js";
 
 const palette = "Reactions and effects";
@@ -26,7 +26,7 @@ test("two seats can react, aim by drag or keyboard and quiet a table without mar
   try {
     await Promise.all([tableSeat(page, "gm"), tableSeat(player, "player")]);
     // A GM can reopen a different prepared scene. Players follow the live one.
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     for (const client of [page, player]) {
       await expect(client.locator(".scene-board")).toHaveAccessibleName(activeTestScene.name + " interactive battle map");
       await expect(client.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
@@ -106,7 +106,7 @@ test("a private view stays local and a player can visit and leave a spotlight wi
   const privateName = "Vault ambush position";
   try {
     await Promise.all([tableSeat(page, "gm"), tableSeat(player, "player")]);
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     for (const seat of [page, player]) {
       await expect(board(seat)).toHaveAccessibleName(activeTestScene.name + " interactive battle map");
       await expect(seat.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
@@ -144,7 +144,7 @@ test("a private view stays local and a player can visit and leave a spotlight wi
 
     await page.reload();
     await expect(board(page)).toBeVisible({ timeout: 20_000 });
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     const back = await panel(page);
     await back.locator("summary").click();
     await button(page, "Spotlight " + privateName).click();

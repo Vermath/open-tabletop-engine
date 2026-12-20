@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Token } from "../../packages/core/src/types.js";
-import { test } from "./active-scene-fixture.js";
+import { selectTestScene, test } from "./active-scene-fixture.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 test("a GM previews dusk privately and toggles daylight for a second seat without exposing the other side of a wall", async ({ page, browser, request, baseURL, activeTestScene }) => {
@@ -29,7 +29,7 @@ test("a GM previews dusk privately and toggles daylight for a second seat withou
   try {
     const guest = await peer.newPage();
     await Promise.all([tableSeat(page, "gm"), tableSeat(guest, "player")]);
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     const board = guest.locator(".scene-board");
     const token = (item: Token) => board.locator('button[data-token-id="' + item.id + '"]');
     await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);

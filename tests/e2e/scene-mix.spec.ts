@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
-import { test } from "./active-scene-fixture.js";
+import { selectTestScene, test } from "./active-scene-fixture.js";
 import { button, capture, clean, cueResponse, matchesCue, observePlayback, playback, tracks } from "./audio-fixture.js";
 import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
@@ -30,7 +30,7 @@ test("a private cue can furnish a scene for another GM device without starting p
   const player = phone.getByRole("complementary", { name: "Table audio" });
   const secondDesk = laptop.getByRole("complementary", { name: "Soundboard" });
   try {
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     await expect(phone.locator(".scene-board")).toHaveAttribute("data-scene-id", activeTestScene.id);
     await button(phone, "Table audio").tap();
     await button(player, "Mute").tap();
@@ -65,7 +65,7 @@ test("a private cue can furnish a scene for another GM device without starting p
     expect(await tracks(page)).toEqual(original);
 
     await tableSeat(laptop, "gm");
-    await laptop.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(laptop, activeTestScene);
     await button(laptop, "Soundboard").click();
     await expect(button(secondDesk, "Play cue " + privateName)).toHaveCount(0);
     await button(secondDesk, "Map").click();
