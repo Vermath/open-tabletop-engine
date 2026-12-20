@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "./active-scene-fixture.js";
+import { selectTestScene, test } from "./active-scene-fixture.js";
 import { button, capture, clean, cueResponse, matchesCue, observePlayback, playback, tracks } from "./audio-fixture.js";
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 
@@ -20,7 +20,7 @@ test("a GM previews privately, moves the table and respects a phone player's loc
   const gm = page.getByRole("complementary", { name: "Soundboard" });
   const listener = player.getByRole("complementary", { name: "Table audio" });
   try {
-    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
+    await selectTestScene(page, activeTestScene);
     await expect(player.locator(".scene-board")).toHaveAttribute("data-scene-id", activeTestScene.id);
     await button(player, "Table audio").tap();
     await expect(button(player, "Soundboard")).toHaveCount(0);

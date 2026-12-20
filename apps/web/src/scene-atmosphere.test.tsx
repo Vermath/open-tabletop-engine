@@ -115,6 +115,12 @@ describe("personal motion preferences", () => {
     expect(player({ ...empty, weather: { kind: "snow", intensity: 14 } })).toContain("map motion for me");
     const editor = renderToStaticMarkup(<SceneAtmosphere userId="gm" scene={empty} onSave={vi.fn()} />);
     expect(editor).toContain("Scene weather and motion");
+    expect(editor).not.toContain("disabled");
+    const switching = renderToStaticMarkup(<SceneAtmosphere userId="gm" scene={empty} onSave={vi.fn()} switching />);
+    expect(switching).toContain("Scene weather and motion");
+    expect(switching).toContain('disabled=""');
+    const local = renderToStaticMarkup(<SceneAtmosphere userId="player" scene={empty} asset={video} switching />);
+    expect(local).toBe(player(empty, video));
     expect(mapHasMotion({ lights: [{ animation: "pulse" }] as Scene["lights"] })).toBe(true);
     expect(mapHasMotion({ lights: [{ animation: "flicker", kind: "darkness" }] as Scene["lights"] })).toBe(false);
   });

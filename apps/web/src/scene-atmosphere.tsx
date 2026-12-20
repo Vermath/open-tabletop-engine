@@ -24,17 +24,18 @@ interface AtmosphereProps {
   scene: Scene;
   asset?: MapAsset;
   userId: string;
+  switching?: boolean;
   lampMotion?: boolean;
   canSetDaylight?: boolean;
   onSave?: SaveWeather;
 }
 
-export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion, canSetDaylight }: AtmosphereProps) {
+export function SceneAtmosphere({ scene, asset, userId, onSave, switching, lampMotion, canSetDaylight }: AtmosphereProps) {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
   const motion = Boolean(lampMotion) || mapHasMotion(scene, asset);
   const mode = useMapMotion(userId, motion || open);
-  usePaletteTarget("weather", Boolean(onSave), () => setOpen(true));
+  usePaletteTarget("weather", Boolean(onSave) && !switching, () => setOpen(true));
   if (!motion && !onSave) return null;
   const paused = mode !== "playing";
   const reduced = mode === "reduced";
@@ -49,7 +50,7 @@ export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion, canS
   const daylight = isSceneDaylight(scene.daylight) ? scene.daylight : undefined;
   const { label, icon: Icon } = effects[weather?.kind ?? "clear"];
   return <>
-    <button ref={launcher} className="icon-button map-atmosphere-button" type="button" aria-haspopup="dialog"
+    <button ref={launcher} className="icon-button map-atmosphere-button" type="button" aria-haspopup="dialog" disabled={switching}
       aria-label="Scene weather and motion" title={`Scene weather, lighting and motion · ${label}${weather ? " " + weather.intensity + "%" : ""}${daylight ? " · " + daylight : ""}`}
       data-active={!!weather || !!daylight || undefined} onClick={() => setOpen(true)}>
       <Icon size={18} aria-hidden="true" />

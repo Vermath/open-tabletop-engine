@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { expect, test as base, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, sceneTab } from "./table-seats.js";
 
 const api = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
+
+/** The GM can still be looking at the previous board after players have arrived. */
+export async function selectTestScene(page: Page, scene: Pick<Scene, "id" | "name">) {
+  await sceneTab(page, scene.name).click();
+  await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", scene.id);
+}
 
 export async function openTable(page: Page, sceneName: string, player = false) {
   await page.setViewportSize({ width: 1600, height: 1000 });
