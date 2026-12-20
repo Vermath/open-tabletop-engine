@@ -417,6 +417,12 @@ export interface Scene extends Timestamps {
   sceneEditHistory?: SceneEditSnapshot[];
 }
 
+/** Returned by scene creation. Older hosts may return the scene alone. */
+export interface SceneCreationReceipt extends Scene {
+  /** Campaign revision after creation, separate from the new scene's updatedAt. */
+  campaignUpdatedAt?: string;
+}
+
 export interface SceneDuplicationSource {
   sceneId: ID;
   expectedUpdatedAt: string;

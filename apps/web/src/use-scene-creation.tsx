@@ -1,4 +1,4 @@
-import type { GridType, MapAsset, Scene } from "@open-tabletop/core";
+import type { GridType, MapAsset, Scene, SceneCreationReceipt } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiPost } from "./api.js";
@@ -21,7 +21,7 @@ interface SceneCreationOptions {
   refresh: RefreshWorkspace;
   blankCanvasDemoOpen: boolean;
   createDemoScene(input: DemoSceneInput): Scene;
-  onCreated(scene: Scene): void;
+  onCreated(scene: SceneCreationReceipt): void;
   setStatus(message: string): void;
 }
 
@@ -40,6 +40,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
   const [newSceneGridSize, setNewSceneGridSize] = useState(50);
   const [newSceneVisibilityMode, setNewSceneVisibilityMode] = useState<NonNullable<Scene["visibilityMode"]>>("fog");
   const [newSceneActive, setNewSceneActive] = useState(false);
+  const [pending, setPending] = useState(false);
   const [newSceneBackgroundAssetId, setNewSceneBackgroundAssetId] = useState("");
   const [newSceneSizeCustomized, setNewSceneSizeCustomized] = useState(false);
 
@@ -94,7 +95,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
     };
     const scene = blankCanvasDemoOpen
       ? createDemoScene({ ...payload, gridSize, metadata: { gridOverlayVisible: true, mapCalibrationComplete: newSceneGridType === "gridless" && Boolean(newSceneBackgroundAssetId), mapCalibrationCompletedAt: null } })
-      : await runSharedMutation(() => apiPost<Scene>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
+      : await runSharedMutation(() => apiPost<SceneCreationReceipt>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
     if (!workspaceIdentityIsCurrent(request)) return;
     onCreated(scene);
     setNewSceneName((current) => current === submittedName ? "" : current);
@@ -112,7 +113,9 @@ export function useSceneCreation(options: SceneCreationOptions) {
           className="create-drawer-form"
           onSubmit={(event) => {
             event.preventDefault();
-            createScene().catch((error) => reportError(error));
+            if (pending) return;
+            setPending(true);
+            createScene().catch(reportError).finally(() => setPending(false));
           }}
         >
           <div className="section-title">Scene Setup</div>
@@ -157,10 +160,10 @@ export function useSceneCreation(options: SceneCreationOptions) {
             onSelect={applyNewSceneSizePreset}
           />
           <label className="inline-check">
-            <input type="checkbox" checked={newSceneActive} onChange={(event) => setNewSceneActive(event.target.checked)} />
+            <input type="checkbox" checked={newSceneActive} disabled={pending} onChange={(event) => setNewSceneActive(event.target.checked)} />
             <span>Activate for players</span>
           </label>
-          <button className="ghost-button wide" type="submit">
+          <button className="ghost-button wide" type="submit" disabled={pending}>
             <Plus size={16} /> Add Scene
           </button>
         </form>

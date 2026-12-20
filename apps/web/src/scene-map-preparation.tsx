@@ -1,4 +1,4 @@
-import type { Campaign, MapAsset, Scene, Token } from "@open-tabletop/core";
+import type { Campaign, MapAsset, Scene, SceneCreationReceipt, Token } from "@open-tabletop/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl } from "./api.js";
 import { AnimatedMap } from "./animated-map.js";
@@ -71,14 +71,14 @@ export function newPreparedSceneMapPayload(scene: Scene, asset: MapAsset, dimens
   return { name: asset.name.replace(/\.[^.]+$/, ""), worldId: scene.worldId, folder: scene.folder, ...dimensions, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: { x: 0, y: 0 }, backgroundAssetId: asset.id, active: false, metadata: { mapPreparationAttemptId: idempotencyKey, gridOverlayVisible: true, mapCalibrationComplete: scene.gridType === "gridless", mapCalibrationCompletedAt: null } };
 }
 
-export async function createPreparedSceneMap(input: Pick<SceneMapPreparationInput, "scene" | "canCreateScene" | "signal" | "idempotencyKey"> & { asset: MapAsset; dimensions?: { width: number; height: number } }): Promise<Scene> {
+export async function createPreparedSceneMap(input: Pick<SceneMapPreparationInput, "scene" | "canCreateScene" | "signal" | "idempotencyKey"> & { asset: MapAsset; dimensions?: { width: number; height: number } }): Promise<SceneCreationReceipt> {
   if (!input.canCreateScene || !input.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable map dimensions.");
   const scenes = await apiGet<Scene[]>(`/api/v1/campaigns/${input.scene.campaignId}/scenes`, { signal: input.signal });
   const existing = scenes.find((scene) => scene.backgroundAssetId === input.asset.id && scene.metadata.mapPreparationAttemptId === input.idempotencyKey);
   if (existing) return existing;
   const campaign = await apiGet<Campaign>(`/api/v1/campaigns/${input.scene.campaignId}`, { signal: input.signal });
   const payload = { ...newPreparedSceneMapPayload(input.scene, input.asset, input.dimensions, input.idempotencyKey), expectedUpdatedAt: campaign.updatedAt };
-  return apiPost<Scene>(`/api/v1/campaigns/${input.scene.campaignId}/scenes`, payload, { signal: input.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:map-new:${input.asset.id}`, campaign.updatedAt, payload) });
+  return apiPost<SceneCreationReceipt>(`/api/v1/campaigns/${input.scene.campaignId}/scenes`, payload, { signal: input.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:map-new:${input.asset.id}`, campaign.updatedAt, payload) });
 }
 
 export async function setPreparedSceneMap(input: SceneMapPreparationInput & { asset: MapAsset; file?: File }): Promise<{ asset: MapAsset; scene?: Scene }> {

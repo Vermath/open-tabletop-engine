@@ -125,7 +125,7 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     setSceneSearch("");
     if (scope === "selected") setSelectedPrepSceneIds(scenes.map((scene) => scene.id));
     setStatus(`Moved ${scenes.length} ${scope} scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId);
+    await refresh(campaignId, nextSceneId, { syncStatus: false });
   }
 
   async function runSceneDuplication(task: () => Promise<void>) {
@@ -182,7 +182,7 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
       setSceneDuplicationReview(undefined);
       if (nextScene) setSceneId(nextScene.id);
       setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
-      await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId);
+      await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId, { syncStatus: false });
     });
   }
 

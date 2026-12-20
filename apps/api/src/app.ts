@@ -3384,7 +3384,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.created", targetId: scene.id, payload: scene }));
     if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return scene;
+    return { ...scene, campaignUpdatedAt: campaign?.updatedAt };
   });
 
   app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/scene-duplications", async (request, reply) => {
