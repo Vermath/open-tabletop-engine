@@ -5,7 +5,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import { campaignParty } from "./actor-rails.js";
 import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
-import { recordLegendaryActionSpend } from "./legendary-action-client.js";
+import { recordLegendaryActionSpend, type LegendaryChoices } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
 import type { CombatSetupSubmission } from "./combat-setup.js";
@@ -216,10 +216,10 @@ export function useCombatSession(options: CombatSessionOptions) {
     await updateCombat(latest, combatRosterPatch(latest, latest.combatants.filter((combatant) => combatant.id !== combatantId)));
   }
 
-  async function spendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void> {
+  async function spendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number, choices?: LegendaryChoices) {
     const request = currentWorkspaceRequestIdentity();
-    await recordLegendaryActionSpend({
-      snapshot: snapshotRef.current, combat, prompt, optionName, cost,
+    return recordLegendaryActionSpend({
+      snapshot: snapshotRef.current, combat, prompt, optionName, cost, choices,
       isCurrent: () => workspaceIdentityIsCurrent(request),
       onApplied: (result, status) => { applyActorToSnapshot(result.actor); applyCombatToSnapshot(result.combat); setStatus(status); },
       onError: (error) => { if (!reconcileStaleWriteConflict(error)) setStatus(`Legendary action failed: ${errorMessage(error)}`); }

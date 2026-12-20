@@ -75,10 +75,6 @@ function condition(actor: Actor, ...ids: string[]) {
   return dnd5eSrdActorConditions(actor).some(row => ids.includes(row.id));
 }
 
-export function obscuredByCondition(viewer: Actor, subject: Actor) {
-  return condition(viewer, "blinded") || condition(subject, "invisible");
-}
-
 export function hasEvasion(actor: Actor, profile: AreaSpellProfile) {
   return profile.ability === "dexterity" && profile.half &&
     (dnd5eSrdClassLevel(actor, "Rogue") >= 7 || dnd5eSrdClassLevel(actor, "Monk") >= 7) &&

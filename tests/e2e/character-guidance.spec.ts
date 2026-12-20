@@ -72,6 +72,9 @@ test("quick build prepares a Wizard, keeps identity local through undo and opens
     await expect(input).toHaveValue(name);
     await expect(owner).toHaveValue("usr_demo_player");
     await expect(review).toBeVisible();
+    const choices = panel.getByLabel("Character choices", { exact: true });
+    await expect(choices.locator("dt", { hasText: /^Spellbook$/ })).toBeVisible();
+    await expect(choices.locator("dt:text-is('Prepared') + dd")).toContainText("Magic Missile");
     await capture(page, info, "wizard-review");
     await review.getByText("Actions and rolls", { exact: true }).press("Enter");
     await expect(review.locator("details[open]")).toContainText(/Fire Bolt|Magic Missile/i);

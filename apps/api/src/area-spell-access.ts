@@ -1,27 +1,11 @@
-import type { Actor, AreaSpell, CampaignMember, PermissionName, StoredAreaSpell, Token } from "@open-tabletop/core";
-import { canCampaign, canManageSceneSecrets, canReadActorPrivateData, canReadSceneRecord, canUpdateActorForUser } from "./campaign-record-access.js";
-import { activeCampaignSeat } from "./campaign-seat.js";
+import type { AreaSpell, CampaignMember, StoredAreaSpell } from "@open-tabletop/core";
+import { canReadSceneRecord } from "./campaign-record-access.js";
+import { rulesReviewSeat as areaSpellSeat, mayProposeRuleAction as mayProposeSpell, type RulesTokenVisibility } from "./rules-review-seat.js";
 import type { StateStore } from "./store.js";
 
-export type SpellVisibility = (store: StateStore, userId: string, campaignId: string, token: Token) => boolean;
+export { areaSpellSeat, mayProposeSpell };
+export type SpellVisibility = RulesTokenVisibility;
 export type InvitedSeat = StoredAreaSpell["invitedSeats"][number];
-
-const seatPermissions: PermissionName[] = ["campaign.read", "actor.read", "scene.read", "token.read", "dice.roll"];
-const reviewPermissions: PermissionName[] = ["actor.readPrivate", "actor.update", "combat.manage", "chat.write", "chat.read"];
-
-export function areaSpellSeat(store: StateStore, campaignId: string, userId: string) {
-  const member = activeCampaignSeat(store.state, campaignId, userId)?.member;
-  if (!member || !["owner", "gm", "player"].includes(member.role) ||
-      !seatPermissions.every(permission => canCampaign(store, userId, campaignId, permission))) return;
-  if (member.role !== "player" && (!canManageSceneSecrets(store, userId, campaignId) ||
-      !reviewPermissions.every(permission => canCampaign(store, userId, campaignId, permission)))) return;
-  return member;
-}
-
-export function mayProposeSpell(store: StateStore, seat: CampaignMember, actor: Actor) {
-  return (seat.role !== "player" || actor.ownerUserId === seat.userId) &&
-    canReadActorPrivateData(store, seat.userId, seat.campaignId, actor) && canUpdateActorForUser(store, seat.userId, actor);
-}
 
 export function ownsSpell(seat: CampaignMember, pending: StoredAreaSpell) {
   return pending.authorId === seat.userId && pending.memberId === seat.id && pending.memberRevision === seat.updatedAt;
@@ -52,12 +36,14 @@ export function areaSpellsForUser(store: StateStore, campaignId: string, userId:
     if (!scene || !canReadSceneRecord(store, userId, scene)) continue;
     const caster = store.state.tokens.find(row => row.id === aim.casterTokenId && row.sceneId === scene.id && row.actorId === review.casterId);
     if (!caster || !visible(store, userId, campaignId, caster)) continue;
-    if (mine) {
-      const actor = store.state.actors.find(row => row.id === review.casterId && row.campaignId === campaignId);
-      if (actor && mayProposeSpell(store, seat, actor)) result.push({ ...base, mine: true, spellName });
+    // A single seat can have two different characters in a cast. Show its
+    // own request and any independent invitations in the same review.
+    const author = mine && store.state.actors.find(row => row.id === review.casterId && row.campaignId === campaignId);
+    const own = author && mayProposeSpell(store, seat, author);
+    if (stage !== "invited" || scene.updatedAt !== aim.expectedSceneUpdatedAt || caster.updatedAt !== aim.expectedTokenUpdatedAt) {
+      if (own) result.push({ ...base, mine: true, spellName });
       continue;
     }
-    if (stage !== "invited" || scene.updatedAt !== aim.expectedSceneUpdatedAt || caster.updatedAt !== aim.expectedTokenUpdatedAt) continue;
     const offers: NonNullable<AreaSpell["offers"]> = [];
     for (const invitation of entry.invitedSeats) {
       if (invitation.userId !== userId || invitation.memberId !== seat.id || invitation.memberRevision !== seat.updatedAt) continue;
@@ -71,7 +57,7 @@ export function areaSpellsForUser(store: StateStore, campaignId: string, userId:
         offers.push(offer);
       }
     }
-    if (offers.length) result.push({ ...base, offers });
+    if (own || offers.length) result.push({ ...base, ...(own && { mine: true, spellName }), ...(offers.length > 0 && { offers }) });
   }
   return result;
 }

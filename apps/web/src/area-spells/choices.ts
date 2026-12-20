@@ -1,5 +1,5 @@
 import type {
-  AreaSpell, AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
+  AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
 } from "@open-tabletop/api-contracts";
 import type { Actor, Item } from "@open-tabletop/core";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
@@ -30,10 +30,6 @@ export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
       label: label + (pool ? " · " + pool.current + "/" + pool.max + " left" : " · check on cast"),
     }];
   });
-}
-
-export function pendingReactions(entry: AreaSpell) {
-  return entry.offers?.filter(row => row.choice === undefined).length ?? 0;
 }
 
 export function blockedPoint(review: AreaSpellReview) {

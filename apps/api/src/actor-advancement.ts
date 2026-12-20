@@ -5,6 +5,7 @@ import type { Actor } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
   DND_5E_SRD_SYSTEM_ID,
+  dnd5eSrdAdvancementCantrips,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
   dnd5eSrdAdvancementFeatGrant,
@@ -171,6 +172,7 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
+    const cantrips = dnd5eSrdAdvancementCantrips(actor, profile.className, profile.classLevel, alwaysPreparedSpellIds);
     const replacementLimit = profile.classLevel > 1
       ? dnd5eSrdSpellReplacementLimit(profile.className) : undefined;
     return [{
@@ -181,6 +183,7 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
       maxSpellLevel: profile.maxSpellLevel,
       preparedSpellCapacity: profile.preparedSpellCapacity,
       spellbookAdditions: profile.spellbookAdditions,
+      ...(cantrips ? { cantrips } : {}),
       currentPreparedSpellIds: dnd5eSrdPreparedSpellIdsForClass(actor, profile.className).filter((id) => !alwaysPreparedSpellIds.includes(id)),
       ...(typeof replacementLimit === "number" ? { replacementLimit } : {}),
       ...(alwaysPreparedSpellIds.length ? { alwaysPreparedSpellIds } : {}),

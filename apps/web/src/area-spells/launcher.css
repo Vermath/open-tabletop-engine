@@ -1,0 +1,10 @@
+.live-table-actions .spell-inbox {
+  min-inline-size: 44px;
+  min-height: 44px;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+}
+.live-table-actions .spell-inbox svg { flex-shrink: 0; }
+@media (max-width: 1320px) {
+  .live-table-actions .spell-inbox span { display: none; }
+}

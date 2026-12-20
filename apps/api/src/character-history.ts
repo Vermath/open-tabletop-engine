@@ -74,6 +74,7 @@ function choices(before: Data, after: Data, prepared?: Advancement) {
     if (request.featId) result.push("Feat · " + titleCase(request.featId));
     if (request.weaponMasteryChoices?.length) result.push("Mastery · " + request.weaponMasteryChoices.map(titleCase).join(", "));
     if (request.wizardSpellbookAdditions?.length) result.push("Spellbook · " + request.wizardSpellbookAdditions.map(titleCase).join(", "));
+    if (request.classCantripChoices?.length) result.push("Cantrips · " + request.classCantripChoices.map(titleCase).join(", "));
     if (request.classPreparedSpellChoices?.length) result.push("Prepared · " + request.classPreparedSpellChoices.map(titleCase).join(", "));
     if (roll) result.push("HP roll · " + roll.total);
     else if (request.hitPointMode === "fixed") result.push("Fixed HP");

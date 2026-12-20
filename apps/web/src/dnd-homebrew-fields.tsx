@@ -172,7 +172,8 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
         {number("quantity", "Starting quantity", 1, 1, 1000)}
         <OptionalNumber label="Container capacity (lb)" value={data.capacityLb} max={1000000} step={0.01} change={set("capacityLb")} />
         <CheckboxField label="Requires attunement" checked={data.requiresAttunement === true} onChange={set("requiresAttunement")} />
-        <CheckboxField label="Consumable" checked={data.category === "consumable" || data.consumable === true} onChange={set("consumable")} />
+        {data.category === "consumable" ? <small>Consumables spend one per use.</small>
+          : <CheckboxField label="Consumable" checked={data.consumable === true} onChange={set("consumable")} />}
       </div>
       {list("properties", "Properties")}
       <div className="form-grid">

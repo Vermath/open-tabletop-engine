@@ -335,11 +335,17 @@ export function validateCampaignArchiveShape(
     const records = data[collection];
     if (records === undefined) continue;
     if (!Array.isArray(records)) return { ok: false, error: `Campaign archive ${collection} must be an array` };
+    if (collection === "detectionChecks" && records.length > 0) {
+      return { ok: false, error: "Private detection checks belong to the original table" };
+    }
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
     }
     if (collection === "areaSpells" && records.length > 0) {
       return { ok: false, error: "Pending area spells belong to the original table" };
+    }
+    if (collection === "opportunityAttacks" && records.length > 0) {
+      return { ok: false, error: "Pending opportunity attacks belong to the original table" };
     }
     if (collection === "tableTools" && records.length > 0) {
       return { ok: false, error: "Live table tools and ballots belong to the original table" };

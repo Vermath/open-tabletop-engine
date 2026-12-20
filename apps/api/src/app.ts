@@ -31,6 +31,8 @@ import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js"
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
 import { registerCharacterManagementRoutes } from "./character-management-routes.js";
+import { detectionAccess, detectionSeat } from "./detection.js";
+import { detectionReplayAllowed, registerDetectionRoutes } from "./detection-routes.js";
 import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions, systemCastingRequestError, controlledCreatureSlotLevel } from "./actor-runtime.js";
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
@@ -56,6 +58,9 @@ import {
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
 import { dndInventoryDepartureBlocker } from "./dnd-inventory.js";
+import { rewardShares } from "@open-tabletop/api-contracts/encounter-rewards";
+import { rewardedData } from "./encounter-reward-plan.js";
+import { registerEncounterRewardRoutes } from "./encounter-reward-routes.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
 import { registerEncounterRoutes } from "./encounter-routes.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
@@ -367,7 +372,8 @@ import {
   dnd5eInventoryItemData,
   dnd5eLootData
 } from "@open-tabletop/system-sdk";
-import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, spendDnd5eSrdLegendaryAction, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
+import { legendaryView, planLegendaryUse, type LegendaryInput } from "./dnd-legendary-combat.js";
+import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
@@ -446,6 +452,7 @@ import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { areaSpellSeat, areaSpellsForUser } from "./area-spell-access.js";
 import { registerAreaSpellRoutes } from "./area-spell-routes.js";
+import { creatureSight } from "./creature-sight.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
 import {
   CORE_COMPATIBILITY_VERSION,
@@ -3086,7 +3093,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
   });
-  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, isTokenVisibleToUser });
+  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest() {
+    const cache = createTokenVisibilityCache();
+    return { sight: createCreatureSight(store, cache), visible: (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, cache) };
+  } });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -5095,6 +5105,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = currentUserId(store, request.headers)!;
     if (!isTokenVisibleToUser(store, userId, campaignId, store.state.tokens[index]!)) return notFound(reply, "Token not found");
     const deleted = store.state.tokens.splice(index, 1)[0]!;
+    store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.tokenId !== deleted.id);
     store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.tokenId !== deleted.id);
     let encounterReferences = 0;
     let combatantReferences = 0;
@@ -5536,6 +5547,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const removedPendingAdvancements = store.state.pendingAdvancements.filter((advancement) => advancement.actorId === actor.id).length;
     store.state.pendingAdvancements = store.state.pendingAdvancements.filter((advancement) => advancement.actorId !== actor.id);
     store.state.characterHistories = store.state.characterHistories.filter((row) => row.actorId !== actor.id);
+    store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.actorId !== actor.id);
     for (const combat of store.state.combats) {
       let combatChanged = false;
       for (const combatant of combat.combatants) {
@@ -5760,6 +5772,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
   };
   registerDndInventoryRoutes(app, contentRoutes);
+  registerEncounterRewardRoutes(app, contentRoutes);
   registerDndLootRoutes(app, { ...contentRoutes, combatPayloadForUser });
   registerJournalRoutes(app, { ...contentRoutes, requireCampaignPermissionForUser });
 
@@ -5886,26 +5899,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       recipients.push(actor);
     }
-    const recipientCount = recipients.length;
-    const xpPerActor = recipientCount > 0 ? Math.floor(normalized.value.totalXp / recipientCount) : 0;
-    const gpPerActor = recipientCount > 0 ? Math.floor(normalized.value.totalGp / recipientCount) : 0;
-    const changedAt = nextRevisionTimestamp(combat.updatedAt);
+    const { totalXp, totalGp, note, loot } = normalized.value;
+    const shares = rewardShares(totalXp, totalGp, recipients.length);
+    const changedAt = nextRevisionTimestamp([combat.updatedAt, ...recipients.map((actor) => actor.updatedAt)].sort().at(-1)!);
     for (const actor of recipients) {
-      const data = cloneRecord(actor.data);
-      if (xpPerActor > 0) {
-        const currentXp = typeof data.xp === "number" && Number.isFinite(data.xp) ? Math.max(0, Math.floor(data.xp)) : 0;
-        data.xp = currentXp + xpPerActor;
-      }
-      if (gpPerActor > 0) {
-        const currency = isRecord(data.currency) ? { ...data.currency } : {};
-        const currentGp = typeof currency.gp === "number" && Number.isFinite(currency.gp) ? currency.gp : 0;
-        currency.gp = currentGp + gpPerActor;
-        data.currency = currency;
-      }
-      actor.data = data;
+      actor.data = rewardedData(actor, shares.xpPerActor, shares.gpPerActor);
       actor.updatedAt = changedAt;
     }
-    const reward = createTimestamped("rwrd", { campaignId: combat.campaignId, combatId: combat.id, awardedByUserId: userId, recipientActorIds: recipients.map((actor) => actor.id), totalXp: normalized.value.totalXp, xpPerActor, unallocatedXp: normalized.value.totalXp - xpPerActor * recipientCount, totalGp: normalized.value.totalGp, gpPerActor, unallocatedGp: normalized.value.totalGp - gpPerActor * recipientCount, loot: normalized.value.loot, ...(normalized.value.note ? { note: normalized.value.note } : {}) }) satisfies CombatReward;
+    const reward = createTimestamped("rwrd", {
+      campaignId: combat.campaignId, combatId: combat.id, awardedByUserId: userId, recipientActorIds: recipients.map((actor) => actor.id),
+      totalXp, totalGp, ...shares, loot, ...(note && { note }),
+    }) satisfies CombatReward;
     combat.rewards = [...(combat.rewards ?? []), reward];
     combat.updatedAt = changedAt;
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.rewardsAwarded", targetType: "combat", targetId: combat.id, after: { ...combatAuditSummary(combat), reward } });
@@ -6243,7 +6247,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return combatPayloadForUser(store, userId, combat);
   });
 
-  app.post<{ Params: { combatId: string; actorId: string }; Body: { promptId?: unknown; optionName?: unknown; cost?: unknown; expectedActorUpdatedAt?: unknown; expectedCombatUpdatedAt?: unknown } }>("/api/v1/combats/:combatId/legendary-actions/:actorId/spend", async (request, reply) => {
+  app.post<{ Params: { combatId: string; actorId: string }; Body: LegendaryInput }>("/api/v1/combats/:combatId/legendary-actions/:actorId/spend", async (request, reply) => {
     const combat = store.state.combats.find((item) => item.id === request.params.combatId);
     if (!combat) return notFound(reply, "Combat not found");
     const manageAllowed = requireCampaignPermission(store, reply, request.headers, combat.campaignId, "combat.manage");
@@ -6263,19 +6267,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const optionName = normalizeNonEmptyString(request.body?.optionName);
     const cost = request.body?.cost;
     if (!promptId || !optionName || typeof cost !== "number") return badRequest(reply, "promptId, optionName, and integer cost are required");
-    const prompt = combat.legendaryActionPrompts?.find((candidate) => candidate.id === promptId && candidate.actorId === actor.id);
-    if (!prompt) return conflict(reply, "Legendary-action prompt is stale or no longer available");
     const changedAt = nextRevisionTimestamp(combat.updatedAt > actor.updatedAt ? combat.updatedAt : actor.updatedAt);
-    const spent = spendDnd5eSrdLegendaryAction(actor, { id: combat.id, round: prompt.round, turnIndex: prompt.afterTurnIndex }, { optionName, cost, usedAt: changedAt });
-    if (!spent.ok) return reply.code(spent.code === "legendary_action_exhausted" ? 409 : 400).send({ error: spent.code, message: spent.reason });
-    actor.data = structuredClone(spent.data);
+    const result = planLegendaryUse(store, userId, combat, nextCombatantInTurnOrder(combat), actor, {
+      ...request.body, promptId, optionName, cost,
+    }, changedAt, reply);
+    if ("response" in result) return result.response;
+    const { prompt, spent, strike } = result;
+    actor.data = spent.data;
     actor.updatedAt = changedAt;
     combat.legendaryActionPrompts = (combat.legendaryActionPrompts ?? []).flatMap((candidate) => {
-      if (candidate.id !== prompt.id) return [candidate];
-      return spent.remainingUses > 0 ? [{ ...candidate, remainingUses: spent.remainingUses, updatedAt: changedAt }] : [];
+      if (candidate.actorId !== actor.id) return [candidate];
+      if (prompt.atTurnEnd || !spent.remainingUses) return [];
+      const { inLairUses: _pool, ...receipt } = candidate;
+      return [{ ...receipt, spentOption: optionName, remainingUses: spent.remainingUses, maximumUses: spent.maximumUses, updatedAt: changedAt }];
     });
     combat.updatedAt = changedAt;
-    const use = { id: createId("leguse"), actorId: actor.id, optionName, cost, round: prompt.round, afterTurnIndex: prompt.afterTurnIndex, remainingUses: spent.remainingUses, maximumUses: spent.maximumUses, usedAt: changedAt, usedByUserId: userId };
+    const use = { id: createId("leguse"), actorId: actor.id, optionName, cost, round: prompt.round, afterTurnIndex: prompt.afterTurnIndex, remainingUses: spent.remainingUses, maximumUses: spent.maximumUses, usedAt: changedAt, usedByUserId: userId, ...(strike ? { strike } : {}) };
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.legendaryActionSpent", targetType: "combat", targetId: combat.id, before: { actorId: actor.id, promptId: prompt.id, remainingUses: prompt.remainingUses }, after: use });
     store.save();
     broadcastActorUpdated(broadcast, actor);
@@ -8712,6 +8719,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerCharacterImportRoutes(app, contentRoutes);
   registerCharacterManagementRoutes(app, contentRoutes);
+  registerDetectionRoutes(app, { ...contentRoutes, isTokenVisibleToUser, projectedSight: detectionOwnerSight, createCreatureSight });
 
   registerCompendiumRoutes(app, contentRoutes);
   registerDndMonsterVariantRoutes(app, contentRoutes);
@@ -8757,6 +8765,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.className !== undefined && typeof body.className !== "string") return "Advancement className must be a string";
       if (body.featId !== undefined && typeof body.featId !== "string") return "Advancement featId must be a string";
       if (body.weaponMasteryChoices !== undefined && (!Array.isArray(body.weaponMasteryChoices) || body.weaponMasteryChoices.some((weaponId) => typeof weaponId !== "string" || !weaponId.trim()))) return "Advancement weaponMasteryChoices must contain non-empty weapon IDs";
+      if (body.classCantripChoices !== undefined && (!Array.isArray(body.classCantripChoices) || body.classCantripChoices.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement classCantripChoices must contain non-empty spell IDs";
       if (body.wizardSpellbookAdditions !== undefined && (!Array.isArray(body.wizardSpellbookAdditions) || body.wizardSpellbookAdditions.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement wizardSpellbookAdditions must contain non-empty spell IDs";
       if (body.classPreparedSpellChoices !== undefined && (!Array.isArray(body.classPreparedSpellChoices) || body.classPreparedSpellChoices.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement classPreparedSpellChoices must contain non-empty spell IDs";
       if (body.serverAlwaysPreparedSpellIds !== undefined) return "Advancement always-prepared spell state is server-owned";
@@ -8804,7 +8813,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.operation === "advancement") {
       let advancementRoll: ReturnType<typeof rollFormula> | undefined;
       const preparedBody: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> = { ...previewBody } as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">;
-      const spellChoicesRequested = preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
+      const spellChoicesRequested = preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
       const serverAlwaysPreparedSpellIds = spellChoicesRequested ? alwaysPreparedAtNextLevel(store, actor) : [];
       if (body.prepare === true) {
         const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
@@ -15983,7 +15992,13 @@ function dndRawActorCombatVitalsRoots(current: Record<string, unknown>, requeste
   return [...new Set(roots)].sort();
 }
 
-const DND_RAW_ITEM_MANAGED_DATA_ROOTS = new Set([DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_DATA_KEY, "compendiumProvenance", "compendiumId", "compendiumEntryId", "merchantId", "merchantCatalogEntryId", "purchasedForGp", "quantity", "prepared", "attuned", "charges", "uses"]);
+const DND_RAW_ITEM_MANAGED_DATA_ROOTS = new Set([
+  DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_DATA_KEY,
+  "compendiumProvenance", "compendiumId", "compendiumEntryId", "merchantId", "merchantCatalogEntryId", "purchasedForGp",
+  "quantity", "prepared", "attuned", "charges", "uses", "chargeCost", "consumable", "requiresAttunement", "attunementRequirement",
+  "cursed", "cursePersistsAfterRemovingShield", "cannotUnattune", "cannotVoluntarilyEndAttunement",
+  "ammunition", "amountPerPurchase", "capacityAmmunition", "sellByBundle",
+]);
 
 function changedRecordRoots(current: Record<string, unknown>, next: Record<string, unknown>): string[] {
   return [...new Set([...Object.keys(current), ...Object.keys(next)])].filter((key) => stableJson(current[key]) !== stableJson(next[key])).sort();
@@ -17085,6 +17100,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const replayBody = record.userId ? cardDeckReplayBody(store, request, record.userId, record.responseBody) : record.responseBody;
     if (replayBody === false) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
+    if (record.userId && !detectionReplayAllowed(store, request, record.userId, isTokenVisibleToUser)) return false;
     const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId, record.responseBody);
     if (reviewDenial) {
       forbidden(reply, reviewDenial);
@@ -17139,6 +17155,8 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     if (!isIdempotentReplayCandidate(request.method)) return;
     const routePath = request.url.split("?")[0] ?? request.url;
     if (!idempotencyPathIsEligible(routePath)) return;
+    // A read-only reward review contains the private GM roster and must always reflect live XP and inventory.
+    if (request.routeOptions.url === "/api/v1/combats/:combatId/dnd/settlement" && isRecord(request.body) && request.body.action === "preview") return;
     const key = opaqueHeaderText(request.headers["idempotency-key"]);
     if (!key) return;
     if (key.length > IDEMPOTENCY_MAX_KEY_LENGTH) {
@@ -17397,6 +17415,18 @@ function createTokenVisibilityCache(): TokenVisibilityCache {
   return { scenes: new Map() };
 }
 
+function createCreatureSight(store: StateStore, cache = createTokenVisibilityCache()) {
+  return creatureSight(store, (scene, owner) => {
+    const visibility = sceneVisibilityForCache(store, scene, cache);
+    if ("overBudget" in visibility) return;
+    const covered = owner && foregroundForUser(store, owner, scene, visibility)?.covered || [];
+    const lights = owner ? lightsForUser(store, owner, scene, visibility, covered)
+      : [...visibility.lightPolygons, ...visibleLamps(visibility.carried)];
+    return { map: visibility.sightScene, covered, fogActive: visibility.activeFog.length > 0 || !!visibility.memory,
+      polygons: [...visibility.fogPolygons, ...lights] };
+  });
+}
+
 function createSceneReadCache(userId: string, campaignId: string): TokenVisibilityCache {
   return { ...createTokenVisibilityCache(), snapshot: { userId, campaignId, visible: new WeakMap() } };
 }
@@ -17457,6 +17487,15 @@ function movementContextForUser(store: StateStore, userId: string, scene: Scene)
     vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
     combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache) : undefined,
   };
+}
+
+// Test the same seat projection that a real reveal would produce, including
+// the light or vision the revealed piece may itself contribute.
+function detectionOwnerSight(store: StateStore, token: Token, campaignId: string) {
+  const shown = { ...token, hidden: false };
+  const projected = { ...store, state: { ...store.state, tokens: store.state.tokens.map(row => row.id === token.id ? shown : row) } };
+  const cache = createTokenVisibilityCache();
+  return (userId: string) => isTokenVisibleToUser(projected, userId, campaignId, shown, undefined, cache);
 }
 
 function canReadHiddenTokens(store: StateStore, userId: string, campaignId: string): boolean {
@@ -18519,6 +18558,13 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const manager = areaSpellSeat(store, event.campaignId, userId);
     return manager && manager.role !== "player" ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
   }
+  if (event.type === "detection.updated") {
+    const seat = detectionSeat(store, event.campaignId, userId);
+    const access = seat && event.targetId && detectionAccess(store, seat, event.targetId, isTokenVisibleToUser);
+    if (!access) return;
+    const notify = access.canJudge && access.actor.ownerUserId === event.actorUserId && isRecord(event.payload) && event.payload.playerCheck === true;
+    return { ...event, targetId: undefined, actorUserId: undefined, payload: notify ? { playerCheck: access.token.name } : {} };
+  }
   if (event.type === "partyRoll.updated") {
     const request = store.state.partyRollRequests.find((entry) => entry.id === event.targetId && entry.campaignId === event.campaignId);
     const visible = request && partyRollForUser(store, userId, request);
@@ -18820,7 +18866,9 @@ function combatPayloadForUser(store: StateStore, userId: string, combat: Combat)
     const actors = new Set(combat.combatants.filter((item) => hidden.has(item.tokenId)).map((item) => item.actorId));
     combat = { ...combat, actions: combat.actions.filter((action) => !actors.has(action.actorId) && !action.targetActorIds.some((id) => actors.has(id))) };
   }
+  const legendary = canManage ? legendaryView(store, userId, combat, nextCombatant) : undefined;
   const turnPresentation: NonNullable<Combat["turnPresentation"]> = {
+    ...(legendary?.closing ? { legendaryAction: legendary.closing } : {}),
     ...(canPresent(activeCombatant) ? { currentCombatantId: activeCombatant!.id } : {}),
     ...(canPresent(nextCombatant) ? { nextCombatantId: nextCombatant!.id } : {}),
   };
@@ -18831,7 +18879,7 @@ function combatPayloadForUser(store: StateStore, userId: string, combat: Combat)
         visibleCombatants.findIndex((combatant) => combatant.id === activeCombatantId),
       )
     : Math.min(combat.turnIndex, Math.max(0, visibleCombatants.length - 1));
-  return { ...combat, turnIndex: visibleTurnIndex, turnPresentation, combatants: visibleCombatants.map((combatant) => combatantPayloadForUser(store, userId, combat.campaignId, combatant)), ...(combat.actions ? { actions: combat.actions.map((action) => combatActionPayloadForUser(store, userId, combat.campaignId, action)) } : {}), ...(combat.environmentMechanics ? { environmentMechanics: combat.environmentMechanics.filter((mechanic) => canManage || mechanic.visibility === "public") } : {}), ...(combat.environmentMechanicTriggers ? { environmentMechanicTriggers: combat.environmentMechanicTriggers.filter((trigger) => canManage || trigger.visibility === "public") } : {}), ...(combat.effectScheduleEvents ? { effectScheduleEvents: combat.effectScheduleEvents.filter((event) => canManage || canReadActorPrivateDataById(store, userId, combat.campaignId, event.actorId)) } : {}), ...(combat.legendaryActionPrompts ? { legendaryActionPrompts: canManage ? combat.legendaryActionPrompts.map((prompt) => ({ ...prompt, options: [...prompt.options] })) : [] } : {}) };
+  return { ...combat, turnIndex: visibleTurnIndex, turnPresentation, combatants: visibleCombatants.map((combatant) => combatantPayloadForUser(store, userId, combat.campaignId, combatant)), ...(combat.actions ? { actions: combat.actions.map((action) => combatActionPayloadForUser(store, userId, combat.campaignId, action)) } : {}), ...(combat.environmentMechanics ? { environmentMechanics: combat.environmentMechanics.filter((mechanic) => canManage || mechanic.visibility === "public") } : {}), ...(combat.environmentMechanicTriggers ? { environmentMechanicTriggers: combat.environmentMechanicTriggers.filter((trigger) => canManage || trigger.visibility === "public") } : {}), ...(combat.effectScheduleEvents ? { effectScheduleEvents: combat.effectScheduleEvents.filter((event) => canManage || canReadActorPrivateDataById(store, userId, combat.campaignId, event.actorId)) } : {}), ...(combat.legendaryActionPrompts ? { legendaryActionPrompts: legendary?.prompts ?? [] } : {}) };
 }
 
 function combatantPayloadForUser(store: StateStore, userId: string, campaignId: string, combatant: Combat["combatants"][number]): Combat["combatants"][number] {
@@ -19742,7 +19790,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     user: publicUser(store.state.users.find((candidate) => candidate.id === userId)!),
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
-    areaSpells: areaSpellsForUser(store, campaignId, userId, isTokenVisibleToUser),
+    areaSpells: areaSpellsForUser(store, campaignId, userId, (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, visibilityCache)),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
     tableRules: tableRulesForUser(store, campaignId, userId),
     tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
@@ -21172,6 +21220,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.campaignId !== campaignId);
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
   store.state.characterHistories = store.state.characterHistories.filter((row) => row.campaignId !== campaignId);
+  store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.campaignId !== campaignId);
   store.state.items = store.state.items.filter((item) => item.campaignId !== campaignId);
   store.state.journals = store.state.journals.filter((item) => item.campaignId !== campaignId);
   store.state.handouts = store.state.handouts.filter((item) => item.campaignId !== campaignId);
@@ -21212,6 +21261,7 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.sceneId !== sceneId);
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
+  store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.sceneId !== sceneId);
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
   // A named preset owns its regions even when its source is later removed.
   for (const preset of store.state.fogPresets) {

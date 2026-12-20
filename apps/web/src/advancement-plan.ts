@@ -70,7 +70,15 @@ export function sameBuild(left: AdvancementPlan, right: AdvancementPlan) {
 
 export function remainingPlan(current: AdvancementPlan, saved: AdvancementPlan): AdvancementPlan {
   const level = current.basis.reduce((sum, entry) => sum + entry.level, 0);
-  return { basis: current.basis, steps: Object.fromEntries(Object.entries(saved.steps).filter(([key]) => Number(key) > level)) };
+  const entries = Object.entries(saved.steps);
+  const steps = Object.fromEntries(entries.filter(([key]) => Number(key) > level));
+  // A sparse plan means "continue this class". Preserve that intent even
+  // when the last explicit choice is the level that was just committed.
+  const prior = entries.filter(([key]) => Number(key) <= level).at(-1)?.[1];
+  if (level < 20 && !steps[level + 1] && prior && current.basis.some((entry) => entry.classId === prior.classId)) {
+    steps[level + 1] = { classId: prior.classId };
+  }
+  return { basis: current.basis, steps };
 }
 
 type Scores = Record<string, number>;

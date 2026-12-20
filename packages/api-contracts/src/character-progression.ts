@@ -12,6 +12,11 @@ export interface AdvancementTrainingSelection {
   multiclassToolId?: string;
 }
 
+export interface AdvancementCantrips {
+  additions: number;
+  options: { id: string; name: string }[];
+}
+
 export interface ProgressionFeat {
   id: string;
   name: string;
@@ -62,7 +67,7 @@ export interface ProgressionMilestone {
   resources?: ProgressionResource[];
   casterLevel?: number;
   pact?: { level: number; slots: number };
-  spells?: { ability: string; maximumLevel: number; capacity: number; bookAdditions: number };
+  spells?: { ability: string; maximumLevel: number; capacity: number; bookAdditions: number; cantrips?: number };
 }
 
 export interface ProgressionClass extends ClassRequirements {

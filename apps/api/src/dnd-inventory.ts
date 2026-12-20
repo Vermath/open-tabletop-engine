@@ -224,7 +224,10 @@ export function dndInventoryOverview(
           actor: actorPayloadForUser(store, userId, actor),
           actorSummary: dnd5eInventorySummary(actorOwner, actorItems, { actor, activeAttunedItemIds: attunement.activeAttunedItemIds }),
           attunement: {
-            ...attunement,
+            limit: attunement.limit,
+            activeAttunedItemIds: attunement.activeAttunedItemIds,
+            inactiveAttunedItemIds: attunement.inactiveAttunedItemIds,
+            ...(attunement.overrideReason ? { overrideReason: attunement.overrideReason } : {}),
             restrictions: actorItems.flatMap((item) => {
               if (!dnd5eSrdItemRequiresAttunement(item) || attunement.attunedItemIds.includes(item.id)) return [];
               const { reason } = dnd5eSrdAttunementPrerequisite(actor, item, attunedItems);

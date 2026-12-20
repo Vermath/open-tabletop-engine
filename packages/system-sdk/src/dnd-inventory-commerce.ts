@@ -407,15 +407,21 @@ export function dnd5eInventoryTransferPlan(
   itemId: string,
   quantity: number,
   destinationOwner: Dnd5eInventoryOwnerRef,
-  create: { id: string; createdAt: string; updatedAt: string }
+  create: { id: string; createdAt: string; updatedAt: string },
+  destinationParentItemId?: string | null,
 ): Dnd5eInventoryTransferPlan {
   const item = items.find((candidate) => candidate.id === itemId);
   if (!item || !dnd5eInventoryItem(item)) throw new Error("Inventory item not found");
   const sourceOwner = dnd5eInventoryOwner(item);
   if (!sourceOwner) throw new Error("Item is not in an actor inventory or party stash");
-  if (sameOwner(sourceOwner, destinationOwner)) throw new Error("Source and destination inventories must differ");
   const metadata = dnd5eInventoryMetadata(item);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity) throw new Error(`quantity must be from 1 to ${metadata.quantity}`);
+  const splittingHere = sameOwner(sourceOwner, destinationOwner);
+  if (splittingHere) {
+    if (sourceOwner.kind !== "actor" || destinationParentItemId === undefined || quantity === metadata.quantity) {
+      throw new Error("To split a stack here, choose a destination and leave at least one item in the original stack");
+    }
+  } else if (destinationParentItemId !== undefined) throw new Error("Pack items after moving them to the new owner");
   const sourceItems = dnd5eInventoryItemsForOwner(items, sourceOwner);
   const childItems: Item[] = [];
   const issues = inspectInventory(sourceItems, (entry, parents) => {
@@ -440,7 +446,9 @@ export function dnd5eInventoryTransferPlan(
   const updatedSource = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
   if (dnd5eGearUses(item)) throw new Error("Transfer the whole stack to keep its use counter intact");
   const splitMetadata: Dnd5eInventoryMetadata = { ...metadata, quantity, parentItemId: undefined, ammunitionSourceItemId: undefined, ammunitionSpent: undefined };
-  const createdItem = dnd5eInventoryWithOwner({ ...item, id: create.id, createdAt: create.createdAt, updatedAt: create.updatedAt, data: dnd5eInventoryItemData(item, splitMetadata) }, destinationOwner, { clearParent: true });
+  if (destinationParentItemId) splitMetadata.parentItemId = destinationParentItemId;
+  const createdItem = dnd5eInventoryWithOwner({ ...item, id: create.id, createdAt: create.createdAt, updatedAt: create.updatedAt, data: dnd5eInventoryItemData(item, splitMetadata) }, destinationOwner);
+  if (splittingHere) dnd5eInventoryAssertGraph([...sourceItems.map((entry) => entry.id === item.id ? updatedSource : entry), createdItem]);
   return { sourceOwner, destinationOwner, updatedItems: [updatedSource], createdItem, movedItemIds: [createdItem.id] };
 }
 

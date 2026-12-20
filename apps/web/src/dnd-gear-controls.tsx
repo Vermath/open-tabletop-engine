@@ -103,6 +103,12 @@ function GearDetails({ gear, item, layout, attuned, recipients, give }: GearProp
   const containers = layout.containers.filter((container) => canPack(layout, item, container));
   const sources = gearWeapon(item) ? layout.stacks.filter((stack) => dnd5eInventoryCanSupply(item, stack)) : [];
   const { merchants, partyStash } = gear.overview;
+  const canSplit = values.quantity > 1 && !gearContainer(item) && !dnd5eGearUses(item);
+  const [count, setCount] = useState(String(values.quantity));
+  const [inside, setInside] = useState(values.parentItemId ?? "");
+  const parent = layout.byId.get(inside);
+  const move = gearDrop(layout, item, parent);
+  const splitting = canSplit && Number(count) < values.quantity;
   const [merchantId, setMerchantId] = useState("");
   const merchant = merchants.find((candidate) => candidate.id === merchantId) ?? merchants[0];
   const saleCount = merchant && merchantUnit(item, merchant);
@@ -119,15 +125,27 @@ function GearDetails({ gear, item, layout, attuned, recipients, give }: GearProp
   }
 
   return <>
-    {(containers.length > 0 || values.parentItemId) && <label>Pack inside
-      <select aria-label={`Pack ${item.name} inside`} value={values.parentItemId ?? ""} onChange={(event) => {
-        const intent = gearDrop(layout, item, layout.byId.get(event.target.value));
-        if (intent) gear.patch(intent.item, intent.patch, intent.text);
-      }}>
-        <option value="">Carried directly</option>
-        {containers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select>
-    </label>}
+    {(containers.length > 0 || values.parentItemId || canSplit) && <form className="inventory-item-editor" onSubmit={(event) => {
+      event.preventDefault();
+      if (inside && !parent) return;
+      if (splitting) gear.split(item, Number(count), parent);
+      else if (move) gear.patch(move.item, move.patch, move.text);
+    }}>
+      <label>Pack inside
+        <select aria-label={`Pack ${item.name} inside`} value={inside} onChange={(event) => setInside(event.target.value)}>
+          <option value="">Carried directly</option>
+          {containers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+        </select>
+      </label>
+      {canSplit && <label>How many
+        <input aria-label={`Pack quantity of ${item.name}`} type="number" required min={1} max={values.quantity}
+          step={1} value={count} onChange={(event) => setCount(event.target.value)} />
+      </label>}
+      <button className="ghost-button small" type="submit" disabled={Boolean(inside && !parent) || (!splitting && !move)}>
+        {splitting ? "Split stack" : inside ? "Pack item" : "Unpack item"}
+      </button>
+      {splitting && Boolean(item.data.ammunition) && <small>Weapon links and spent shots stay with the original stack.</small>}
+    </form>}
     {gearWeapon(item) && <>
       <label>Ammunition for attacks
         <select aria-label={`Ammunition for ${item.name}`} value={values.ammunitionSourceItemId ?? ""} onChange={(event) => {
@@ -200,7 +218,7 @@ export function GearControls(props: GearProps) {
   const recovered = Math.floor(spent / 2);
   const amount = values.quantity;
   const stack = !counter && !gearWeapon(item) && !gearContainer(item) &&
-    (item.data.consumable === true || item.type === "consumable" || Boolean(item.data.ammunition) || amount !== 1);
+    (item.data.consumable === true || item.type === "consumable" || item.type === "loot" || Boolean(item.data.ammunition) || amount !== 1);
   return (
     <div className="gear-controls">
       <div className="admin-meta">
@@ -220,9 +238,9 @@ export function GearControls(props: GearProps) {
         </>}
         {stack && <>
           <button type="button" className="ghost-button small" disabled={disabled || !canSpend || amount <= (attuned ? 1 : 0)} onClick={() =>
-            gear.patch(item, { quantity: amount - 1 }, `Spent one ${item.name}`)}>Spend one</button>
+            gear.patch(item, { quantity: amount - 1 }, `${item.name} updated • ${amount - 1} left`)}>Spend one</button>
           <button type="button" className="ghost-button small" disabled={disabled || amount >= 999999} onClick={() =>
-            gear.patch(item, { quantity: amount + 1 }, `Added one ${item.name}`)}>Add one</button>
+            gear.patch(item, { quantity: amount + 1 }, `${item.name} updated • ${amount + 1} in stock`)}>Add one</button>
         </>}
         {ammo && <button type="button" className="ghost-button small" disabled={disabled || !amount || !metadata(ammo).quantity}
           onClick={() => gear.consume(item)}>Record manual shot</button>}

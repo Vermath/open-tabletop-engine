@@ -1,6 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import { previewDnd5eSrdSpellPreparation } from "./dnd-spell-preparation.js";
+import { dnd5eSrdSheet, useDnd5eSrdAction } from "./index.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 
@@ -56,6 +57,36 @@ function classSpell(
 }
 
 describe("rules-aware D&D spell-preparation preview", () => {
+  it("shows the planner's actual class limits, timing and base checks on private sheets", () => {
+    const actor = wizard({
+      class: "Wizard", level: 6,
+      classes: [{ className: "Wizard", level: 3 }, { className: "Ranger", level: 1 }, { className: "Bard", level: 2 }],
+      attributes: { intelligence: 18, wisdom: 14, charisma: 12 },
+      spellcasting: { preparedSpellCapacityByClass: { Ranger: { classLevel: 1, limit: 3 } } }
+    });
+    const classes = dnd5eSrdSheet(actor).spellClasses;
+    expect(classes).toMatchObject([
+      { className: "Bard", timing: "class-level", replacements: 1, maxSpellLevel: 1, canChooseClassSpells: false, ability: "charisma", saveDc: 12, attackBonus: 4 },
+      { className: "Ranger", timing: "long-rest", replacements: 1, maxSpellLevel: 1, canChooseClassSpells: true, ability: "wisdom", saveDc: 13, capacity: 3 },
+      { className: "Wizard", timing: "long-rest", replacements: "any", maxSpellLevel: 2, canChooseClassSpells: false, ability: "intelligence", saveDc: 15 }
+    ]);
+    const plan = previewDnd5eSrdSpellPreparation(actor, [], { selectedSpellIds: [], timing: "long-rest" });
+    expect(plan.capacity?.classes).toEqual(classes!.map((entry) => ({ className: entry.className, limit: entry.capacity, selected: 0 })));
+    expect(dnd5eSrdSheet({ ...actor, type: "npc" }).spellClasses).toBeUndefined();
+    expect(dnd5eSrdSheet(wizard({ spellcasting: { className: "Cleric" } })).spellClasses?.[0]?.canChooseClassSpells).toBe(false);
+  });
+
+  it("rejects lower slots, upcast at-will spells and resource substitutions before spending", () => {
+    const actor = wizard({ class: "Wizard", level: 3, spellSlots: { level1: { current: 4, max: 4 }, level2: { current: 2, max: 2 } } });
+    const spell = classSpell("acid-arrow", "Acid Arrow", { prepared: true, level: 2, damageFormula: "4d4" });
+    const options = { spellSlotLevel: 1 };
+    expect(() => useDnd5eSrdAction(actor, [spell], "spell-acid-arrow-damage", options)).toThrow(/at or above/);
+    expect(() => useDnd5eSrdAction(actor, [spell], "spell-acid-arrow-damage", { useFreeResource: true })).toThrow(/free cast/);
+    spell.data.atWill = true;
+    expect(() => useDnd5eSrdAction(actor, [spell], "spell-acid-arrow-damage", { spellSlotLevel: 3 })).toThrow(/at-will/);
+    expect(actor.data.spellSlots).toMatchObject({ level1: { current: 4 }, level2: { current: 2 } });
+  });
+
   it("returns exact prepare and unprepare changes without mutating stored input", () => {
     const actor = wizard();
     const alarm = classSpell("itm_alarm", "Alarm", { prepared: true });

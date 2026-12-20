@@ -196,7 +196,11 @@ export function actorActionConsequenceReview(
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
     { label: "Economy", value: titleCaseLabel(resolution.action.kind) },
-    ...(resolution.action.metadata?.ritualCast === true ? [{ label: "Ritual Adept", value: "Spellbook ritual · no slot" }] : []),
+    ...(resolution.action.metadata?.ritualCast === true ? [
+      resolution.action.metadata.ritualSource === "prepared"
+        ? { label: "Ritual", value: "Prepared ritual · no slot" }
+        : { label: "Ritual Adept", value: "Spellbook ritual · no slot" }
+    ] : []),
     ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
     ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
   ] : [];

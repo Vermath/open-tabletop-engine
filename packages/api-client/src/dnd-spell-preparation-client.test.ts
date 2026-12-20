@@ -17,6 +17,7 @@ describe("OpenTabletopClient D&D spell preparation", () => {
     });
     const previewInput: Dnd5eSrdSpellPreparationPreviewRequest = {
       selectedSpellIds: ["item/one"],
+      newClassSpells: [{ className: "Cleric", compendiumEntryId: "sanctuary" }],
       timing: "long-rest",
       expectedActorUpdatedAt: "2026-07-13T12:00:00.000Z",
       expectedItemUpdatedAt: { "item/one": "2026-07-13T12:00:00.000Z" },

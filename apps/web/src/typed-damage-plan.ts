@@ -92,8 +92,12 @@ export interface DamageDraft {
 
 export function newDamageDraft(primaryId: string, prefill?: DamagePrefill): DamageDraft {
   return {
-    mode: "amount", amount: String(prefill?.amount ?? 1), formula: "1d6", damageType: prefill ? "" : "fire", criticalHit: false,
-    components: [
+    mode: prefill?.kind === "legendary" && prefill.components.length > 1 ? "components" : "amount",
+    amount: String(prefill?.amount ?? 1), formula: "1d6",
+    damageType: prefill?.kind === "legendary" ? prefill.components[0]!.damageType : prefill ? "" : "fire",
+    criticalHit: prefill?.kind === "legendary" && prefill.criticalHit,
+    components: prefill?.kind === "legendary" && prefill.components.length > 1 ? prefill.components.map((part, index) =>
+      ({ id: "strike-" + index, amount: String(part.amount), damageType: part.damageType })) : [
       { id: "first", amount: "1", damageType: "slashing" },
       { id: "second", amount: "1", damageType: "fire" },
     ],

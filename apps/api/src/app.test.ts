@@ -144,8 +144,10 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
+  if (path.endsWith("/dnd/settlement")) return { excluded: "human_confirmed_inventory_commerce" };
   if (path.endsWith("/area-spells")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/party-roll-requests")) return { excluded: "gm_requested_player_roll" };
+  if (path.endsWith("/detection")) return { excluded: "private_owner_and_gm_detection" };
   if (path.endsWith("/ownership-transfer")) return { excluded: "campaign_member_admin" };
   if (path.includes("/webhooks")) return { excluded: "human_campaign_integration_admin" };
   if (path === "/api/v1/campaigns/{campaignId}/snapshot") return { excluded: "client_state_aggregation" };
@@ -12170,6 +12172,8 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/area-spells", headers: { "idempotency-key": "auth-matrix-area-spell" },
         payload: { action: "apply", id: "missing-area-spell", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/party-roll-requests/choices" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection", headers: { "idempotency-key": "auth-matrix-detection" }, payload: { action: "search", revision: "stale" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/party-roll-requests", headers: { "idempotency-key": "auth-matrix-party-roll" }, payload: { rollId: "skill-perception", actorIds: ["missing-party-character"] } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/party-roll-requests/missing-request/actors/act_valen/roll", payload: {} },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/character-claims" },
@@ -12312,6 +12316,8 @@ describe("api", () => {
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/inventory/items/${authMatrixDndWeapon.id}/consume-ammunition`, headers: { "idempotency-key": "auth-matrix-dnd-ammunition" }, payload: { ammunitionItemId: authMatrixDndArrows.id, amount: 1, expectedUpdatedAt: authMatrixDndWeapon.updatedAt, expectedAmmunitionUpdatedAt: authMatrixDndArrows.updatedAt, expectedActorUpdatedAt: authMatrixDndActor.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/buy`, headers: { "idempotency-key": "auth-matrix-dnd-buy" }, payload: { actorId: authMatrixDndActor.id, catalogEntryId: "auth-matrix-rations", quantity: 1, expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/sell`, headers: { "idempotency-key": "auth-matrix-dnd-sell" }, payload: { actorId: authMatrixDndActor.id, itemId: authMatrixDndSaleItem.id, quantity: 1, expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt, expectedItemUpdatedAt: authMatrixDndSaleItem.updatedAt } },
+      { method: "POST", url: `/api/v1/combats/${authMatrixCombat.id}/dnd/settlement`, headers: { "idempotency-key": "auth-matrix-settlement" },
+        payload: { expectedUserId: "usr_demo_gm", expectedUpdatedAt: authMatrixCombat.updatedAt, action: "preview", split: {} } },
       { method: "POST", url: `/api/v1/combats/${authMatrixCombat.id}/dnd/loot`, headers: { "idempotency-key": "auth-matrix-dnd-combat-loot" }, payload: { stashId: authMatrixDndStash.id, items: [{ name: "Auth Matrix Coin Purse", type: "gear", quantity: 1, weightLb: 0.1 }], expectedUpdatedAt: authMatrixCombat.updatedAt, expectedStashUpdatedAt: authMatrixDndStash.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/loot/${authMatrixDndLoot.id}/claim`, headers: { "idempotency-key": "auth-matrix-dnd-loot-claim" }, payload: { actorId: authMatrixDndActor.id, expectedUpdatedAt: authMatrixDndLoot.updatedAt, expectedStashUpdatedAt: authMatrixDndStash.updatedAt, expectedActorUpdatedAt: authMatrixDndActor.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/loot/${authMatrixDndLoot.id}/assignment`, headers: { "idempotency-key": "auth-matrix-dnd-loot-assign" }, payload: { action: "assign", actorId: authMatrixDndActor.id, expectedUpdatedAt: authMatrixDndLoot.updatedAt, expectedStashUpdatedAt: authMatrixDndStash.updatedAt, expectedActorUpdatedAt: authMatrixDndActor.updatedAt } },
@@ -12714,6 +12720,7 @@ describe("api", () => {
       ["GET /api/v1/organization/invites", "organization admin invite roster"],
       ["GET /api/v1/campaigns/{campaignId}/invites", "campaign invite roster requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/party-roll-requests/choices", "Only a GM can select player characters for checks"],
+      ["GET /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", "Only the character owner or GM can review detection checks"],
       ["GET /api/v1/campaigns/{campaignId}/sessions", "campaign session preparation requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/webhooks", "campaign webhooks require campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/webhooks/{webhookId}/deliveries", "campaign webhook deliveries require campaign update"],
@@ -13163,6 +13170,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/actors/{actorId}/transfers", 201],
       ["POST /api/v1/campaigns/{campaignId}/area-spells", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
+      ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-transfers/{transferId}/accept", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-transfers/{transferId}/decline", 404],
@@ -13196,6 +13204,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{weaponItemId}/consume-ammunition", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell", 409],
+      ["POST /api/v1/combats/{combatId}/dnd/settlement", 409],
       ["POST /api/v1/combats/{combatId}/dnd/loot", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/loot/{itemId}/claim", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/loot/{itemId}/assignment", 409],

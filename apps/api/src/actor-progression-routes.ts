@@ -72,7 +72,7 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
   let spellItems: Item[] = [];
   const storedSpellAdvancement = dnd5eSrdSpellAdvancementPlanFromValue(review.details.spellAdvancement);
   const requestHasSpellAdvancement =
-    preparation.request.wizardSpellbookAdditions !== undefined || preparation.request.classPreparedSpellChoices !== undefined;
+    preparation.request.classCantripChoices !== undefined || preparation.request.wizardSpellbookAdditions !== undefined || preparation.request.classPreparedSpellChoices !== undefined;
   if (requestHasSpellAdvancement !== Boolean(storedSpellAdvancement)) {
     return { response: conflict(reply, "Prepared spell advancement is invalid; preview the advancement again") };
   }
@@ -86,6 +86,7 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
     if (!isStringRecord(preparation.itemUpdatedAt))
       return { response: conflict(reply, "Prepared spell advancement is missing exact item revisions; preview the advancement again") };
     if (
+      hashStableJson(preparation.request.classCantripChoices ?? []) !== hashStableJson(storedSpellAdvancement.cantripIds ?? []) ||
       hashStableJson(preparation.request.wizardSpellbookAdditions ?? []) !== hashStableJson(storedSpellAdvancement.wizardSpellbookAdditions) ||
       hashStableJson(preparation.request.classPreparedSpellChoices ?? []) !== hashStableJson(storedSpellAdvancement.preparedSpellIds)
     ) {

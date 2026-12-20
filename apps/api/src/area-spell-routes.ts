@@ -10,6 +10,7 @@ import { changedSpell, currentSpellContext, prepareAreaSpell } from "./area-spel
 import { resolveAreaSpell } from "./area-spell-resolution.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { CreatureSight } from "./creature-sight.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
@@ -17,11 +18,11 @@ import { suspended } from "./table-rules.js";
 
 interface Dependencies extends CampaignRouteDependencies {
   currentUserId: CurrentUserId;
-  isTokenVisibleToUser: SpellVisibility;
+  sightForRequest(): { sight: CreatureSight; visible: SpellVisibility };
 }
 
 export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Dependencies) {
-  const { store, broadcast, requireCampaignPermission, currentUserId, isTokenVisibleToUser: visible } = dependencies;
+  const { store, broadcast, requireCampaignPermission, currentUserId, sightForRequest } = dependencies;
   app.post<{ Params: { campaignId: string }; Body: AreaSpellCommand }>("/api/v1/campaigns/:campaignId/area-spells", async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const { campaignId } = request.params;
@@ -36,6 +37,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Area spells require an Idempotency-Key.");
     if (input.action !== "cancel" && suspended(store, campaignId)) return conflict(reply, "Resume the table before continuing this spell.");
 
+    const { sight, visible } = sightForRequest();
     const now = nowIso();
     const active = store.state.areaSpells.filter(row => liveSpell(row));
     const finish = (entry: StoredAreaSpell, receipt?: AreaSpellReceipt): AreaSpellReceipt => {
@@ -53,7 +55,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         const personal = areaSpellsForUser(store, campaignId, userId, visible);
         if (personal.some(row => row.mine)) return conflict(reply, "Finish or cancel your pending spell first.");
         if (active.filter(row => row.campaignId === campaignId).length >= 24) return conflict(reply, "Finish a pending spell first.");
-        const context = prepareAreaSpell(store, seat, input.aim, visible, now);
+        const context = prepareAreaSpell(store, seat, input.aim, visible, sight, now);
         return finish(createTimestamped("area", {
           campaignId, stage: "aimed" as const, authorId: userId, memberId: seat.id, memberRevision: seat.updatedAt,
           revision: context.revision, spellName: context.spell.name.slice(0, 512), review: context.review,
@@ -74,7 +76,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         const invited = entry.invitedSeats.find(row => row.actorId === input.actorId && row.memberId === seat.id && row.userId === userId);
         if (!player || !invited || !option?.invited) return forbidden(reply, "Only the invited player can answer.");
         if (entry.stage !== "invited" || option.choice !== undefined || option.invitedAt !== input.expectedUpdatedAt) throw changedSpell();
-        currentSpellContext(store, entry, visible, now);
+        currentSpellContext(store, entry, visible, sight, now);
         if (input.choice !== "pass" && !option.slots.includes(input.choice)) return badRequest(reply, "Choose an offered slot.");
         option.choice = input.choice;
         entry.updatedAt = next;
@@ -85,7 +87,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         if (player && !ownsSpell(seat, entry)) return forbidden(reply, "Only the caster or a GM can cancel.");
         return finish(entry, { id: entry.id, status: "cancelled" });
       }
-      const context = currentSpellContext(store, entry, visible, now);
+      const context = currentSpellContext(store, entry, visible, sight, now);
       entry.updatedAt = next;
       if (input.action === "invite") {
         if (entry.stage !== "aimed" || entry.review.manualReason) throw changedSpell();

@@ -1,10 +1,14 @@
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
+import { EncounterRewards, type RewardControls } from "./encounter-rewards.js";
 import { actorHealth } from "./actor-rails.js";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HeartPulse, Plus, ScrollText, ShieldPlus, Swords, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { actorCombatResource } from "./actor-sheet-data.js";
+import type { Dnd5eSrdLegendaryActionUse } from "@open-tabletop/core";
+import type { LegendaryChoices, SpendLegendary } from "./legendary-action-client.js";
+import { LegendaryChoicesEditor, LegendaryStrikeReview, legendaryTargets } from "./legendary-action-review.js";
 import { AdvancedCombatMechanics } from "./advanced-combat-mechanics.js";
 import { errorMessage, formatDateTime, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -12,7 +16,7 @@ import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-car
 import type { EndConcentration } from "./concentration-review.js";
 
 
-export function CombatPanel(props: { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void>; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
+export function CombatPanel(props: RewardControls & { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction: SpendLegendary; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
   const [expandedCombatantId, setExpandedCombatantId] = useState("");
   const [endConfirmationId, setEndConfirmationId] = useState("");
   const [pendingControls, setPendingControls] = useState<Set<string>>(() => new Set());
@@ -118,21 +122,8 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
               })}
             </section>
           )}
-          {(props.combat.legendaryActionPrompts?.length ?? 0) > 0 && (
-            <section className="admin-list legendary-action-prompts" aria-label="Legendary action opportunities">
-              <div className="section-title">Between-turn legendary actions</div>
-              {props.combat.legendaryActionPrompts!.map((prompt) => (
-                <LegendaryActionPromptCard
-                  key={prompt.id}
-                  combat={props.combat!}
-                  prompt={prompt}
-                  canSpend={props.canManageLegendaryActions}
-                  disabledReason={props.legendaryActionsDisabledReason}
-                  onSpend={props.onSpendLegendaryAction}
-                />
-              ))}
-            </section>
-          )}
+          <LegendaryTracker panel={props} combat={props.combat}
+            key={JSON.stringify([props.campaignId, props.currentUserId, props.combat.id, props.combat.round, activeCombatant?.id])} />
           <CombatRosterControls
             combat={props.combat}
             tokens={rosterCandidates}
@@ -288,6 +279,7 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
               )}
               {props.canAwardRewards && (
                 <div className="combat-reward-controls" aria-label="Combat rewards">
+                  <EncounterRewards key={props.combat.id} combat={props.combat} controls={props} />
                   <form className="xp-award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("party-xp-award") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount > 0) runPendingControl("reward:xp", "Award party XP", async () => { await props.onAwardPartyXp(amount); input.value = ""; }); }}>
                     <input name="party-xp-award" aria-label="Party XP award" type="number" placeholder="XP" />
                     <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:xp")}>Split XP</button>
@@ -381,6 +373,7 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
                   <strong>Round {combat.round}</strong>
                   <span>{formatDateTime(combat.updatedAt)}</span>
                   <p>{combat.combatants.length} combatants, {combat.combatants.filter((combatant) => combatant.defeated).length} defeated, {combat.actions?.filter((action) => action.status === "confirmed").length ?? 0} confirmed actions, {combat.rewards?.length ?? 0} reward records</p>
+                  {props.canAwardRewards && <EncounterRewards combat={combat} controls={props} />}
                   {(combat.rewards?.length ?? 0) > 0 && <p>{combat.rewards!.map(combatRewardSummary).join("; ")}</p>}
                 </article>
               ))}
@@ -392,22 +385,54 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
   );
 }
 
+function LegendaryTracker({ panel, combat }: { panel: Parameters<typeof CombatPanel>[0]; combat: Combat }) {
+  const [receipts, setReceipts] = useState<Dnd5eSrdLegendaryActionUse[]>([]);
+  const prompts = combat.legendaryActionPrompts ?? [];
+  const closing = combat.turnPresentation?.legendaryAction;
+  if (!prompts.length && !closing && !receipts.length) return null;
+  const card = (prompt: CombatLegendaryActionPrompt) => <LegendaryActionPromptCard
+    key={prompt.id} combat={combat} prompt={prompt} actors={panel.actors}
+    canSpend={panel.canManageLegendaryActions} disabledReason={panel.legendaryActionsDisabledReason}
+    onSpend={panel.onSpendLegendaryAction}
+    onStrike={(use) => setReceipts((current) => [...current.filter((row) => row.id !== use.id), use])}
+  />;
+  return <section className="admin-list legendary-action-prompts" aria-label="Legendary action opportunities">
+    <div className="section-title">Between-turn legendary actions</div>
+    {prompts.map(card)}
+    {panel.canManageLegendaryActions && receipts.map((use) => <LegendaryStrikeReview key={use.id} use={use}
+      actors={panel.actors} viewerId={panel.currentUserId} sceneId={panel.sceneId} tokens={panel.tokens}
+      canApply={panel.canAdjustVitals} onApplied={panel.onTypedDamageApplied} onEndConcentration={panel.onEndConcentration}
+      close={() => setReceipts((current) => current.filter((row) => row.id !== use.id))} />)}
+    {closing && <details className="create-drawer" key={closing.id}>
+      <summary>{closing.actorName} · Last chance before recharge</summary>
+      <p>Use only as {combat.combatants[combat.turnIndex]?.name} finishes. Advancing to {closing.actorName} refreshes the pool.</p>
+      {card(closing)}
+    </details>}
+  </section>;
+}
+
 export function LegendaryActionPromptCard(props: {
   combat: Combat;
   prompt: CombatLegendaryActionPrompt;
   canSpend: boolean;
   disabledReason: string;
-  onSpend(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void>;
+  onSpend: SpendLegendary;
+  actors?: Actor[];
+  onStrike?(use: Dnd5eSrdLegendaryActionUse): void;
 }) {
   const [optionName, setOptionName] = useState(props.prompt.options[0] ?? "");
+  const [choices, setChoices] = useState<LegendaryChoices>({});
+  const targets = legendaryTargets(props.combat, props.prompt.actorId, props.actors ?? []);
+  const strike = choices.strike;
+  const invalidTarget = strike && !targets.some((row) => row.id === strike.targetActorId && row.updatedAt === strike.expectedTargetUpdatedAt);
   const [cost, setCost] = useState("1");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const selectedOption = props.prompt.options.includes(optionName) ? optionName : props.prompt.options[0] ?? "";
 
   const spend = async () => {
-    const parsedCost = Number(cost);
-    if (!props.canSpend || pending) return;
+    const parsedCost = strike ? 1 : Number(cost);
+    if (!props.canSpend || pending || invalidTarget) return;
     if (!selectedOption) {
       setError("Choose a legendary action option.");
       return;
@@ -419,8 +444,12 @@ export function LegendaryActionPromptCard(props: {
     setPending(true);
     setError("");
     try {
-      await props.onSpend(props.combat, props.prompt, selectedOption, parsedCost);
+      const use = strike || choices.inLair
+        ? await props.onSpend(props.combat, props.prompt, selectedOption, parsedCost, choices)
+        : await props.onSpend(props.combat, props.prompt, selectedOption, parsedCost);
+      if (use?.strike) props.onStrike?.(use);
       setCost("1");
+      setChoices({});
     } catch (caught) {
       // Keep the option and cost so the GM can resolve a stale revision and retry.
       setError(errorMessage(caught));
@@ -429,30 +458,37 @@ export function LegendaryActionPromptCard(props: {
     }
   };
 
+  if (props.prompt.spentOption) return <p role="status">
+    {props.prompt.actorName} used {props.prompt.spentOption}. {props.prompt.remainingUses} uses left for later turns.
+  </p>;
+  const previous = props.combat.combatants[props.prompt.afterTurnIndex];
   return (
     <article className="operator-item admin-item legendary-action-prompt" aria-label={`${props.prompt.actorName} legendary action prompt`}>
       <div className="combatant-header">
         <strong>{props.prompt.actorName}</strong>
         <span className="status-pill">Legendary action available ({formatNumber(props.prompt.remainingUses)}/{formatNumber(props.prompt.maximumUses)})</span>
       </div>
+      {!props.prompt.atTurnEnd && previous && <small>After {previous.name} · one option for this turn</small>}
       <form className="rest-choice-grid" onSubmit={(event) => { event.preventDefault(); void spend(); }}>
         <label>
           <span>Reviewed option</span>
-          <select aria-label={`${props.prompt.actorName} legendary action option`} value={selectedOption} disabled={!props.canSpend || pending || props.prompt.options.length === 0} onChange={(event) => { setOptionName(event.target.value); setError(""); }}>
+          <select aria-label={`${props.prompt.actorName} legendary action option`} value={selectedOption} disabled={!props.canSpend || pending || props.prompt.options.length === 0} onChange={(event) => { setOptionName(event.target.value); setChoices({ inLair: choices.inLair }); setError(""); }}>
             {props.prompt.options.length === 0
               ? <option value="">No structured options</option>
               : props.prompt.options.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
+        <LegendaryChoicesEditor prompt={props.prompt} option={selectedOption} targets={targets} choices={choices}
+          disabled={!props.canSpend || pending} change={(next) => { setChoices(next); setError(""); }} />
         <label>
           <span>Uses spent</span>
-          <input aria-label={`${props.prompt.actorName} legendary action cost`} type="number" inputMode="numeric" min={1} max={props.prompt.remainingUses} step={1} value={cost} disabled={!props.canSpend || pending} onChange={(event) => { setCost(event.target.value); setError(""); }} />
+          <input aria-label={`${props.prompt.actorName} legendary action cost`} type="number" inputMode="numeric" min={1} max={props.prompt.remainingUses} step={1} value={strike ? "1" : cost} disabled={!props.canSpend || pending || !!strike} onChange={(event) => { setCost(event.target.value); setError(""); }} />
         </label>
-        <button className="ghost-button" type="submit" disabled={!props.canSpend || pending || !selectedOption} title={props.canSpend ? "Record this reviewed legendary-action use" : props.disabledReason}>
-          <Swords size={14} /> {pending ? "Recording…" : "Record use"}
+        <button className="ghost-button" type="submit" disabled={!props.canSpend || pending || !selectedOption || !!invalidTarget} title={props.canSpend ? "Record this reviewed legendary-action use" : props.disabledReason}>
+          <Swords size={14} /> {pending ? "Recording…" : strike ? "Spend 1 and roll " + strike.name : "Record use"}
         </button>
       </form>
-      <small>Reviewed/manual: choose targets and resolve the option at the table. This records only the bounded use pool.</small>
+      {!strike && <small>Reviewed/manual: choose targets and resolve the option at the table. Record one use unless the table rules otherwise.</small>}
       {!props.canSpend && <p className="account-summary">{props.disabledReason}</p>}
       {error && <p className="creator-error" role="alert">Legendary action failed: {error}</p>}
     </article>

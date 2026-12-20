@@ -261,11 +261,13 @@ describe("carrying an advanced SRD sheet to a new table", () => {
     }, items: [
       { entryId: "sleep", spellcastingClass: "Bard", prepared: true, alwaysPrepared: true, freeCastResource: "PRIVATE" },
       { entryId: "sleep", spellcastingClass: "Wizard", prepared: false },
+      { entryId: "fire-bolt", spellcastingClass: "Wizard", prepared: true },
     ] };
     const { actor, items, file } = await importFile(input, "spell-sources");
     expect(items.map((row) => row.data)).toMatchObject([
       { spellcastingClass: "Bard", spellcastingAbility: "charisma", prepared: true, alwaysPrepared: false },
       { spellcastingClass: "Wizard", spellcastingAbility: "intelligence", prepared: false, inSpellbook: true },
+      { spellcastingClass: "Wizard", cantrip: true, spellSources: [{ kind: "class", selection: "cantrip" }] },
     ]);
     expect(actor.data).toMatchObject({
       spellSlots: { level1: { current: 1, max: 3 } },

@@ -2,6 +2,8 @@
 
 Use **Area template** to mark a circle, cone or line and check who would be affected. Open it from the map toolbar or press **A**. On a phone, choose **More** → **Area template**. Placing a template does no damage.
 
+For a prepared D&D spell such as Fireball, use [Cast on map](../api/area-spells.md) from the caster’s actions to include slot costs, Counterspell, saves and typed damage in a single GM review.
+
 ## Try a burst
 
 1. Choose **Burst**. It fills in a 15-foot radius, Dexterity save DC 14 and 3d6 fire damage on a gridded map. **Frost** fills in a cone and **Bolt** a line. These are editable examples. Adjust the numbers to match the effect at your table.

@@ -131,6 +131,10 @@
 .guided-creator .standard-array-preview dl div { display: grid; gap: 4px; background: var(--surface-0); padding: 10px; }
 .guided-creator .standard-array-preview dt { color: var(--muted); }
 .guided-creator .standard-array-preview dd { font-size: var(--type-control); font-weight: 700; color: var(--accent-strong); }
+.creator-build-choices div { display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 6px 4px; }
+.creator-build-choices dt { flex: 1 1 11rem; color: var(--paper); font-weight: 600; }
+.creator-build-choices dd { flex: 3 1 19rem; margin: 0; }
+.creator-build-choices div:nth-child(odd) { background: var(--surface-0); }
 .guided-creator summary { cursor: pointer; padding: 10px 4px; color: var(--paper); font-weight: 600; font-size: var(--type-body); }
 .guided-creator details[open] > summary { color: var(--accent-strong); }
 .creator-sheet-extra { margin-block-start: 8px; }

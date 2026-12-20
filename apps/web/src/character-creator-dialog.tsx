@@ -964,22 +964,21 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const speciesNeedsSpellAbility = speciesId === "elf" || speciesId === "gnome" || speciesId === "tiefling";
   const buildSummary = [species?.name, background?.name, template?.name].filter(Boolean).join(" ");
   const spellLabels = (ids: string[]) => ids.map((id) => origins?.spellOptions.find((spell) => spell.id === id)?.name ?? prettyOriginId(id));
-  const classChoiceSummary = [
-    templateId === "fighter" ? origins?.fightingStyles.find((choice) => choice.id === fightingStyle)?.name : undefined,
-    templateId === "cleric" ? origins?.divineOrders.find((choice) => choice.id === divineOrder)?.name : undefined,
-    templateId === "druid" ? origins?.primalOrders.find((choice) => choice.id === primalOrder)?.name : undefined,
-    templateId === "warlock" ? origins?.eldritchInvocations.find((choice) => choice.id === eldritchInvocation)?.name : undefined,
-    templateId === "rogue" && rogueExpertiseChoices.length > 0 ? `Expertise: ${rogueExpertiseChoices.map(prettyOriginId).join(", ")}` : undefined
-  ].filter((value): value is string => Boolean(value));
-  const spellChoiceSummary = [
-    classCantripChoices.length > 0 ? `Cantrips: ${spellLabels(classCantripChoices).join(", ")}` : undefined,
-    wizardSpellbookChoices.length > 0 ? `Spellbook: ${spellLabels(wizardSpellbookChoices).join(", ")}` : undefined,
-    classPreparedSpellChoices.length > 0 ? `Prepared: ${spellLabels(classPreparedSpellChoices).join(", ")}` : undefined,
-    (classSpellChoice?.alwaysPreparedSpellIds.length ?? 0) > 0 ? `Always prepared: ${spellLabels(classSpellChoice?.alwaysPreparedSpellIds ?? []).join(", ")}` : undefined,
-    backgroundMagicInitiate ? `${backgroundMagicInitiate.name}: ${spellLabels([...backgroundMagicInitiateCantrips, ...(backgroundMagicInitiateSpell ? [backgroundMagicInitiateSpell] : [])]).join(", ")} (${prettyOriginId(backgroundMagicInitiateAbility)})` : undefined,
-    humanMagicInitiate ? `${humanMagicInitiate.name}: ${spellLabels([...originFeatMagicInitiateCantrips, ...(originFeatMagicInitiateSpell ? [originFeatMagicInitiateSpell] : [])]).join(", ")} (${prettyOriginId(originFeatMagicInitiateAbility)})` : undefined,
-    eldritchInvocation === "pact-of-the-tome" ? `Pact Tome: ${spellLabels([...pactTomeCantripChoices, ...pactTomeRitualChoices]).join(", ")}` : undefined
-  ].filter((value): value is string => Boolean(value));
+  const choices = [
+    speciesId === "human" && originFeat && ["Human origin feat", [originFeat, ...activeSkilled.map(prettyOriginId)].join(" · ")],
+    templateId === "fighter" && ["Fighting style", origins?.fightingStyles.find((choice) => choice.id === fightingStyle)?.name],
+    templateId === "cleric" && ["Divine order", origins?.divineOrders.find((choice) => choice.id === divineOrder)?.name],
+    templateId === "druid" && ["Primal order", origins?.primalOrders.find((choice) => choice.id === primalOrder)?.name],
+    templateId === "warlock" && ["Eldritch invocation", origins?.eldritchInvocations.find((choice) => choice.id === eldritchInvocation)?.name],
+    templateId === "rogue" && ["Expertise", rogueExpertiseChoices.map(prettyOriginId).join(", ")],
+    ["Cantrips", spellLabels(classCantripChoices).join(", ")],
+    templateId === "wizard" && ["Spellbook", spellLabels(wizardSpellbookChoices).join(", ")],
+    ["Prepared", spellLabels(classPreparedSpellChoices).join(", ")],
+    ["Always prepared", spellLabels(classSpellChoice?.alwaysPreparedSpellIds ?? []).join(", ")],
+    backgroundMagicInitiate && [`${backgroundMagicInitiate.name} · ${prettyOriginId(backgroundMagicInitiateAbility)}`, spellLabels([...backgroundMagicInitiateCantrips, ...(backgroundMagicInitiateSpell ? [backgroundMagicInitiateSpell] : [])]).join(", ")],
+    humanMagicInitiate && [`Human · ${humanMagicInitiate.name} · ${prettyOriginId(originFeatMagicInitiateAbility)}`, spellLabels([...originFeatMagicInitiateCantrips, ...(originFeatMagicInitiateSpell ? [originFeatMagicInitiateSpell] : [])]).join(", ")],
+    templateId === "warlock" && eldritchInvocation === "pact-of-the-tome" && ["Pact Tome", spellLabels([...pactTomeCantripChoices, ...pactTomeRitualChoices]).join(", ")]
+  ].filter((row): row is [string, string] => Array.isArray(row) && Boolean(row[1]));
 
   function creationInput(): CharacterCreateInput {
     const input: CharacterCreateInput = { name, ownerUserId };
@@ -1755,12 +1754,10 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 </section>
               )}
               {preview}
-              {origins && background && (classChoiceSummary.length > 0 || spellChoiceSummary.length > 0 || (speciesId === "human" && originFeat)) && (
-                <div className="creator-note">
-                  {speciesId === "human" && originFeat && <p>Human origin feat: {originFeat}{originFeat === "Skilled" && skilledProficiencyChoices.length > 0 ? ` (${skilledProficiencyChoices.map(prettyOriginId).join(", ")})` : ""}.</p>}
-                  {classChoiceSummary.length > 0 && <p>Class choices: {classChoiceSummary.join("; ")}.</p>}
-                  {spellChoiceSummary.length > 0 && <p>Spell choices: {spellChoiceSummary.join("; ")}.</p>}
-                </div>
+              {origins && background && choices.length > 0 && (
+                <dl className="creator-note creator-build-choices" aria-label="Character choices">
+                  {choices.map(([label, values]) => <div key={label}><dt>{label}</dt><dd>{values}</dd></div>)}
+                </dl>
               )}
             </div>
           )}

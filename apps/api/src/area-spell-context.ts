@@ -6,7 +6,8 @@ import {
 import { DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID } from "@open-tabletop/system-sdk";
 import { spellCompendiumId } from "./actor-spells.js";
 import { areaSpellSeat, mayProposeSpell, ownsSpell, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
-import { AreaSpellError, fallen, hasEvasion, obscuredByCondition, spellAction, spellSave, validateSpellSheet } from "./area-spell-actions.js";
+import { AreaSpellError, fallen, hasEvasion, spellAction, spellSave, validateSpellSheet } from "./area-spell-actions.js";
+import type { CreatureSight } from "./creature-sight.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { isRecord } from "./route-input.js";
@@ -23,16 +24,16 @@ interface Reactor {
 
 function counterspell(
   store: StateStore, scene: Scene, caster: Actor, casterToken: Token, actor: Actor, token: Token, items: Item[],
-  visible: SpellVisibility, now: string, combat?: Combat,
+  visible: SpellVisibility, sight: CreatureSight, now: string, combat?: Combat,
 ): Reactor | undefined {
-  const counter = items.find(item => item.type === "spell" && item.data.action === "reaction" && item.data.level === 3 &&
+  const spells = items.filter(item => item.type === "spell" && item.data.action === "reaction" && item.data.level === 3 && item.data.prepared !== false &&
     item.data.interruptsSpell === true && item.data.concentration !== true && spellCompendiumId(item) === "counterspell");
-  if (!counter || fallen(actor) || actor.id === caster.id || obscuredByCondition(actor, caster) ||
+  if (!spells.length || fallen(actor) || actor.id === caster.id ||
       (measureTokenRange(scene, token, casterToken).direct ?? Infinity) > 60 + 1e-7) return;
   if (combat && !combat.combatants.some(row => row.actorId === actor.id && !row.defeated)) return;
   const center = { x: token.x + token.width / 2, y: token.y + token.height / 2 };
   const line = checkFire(scene, center, [casterToken]).lines.get(casterToken.id);
-  if (!line?.rays.some(ray => !ray.sight && !ray.physical)) return;
+  if (!line?.rays.some(ray => !ray.sight && !ray.physical) || !sight(scene, token, casterToken).visible) return;
 
   const owner = actor.ownerUserId && areaSpellSeat(store, scene.campaignId, actor.ownerUserId);
   const campaign = store.state.campaigns.find(row => row.id === scene.campaignId)!;
@@ -46,17 +47,24 @@ function counterspell(
       userId: owner.userId, memberId: owner.id, memberRevision: owner.updatedAt,
     };
   }
-  try {
-    validateSpellSheet(actor, items);
-    const action = spellAction(store, actor, items, counter, combat);
-    const slots = action.slots.filter(slot => {
-      try { action.use(slot, now); return true; }
-      catch (error) { if (error instanceof AreaSpellError) return false; throw error; }
-    });
-    if (slots.length) return { action, slots, participant };
-  } catch (error) {
-    if (!(error instanceof AreaSpellError)) throw error;
+  try { validateSpellSheet(actor, items); }
+  catch (error) { if (error instanceof AreaSpellError) return; throw error; }
+  // A multiclass caster can have separate entries with different DCs.
+  let best: Reactor | undefined;
+  for (const counter of spells) {
+    try {
+      const action = spellAction(store, actor, items, counter, combat);
+      if (best && best.action.dc >= action.dc) continue;
+      const slots = action.slots.filter(slot => {
+        try { action.use(slot, now); return true; }
+        catch (error) { if (error instanceof AreaSpellError) return false; throw error; }
+      });
+      if (slots.length) best = { action, slots, participant };
+    } catch (error) {
+      if (!(error instanceof AreaSpellError)) throw error;
+    }
   }
+  return best;
 }
 
 function dependencyRevision(
@@ -83,7 +91,7 @@ export type AreaSpellContext = ReturnType<typeof prepareAreaSpell>;
 
 /** Rebuilt on the server both before rolling and before spending anything.
  * All actor, token and item IDs come from this campaign and this scene. */
-export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: AreaSpellAim, visible: SpellVisibility, now: string) {
+export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: AreaSpellAim, visible: SpellVisibility, sight: CreatureSight, now: string) {
   const { state } = store;
   const { campaignId, userId } = seat;
   const scene = state.scenes.find(row => row.campaignId === campaignId && row.id === aim.sceneId);
@@ -123,7 +131,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const review: AreaSpellReview = {
     aim, casterId: caster.id, level: use.level, damageType: profile.damageType, formula: use.formula,
     ability: profile.ability, dc: action.dc, distance: map.distance, range: profile.range, blocked: map.blocked,
-    obscured: map.obscured, inCombat: !!combat, ignored: 0, targets: [], counters: [],
+    obscured: map.obscured || (profile.range > 0 && !sight(scene, casterToken, aim.point).visible), inCombat: !!combat, ignored: 0, targets: [], counters: [],
   };
   const sculpt = profile.evocation && action.features.has(DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID);
   const potent = !profile.level && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
@@ -136,7 +144,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     if (hit.size >= 48) { review.manualReason = "More than 48 characters are affected. Resolve this area manually."; break; }
     hit.add(actor.id);
     const save = spellSave(store, actor, inventory.get(actor.id) ?? [], profile.ability, profile.id);
-    const seen = row.visible && !obscuredByCondition(caster, actor) && visible(store, userId, campaignId, token);
+    const seen = row.visible && visible(store, userId, campaignId, token) && sight(scene, casterToken, token).visible;
     review.targets.push({
       actorId: actor.id, tokenId: token.id, cover, clear, visible: seen, saveFormula: save.formula,
       ...(save.metadata?.automaticFailure === true && { automaticFailure: true }),
@@ -148,8 +156,8 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const options: InvitedSeat[] = [];
   for (const token of tokens) {
     const actor = actors.get(token.actorId!);
-    if (!actor || reactors.has(actor.id) || (seat.role === "player" && actor.ownerUserId === userId)) continue;
-    const reactor = counterspell(store, scene, caster, casterToken, actor, token, inventory.get(actor.id) ?? [], visible, now, combat);
+    if (!actor || reactors.has(actor.id)) continue;
+    const reactor = counterspell(store, scene, caster, casterToken, actor, token, inventory.get(actor.id) ?? [], visible, sight, now, combat);
     if (!reactor) continue;
     if (reactors.size >= 16) { review.manualReason = "More than 16 Counterspell reactions are available. Resolve this area manually."; break; }
     reactors.set(actor.id, reactor);
@@ -160,11 +168,11 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, options, revision, review };
 }
 
-export function currentSpellContext(store: StateStore, pending: StoredAreaSpell, visible: SpellVisibility, now: string) {
+export function currentSpellContext(store: StateStore, pending: StoredAreaSpell, visible: SpellVisibility, sight: CreatureSight, now: string) {
   const author = areaSpellSeat(store, pending.campaignId, pending.authorId);
   if (!author || !ownsSpell(author, pending)) throw changedSpell();
   try {
-    const context = prepareAreaSpell(store, author, pending.review.aim, visible, now);
+    const context = prepareAreaSpell(store, author, pending.review.aim, visible, sight, now);
     if (context.revision !== pending.revision) throw changedSpell();
     return context;
   } catch (error) {

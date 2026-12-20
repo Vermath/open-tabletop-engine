@@ -334,8 +334,14 @@ describe("D&D SRD P0 rules regressions", () => {
     expect(dnd5eSrdCanMulticlassInto(multiclass, "Wizard")).toEqual({ eligible: true, reasons: [] });
     expect(wizardLevel.classes).toEqual([{ className: "Fighter", level: 2 }, { className: "Wizard", level: 2 }]);
     const ineligibleHeldClass: Actor = { ...multiclass, data: { ...multiclass.data, attributes: { ...multiclass.data.attributes as Record<string, number>, intelligence: 12 } } };
-    expect(dnd5eSrdCanMulticlassInto(ineligibleHeldClass, "Wizard").eligible).toBe(false);
-    expect(() => applyDnd5eSrdMulticlassLevel(ineligibleHeldClass, "Wizard")).toThrow("Current class Wizard requires Intelligence 13");
+    // SRD 5.2.1 p. 24 checks all held prerequisites when qualifying for a *new* class.
+    const beforeWizard: Actor = { ...fighter, data: { ...fighter.data, attributes: ineligibleHeldClass.data.attributes } };
+    expect(dnd5eSrdCanMulticlassInto(beforeWizard, "Wizard")).toEqual({ eligible: false, reasons: ["Wizard requires Intelligence 13"] });
+    expect(() => applyDnd5eSrdMulticlassLevel(beforeWizard, "Wizard")).toThrow("Wizard requires Intelligence 13");
+    expect(dnd5eSrdCanMulticlassInto(ineligibleHeldClass, "Barbarian")).toEqual({ eligible: false, reasons: ["Current class Wizard requires Intelligence 13"] });
+    expect(() => applyDnd5eSrdMulticlassLevel(ineligibleHeldClass, "Barbarian")).toThrow("Current class Wizard requires Intelligence 13");
+    expect(dnd5eSrdCanMulticlassInto(ineligibleHeldClass, "Wizard").eligible).toBe(true);
+    expect(applyDnd5eSrdMulticlassLevel(ineligibleHeldClass, "Wizard", { hitPointRoll: 1 }).classes).toEqual(wizardLevel.classes);
   });
 
   it("applies typed defenses before temporary Hit Points and normal Hit Points", () => {

@@ -160,18 +160,28 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     ));
   };
 
+  function moveStack(item: Item, body: object, success: string) {
+    void mutate(item.id, success, (signal) => apiPost(
+      `${base}/inventory/items/${encodeURIComponent(item.id)}/transfer`, body,
+      { signal, idempotencyKey: opaqueMutationKey("inventory:move", [item.id, body]) },
+    ));
+  }
+
   function transfer(item: Item, quantity: number) {
     if (!stash) return;
     const storing = Boolean(item.actorId);
-    const body = {
+    moveStack(item, {
       quantity, destination: storing ? { kind: "party_stash", stashId: stash.id } : { kind: "actor", actorId: actor.id },
       expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: storing ? actor.updatedAt : stash.updatedAt,
       expectedDestinationUpdatedAt: storing ? stash.updatedAt : actor.updatedAt,
-    };
-    void mutate(item.id, `Moved ${quantity} × ${item.name} to ${storing ? stash.name : actor.name}`, (signal) => apiPost(
-      `${base}/inventory/items/${encodeURIComponent(item.id)}/transfer`, body,
-      { signal, idempotencyKey: opaqueMutationKey("inventory:stash", [item.id, body]) },
-    ));
+    }, `Moved ${quantity} × ${item.name} to ${storing ? stash.name : actor.name}`);
+  }
+
+  function split(item: Item, quantity: number, parent?: Item) {
+    moveStack(item, {
+      quantity, destination: { kind: "actor", actorId: actor.id }, destinationParentItemId: parent?.id ?? null,
+      expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: actor.updatedAt, expectedDestinationUpdatedAt: actor.updatedAt,
+    }, `Split off ${quantity} × ${item.name}${parent ? " into " + parent.name : ""}`);
   }
 
   function consumeAmmunition(item: Item) {
@@ -253,7 +263,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     ));
   }
 
-  const gear = { overview, busy: loading || Boolean(busy), status, error: failure, patch, stash: transfer, consume: consumeAmmunition, sell, refresh: load };
+  const gear = { overview, busy: loading || Boolean(busy), status, error: failure, patch, split, stash: transfer, consume: consumeAmmunition, sell, refresh: load };
 
   return (
     <>

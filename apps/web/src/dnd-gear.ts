@@ -105,6 +105,7 @@ export interface DndGearContext {
   error?: string;
   status?: string;
   patch(item: Item, change: Dnd5eInventoryPatchInput, text: string): void;
+  split(item: Item, quantity: number, parent?: Item): void;
   stash(item: Item, quantity: number): void;
   consume(item: Item): void;
   sell(item: Item, merchant: Item, quantity: number): void;

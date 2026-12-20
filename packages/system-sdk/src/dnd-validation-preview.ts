@@ -14,6 +14,8 @@ import {
   dnd5eSrdAdvancementFeatGrant,
   dnd5eSrdAdvancementFeatEligibility,
   dnd5eSrdAdvancementClassName,
+  dnd5eSrdAdvancementCantrips,
+  dnd5eSrdKnownClassCantrips,
   dnd5eSrdClassAdvancementProfile,
   dnd5eSrdClassHitDieSize,
   dnd5eSrdCompendiumEntry,
@@ -244,6 +246,8 @@ export interface Dnd5eSrdAdvancementPreviewRequest extends AdvancementTrainingSe
   weaponMasteryChoices?: string[];
   featId?: string;
   abilityChoices?: Record<string, number>;
+  /** New cantrips gained at this class level, excluding earlier and free grants. */
+  classCantripChoices?: string[];
   /** Canonical Wizard spells gained when this advancement raises Wizard level. */
   wizardSpellbookAdditions?: string[];
   /** Complete normal prepared-spell list for the class after this advancement. */
@@ -260,6 +264,7 @@ export interface Dnd5eSrdSpellAdvancementPlan extends Record<string, unknown> {
   maxSpellLevel: number;
   preparedSpellCapacity: number;
   preparedSpellIds: string[];
+  cantripIds?: string[];
   wizardSpellbookAdditions: string[];
   resultingSpellbookSpellIds: string[];
   materializedSpellIds: string[];
@@ -937,15 +942,26 @@ function spellAdvancementPlan(
   nextClassLevel: number,
   envelope: Dnd5eSrdRulesPreviewEnvelope
 ): Dnd5eSrdSpellAdvancementPlan | undefined {
-  const requested = request.wizardSpellbookAdditions !== undefined || request.classPreparedSpellChoices !== undefined;
+  const requested = request.classCantripChoices !== undefined || request.wizardSpellbookAdditions !== undefined || request.classPreparedSpellChoices !== undefined;
   const profile = dnd5eSrdSpellcastingClassProfile(className, nextClassLevel);
   if (!profile) {
     if (!requested) return undefined;
+    if (request.classCantripChoices !== undefined) block(envelope, "/classCantripChoices", "rules.choice_not_available", `${className} does not gain a class cantrip here.`);
     if (request.wizardSpellbookAdditions !== undefined) block(envelope, "/wizardSpellbookAdditions", "rules.choice_not_available", `${className} does not gain Wizard spellbook additions.`);
     if (request.classPreparedSpellChoices !== undefined) block(envelope, "/classPreparedSpellChoices", "rules.choice_not_available", `${className} is not an SRD spellcasting class.`);
     return undefined;
   }
   const { className: canonicalClassName, preparedSpellCapacity, maxSpellLevel } = profile;
+  const cantripIds = (request.classCantripChoices ?? []).map(normalizedSpellId);
+  if (request.classCantripChoices !== undefined) {
+    const choices = dnd5eSrdAdvancementCantrips(request.actor, canonicalClassName, nextClassLevel, request.serverAlwaysPreparedSpellIds);
+    if (!choices) block(envelope, "/classCantripChoices", "rules.choice_not_available", `${canonicalClassName} level ${nextClassLevel} does not add cantrips.`);
+    else if (cantripIds.length !== choices.additions) block(envelope, "/classCantripChoices", "rules.invalid_count", `Choose exactly ${choices.additions} new ${canonicalClassName} cantrip(s).`);
+    else if (new Set(cantripIds).size !== cantripIds.length) block(envelope, "/classCantripChoices", "rules.duplicate_spell", "Cantrip choices cannot repeat a spell.");
+    else if (cantripIds.some((id) => !choices.options.some((option) => option.id === id))) {
+      block(envelope, "/classCantripChoices", "rules.choice_not_available", `Choose new cantrips from the ${canonicalClassName} list. Existing grants do not count.`);
+    }
+  }
   const preparedSpellIds = (request.classPreparedSpellChoices ?? []).map(normalizedSpellId);
   const wizardSpellbookAdditions = (request.wizardSpellbookAdditions ?? []).map(normalizedSpellId);
   if (request.classPreparedSpellChoices === undefined) {
@@ -1032,7 +1048,7 @@ function spellAdvancementPlan(
 
   if (envelope.blockers.length > 0) return undefined;
   const prepared = new Set(preparedSpellIds);
-  const materializedSpellIds = canonicalClassName === "Wizard" ? resultingSpellbookSpellIds : preparedSpellIds;
+  const materializedSpellIds = [...(canonicalClassName === "Wizard" ? resultingSpellbookSpellIds : preparedSpellIds), ...cantripIds];
   return {
     className: canonicalClassName,
     classLevel: nextClassLevel,
@@ -1041,6 +1057,7 @@ function spellAdvancementPlan(
     maxSpellLevel,
     preparedSpellCapacity,
     preparedSpellIds,
+    ...(cantripIds.length ? { cantripIds } : {}),
     wizardSpellbookAdditions,
     resultingSpellbookSpellIds,
     materializedSpellIds,
@@ -1051,6 +1068,7 @@ function spellAdvancementPlan(
         className: canonicalClassName,
         selectedAtLevel: nextClassLevel,
         prepared: prepared.has(compendiumEntryId),
+        cantrip: cantripIds.includes(compendiumEntryId),
         inSpellbook: canonicalClassName === "Wizard"
       })
     }))
@@ -1065,6 +1083,9 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   if (raw.subclassId !== undefined && typeof raw.subclassId !== "string") block(envelope, "/subclassId", "schema.string", "Subclass id must be a string.");
   if (raw.weaponMasteryChoices !== undefined && (!Array.isArray(raw.weaponMasteryChoices) || raw.weaponMasteryChoices.some((value) => typeof value !== "string"))) {
     block(envelope, "/weaponMasteryChoices", "schema.string_array", "Weapon Mastery choices must be a list of weapon identifiers.");
+  }
+  if (raw.classCantripChoices !== undefined && (!Array.isArray(raw.classCantripChoices) || raw.classCantripChoices.some((value) => typeof value !== "string" || !value.trim()))) {
+    block(envelope, "/classCantripChoices", "schema.string_array", "New cantrip choices must be a list of non-empty spell identifiers.");
   }
   if (raw.wizardSpellbookAdditions !== undefined && (!Array.isArray(raw.wizardSpellbookAdditions) || raw.wizardSpellbookAdditions.some((value) => typeof value !== "string" || !value.trim()))) {
     block(envelope, "/wizardSpellbookAdditions", "schema.string_array", "Wizard spellbook additions must be a list of non-empty spell identifiers.");
@@ -1184,6 +1205,17 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
       preparedSpellsByClass[spellPlan.className] = [...spellPlan.preparedSpellIds];
       spellcastingAbilityByClass[spellPlan.className] = spellPlan.spellcastingAbility;
       const multiclass = dnd5eSrdActorClassLevels({ data: proposedData }).length > 1;
+      if (spellPlan.cantripIds?.length) {
+        const cantripsByClass = isRecord(spellcasting.cantripsByClass) ? cloneValue(spellcasting.cantripsByClass) : {};
+        for (const { className } of dnd5eSrdActorClassLevels(actor)) {
+          const held = dnd5eSrdKnownClassCantrips(actor, className);
+          if (held.length) cantripsByClass[className] = held;
+        }
+        const updated = [...dnd5eSrdKnownClassCantrips(actor, spellPlan.className), ...spellPlan.cantripIds];
+        cantripsByClass[spellPlan.className] = updated;
+        spellcasting.cantripsByClass = cantripsByClass;
+        if (!multiclass || spellcasting.className === spellPlan.className) spellcasting.cantrips = [...updated];
+      }
       proposedData = {
         ...proposedData,
         spellcasting: {

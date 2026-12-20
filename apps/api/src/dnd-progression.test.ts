@@ -105,6 +105,50 @@ describe("D&D class-aware planning and reviewed advancement", () => {
     }
   });
 
+  it("reviews optional new cantrips separately, then writes the exact free grants once for a second class", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store);
+    const app = await buildApp({ store });
+    const spells = () => store.state.items.filter((item) => item.actorId === actor.id && item.type === "spell");
+    try {
+      const catalog = await app.inject({ method: "GET", url: base + "/advancement", headers: gm });
+      const wizard = catalog.json().spellAdvancement.paths.find((entry: { className: string }) => entry.className === "Wizard");
+      expect(wizard.cantrips.additions).toBe(3);
+      const choices: string[] = wizard.cantrips.options.slice(0, 3).map(({ id }: { id: string }) => id);
+      const book = dnd5eSrdAdvancementSpells("Wizard", 1).slice(0, 6).map((entry) => entry.id);
+      const requested = { operation: "advancement", prepare: true, hitPointMode: "fixed", className: "Wizard",
+        wizardSpellbookAdditions: book, classPreparedSpellChoices: book.slice(0, 4) };
+      const preview = (key: string, cantrips: string[]) => app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers(key), payload: { ...requested, classCantripChoices: cantrips },
+      });
+      const invalid = await preview("invalid-cantrip", [book[1]!, ...choices.slice(1)]);
+      expect(invalid.statusCode, invalid.body).toBe(200);
+      expect(invalid.json().blockers).toContainEqual(expect.objectContaining({ path: "/classCantripChoices" }));
+      expect(store.state.pendingAdvancements).toHaveLength(0);
+      const valid = await preview("valid-cantrip", choices);
+      expect(valid.statusCode, valid.body).toBe(200);
+      expect(valid.json().details.spellAdvancement).toMatchObject({ cantripIds: choices, resultingSpellbookSpellIds: book });
+      expect(spells()).toHaveLength(0);
+      const payload = { preparedPreviewKey: "valid-cantrip", expectedUpdatedAt: actor.updatedAt };
+      const apply = () => app.inject({ method: "POST", url: base + "/advance", headers: headers("commit-cantrip"), payload });
+      const result = await apply();
+      expect(result.statusCode, result.body).toBe(200);
+      expect((await apply()).json()).toEqual(result.json());
+      expect(spells()).toHaveLength(9);
+      expect(spells().filter((item) => item.data.inSpellbook)).toHaveLength(6);
+      expect(actor.data.spellcasting).toMatchObject({ cantripsByClass: { Wizard: choices }, preparedSpellsByClass: { Wizard: book.slice(0, 4) } });
+      for (const id of choices) {
+        const item = spells().find((item) => item.data.compendiumId === id)!;
+        expect(item.data).toMatchObject({
+          level: 0, cantrip: true, known: true, alwaysPrepared: true, prepared: true, inSpellbook: false, preparationMode: "known",
+          spellcastingAbility: "intelligence", spellSources: [{ className: "Wizard", selection: "cantrip", selectedAtLevel: 1 }],
+        });
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it("keeps overlapping Bard and Wizard spells independently prepared and cast with their own abilities after a rest", async () => {
     const store = new MemoryStateStore();
     const actor = addHero(store);

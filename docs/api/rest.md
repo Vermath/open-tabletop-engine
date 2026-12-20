@@ -226,6 +226,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/install`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/character-templates`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/character-origins`
+- `POST /api/v1/campaigns/{campaignId}/systems/dnd-5e-srd/characters/preview` for a [level 1 character and score preview](./character-creation.md)
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview` for a [read-only character comparison](./character-files.md#rest-flow)
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import`
@@ -238,7 +239,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/purchase`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/conditions`
 - `DELETE /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/conditions/{conditionId}`
-- `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement`
+- `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement` for [next-level choices and optional build planning](./character-progression.md)
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/calculation-explanation`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/controlled-creatures`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/controlled-creatures/preview`
@@ -268,7 +269,7 @@ These two options are mutually exclusive. Omit `spellSlotLevel`, `resourceAmount
 
 The campaign compendium is a server-filtered catalog and does not require an actor or selected map token. `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/compendium` accepts `q` for case-insensitive text search, `type` for one entry type, or comma-separated `types` for multiple types. Its response includes the matching `entries`, normalized `filters`, and a `provenanceSummary` with total/filtered counts, type counts, and source/license rollups. Every returned entry carries `sourceKind`, `sourceName`, `sourceVersion`, `contentVersion`, `systemId`, `systemVersion`, `rulesVersion`, and a license object with its usage classification and optional URL/attribution. The D&D catalog is the SRD 5.2.1 catalog under CC BY 4.0; bundled example systems are marked as open MIT content. The endpoint does not expose proprietary D&D content.
 
-Campaign-authored compendium entries are actorless `Item` records with both `data.compendiumId` and a complete `data.compendiumProvenance` object whose `sourceKind` is `user`. Because items do not yet have their own visibility policy, those entries are returned only to callers with `campaign.update`; ordinary campaign readers receive only the bundled catalog. Missing, malformed, or cross-system provenance is excluded instead of being guessed. Item/condition imports retain provenance on the created actor state, and campaign archive export/import preserves that data unchanged.
+Campaign-authored compendium entries are actorless `Item` records with a complete `data.compendiumProvenance` object whose `sourceKind` is `user`. Only callers with `campaign.update` see these entries in the catalog. [D&D campaign builders](dnd-homebrew.md) keep the original separate from character copies. The original has no `data.compendiumId`. A granted item or spell records its source in that field. Missing, malformed, or cross-system provenance is excluded instead of being guessed. Item/condition imports retain provenance on the created actor state, and campaign archive export/import preserves that data unchanged.
 
 Compendium actor writes require `actor.update`, an `Idempotency-Key` header, and the actor's exact `expectedUpdatedAt` revision in the JSON body. Retrying the same key replays the original response. A changed actor returns the standard `409 stale_write` response. An entry already present returns `409` with `code: "compendium_conflict"`, the requested/existing content versions, and only the allowed explicit choices; the server does not silently stack, replace, or charge currency. Import conflicts allow `keep_existing` or `replace_existing`. D&D equipment purchases allow `keep_existing` or `merge_existing` for an exact-version duplicate, and `keep_existing` or `replace_existing` for a version conflict. `merge_existing` adds the requested quantity and cost to the existing item while preserving its item id. `replace_existing` also preserves the item id but resets its catalog content, quantity, and recorded purchase cost to the requested version and purchase. `keep_existing` performs no state or currency mutation.
 
@@ -894,6 +895,8 @@ Use each `appliedRecords[].id` for follow-up requests and `entityId` to match it
 
 ## D&D inventory, commerce, and typed loot
 
+See [D&D equipment and supplies](dnd-inventory.md) for moving and splitting stacks, attunement, charges, ammunition pack sizes, shot recovery and guidance on older counts.
+
 The strict D&D inventory API stores versioned metadata on normal campaign `Item` records, so actor inventory, party stashes, merchants, and combat loot persist through SQLite and campaign archives without a parallel storage path. Every consequential write requires an `Idempotency-Key` and the current `updatedAt` value for every resource it can change; stale requests return `409` before any mutation.
 
 | Route | Purpose and permission boundary |
@@ -902,7 +905,7 @@ The strict D&D inventory API stores versioned metadata on normal campaign `Item`
 | `POST /api/v1/campaigns/{campaignId}/dnd/party-stash` | Creates the one campaign party stash. Requires `campaign.update` and the campaign revision. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/merchants` | Creates a merchant with an optional tracked cash balance and bounded catalog. Requires `campaign.update` and the campaign revision. |
 | `PATCH /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}` | Updates merchant catalog, pricing, buyback rate, or optional liquidity. Requires `campaign.update` plus campaign and merchant revisions. |
-| `PATCH /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}` | Updates quantity, weight, parent container, container capacity, extradimensional status, or ammunition link. Requires permission to update the owner plus item and owner revisions. |
+| `PATCH /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}` | Updates quantity, weight, storage, ammunition links, uses or shot recovery. Requires permission to update the owner plus item and owner revisions. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}/transfer` | Atomically moves a partial stack or a full container subtree. Party-stash withdrawals require `campaign.update`; every source/destination actor must also be editable by the caller. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{weaponItemId}/consume-ammunition` | Spends a linked, same-owner ammunition stack. Requires actor update permission plus weapon, ammunition, and actor revisions. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy` | Buys catalog stock for an editable actor with copper-exact currency accounting and optional merchant cash tracking. |

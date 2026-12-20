@@ -496,7 +496,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           id: createId("itm"),
           createdAt: changedAt,
           updatedAt: changedAt,
-        });
+        }, request.body?.destinationParentItemId);
       } catch (error) {
         return badRequest(reply, error instanceof Error ? error.message : "Inventory transfer failed");
       }
@@ -515,8 +515,8 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         current.updatedAt = changedAt;
       }
       if (plan.createdItem) store.state.items.push(plan.createdItem);
-      sourceResource.updatedAt = changedAt;
-      destinationResource.updatedAt = changedAt;
+      const owners = sourceResource === destinationResource ? [sourceResource] : [sourceResource, destinationResource];
+      for (const owner of owners) owner.updatedAt = changedAt;
       appendServerAuditLog(store, userId, {
         campaignId: item.campaignId,
         action: "dnd.inventoryTransferred",
@@ -526,7 +526,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         after: { owner: destinationOwner, quantity, movedItemIds: plan.movedItemIds },
       });
       store.save();
-      for (const resource of [sourceResource, destinationResource]) {
+      for (const resource of owners) {
         if ("permissions" in resource) broadcastActorUpdated(broadcast, resource);
         else
           broadcast(

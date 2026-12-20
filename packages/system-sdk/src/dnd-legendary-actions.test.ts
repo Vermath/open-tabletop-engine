@@ -52,7 +52,8 @@ describe("D&D legendary-action economy", () => {
     const entries = Object.entries(DND_5E_SRD_MONSTER_STAT_BLOCKS);
     const markerIds = entries.filter(([, block]) => block.actions.some((action) => action.name === "Legendary Actions")).map(([id]) => id).sort();
     const profileIds = entries.filter(([, block]) => block.legendaryActions).map(([id]) => id).sort();
-    expect(markerIds).toHaveLength(27);
+    expect(markerIds).toHaveLength(28);
+    expect(markerIds).toContain("adult-red-dragon");
     expect(profileIds).toEqual(markerIds);
     for (const id of markerIds) {
       const block = DND_5E_SRD_MONSTER_STAT_BLOCKS[id]!;

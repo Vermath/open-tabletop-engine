@@ -1,3 +1,4 @@
+import { treasureStack } from "./encounter-treasure.js";
 import {
   canCampaign,
   canUpdateActorForUser,
@@ -16,12 +17,9 @@ import {
   type Combat,
   type CombatReward,
   type Item,
-  type Dnd5eInventoryMetadata,
   type Dnd5eLootData,
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_SYSTEM_ID,
-  DND5E_INVENTORY_METADATA_KEY,
   DND5E_LOOT_DATA_KEY,
   dnd5eInventoryAssertGraph,
   dnd5eInventoryItemsForOwner,
@@ -124,36 +122,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
         ...(note ? { note } : {}),
       });
       const changedAt = nextRevisionTimestamp([combat.updatedAt, stash.updatedAt].sort().at(-1)!);
-      const lootItems = drafts.value.map((draft) => {
-        const item = createTimestamped("itm", {
-          campaignId: combat.campaignId,
-          systemId: DND_5E_SRD_SYSTEM_ID,
-          type: draft.type,
-          name: draft.name,
-          data: {
-            ...draft.data,
-            quantity: draft.quantity,
-            weightLb: draft.weightLb,
-            [DND5E_INVENTORY_METADATA_KEY]: {
-              version: 1,
-              quantity: draft.quantity,
-              weightLb: draft.weightLb,
-              storage: { kind: "party_stash", stashId: stash.id },
-              ...(draft.containerCapacityLb !== undefined
-                ? { container: { capacityLb: draft.containerCapacityLb } }
-                : {}),
-            } satisfies Dnd5eInventoryMetadata,
-            [DND5E_LOOT_DATA_KEY]: {
-              version: 1,
-              combatId: combat.id,
-              rewardId: reward.id,
-              status: "available",
-            } satisfies Dnd5eLootData,
-          },
-        }) satisfies Item;
-        item.updatedAt = changedAt;
-        return item;
-      });
+      const lootItems = drafts.value.map((draft) => treasureStack(reward, draft, { stashId: stash.id }, changedAt));
       try {
         dnd5eInventoryAssertGraph([
           ...dnd5eInventoryItemsForOwner(store.state.items, { kind: "party_stash", stashId: stash.id }),

@@ -6,6 +6,8 @@ import {
   applyDnd5eSrdMulticlassLevel,
   applyDnd5eSrdRest,
   dnd5eSrdAdvancementOptions,
+  dnd5eSrdAdvancementCantrips,
+  dnd5eSrdCantripProgression,
   dnd5eSrdAdvancementSpells,
   dnd5eSrdCanMulticlassInto,
   dnd5eSrdCharacterProgression,
@@ -134,6 +136,36 @@ describe("character progression from the reviewed class rules", () => {
     const advanced = { ...actor, data: reviewed.proposedData! };
     expect(dnd5eSrdMulticlassTraining(advanced, "Bard")).toBeUndefined();
     expect(applyDnd5eSrdMulticlassLevel(advanced, "Bard").saveProficiencies).toEqual(["strength", "constitution"]);
+  });
+
+  it("grants cantrips only on the six class tables and never from a character-level increase", () => {
+    const actor = character({ Fighter: 3 }, { subclasses: { Fighter: "champion" } });
+    const baseCounts = new Map([["Bard", 2], ["Cleric", 3], ["Druid", 2], ["Sorcerer", 4], ["Warlock", 2], ["Wizard", 3]]);
+    for (const { name } of dnd5eSrdCharacterProgression(actor).classes) {
+      const base = baseCounts.get(name);
+      for (let level = 1; level <= 20; level++) {
+        const expected = !base ? 0 : level === 1 ? base : [4, 10].includes(level) ? 1 : 0;
+        expect(dnd5eSrdCantripProgression(name, level).additions, name + " " + level).toBe(expected);
+      }
+    }
+    const cantrips = dnd5eSrdAdvancementCantrips(actor, "Wizard", 1)!.options.map((entry) => entry.id);
+    const book = dnd5eSrdAdvancementSpells("Wizard", 1).slice(0, 6).map((spell) => spell.id);
+    const request = { actor, operation: "advancement", className: "Wizard", hitPointMode: "fixed",
+      wizardSpellbookAdditions: book, classPreparedSpellChoices: book.slice(0, 4) } as const;
+    for (const invalid of [cantrips.slice(0, 1), [...cantrips.slice(0, 2), cantrips[0]!], [...cantrips.slice(0, 2), book[1]!]]) {
+      const result = previewDnd5eSrdRules({ ...request, classCantripChoices: invalid });
+      expect(result.blockers).toContainEqual(expect.objectContaining({ path: "/classCantripChoices" }));
+    }
+    const choices = cantrips.slice(0, 3);
+    const reviewed = previewDnd5eSrdRules({ ...request, classCantripChoices: choices });
+    expect(reviewed.proposedData, JSON.stringify(reviewed.blockers)).toMatchObject({
+      spellcasting: { spellbookSpells: book, cantripsByClass: { Wizard: choices } },
+    });
+    const wizard = { ...actor, data: reviewed.proposedData! };
+    expect(dnd5eSrdAdvancementCantrips(wizard, "Wizard", 2)).toBeUndefined();
+    const later = dnd5eSrdAdvancementCantrips(wizard, "Wizard", 4, [cantrips[3]!])!;
+    expect(later.additions).toBe(1);
+    expect(later.options.map(({ id }) => id)).toEqual(cantrips.slice(4));
   });
 
   it("grants Fighter armor and weapon training without Heavy armor or a second set of saving throws", () => {

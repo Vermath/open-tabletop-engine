@@ -56,6 +56,15 @@ export function systemActionOptions(
 }
 
 export function systemCastingRequestError(systemId: string, body: Record<string, unknown>): string | undefined {
+  if (systemId === DND_5E_SRD_SYSTEM_ID && typeof body.rollId === "string" && body.rollId.startsWith("spell-")) {
+    // Reject invalid costs before the generic numeric reader can clamp a slot.
+    const slot = body.spellSlotLevel;
+    if (slot !== undefined && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 9)) {
+      return "Choose a whole spell slot level from 1 to 9.";
+    }
+    if (body.useFreeResource !== undefined && typeof body.useFreeResource !== "boolean") return "useFreeResource must be a boolean.";
+    if (slot !== undefined && body.useFreeResource) return "Choose one casting resource, either a slot or a free cast.";
+  }
   if (body.ritualCast === undefined && body.usePactSlot === undefined) return;
   if (systemId !== DND_5E_SRD_SYSTEM_ID) return "Ritual and Pact Magic casting require the D&D SRD system.";
   if (body.preparedPreviewKey !== undefined) return "Casting choices are already bound to the reviewed action.";

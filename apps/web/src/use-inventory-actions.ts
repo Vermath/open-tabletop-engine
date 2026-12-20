@@ -108,7 +108,7 @@ export function useInventoryActions(options: InventoryOptions) {
           applyActorToSnapshot(updated.source);
           applyActorToSnapshot(updated.destination);
           if (updated.remainingItem) applyItemToSnapshot(updated.remainingItem);
-          updated.movedItems.forEach(applyItemToSnapshot);
+          for (const moved of updated.movedItems) applyItemToSnapshot(moved);
         } else {
           applyItemToSnapshot(updated);
         }

@@ -8,6 +8,7 @@ export interface DndInventoryItemPatchBody extends Dnd5eInventoryPatchInput {
 export interface DndInventoryTransferBody {
   quantity?: unknown;
   destination?: unknown;
+  destinationParentItemId?: string | null;
   expectedUpdatedAt?: unknown;
   expectedSourceUpdatedAt?: unknown;
   expectedDestinationUpdatedAt?: unknown;

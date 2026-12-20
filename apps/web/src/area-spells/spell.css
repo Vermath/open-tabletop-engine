@@ -1,0 +1,116 @@
+.spell-dialog {
+  width: min(590px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 0;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-2);
+  background: var(--surface-1);
+  color: var(--paper);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.spell-dialog:has(.spell-layout) { width: min(1240px, calc(100vw - 16px)); }
+.spell-dialog::backdrop { background: color-mix(in srgb, var(--ink) 76%, transparent); }
+.spell-dialog > header, .spell-map-footer, .spell-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.spell-dialog > header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+}
+.spell-dialog > header h2 { flex: 1; font-size: var(--type-heading); }
+.spell-dialog > header > svg { color: var(--accent-strong); }
+.spell-dialog > header > select { min-width: 0; width: 42%; }
+.spell-dialog :is(h2, h3, p) { margin: 0; }
+.spell-dialog > p { padding: var(--space-3); }
+.spell-dialog > [role="alert"], .spell-dialog .spell-sidebar [role="alert"] { color: var(--red); }
+.spell-dialog :is(.ghost-button, .primary-button, .icon-button, select) { min-height: 44px; }
+.spell-dialog .icon-button { flex: 0 0 44px; }
+.spell-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+  min-height: min(500px, 78dvh);
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.spell-map {
+  position: sticky;
+  top: calc(64px + var(--space-3));
+  align-self: start;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: min(760px, calc(100dvh - 120px));
+  min-height: 280px;
+  min-width: 0;
+}
+.spell-board { overflow: hidden; border-radius: var(--radius-m); background: var(--surface-0); }
+.spell-board .scene-viewport { padding: 2px; scrollbar-gutter: auto; }
+.spell-board .scene-board { max-width: none; max-height: none; }
+.spell-map-footer { padding-top: var(--space-2); gap: 2px; }
+.spell-map-footer span { flex: 1; }
+.scene-board > .spell-burst {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.spell-burst[tabindex] { cursor: crosshair; }
+.spell-burst:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -3px; }
+.spell-burst :is(circle, line:not([vector-effect]), polygon) { vector-effect: non-scaling-stroke; }
+.spell-sidebar, .spell-sidebar header, .spell-page, .spell-inputs, .spell-report,
+.spell-dialog .spell-outcome, .spell-outcome article, .spell-dialog label:not(.inline-check) {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--space-2);
+}
+.spell-sidebar { gap: var(--space-3); }
+.spell-sidebar header { gap: var(--space-1); }
+.spell-sidebar header strong, .spell-outcome h3 { color: var(--accent-strong); font-size: var(--type-heading); }
+.spell-page { padding: var(--space-3); }
+.spell-inputs { margin: 0; padding: 0; border: none; }
+.spell-dialog :is(label:not(.inline-check), small, p, summary), .spell-map-footer, .spell-outcome article span,
+.spell-sidebar header span, .spell-report > span {
+  color: var(--muted);
+  font-size: var(--type-small);
+  line-height: 1.45;
+}
+.spell-dialog label:not(.inline-check) { gap: var(--space-1); }
+.spell-dialog :is(.spell-sidebar, .spell-page) :is(select, input:not([type="checkbox"]), textarea) {
+  min-width: 0;
+  width: 100%;
+  color: var(--paper);
+}
+.spell-report, .spell-outcome article {
+  background: var(--surface-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.spell-dialog summary { cursor: pointer; color: var(--turn-next); }
+.spell-dialog details label { margin-top: var(--space-2); }
+.spell-dialog .spell-inputs [role="status"] { color: var(--brass); }
+.spell-buttons { flex-wrap: wrap; }
+.spell-buttons > button { flex: 1; white-space: normal; padding-inline: var(--space-2); }
+@media (max-width: 780px), (max-height: 450px) {
+  .spell-layout { grid-template-columns: minmax(0, 1fr); padding: var(--space-2); }
+  .spell-map { position: static; height: clamp(270px, 50dvh, 460px); }
+  .spell-dialog > header { padding: var(--space-1) var(--space-2); }
+  .spell-dialog > header > svg { display: none; }
+  .spell-dialog:has(.spell-layout) { width: min(660px, calc(100vw - 16px)); }
+  .spell-dialog :is(input, select, textarea) { font-size: max(16px, 1rem); }
+}

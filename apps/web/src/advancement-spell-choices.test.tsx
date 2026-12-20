@@ -91,6 +91,40 @@ describe("all-class spell advancement choices", () => {
     expect(advancementSpellChoicePayload(undefined, ["ignored"], ["ignored"])).toEqual({});
   });
 
+  it("keeps optional new cantrips separate from prepared choices and submits only complete, unique sets", () => {
+    const path = pathFor(profiles[0]!);
+    const prepared = path.eligibleSpells.slice(0, path.preparedSpellCapacity).map(({ id }) => id);
+    path.cantrips = { additions: 2, options: [{ id: "spark", name: "Spark" }, { id: "light", name: "Light" }] };
+    const status = (cantrips: string[]) => advancementSpellSelectionStatus(path, prepared, [], [], [], cantrips);
+    expect(status([]).complete).toBe(true);
+    expect(status(["spark"]).error).toContain("exactly 2");
+    expect(status(["spark", "spark"]).complete).toBe(false);
+    expect(status(["light", prepared[0]!]).complete).toBe(false);
+    expect(status(["light", "spark"]).complete).toBe(true);
+    expect(advancementSpellChoicePayload(path, prepared, [], ["light", "spark"])).toEqual({
+      classPreparedSpellChoices: prepared, classCantripChoices: ["light", "spark"],
+    });
+    expect(advancementSpellChoicePayload(path, prepared, [])).not.toHaveProperty("classCantripChoices");
+  });
+
+  it("keeps earlier choices available, excludes newly free grants and counts replacements separately from new slots", () => {
+    const path = pathFor(profiles[0]!);
+    const ids = path.eligibleSpells.map(({ id }) => id);
+    path.currentPreparedSpellIds = ids.slice(0, 4);
+    path.replacementLimit = 1;
+    expect(advancementSpellSelectionStatus(path, ids.slice(1, 6), []).complete).toBe(true);
+    expect(advancementSpellSelectionStatus(path, ids.slice(2, 7), []).error).toContain("Keep at least 3");
+    path.alwaysPreparedSpellIds = [ids[0]!];
+    expect(advancementSpellSelectionStatus(path, ids.slice(0, 5), []).error).toContain("Always-prepared");
+    expect(advancementSpellSelectionStatus(path, ids.slice(2, 7), []).complete).toBe(true);
+    const render = (preparedSpellIds: string[]) => renderToStaticMarkup(createElement(AdvancementSpellChoices, {
+      path, preparedSpellIds, wizardSpellbookAdditions: [], canChoose: true,
+      onPreparedSpellIdsChange: () => undefined, onWizardSpellbookAdditionsChange: () => undefined
+    }));
+    expect(render([])).toContain('class="ghost-button small">Keep current preparations');
+    expect(render(ids.slice(4, 9))).toContain('disabled="">Keep current preparations');
+  });
+
   it("excludes always-prepared spells from the normal prepared count", () => {
     const path = pathFor(profiles[1]!);
     const prepared = path.eligibleSpells.slice(0, path.preparedSpellCapacity).map((spell) => spell.id);

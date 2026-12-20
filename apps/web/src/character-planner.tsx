@@ -8,6 +8,7 @@ import {
   type AdvancementPlan, type PlannedStep, type ProjectedLevel,
 } from "./advancement-plan.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { trainingSummary } from "./advancement-training.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import "./character-planner.css";
 
@@ -23,12 +24,14 @@ interface PlannerProps {
 interface PlannerResponse {
   actorId: string;
   progression?: CharacterProgression;
+  pendingAdvancement?: unknown;
 }
 
 export function CharacterPlanner(props: PlannerProps) {
   const { campaignId, systemId, id, updatedAt } = props.actor;
   const [revision, retry] = useState(0);
-  const [model, setModel] = useState<CharacterProgression>();
+  const [response, setResponse] = useState<PlannerResponse>();
+  const model = response?.progression;
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -40,7 +43,7 @@ export function CharacterPlanner(props: PlannerProps) {
           setError("The sheet changed or progression is unavailable. Reload the sheet to plan from the current version.");
           return;
         }
-        setModel(response.progression);
+        setResponse(response);
       })
       .catch((reason) => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => controller.abort();
@@ -56,7 +59,7 @@ export function CharacterPlanner(props: PlannerProps) {
   if (!model || model.actorUpdatedAt !== updatedAt) return <p role="status">Loading level choices…</p>;
   const current = currentBuild(model);
   if (!current) return <p role="status">Ask the GM to check the class levels and attach any missing class definitions.</p>;
-  return <PlanEditor {...props} model={model} current={current} />;
+  return <PlanEditor {...props} model={model} current={current} pending={props.pending || !!response?.pendingAdvancement} />;
 }
 
 function PlanEditor(props: PlannerProps & { model: CharacterProgression; current: AdvancementPlan }) {
@@ -94,7 +97,8 @@ function PlanEditor(props: PlannerProps & { model: CharacterProgression; current
     const steps = { ...plan.steps };
     if (step) steps[level] = step;
     else delete steps[level];
-    save(Object.keys(steps).length ? { ...plan, steps } : undefined);
+    if (Object.keys(steps).length) save({ ...plan, steps });
+    else device.discard(undefined);
   };
   const changeScore = (ability: string, value: number) => {
     const abilityChoices = { ...choice.abilityChoices };
@@ -136,21 +140,21 @@ function PlanEditor(props: PlannerProps & { model: CharacterProgression; current
     </button>}
     <label>
       <span>Class at level {level}</span>
-      <select value={profile.id} onChange={(event) => replace({ classId: event.target.value })}>
+      <select aria-label={`Class at level ${level}`} value={profile.id} onChange={(event) => replace({ classId: event.target.value })}>
         {model.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.custom ? " · Campaign" : ""}</option>)}
       </select>
     </label>
     {plan.steps[level] && <button type="button" className="ghost-button small" onClick={() => replace()}>Clear level {level} choices</button>}
     {view.needsSubclass && view.subclasses.length > 0 && <label>
       <span>Planned {profile.name} subclass</span>
-      <select value={choice.subclassId ?? ""} onChange={(event) => replace({ ...choice, subclassId: event.target.value || undefined })}>
+      <select aria-label={`Planned ${profile.name} subclass`} value={choice.subclassId ?? ""} onChange={(event) => replace({ ...choice, subclassId: event.target.value || undefined })}>
         <option value="">Choose a subclass</option>
         {view.subclasses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
     </label>}
     {milestone.feat && <label>
       <span>Planned feat for {profile.name} {classLevel}</span>
-      <select value={choice.featId ?? ""} onChange={(event) => replace({ ...choice, featId: event.target.value || undefined, abilityChoices: undefined })}>
+      <select aria-label={`Planned feat for ${profile.name} ${classLevel}`} value={choice.featId ?? ""} onChange={(event) => replace({ ...choice, featId: event.target.value || undefined, abilityChoices: undefined })}>
         <option value="">Choose a feat or ASI</option>
         {view.feats.map(({ feat, problem }) => <option key={feat.id} value={feat.id} disabled={!!problem}>
           {feat.name}{feat.source === "SRD 5.2.1" ? "" : ` · ${feat.source}`}{problem ? ` · ${problem}` : ""}
@@ -187,11 +191,9 @@ function LevelDetails({ view }: { view: ProjectedLevel }) {
   if (milestone.feat) grants.push(view.feat?.name ?? (milestone.feat === "epic-boon" ? "Epic Boon or another feat" : "Feat or ASI"));
   if (milestone.weaponMasteries) grants.push(`${milestone.weaponMasteries} Weapon Mastery choices in this class`);
   if (entryTraining) {
-    grants.push(...entryTraining.armor.map((type) => type === "shields" ? "Shield training" : `${titleCaseLabel(type)} armor`));
-    if (entryTraining.weapons.length) grants.push("Martial weapons");
+    grants.push(...trainingSummary(entryTraining));
     if (entryTraining.skillChoices.length) grants.push("One skill");
     if (entryTraining.toolChoices.length) grants.push("One instrument");
-    grants.push(...entryTraining.tools.map(titleCaseLabel));
   }
   return <div className="planner-details">
     <strong>{profile.name} {classLevel}{view.subclass ? ` · ${view.subclass.name}` : ""}</strong>
@@ -204,7 +206,7 @@ function LevelDetails({ view }: { view: ProjectedLevel }) {
     {view.slots.length > 0 && <span><strong>Spell slots</strong> · {view.slots.map((count, index) => `L${index + 1} × ${count}`).join(" · ")}</span>}
     {view.casters.map((caster) => <div key={caster.name}>
       <strong>{caster.name} {caster.level} · {titleCaseLabel(caster.ability)}</strong>
-      <small>{caster.capacity} prepared through spell level {caster.maximumLevel} · DC {caster.dc} · Attack {caster.attack >= 0 ? "+" : ""}{caster.attack}</small>
+      <small>{caster.cantrips ? `${caster.cantrips} cantrips · ` : ""}{caster.capacity} prepared through spell level {caster.maximumLevel} · DC {caster.dc} · Attack {caster.attack >= 0 ? "+" : ""}{caster.attack}</small>
       {caster.pact && <small>Pact Magic · L{caster.pact.level} × {caster.pact.slots}, separate from shared slots</small>}
       {profile.name === caster.name && caster.bookAdditions > 0 && <small>Add {caster.bookAdditions} spells to the spellbook</small>}
     </div>)}

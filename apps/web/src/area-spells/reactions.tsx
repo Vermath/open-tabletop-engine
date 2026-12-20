@@ -35,14 +35,14 @@ function Offer({ offer, name, entry, busy, send }: SpellActions & ReviewProps & 
 
 export function SpellInvitations(props: ReviewProps & SpellActions) {
   const { entry, busy, send } = props;
-  if (entry.mine) return <section className="spell-report">
+  return <>{entry.mine && <section className="spell-report">
     <h3><bdi>{entry.spellName}</bdi></h3>
     <p>Sent to the GM. No slot or Action spent yet. You can close this window while the GM reviews the spell.</p>
     <button type="button" disabled={busy} className="ghost-button" onClick={() => send({
       id: entry.id, expectedUpdatedAt: entry.updatedAt, action: "cancel",
     })}>Withdraw spell</button>
-  </section>;
-  return <>{entry.offers?.map(offer => <Offer key={offer.actorId} {...props} offer={offer} />)}</>;
+  </section>}
+  {entry.offers?.map(offer => <Offer key={offer.actorId} {...props} offer={offer} />)}</>;
 }
 
 interface CounterProps extends ReviewProps {

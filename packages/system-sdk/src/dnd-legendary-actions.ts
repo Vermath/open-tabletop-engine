@@ -1,5 +1,6 @@
 import type { Actor, Combat, CombatLegendaryActionPrompt } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdLegendaryActions } from "./dnd-monster-stat-blocks.js";
+import { limitedLegendaryOption } from "./dnd-legendary-strikes.js";
 import type { RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -9,7 +10,9 @@ export interface Dnd5eSrdLegendaryActionLedger {
   remainingUses: number;
   resetRound: number;
   resetTurnIndex: number;
-  spent: Array<{ optionName: string; cost: number; round: number; afterTurnIndex: number; usedAt: string }>;
+  inLair?: boolean;
+  untilNextTurn?: string[];
+  spent: Array<{ optionName: string; cost: number; round: number; afterTurnIndex: number; afterCombatantId?: string; usedAt: string }>;
 }
 
 export interface Dnd5eSrdLegendaryActionProgression {
@@ -19,7 +22,7 @@ export interface Dnd5eSrdLegendaryActionProgression {
 
 export type Dnd5eSrdLegendaryActionSpendOutcome =
   | { ok: true; data: JsonRecord; remainingUses: number; maximumUses: number }
-  | { ok: false; code: "legendary_actions_unavailable" | "legendary_action_incapacitated" | "legendary_action_invalid_cost" | "legendary_action_exhausted"; reason: string };
+  | { ok: false; code: "legendary_actions_unavailable" | "legendary_action_incapacitated" | "legendary_action_invalid_cost" | "legendary_action_exhausted" | "legendary_action_already_spent"; reason: string };
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
@@ -43,6 +46,9 @@ function conditionId(value: unknown): string | undefined {
 }
 
 function incapacitated(actor: Actor): boolean {
+  const hp = record(actor.data.hp);
+  if (typeof hp.current === "number" && hp.current <= 0) return true;
+  if (actor.data.lifeState === "dead" || actor.data.lifeState === "defeated") return true;
   return (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).some((condition) => ["incapacitated", "unconscious", "paralyzed", "petrified", "stunned", "dead"].includes(conditionId(condition) ?? ""));
 }
 
@@ -61,16 +67,18 @@ export function dnd5eSrdLegendaryActionsForActor(actor: Actor): Dnd5eSrdLegendar
   };
 }
 
-function maximumUses(actor: Actor, profile: Dnd5eSrdLegendaryActions): number {
-  const monster = record(actor.data.monster);
-  return monster.inLair === true && profile.inLairUses ? profile.inLairUses : profile.uses;
+function maximumUses(actor: Actor, combatId: string, profile: Dnd5eSrdLegendaryActions): number {
+  const stored = record(record(record(actor.data.rulesEngine).legendaryActions)[combatId]);
+  return (record(actor.data.monster).inLair === true || stored.inLair === true) && profile.inLairUses ? profile.inLairUses : profile.uses;
 }
 
 function storedLedger(data: JsonRecord, combatId: string, maximum: number): Dnd5eSrdLegendaryActionLedger | undefined {
   const stored = record(record(record(data.rulesEngine).legendaryActions)[combatId]);
   if (Object.keys(stored).length === 0) return undefined;
   return {
-    maximumUses: Math.max(1, integer(stored.maximumUses, maximum)),
+    maximumUses: maximum,
+    ...(stored.inLair === true ? { inLair: true } : {}),
+    ...(Array.isArray(stored.untilNextTurn) ? { untilNextTurn: stored.untilNextTurn.filter((name): name is string => typeof name === "string") } : {}),
     remainingUses: Math.max(0, Math.min(maximum, integer(stored.remainingUses, maximum))),
     resetRound: Math.max(0, integer(stored.resetRound, 0)),
     resetTurnIndex: Math.max(0, integer(stored.resetTurnIndex, 0)),
@@ -79,7 +87,7 @@ function storedLedger(data: JsonRecord, combatId: string, maximum: number): Dnd5
       const optionName = text(use.optionName);
       const cost = integer(use.cost, 0);
       const usedAt = text(use.usedAt);
-      return optionName && cost > 0 && usedAt ? [{ optionName, cost, round: Math.max(0, integer(use.round, 0)), afterTurnIndex: Math.max(0, integer(use.afterTurnIndex, 0)), usedAt }] : [];
+      return optionName && cost > 0 && usedAt ? [{ optionName, cost, round: Math.max(0, integer(use.round, 0)), afterTurnIndex: Math.max(0, integer(use.afterTurnIndex, 0)), ...(text(use.afterCombatantId) ? { afterCombatantId: text(use.afterCombatantId) } : {}), usedAt }] : [];
     }).slice(-100) : []
   };
 }
@@ -95,14 +103,28 @@ function withLedger(data: JsonRecord, combatId: string, ledger: Dnd5eSrdLegendar
 function ensuredLedger(actor: Actor, combat: Pick<Combat, "id" | "round" | "turnIndex">, reset: boolean): Dnd5eSrdLegendaryActionLedger | undefined {
   const profile = dnd5eSrdLegendaryActionsForActor(actor);
   if (!profile) return undefined;
-  const maximum = maximumUses(actor, profile);
+  const maximum = maximumUses(actor, combat.id, profile);
   const current = storedLedger(actor.data, combat.id, maximum);
-  if (!current || reset) return { maximumUses: maximum, remainingUses: maximum, resetRound: combat.round, resetTurnIndex: combat.turnIndex, spent: current?.spent ?? [] };
+  // A first window can open before this monster's first turn. A stepped-back
+  // initiative pointer must not recharge a second time in the same round.
+  if (!current || (reset && combat.round > current.resetRound)) return {
+    maximumUses: maximum, remainingUses: maximum, resetRound: reset ? combat.round : 0, resetTurnIndex: combat.turnIndex,
+    ...(current?.inLair ? { inLair: true } : {}), spent: current?.spent ?? [],
+  };
   return { ...current, maximumUses: maximum, remainingUses: Math.min(maximum, current.remainingUses) };
 }
 
-function promptFor(actor: Actor, combatantId: string, combat: Pick<Combat, "id" | "round" | "turnIndex">, ledger: Dnd5eSrdLegendaryActionLedger, now: string): CombatLegendaryActionPrompt {
+type Window = Pick<Combat, "id" | "round" | "turnIndex"> & Partial<Pick<Combat, "combatants">>;
+
+function spentHere(ledger: Dnd5eSrdLegendaryActionLedger, combat: Window) {
+  const currentId = combat.combatants?.[combat.turnIndex]?.id;
+  return ledger.spent.find((use) => use.round === combat.round &&
+    (currentId && use.afterCombatantId ? use.afterCombatantId === currentId : use.afterTurnIndex === combat.turnIndex));
+}
+
+function promptFor(actor: Actor, combatantId: string, combat: Window, ledger: Dnd5eSrdLegendaryActionLedger, now: string): CombatLegendaryActionPrompt {
   const profile = dnd5eSrdLegendaryActionsForActor(actor)!;
+  const spent = spentHere(ledger, combat);
   return {
     id: `legendary:${combat.id}:${combat.round}:${combat.turnIndex}:${actor.id}`,
     actorId: actor.id,
@@ -112,11 +134,24 @@ function promptFor(actor: Actor, combatantId: string, combat: Pick<Combat, "id" 
     afterTurnIndex: combat.turnIndex,
     remainingUses: ledger.remainingUses,
     maximumUses: ledger.maximumUses,
-    options: [...profile.options],
+    options: profile.options.filter((name) => !ledger.untilNextTurn?.includes(name)),
+    ...(spent ? { spentOption: spent.optionName } : {}),
+    ...(profile.inLairUses && !ledger.spent.length && profile.inLairUses > ledger.maximumUses ? { inLairUses: profile.inLairUses } : {}),
     resolution: "reviewed-manual",
     createdAt: now,
     updatedAt: now
   };
+}
+
+/** The normal post-turn prompt is removed when this monster's turn starts.
+ * Surface its final chance before that reset, including in one-on-one fights. */
+export function closingLegendaryActionPrompt(actor: Actor, combat: Combat, next: Combat["combatants"][number]): CombatLegendaryActionPrompt | undefined {
+  const active = combat.combatants[combat.turnIndex];
+  if (!combat.active || !active || active.actorId === actor.id || next.actorId !== actor.id || next.defeated || incapacitated(actor)) return;
+  const ledger = ensuredLedger(actor, combat, false);
+  if (!ledger || !ledger.remainingUses || spentHere(ledger, combat)) return;
+  const prompt = promptFor(actor, next.id, combat, ledger, combat.updatedAt);
+  if (prompt.options.length) return { ...prompt, atTurnEnd: true };
 }
 
 /** Resets on the legendary creature's own turn and emits prompts only at another creature's end-turn boundary. */
@@ -139,8 +174,11 @@ export function advanceDnd5eSrdLegendaryActions(
     if (!reset && !shouldOffer) continue;
     const ledger = ensuredLedger(actor, combat, reset);
     if (!ledger) continue;
-    const after = withLedger(actor.data, combat.id, ledger);
-    if (JSON.stringify(actor.data) !== JSON.stringify(after)) actorUpdates.push({ actorId: actor.id, before: clone(actor.data), after, reason: reset ? "legendary-actions-reset" : "legendary-actions-initialized" });
+    const previous = storedLedger(actor.data, combat.id, ledger.maximumUses);
+    if (!previous || previous.resetRound !== ledger.resetRound) {
+      actorUpdates.push({ actorId: actor.id, before: clone(actor.data), after: withLedger(actor.data, combat.id, ledger),
+        reason: reset ? "legendary-actions-reset" : "legendary-actions-initialized" });
+    }
     if (shouldOffer && ledger.remainingUses > 0) prompts.push(promptFor(actor, combatant.id, combat, ledger, now));
   }
   return { actorUpdates, prompts };
@@ -149,24 +187,33 @@ export function advanceDnd5eSrdLegendaryActions(
 /** Pure reviewed spend; selection/targeting/effects are intentionally not auto-resolved. */
 export function spendDnd5eSrdLegendaryAction(
   actor: Actor,
-  combat: Pick<Combat, "id" | "round" | "turnIndex">,
-  input: { optionName: string; cost: number; usedAt: string }
+  combat: Window,
+  input: { optionName: string; cost: number; usedAt: string; inLair?: boolean; atTurnEnd?: boolean }
 ): Dnd5eSrdLegendaryActionSpendOutcome {
   const profile = dnd5eSrdLegendaryActionsForActor(actor);
   if (!profile) return { ok: false, code: "legendary_actions_unavailable", reason: `${actor.name} has no structured legendary-action economy.` };
   if (incapacitated(actor)) return { ok: false, code: "legendary_action_incapacitated", reason: `${actor.name} cannot use legendary actions while incapacitated.` };
-  const maximum = maximumUses(actor, profile);
-  const ledger = storedLedger(actor.data, combat.id, maximum);
+  const maximum = maximumUses(actor, combat.id, profile);
+  const ledger = input.atTurnEnd ? ensuredLedger(actor, combat, false) : storedLedger(actor.data, combat.id, maximum);
   if (!ledger) return { ok: false, code: "legendary_actions_unavailable", reason: "Legendary actions have not been initialized for this combat." };
   if (!Number.isInteger(input.cost) || input.cost < 1 || input.cost > maximum) return { ok: false, code: "legendary_action_invalid_cost", reason: `Legendary-action cost must be an integer from 1 to ${maximum}.` };
   if (ledger.remainingUses < input.cost) return { ok: false, code: "legendary_action_exhausted", reason: `${actor.name} has ${ledger.remainingUses} legendary action use${ledger.remainingUses === 1 ? "" : "s"} remaining.` };
   const optionName = input.optionName.trim();
   if (!optionName || optionName.length > 120) return { ok: false, code: "legendary_actions_unavailable", reason: "A reviewed legendary-action option name is required." };
-  const remainingUses = ledger.remainingUses - input.cost;
+  if (!profile.options.includes(optionName)) return { ok: false, code: "legendary_actions_unavailable", reason: "Choose an option on this monster’s stat block." };
+  if (spentHere(ledger, combat)) return { ok: false, code: "legendary_action_already_spent", reason: "This monster already took a legendary action after that turn." };
+  if (ledger.untilNextTurn?.includes(optionName)) return { ok: false, code: "legendary_action_already_spent", reason: optionName + " can be used again at the start of the monster’s next turn." };
+  if (input.inLair && (!profile.inLairUses || ledger.spent.length || profile.inLairUses <= maximum)) {
+    return { ok: false, code: "legendary_actions_unavailable", reason: "Choose the lair pool only on the first use of this encounter." };
+  }
+  const adjusted = input.inLair ? profile.inLairUses! : maximum;
+  const remainingUses = ledger.remainingUses + adjusted - maximum - input.cost;
+  const afterCombatantId = combat.combatants?.[combat.turnIndex]?.id;
   const nextLedger = {
-    ...ledger,
-    remainingUses,
-    spent: [...ledger.spent, { optionName, cost: input.cost, round: combat.round, afterTurnIndex: combat.turnIndex, usedAt: input.usedAt }].slice(-100)
+    ...ledger, maximumUses: adjusted, remainingUses,
+    ...(input.inLair ? { inLair: true } : {}),
+    ...(limitedLegendaryOption(actor, optionName) ? { untilNextTurn: [...(ledger.untilNextTurn ?? []), optionName] } : {}),
+    spent: [...ledger.spent, { optionName, cost: input.cost, round: combat.round, afterTurnIndex: combat.turnIndex, ...(afterCombatantId ? { afterCombatantId } : {}), usedAt: input.usedAt }].slice(-100)
   };
-  return { ok: true, data: withLedger(actor.data, combat.id, nextLedger), remainingUses, maximumUses: ledger.maximumUses };
+  return { ok: true, data: withLedger(actor.data, combat.id, nextLedger), remainingUses, maximumUses: adjusted };
 }

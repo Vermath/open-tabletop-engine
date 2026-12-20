@@ -1,9 +1,11 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
 import type { StoredCharacterHistory } from "./character-management.js";
+import type { StoredDetection } from "./detection.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 import type { StoredAreaSpell } from "./area-spells.js";
+import type { StoredOpportunityAttack } from "./opportunity-attacks.js";
 export type ID = string;
 
 export type Visibility = "gm_only" | "public" | "specific_players" | "specific_characters";
@@ -1484,6 +1486,20 @@ export interface Dnd5eSrdPendingAdvancement extends Timestamps {
 
 export type Dnd5eSrdSpellPreparationTiming = "long-rest" | "class-level";
 
+/** Private sheet guidance. Actual changes still require a checked preview. */
+export interface Dnd5eSrdSpellClass {
+  className: string;
+  classLevel: number;
+  ability: string;
+  attackBonus: number;
+  saveDc: number;
+  maxSpellLevel: number;
+  capacity: number;
+  timing: Dnd5eSrdSpellPreparationTiming;
+  replacements: number | "any";
+  canChooseClassSpells: boolean;
+}
+
 export type Dnd5eSrdSpellPreparationBlockerCode =
   | "unsupported_actor"
   | "manual_legacy_spellcasting"
@@ -1519,6 +1535,8 @@ export interface Dnd5eSrdSpellPreparationChange {
   itemId: ID;
   name: string;
   compendiumEntryId: string;
+  /** A new canonical class spell the host will add on apply. */
+  grant?: { className: string; level: number; contentVersion: string };
   fromPrepared: boolean;
   toPrepared: boolean;
 }
@@ -1541,6 +1559,8 @@ export interface Dnd5eSrdSpellPreparationPlan {
 
 export interface Dnd5eSrdSpellPreparationPreviewRequest {
   selectedSpellIds: ID[];
+  /** Optional Long Rest additions. Existing entries use owned ids above. */
+  newClassSpells?: Array<{ className: string; compendiumEntryId: string }>;
   timing: Dnd5eSrdSpellPreparationTiming;
   expectedActorUpdatedAt: string;
   expectedItemUpdatedAt: Record<ID, string>;
@@ -2608,6 +2628,8 @@ export interface Combat extends Timestamps {
   turnPresentation?: {
     currentCombatantId?: ID;
     nextCombatantId?: ID;
+    /** Manager-only closing opportunity. Never persisted with the raw combat. */
+    legendaryAction?: CombatLegendaryActionPrompt;
   };
   manualTurnOrder?: boolean;
   combatants: Combatant[];
@@ -2620,7 +2642,7 @@ export interface Combat extends Timestamps {
   environmentMechanicTriggers?: CombatEnvironmentMechanicTrigger[];
   /** Bounded, server-authored history of deterministic scheduled-effect evaluations. */
   effectScheduleEvents?: RulesEffectScheduleEvent[];
-  /** Current DM-reviewed legendary-action opportunities at the latest between-turn boundary. */
+  /** Reviewed legendary actions and, for the DM, any closing window before the next actor resets. */
   legendaryActionPrompts?: CombatLegendaryActionPrompt[];
 }
 
@@ -2635,6 +2657,40 @@ export interface CombatLegendaryActionPrompt extends Timestamps {
   maximumUses: number;
   options: string[];
   resolution: "reviewed-manual";
+  /** The next monster needs this window *before* advancing to its own turn. */
+  atTurnEnd?: boolean;
+  /** A receipt for a used window. Remaining uses belong to later windows. */
+  spentOption?: string;
+  /** Present only when the encounter's pool may still be set on first use. */
+  inLairUses?: number;
+  /** Server-derived, structured attack choices. Never inferred from description text. */
+  strikes?: DndLegendaryStrike[];
+}
+
+export interface DndLegendaryStrike {
+  optionName: string;
+  name: string;
+  attackBonus: number;
+  range: string;
+  reminder: string;
+  components: { formula: string; damageType: string }[];
+}
+
+export interface DndLegendaryTarget {
+  name: string;
+  targetActorId: ID;
+  expectedTargetUpdatedAt: string;
+  mode: "normal" | "advantage" | "disadvantage";
+}
+
+export interface DndLegendaryStrikeResult extends DndLegendaryTarget {
+  dice: number[];
+  attackBonus: number;
+  total: number;
+  armorClass: number;
+  hit: boolean;
+  criticalHit: boolean;
+  components: { formula: string; damageType: string; amount: number }[];
 }
 
 export interface Dnd5eSrdLegendaryActionSpendRequest {
@@ -2643,6 +2699,8 @@ export interface Dnd5eSrdLegendaryActionSpendRequest {
   cost: number;
   expectedActorUpdatedAt: string;
   expectedCombatUpdatedAt: string;
+  inLair?: boolean;
+  strike?: DndLegendaryTarget;
 }
 
 export interface Dnd5eSrdLegendaryActionUse {
@@ -2656,6 +2714,7 @@ export interface Dnd5eSrdLegendaryActionUse {
   maximumUses: number;
   usedAt: string;
   usedByUserId: ID;
+  strike?: DndLegendaryStrikeResult;
 }
 
 export interface Dnd5eSrdLegendaryActionSpendResult {
@@ -2765,6 +2824,8 @@ export interface CombatReward extends Timestamps {
   gpPerActor: number;
   unallocatedGp: number;
   loot: string[];
+  /** A reviewed distribution of the encounter's remaining XP and treasure. */
+  settlement?: boolean;
   /** Durable Item records created by the strict D&D loot workflow. */
   lootItemIds?: ID[];
   note?: string;
@@ -3959,12 +4020,14 @@ export interface EngineState {
   dndRulesMutations: DndRulesMutation[];
   pendingAdvancements: Dnd5eSrdPendingAdvancement[];
   characterHistories: StoredCharacterHistory[];
+  detectionChecks: StoredDetection[];
   journals: JournalEntry[];
   handouts: Handout[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
   areaSpells: StoredAreaSpell[];
+  opportunityAttacks: StoredOpportunityAttack[];
   tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];
   sceneMemories: StoredSceneMemory[];

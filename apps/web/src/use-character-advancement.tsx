@@ -2,7 +2,8 @@ import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { X } from "lucide-react";
 import { useState, type RefObject } from "react";
-import { apiDelete, apiPost } from "./api.js";
+import { apiDelete, apiPost, type CampaignMemberInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import type { AdvancementChoicePayload, AdvancementPreviewEnvelope } from "./advancement-flow.js";
 import { systemAdvancementOptionId } from "./system-actions.js";
@@ -16,6 +17,7 @@ import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./
 interface AdvancementOptions {
   campaignId: string;
   selectedActor?: Actor;
+  deviceSeat?: CampaignMemberInfo;
   targetSceneId: string;
   blankCanvasDemoOpen: boolean;
   workspaceMode: WorkspaceMode;
@@ -35,9 +37,9 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
     tab, realtimeSelectionRef, requests, refresh, applyActorToSnapshot, setStatus
   } = options;
   const { beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest, runWorkspaceBoundAction } = requests;
-  const [advancementModalOpen, setAdvancementModalOpen] = useState(false);
-  const advancementModalRef = useModalAccessibility<HTMLDivElement>(() => setAdvancementModalOpen(false), { enabled: advancementModalOpen });
-  const advancementCatalog = useAdvancementCatalog({ campaignId, actor: selectedActor, disabled: blankCanvasDemoOpen || !isAdvancementCatalogVisible({ advancementModalOpen, workspaceMode, inspectorVisible, tab }) });
+  const [advancementModalOpen, setAdvancementModalOpen] = useState<boolean | "plan">(false);
+  const advancementModalRef = useModalAccessibility<HTMLDivElement>(() => setAdvancementModalOpen(false), { enabled: !!advancementModalOpen });
+  const advancementCatalog = useAdvancementCatalog({ campaignId, actor: selectedActor, disabled: blankCanvasDemoOpen || !isAdvancementCatalogVisible({ advancementModalOpen: !!advancementModalOpen, workspaceMode, inspectorVisible, tab }) });
   const {
     options: advancementOptions, grantsFeat: advancementGrantsFeat, feats: advancementFeats, multiclassOptions,
     className: advancementClassName, nextClassLevel: advancementNextClassLevel, requiresSubclass: advancementRequiresSubclass,
@@ -63,9 +65,12 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
         ...(choices.featId ? { featId: choices.featId } : {}),
         ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
         ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
+        ...(choices.multiclassSkillId ? { multiclassSkillId: choices.multiclassSkillId } : {}),
+        ...(choices.multiclassToolId ? { multiclassToolId: choices.multiclassToolId } : {}),
         ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
         ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),
         ...(choices.wizardSpellbookAdditions ? { wizardSpellbookAdditions: choices.wizardSpellbookAdditions } : {}),
+        ...(choices.classCantripChoices ? { classCantripChoices: choices.classCantripChoices } : {}),
         ...(choices.classPreparedSpellChoices ? { classPreparedSpellChoices: choices.classPreparedSpellChoices } : {}),
         ...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})
       }, { signal: request.controller.signal, idempotencyKey });
@@ -161,6 +166,11 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
 
   function renderAdvancementModal(canUpdateSelectedActor: boolean) {
     if (!advancementModalOpen || !selectedActor) return null;
+    const planning = advancementModalOpen === "plan";
+    const storageKey = planning && canUpdateSelectedActor && selectedActor.campaignId === campaignId
+      && options.deviceSeat?.campaignId === campaignId && selectedActor.systemId === "dnd-5e-srd"
+      ? localDraftKeyForSeat("advancement-plan", options.deviceSeat, selectedActor.id) : undefined;
+    if (planning && !storageKey) return null;
     return (
       <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) setAdvancementModalOpen(false);
@@ -177,6 +187,8 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
           </div>
           <DeferredPanel label="advancement choices">
             <LazyAdvancementFlow
+              key={storageKey ?? selectedActor.id}
+              planner={storageKey ? { storageKey, canUseNext: !!xpProgress?.readyToLevel && advancementLoadState === "ready" } : undefined}
               actor={selectedActor}
               {...advancementFields}
               loadState={advancementLoadState}

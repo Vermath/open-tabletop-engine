@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Socket } from "node:net";
 import type { AreaSpell, AreaSpellAim, AreaSpellReceipt, AreaSpellRulings } from "@open-tabletop/api-contracts";
 import { createTimestamped, makeArchive, seedState, type Actor, type Combat, type Item } from "@open-tabletop/core";
@@ -8,6 +11,7 @@ import { buildApp } from "./app.js";
 import { verifyDiceRollRecord } from "./fair-dice.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
+import { SqliteStateStore } from "./sqlite-store.js";
 
 const gm = "usr_demo_gm", player = "usr_demo_player", peer = "counter-player", third = "other-player";
 const campaignId = "camp_demo", campaign = "/api/v1/campaigns/" + campaignId;
@@ -70,7 +74,7 @@ async function table() {
   const snapshot = async (userId = gm) => {
     const response = await app.inject({ method: "GET", url: campaign + "/snapshot", headers: { "x-user-id": userId } });
     expect(response.statusCode, response.body.slice(0, 256)).toBe(200);
-    return response.json() as { areaSpells: AreaSpell[]; chat: typeof state.chat; rolls: typeof state.rolls };
+    return response.json() as { areaSpells: AreaSpell[]; tokens: typeof state.tokens; chat: typeof state.chat; rolls: typeof state.rolls };
   };
   const pending = async (userId = gm) => (await snapshot(userId)).areaSpells[0]!;
   const post = (userId: string, payload: object, key: string = randomUUID()) =>
@@ -235,6 +239,23 @@ describe("Counterspell", () => {
     expect(second.json().message).toMatch(/Action already used/);
   });
 
+  it("lets the author answer for another eligible character on the same seat, never the caster", async () => {
+    const t = await table();
+    t.learn(t.caster, "counterspell");
+    t.learn(t.actor("second-hero", 150, {}, player).actor, "counterspell");
+    const cast = await t.start();
+    expect(cast.review!.counters.map(row => row.actorId)).toEqual(["second-hero"]);
+    await t.success(gm, { ...version(cast), action: "invite", actorIds: ["second-hero"] });
+    const invitation = await t.pending(player);
+    expect(invitation).toMatchObject({ mine: true, spellName: "Fireball", offers: [{ actorId: "second-hero" }] });
+    expect(invitation.review).toBeUndefined();
+    await t.success(player, { ...version(invitation), action: "react", actorId: "second-hero", choice: "pass" });
+    const answered = await t.pending(player);
+    expect(answered.offers?.[0]?.choice).toBe("pass");
+    await t.success(player, { ...version(answered), action: "cancel" });
+    expect((await t.snapshot(player)).areaSpells).toEqual([]);
+  });
+
   it("does not reveal a hidden caster, or transfer a player's invitation with their sheet", async () => {
     const t = await table();
     const a = t.actor("first", 150, {}, peer);
@@ -273,5 +294,136 @@ describe("Counterspell", () => {
     expect(receiver.actor.data.spellSlots).toMatchObject({ level3: { current: 1 } });
     expect(health(receiver.actor)).toEqual(20);
     expect(t.state.dndRulesMutations[0]!.roots.actors.filter(row => row.actorId === "reactor")).toHaveLength(1);
+  });
+});
+
+describe("spell geometry, character rules and durability", () => {
+  it("rejects blind, spent, out-of-range and wall-blocked reactions, and ignores an unprepared duplicate", async () => {
+    const t = await table();
+    const watcher = t.actor("watcher", 200, {}, peer);
+    const ally = t.actor("scout", 125, {}, peer);
+    const distant = t.actor("distant", 750);
+    const behindWall = t.actor("wall-guard", 450);
+    const spent = t.actor("spent", 250, { spellSlots: { level3: { current: 0, max: 3, recovery: "long" } } });
+    const blind = t.actor("blinded", 275, { conditions: ["blinded"] });
+    const inactive = t.learn(watcher.actor, "counterspell");
+    inactive.data.prepared = false;
+    for (const row of [watcher, distant, behindWall, spent, blind]) t.learn(row.actor, "counterspell");
+    t.scene.walls.push({ id: "wall", x1: 350, y1: 0, x2: 350, y2: 600, blocksMovement: true, blocksVision: true });
+    const initial = await t.start(gm);
+    expect(initial.review?.counters.map(row => row.actorId)).toEqual(["watcher"]);
+    await t.success(gm, { ...version(initial), action: "cancel" });
+
+    // Both characters belong to the same player but only the scout can see.
+    t.scene.visibilityMode = "dynamic";
+    for (const token of t.state.tokens) {
+      token.visionEnabled = true;
+      token.visionRadius = 500;
+      token.senses = token === ally.token ? [{ type: "darkvision", range: 500 }] : [];
+      delete token.lamp;
+    }
+    const dark = await t.start(gm);
+    expect((await t.snapshot(peer)).tokens.some(row => row.id === t.origin.id)).toBe(true);
+    expect(dark.review?.counters).toEqual([]);
+    expect(dark.review).toMatchObject({ blocked: true, obscured: true });
+    await t.success(gm, { ...version(dark), action: "cancel" });
+    watcher.token.senses = [{ type: "blindsight", range: 220 }];
+    const seen = await t.start(gm);
+    expect(seen.review?.counters.map(row => row.actorId)).toEqual(["watcher"]);
+  });
+
+  it("requires a deliberate GM ruling for blocked or distant points and honors total cover independently", async () => {
+    const t = await table();
+    t.scene.width = 2500;
+    const far = await t.start(player, { ...t.aim(), point: { x: 2200, y: 325 } });
+    expect(far.review!.distance).toBeGreaterThan(far.review!.range);
+    expect((await t.post(gm, roll(far, {}, true))).statusCode).toBe(400);
+    expect((await t.post(gm, roll(far, { allowPosition: true }, true))).statusCode).toBe(400);
+    await t.success(gm, { ...version(far), action: "cancel" });
+    t.scene.walls.push({ id: "wall", x1: 480, y1: 0, x2: 480, y2: 680, blocksMovement: true, blocksVision: false });
+    t.actor("safe", 350);
+    const blocked = await t.start(player);
+    expect(blocked.review).toMatchObject({ blocked: true, obscured: false });
+    expect(blocked.review!.targets.find(target => target.actorId === "safe")?.cover).toBe("total");
+    expect((await t.post(gm, roll(blocked, { note: "Check" }, true))).statusCode).toBe(400);
+    expect(t.state.rolls).toHaveLength(0);
+    const applied = await t.success(gm, roll(blocked, { allowPosition: true, note: "Window open at the chosen point" }, true));
+    expect(applied.result!.impacts.map(result => result.actorId)).not.toContain("safe");
+  });
+
+  it("automatically applies class features and never spends a slot on Acid Splash", async () => {
+    const t = await table();
+    t.caster.data.features = ["Sculpt Spells", "Potent Cantrip"];
+    const acid = t.learn(t.caster, "acid-splash");
+    const slots = structuredClone(t.caster.data.spellSlots);
+    const splash = await t.start(player, t.aim(0, acid));
+    expect(splash.review).toMatchObject({ level: 0, formula: "2d6", damageType: "acid" });
+    expect(splash.review?.targets.find(target => target.actorId === "guard")?.sculpt).toBe(true);
+    const result = await t.success(gm, roll(splash, {
+      damage: 9, note: "Table dice", targets: [{ actorId: "guard", save: "success" }, { actorId: "immune", save: "sculpt" }],
+    }, true));
+    expect(result.result?.impacts.find(row => row.actorId === "guard")).toMatchObject({ incoming: 4, hpAfter: 38 });
+    expect(result.result?.impacts.find(row => row.actorId === "immune")).toMatchObject({ incoming: 0, hpAfter: 40 });
+    expect(t.caster.data.spellSlots).toEqual(slots);
+
+    const rogue = t.actor("rogue", 450, { class: "Rogue" });
+    const monk = t.actor("monk", 400, { class: "Monk", conditions: ["incapacitated"] });
+    const fireball = await t.start(player);
+    expect(fireball.review?.targets.find(row => row.actorId === rogue.actor.id)?.evasion).toBe(true);
+    expect(fireball.review?.targets.find(row => row.actorId === monk.actor.id)?.evasion).toBeUndefined();
+    await t.success(gm, roll(fireball, {
+      damage: 19, note: "Table dice", targets: [{ actorId: "rogue", save: "failure" }, { actorId: "monk", save: "success" }],
+    }, true));
+    expect(health(rogue.actor)).toBe(31);
+    expect(health(monk.actor)).toBe(31);
+  });
+
+  it("uses only the multiclass Pact Magic pool on an upcast and refuses a depleted slot", async () => {
+    const t = await table();
+    t.caster.data.classes = [{ className: "Wizard", level: 5 }, { className: "Warlock", level: 7 }];
+    t.caster.data.level = 12;
+    t.caster.data.pactSlots = { level4: { current: 1, max: 2, recovery: "short" } };
+    const normal = structuredClone(t.caster.data.spellSlots);
+    const pending = await t.start(player, t.aim("pact"));
+    expect(pending.review).toMatchObject({ level: 4, formula: "8d6+1d6" });
+    await t.success(gm, roll(pending, {}, true));
+    expect(t.caster.data.spellSlots).toEqual(normal);
+    expect(t.caster.data.pactSlots).toMatchObject({ level4: { current: 0 } });
+    const retry = await t.post(player, { action: "aim", aim: t.aim("pact") });
+    expect(retry.statusCode, retry.body).toBe(400);
+    expect(t.state.areaSpells).toHaveLength(0);
+  });
+
+  it("resumes a reviewed cast on disk, commits the original fair dice once and retires an expired request", async () => {
+    const t = await table();
+    const pending = await t.start();
+    await t.success(gm, roll(pending));
+    const reviewed = await t.pending();
+    const dir = mkdtempSync(join(tmpdir(), "otte-cast-"));
+    const file = join(dir, "campaign.sqlite");
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const first = new SqliteStateStore(file, { seedDemo: false });
+    try {
+      first.replace(structuredClone(t.state));
+      first.flush();
+    } finally { first.close(); }
+    const reopened = new SqliteStateStore(file);
+    cleanups.push(() => reopened.close());
+    const app = await buildApp({ store: reopened });
+    cleanups.push(() => app.close());
+    const command = () => app.inject({ method: "POST", url: campaign + "/area-spells",
+      headers: { "x-user-id": gm, "idempotency-key": "restored" }, payload: { ...apply(reviewed), expectedUserId: gm } });
+    const result = await command();
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().result).toEqual(reviewed.review!.result);
+    expect(reopened.state.rolls.map(row => row.id)).toEqual(t.state.areaSpells[0]!.dice.map(item => item.roll.id));
+    expect((await command()).headers["idempotency-replayed"]).toBe("true");
+    expect(reopened.state.areaSpells).toHaveLength(0);
+    expect(reopened.state.dndRulesMutations).toHaveLength(1);
+    t.state.areaSpells[0]!.createdAt = new Date(Date.now() - 31 * 60_000).toISOString();
+    expect((await t.snapshot(gm)).areaSpells).toEqual([]);
+    expect((await t.snapshot(player)).areaSpells).toEqual([]);
+    expect((await t.post(gm, apply(reviewed))).statusCode).toBe(404);
+    expect(t.state.rolls).toEqual([]);
   });
 });

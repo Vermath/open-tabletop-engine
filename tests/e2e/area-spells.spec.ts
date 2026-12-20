@@ -1,0 +1,183 @@
+import { randomUUID } from "node:crypto";
+import { expect, test as base, type APIResponse, type Page } from "@playwright/test";
+import type { Actor, Campaign, Item, Scene, Token } from "../../packages/core/src/types.js";
+import { dnd5eSrdCompendiumEntry } from "../../packages/system-sdk/src/index.js";
+import { temporaryChat } from "./chat-fixture.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectCurrentCampaign, tableApi } from "./table-seats.js";
+
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Area spells", exact: true });
+const playerId = "usr_demo_player";
+const gmId = "usr_demo_gm";
+
+async function json<T>(response: Promise<APIResponse>): Promise<T> {
+  const value = await response;
+  await expect(value).toBeOK();
+  return value.json();
+}
+
+const test = base.extend<{ spellTable: Awaited<ReturnType<typeof game>> }>({
+  spellTable: async ({ page, browser, baseURL }, use) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1450, height: 940 });
+    const context = await browser.newContext({ baseURL, viewport: { width: 1400, height: 910 } });
+    const player = await context.newPage();
+    const title = "Cinder court " + randomUUID().slice(0, 8);
+    const table = await temporaryChat(page, title);
+    try {
+      await table.invitePlayer(player);
+      await use(await game(page, player, title, table));
+    } finally {
+      await context.close();
+      await table.remove();
+    }
+  },
+});
+
+async function game(gm: Page, player: Page, title: string, table: Awaited<ReturnType<typeof temporaryChat>>) {
+  const post = <T>(path: string, data: object) =>
+    json<T>(gm.request.post(path, { headers: { "idempotency-key": randomUUID() }, data }));
+  const version = async () => (await json<Campaign>(gm.request.get(table.url))).updatedAt;
+  const scene = (await json<Scene[]>(gm.request.get(table.url + "/scenes"))).find(scene => scene.active)!;
+  const sceneUrl = tableApi + "/scenes/" + scene.id;
+  async function wizard(name: string, ownerUserId: string, x: number, data: object = {}, hidden = false) {
+    const actor = await post<Actor>(table.url + "/actors", {
+      name, type: "character", systemId: "dnd-5e-srd", ownerUserId, expectedUpdatedAt: await version(),
+      data: {
+        class: "Wizard", level: 7, hp: { current: 40, max: 40 }, proficiencyBonus: 3,
+        attributes: { strength: 10, dexterity: 12, constitution: 14, intelligence: 18, wisdom: 10, charisma: 10 },
+        spellSlots: { level3: { current: 2, max: 3, recovery: "long" }, level4: { current: 1, max: 1, recovery: "long" } },
+        ...data,
+      },
+    });
+    const token = await post<Token>(sceneUrl + "/tokens", {
+      name, actorId: actor.id, x, y: 350, width: 50, height: 50, hidden,
+      expectedUpdatedAt: (await json<Scene>(gm.request.get(sceneUrl))).updatedAt,
+    });
+    return {
+      token,
+      read: () => json<Actor>(gm.request.get(tableApi + "/actors/" + actor.id)),
+      async learn(id: string) {
+        const entry = dnd5eSrdCompendiumEntry(id)!;
+        return post<Item>(table.url + "/items", {
+          type: "spell", systemId: actor.systemId, actorId: actor.id, name: entry.name,
+          data: { ...entry.data, compendiumId: id, prepared: true }, expectedUpdatedAt: await version(),
+        });
+      },
+    };
+  }
+  async function open(page: Page) {
+    await page.goto(table.live);
+    await expectCurrentCampaign(page, title);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    await expect(page.locator("#table-battle-map")).toBeVisible();
+  }
+  async function start(playerCasts: boolean) {
+    const caster = await wizard("Starling", playerCasts ? playerId : gmId, 100);
+    const guard = await wizard("Gatekeeper", playerCasts ? gmId : playerId, 600, { resistance: ["fire"], temporaryHitPoints: 2 });
+    const hidden = await wizard("Secret shadow", gmId, 700, { vulnerability: ["fire"] }, true);
+    if (!playerCasts) await guard.learn("counterspell");
+    await caster.learn("burning-hands");
+    const fireball = await caster.learn("fireball");
+    await Promise.all([open(gm), open(player)]);
+    const seat = playerCasts ? player : gm;
+    await selectInspectorPanel(seat, "Actors");
+    await seat.locator('[data-token-id="' + caster.token.id + '"]').click();
+    const inspector = seat.locator(".inspector");
+    await expect(inspector.getByRole("heading", { name: "Starling", exact: true })).toBeVisible();
+    await inspector.getByRole("tab", { name: "Actions", exact: true }).click();
+    await inspector.getByLabel("Choose an action").selectOption("spell-" + fireball.id + "-damage");
+    const preview = inspector.getByRole("region", { name: "Action resolution preview" });
+    await preview.getByLabel("Spell slot or feature").selectOption("4");
+    await preview.getByRole("button", { name: "Cast on map" }).click();
+    await expect(dialog(seat).getByLabel("Cast with")).toHaveValue("4");
+    return { caster, guard, hidden };
+  }
+  return { player, start, campaignId: table.id, title };
+}
+
+test("a player upcasts Fireball on the map and a GM reviews hidden targets, adjusts, applies and undoes it", async ({ page: gm, spellTable }) => {
+  const { player, start } = spellTable;
+  const { caster, guard, hidden } = await start(true);
+  const aim = dialog(player);
+  const burst = aim.getByRole("group", { name: /^Aim spell on map/ });
+  const box = await burst.boundingBox();
+  await burst.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
+  await expect(aim.locator('[data-spell-target="' + guard.token.id + '"]')).toHaveCount(1);
+  await aim.getByLabel("Center on").selectOption(guard.token.id);
+  await burst.press("ArrowRight");
+  await expect(aim).toContainText("55 / 150 ft");
+  await burst.press("ArrowLeft");
+  await expect(aim.locator("[data-spell-target]")).toHaveCount(1);
+  await expect(aim).not.toContainText("Secret shadow");
+  await aim.getByRole("button", { name: "Ask GM to resolve" }).click();
+  await expect(aim).toContainText("Sent to the GM");
+  await gm.getByRole("button", { name: "Area spells · 1" }).click();
+  const review = dialog(gm);
+  await expect(review).toContainText("8d6+1d6 fire");
+  await expect(review.locator("[data-spell-target]")).toHaveCount(2);
+  await review.getByRole("button", { name: "Roll and review" }).click();
+  const preview = review.getByRole("region", { name: "Spell preview" });
+  await expect(preview).toContainText("preview only", { ignoreCase: true });
+  const rolled = await preview.innerText();
+  await gm.reload();
+  await expectCurrentCampaign(gm, spellTable.title);
+  await gm.getByRole("button", { name: "Area spells · 1" }).click();
+  await expect(preview).toHaveText(rolled, { useInnerText: true });
+  await review.getByRole("button", { name: "Adjust rulings" }).click();
+  await review.getByLabel("Shared fire damage").fill("24");
+  await review.getByLabel("Save for Gatekeeper").selectOption("success");
+  await review.getByLabel("Save for Secret shadow").selectOption("failure");
+  const update = review.getByRole("button", { name: "Update review" });
+  await expect(update).toBeDisabled();
+  await review.getByLabel("GM note").fill("The party used physical dice.");
+  await update.click();
+  await expect(preview).toContainText("40 → 36 HP");
+  await expect(preview).toContainText("40 → 0 HP");
+  await expect(aim).not.toContainText("Secret shadow");
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
+  expect((await guard.read()).data.hp).toMatchObject({ current: 40 });
+  await review.getByRole("button", { name: "Apply results" }).click();
+  await expect(review.getByRole("region", { name: "Applied spell" })).toContainText("vulnerability");
+  await expect(aim).toContainText("Check chat");
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 }, level3: { current: 2 } });
+  expect((await guard.read()).data.hp).toMatchObject({ current: 36 });
+  expect((await hidden.read()).data.hp).toMatchObject({ current: 0 });
+  const log = await json<Array<{ body: string }>>(player.request.get(tableApi + "/chat/messages", { params: { campaignId: spellTable.campaignId } }));
+  expect(log.at(-1)?.body).toMatch(/Fireball.*24 fire.*Gatekeeper/);
+  expect(log.at(-1)?.body).not.toMatch(/shadow|physical dice|HP|vulnerability/i);
+  await review.getByRole("button", { name: "Back to table" }).click();
+  await gm.getByRole("button", { name: "Undo last D&D rules change" }).click();
+  await expect.poll(async () => (await guard.read()).data.hp).toMatchObject({ current: 40 });
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
+  expect((await hidden.read()).data.hp).toMatchObject({ current: 40 });
+});
+
+test("a phone seat answers a private Counterspell reaction and only its slot is spent on interruption", async ({ page: gm, spellTable }) => {
+  const { player, start } = spellTable;
+  await player.setViewportSize({ width: 390, height: 844 });
+  const { caster, guard } = await start(false);
+  const review = dialog(gm);
+  await review.getByLabel("Center on").selectOption(guard.token.id);
+  await review.getByRole("button", { name: "Review cast" }).click();
+  await review.getByRole("button", { name: "Ask players to react · 1" }).click();
+  const react = player.getByRole("button", { name: "React to spell · 1" });
+  await expect(react).toBeInViewport();
+  await react.click();
+  const reply = dialog(player);
+  await expect(reply).toContainText("Counterspell");
+  await expect(reply).not.toContainText(/Fireball|Secret shadow/);
+  expect(await reply.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await reply.getByRole("button", { name: "Use Counterspell" }).click();
+  await expect(reply).toContainText("Offered Level 3 slot");
+  await expect(review.getByLabel("Reaction from Gatekeeper")).toHaveValue("3");
+  await review.getByLabel("Caster save against Gatekeeper").selectOption("failure");
+  await review.getByLabel("GM note").fill("Rolled the Constitution save at the table.");
+  await review.getByLabel("Resolution on this device").selectOption("fast");
+  await review.getByRole("button", { name: "Roll and apply now" }).click();
+  await expect(review).toContainText("Spell interrupted");
+  await expect(review).toContainText("No spell slot spent");
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
+  expect((await guard.read()).data.spellSlots).toMatchObject({ level3: { current: 1 } });
+  expect((await guard.read()).data.hp).toMatchObject({ current: 40 });
+});

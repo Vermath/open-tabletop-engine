@@ -28,7 +28,8 @@ import {
   type Dnd5eSrdDamageResolution,
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
-import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdPreparationClasses, dnd5eSrdRitualSource, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
 import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
@@ -49,7 +50,7 @@ import { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
 export { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
 import {
   unmetClassRequirements, progressionBoost, type AdvancementTraining, type AdvancementTrainingSelection,
-  type CharacterProgression, type ProgressionClass, type ProgressionFeat, type ProgressionMilestone
+  type AdvancementCantrips, type CharacterProgression, type ProgressionClass, type ProgressionFeat, type ProgressionMilestone
 } from "@open-tabletop/api-contracts/character-progression";
 import {
   channelUsesByClass, defaultDnd5eSrdClassResources, dnd5eSrdClassResourcePlan,
@@ -100,6 +101,7 @@ export * from "./dnd-standard-array.js";
 export * from "./dnd-combat-vitals.js";
 export * from "./dnd-spell-grants.js";
 export * from "./dnd-legendary-actions.js";
+export * from "./dnd-legendary-strikes.js";
 export * from "./dnd-exploration-math.js";
 export * from "./dnd-resolution-types.js";
 export { migrateDnd5eSrdLegacyLegendaryActions } from "./dnd-monster-stat-blocks.js";
@@ -844,6 +846,7 @@ export interface GenericFantasySheet {
   conditions: AppliedCondition[];
   inventory: Item[];
   spells: Item[];
+  spellClasses?: Dnd5eSrdSpellClass[];
 }
 
 export interface StellarFrontiersSheet extends GenericFantasySheet {
@@ -2127,7 +2130,7 @@ function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = ac
     } else if (weapon && stringValue(data.damage)) {
       attacks.push(dnd5eSrdWeaponAttackRoll(actor, item, data, context, monkWeapon));
     }
-    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdWizardRitualSpellAvailable(actor, item)))) {
+    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdRitualSource(actor, item)))) {
       effects.push(dnd5eSrdEffectRoll(actor, item, data));
     }
 
@@ -2894,6 +2897,11 @@ export function dnd5eSrdSkillCheck(actor: Actor, skillId: string): QuickRoll {
   return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor)).roll;
 }
 
+export function dnd5eSrdPerception(actor: Actor) {
+  const { roll, numericModifier } = skillCheckDetails(actor, dnd5eSrdSkillDefinition("perception"), skillCheckInputs(actor));
+  return { roll, passive: 10 + numericModifier };
+}
+
 function skillCheckInputs(actor: Actor) {
   const proficiency = dnd5eSrdProficiencyBonus(actor);
   return {
@@ -2979,6 +2987,27 @@ export function dnd5eSrdConcentrationCheck(actor: Actor, damageTaken?: number, i
       ...(damageTaken !== undefined ? { triggerDamage: damageTaken } : {})
     }
   };
+}
+
+/** The sheet's Unarmed Strike is the damage step. An opportunity also
+ * needs a d20 against AC before that damage can be applied. */
+export function dnd5eSrdUnarmedOpportunity(actor: Actor, items: Item[]) {
+  const martialArts = dnd5eSrdHasMartialArts(actor) && !items.some(({ data }) =>
+    data.equipped && (data.armorCategory || data.equipmentCategory === "armor" || data.shield ||
+      (dnd5eSrdIsWeaponData(data) && !dnd5eSrdIsMonkWeapon(data))));
+  const strength = genericFantasyAttributeModifier(actor, "strength");
+  const dexterity = genericFantasyAttributeModifier(actor, "dexterity");
+  const ability = martialArts && dexterity > strength ? "dexterity" : "strength";
+  const modifier = ability === "dexterity" ? dexterity : strength;
+  const d20 = dnd5eSrdD20Automation(actor, "attack-roll");
+  const attack: QuickRoll = {
+    id: "unarmed-opportunity-attack", label: "Unarmed Strike",
+    formula: d20.d20 + formatSignedNumber(modifier + dnd5eSrdProficiencyBonus(actor) + d20.modifier),
+    metadata: { ...d20.metadata, attackType: "unarmed", ability, effectKind: "attack", action: "reaction" },
+  };
+  const rage = ability === "strength" ? dnd5eSrdRageDamageBonusForRoll(actor, [], DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) : 0;
+  const damage = martialArts ? appendFormulaBonus("1" + dnd5eSrdMartialArtsDie(actor), modifier + rage) : dnd5eSrdUnarmedStrike(actor).formula;
+  return { attack, damage };
 }
 
 export function dnd5eSrdUnarmedStrike(actor: Actor): QuickRoll {
@@ -3794,7 +3823,8 @@ function progressionClass(actor: Actor, profile: Dnd5eSrdClassAdvancementProfile
     const spells = dnd5eSrdSpellcastingClassProfile(name, level);
     if (spells) milestone.spells = {
       ability: spells.spellcastingAbility, maximumLevel: spells.maxSpellLevel,
-      capacity: spells.preparedSpellCapacity, bookAdditions: spells.spellbookAdditions
+      capacity: spells.preparedSpellCapacity, bookAdditions: spells.spellbookAdditions,
+      cantrips: dnd5eSrdCantripProgression(name, level).total
     };
     return milestone;
   });
@@ -4994,6 +5024,41 @@ const DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS: Array<Omit<Dnd5eSrdClassSpellChoice, 
   { templateId: "warlock", className: "Warlock", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "pact-magic", slotCount: 1, slotRecovery: "short", changeTiming: "class-level", sourcePage: 70, sourcePdfPage: 69 },
   { templateId: "wizard", className: "Wizard", spellcastingAbility: "intelligence", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 6, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 77, sourcePdfPage: 76 }
 ];
+
+/** The six classes with a cantrip column each add one at class levels 4 and 10.
+ * Origin, invocation, order and fighting style grants are independent. */
+export function dnd5eSrdCantripProgression(className: string, level: number) {
+  const base = DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS.find((entry) => entry.className.toLowerCase() === className.toLowerCase())?.cantripCount;
+  if (!base || level < 1 || level > 20 || !Number.isInteger(level)) return { additions: 0, total: 0 };
+  return {
+    additions: level === 1 ? base : level === 4 || level === 10 ? 1 : 0,
+    total: base + Number(level >= 4) + Number(level >= 10),
+  };
+}
+
+export function dnd5eSrdKnownClassCantrips(actor: Actor, className: string): string[] {
+  const spellcasting = recordValue(actor.data.spellcasting);
+  const lists = recordValue(spellcasting.cantripsByClass);
+  const id = className.toLowerCase();
+  const key = Object.keys(lists).find((name) => name.toLowerCase() === id);
+  const original = stringValue(spellcasting.className) ?? stringValue(actor.data.class);
+  const values = key ? lists[key] : original?.toLowerCase() === id ? spellcasting.cantrips : undefined;
+  return uniqueStrings(normalizeStringArray(values).map((choice) => choice.trim().toLowerCase()));
+}
+
+export function dnd5eSrdAdvancementCantrips(
+  actor: Actor, className: string, level: number, alwaysPreparedIds: string[] = []
+): AdvancementCantrips | undefined {
+  const { additions } = dnd5eSrdCantripProgression(className, level);
+  if (!additions) return;
+  const held = new Set([...dnd5eSrdKnownClassCantrips(actor, className), ...alwaysPreparedIds]);
+  const key = className.toLowerCase();
+  const options = srdIndex().entries.flatMap((entry) =>
+    entry.type === "spell" && entry.data.level === 0 && !held.has(entry.id) && normalizeStringArray(entry.data.classes).includes(key)
+      ? [{ id: entry.id, name: entry.name }] : []
+  ).sort((left, right) => left.name.localeCompare(right.name));
+  return { additions, options };
+}
 
 function dnd5eSrdClassSpellChoices(): Dnd5eSrdClassSpellChoice[] {
   const spells = dnd5eSrdSpellChoiceOptions();
@@ -7308,7 +7373,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   };
 }
 
-function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions">): GenericFantasySheet {
+function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions" | "spellClasses">): GenericFantasySheet {
   const inventory: Item[] = [];
   const spells: Item[] = [];
   for (const item of items) {
@@ -7329,6 +7394,13 @@ export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFa
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
   items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
+  const classes = dnd5eSrdPreparationClasses(actor);
+  const bonus = classes.length ? dnd5eSrdEquippedItemNumericBonus(actor, items, "spellAttackBonus").total : 0;
+  const spellClasses = classes.map((entry) => {
+    const ability = dnd5eSrdPrimaryAbility(entry.className);
+    const saveDc = dnd5eSrdSpellSaveDc(actor, ability);
+    return { ...entry, ability, saveDc, attackBonus: saveDc - 8 + bonus };
+  });
   const armorClassDetails = dnd5eSrdArmorClass(actor, items);
   const armorClassData = dnd5eSrdArmorClassSheetData(actor, armorClassDetails);
   const speedDetails = dnd5eSrdSpeed(actor, items);
@@ -7337,6 +7409,7 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   return fantasySheet(actor, items, {
     data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
+    ...(spellClasses.length ? { spellClasses } : {}),
     conditions: dnd5eSrdActorConditions(actor)
   });
 }
@@ -7900,6 +7973,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     : dnd5eSrdResolutionBlock(input.actor, actionKind));
   if (!blocked && options.ritualCast) {
     metadata.ritualCast = true;
+    if (requestedItem) metadata.ritualSource = dnd5eSrdRitualSource(input.actor, requestedItem);
     warnings.push("Ritual casting takes 10 extra minutes. Check time and material costs with the GM.");
   }
   if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
@@ -14285,7 +14359,7 @@ function useDnd5eSrdSpellAction(actor: Actor, items: Item[], rollId: string, opt
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   if (options.ritualCast) {
-    if (!dnd5eSrdWizardRitualSpellAvailable(actor, item)) throw new Error(`${item.name} is not an eligible Wizard ritual in this actor's stored spellbook`);
+    if (!dnd5eSrdRitualSource(actor, item)) throw new Error(`${item.name} is not an eligible ritual`);
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,

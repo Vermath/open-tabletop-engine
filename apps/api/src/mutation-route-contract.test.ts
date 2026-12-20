@@ -133,6 +133,10 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
 
 const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; evidence: readonly string[] }> = [
   {
+    pattern: /^POST \/api\/v1\/campaigns\/:campaignId\/tokens\/:tokenId\/detection$/,
+    evidence: ["idempotency-key", "resolve(request, reply)", "review.revision !== command.revision", "nextRevisionTimestamp"]
+  },
+  {
     pattern: /^POST \/api\/v1\/campaigns\/:[^/]+\/party-roll-requests\/:[^/]+\/actors\/:[^/]+\/roll$/,
     evidence: ["currentPlayerCharacter", "if (row.result) return", "row.result =", "changed(entry)"]
   },
@@ -227,7 +231,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(290);
+    expect(routes).toHaveLength(292);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

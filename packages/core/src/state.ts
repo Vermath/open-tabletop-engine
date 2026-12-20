@@ -30,11 +30,13 @@ export function emptyState(): EngineState {
     dndRulesMutations: [],
     pendingAdvancements: [],
     characterHistories: [],
+    detectionChecks: [],
     journals: [],
     handouts: [],
     chat: [],
     partyRollRequests: [],
     areaSpells: [],
+    opportunityAttacks: [],
     tableRules: [],
     tableTools: [],
     sceneMemories: [],
@@ -346,8 +348,10 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     handouts: state.handouts.filter((item) => item.campaignId === campaignId),
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
+    detectionChecks: [],
     partyRollRequests: [],
     areaSpells: [],
+    opportunityAttacks: [],
     // Rules travel as paused drafts. An import must never run an action as the source GM.
     tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
       ...row, paused: true, pending: [], history: [], receipts: [],

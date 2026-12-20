@@ -30,7 +30,7 @@ type Props = {
 type Review = { request: DndHomebrewInput; preview: DndHomebrewPreview; key: string };
 
 export function characterWorkshopAllowed(seat?: CampaignMemberInfo) {
-  return seat?.permissions.includes("campaign.update") && seat.permissions.includes("actor.read") &&
+  return !!seat?.active && seat.permissions.includes("campaign.read") && seat.permissions.includes("campaign.update") && seat.permissions.includes("actor.read") &&
     seat.permissions.includes("actor.readPrivate") && (seat.permissions.includes("actor.create") || seat.permissions.includes("actor.update"));
 }
 
@@ -43,6 +43,10 @@ export function DndHomebrewGrant({ campaignId, campaignUpdatedAt, records, seat,
   const [message, setMessage] = useState("");
   const [discard, setDiscard] = useState(false);
   const live = useRef(true);
+  const confirmation = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && done) confirmation.current?.focus();
+  }, [open, done]);
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
@@ -127,7 +131,7 @@ export function DndHomebrewGrant({ campaignId, campaignUpdatedAt, records, seat,
       <button type="button" className="ghost-button small" disabled={!!pending} onClick={() => setOpen(false)}>Close workshop</button>
     </div>
     {device.notice}
-    {done && <div className="proposal-card" role="status">
+    {done && <div className="proposal-card" role="status" ref={confirmation} tabIndex={-1}>
       <strong>{saved ? saved.name + " saved." : "Character saved. Waiting for the current sheet."}</strong>
       {saved ? <button className="primary-button" type="button" onClick={() => tools.openActor(saved.id)}>Open character sheet</button>
         : <button className="ghost-button" type="button" onClick={tools.refresh}>Refresh characters</button>}

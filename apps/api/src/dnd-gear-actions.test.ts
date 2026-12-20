@@ -52,6 +52,162 @@ async function expedition() {
 }
 
 describe("inventory rules in reviewed D&D actions", () => {
+  it("guards spending and attunement definitions against raw edits while leaving ordinary equipment toggles available", async () => {
+    const { app, arrows, equip, send } = await expedition();
+    try {
+      const gloves = equip("gauntlets-of-ogre-power");
+      const raw = (item: Item, key: string, patch: object, user = player, manualOverrideReason?: string) =>
+        send("/api/v1/items/" + item.id, key, {
+          data: { ...item.data, ...patch }, expectedUpdatedAt: item.updatedAt, manualOverrideReason,
+        }, user, "PATCH");
+      const toggle = await raw(gloves, "unequip", { equipped: false });
+      expect(toggle.statusCode, toggle.body).toBe(200);
+      expect((await raw(arrows, "price", { amountPerPurchase: 1 }, player, "New pack")).statusCode).toBe(403);
+      expect((await raw(gloves, "skip", { requiresAttunement: false }, player, "Custom pair")).statusCode).toBe(403);
+      expect(gloves.data.requiresAttunement).toBe(true);
+      expect(arrows.data.amountPerPurchase).toBe(20);
+      const ruling = await raw(gloves, "custom", { requiresAttunement: false }, gm, "Custom pair");
+      expect(ruling.statusCode, ruling.body).toBe(200);
+      expect(gloves.data.requiresAttunement).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("splits a purchase into a quiver once and rejects overflow and foreign containers before changing the stack", async () => {
+    const { app, store, hero, other, equip, arrows, bow, patch, inventory, send } = await expedition();
+    try {
+      const quiver = equip("quiver");
+      const foreign = equip("quiver", other);
+      expect((await patch(arrows, "arrows", { quantity: 40 })).statusCode).toBe(200);
+      const count = store.state.items.length;
+      const split = (quantity: number, destinationParentItemId: string | null) => ({
+        quantity, destination: { kind: "actor", actorId: hero.id }, destinationParentItemId,
+        expectedUpdatedAt: arrows.updatedAt, expectedSourceUpdatedAt: hero.updatedAt, expectedDestinationUpdatedAt: hero.updatedAt,
+      });
+      const url = inventory(arrows) + "/transfer";
+      expect((await send(url, "no-room", split(21, quiver.id))).statusCode).toBe(400);
+      expect((await send(url, "same-owner", split(20, foreign.id))).statusCode).toBe(400);
+      expect(store.state.items).toHaveLength(count);
+      expect(arrows.data.quantity).toBe(40);
+      const reviewed = split(20, quiver.id);
+      const response = await send(url, "pack", reviewed);
+      expect(response.statusCode, response.body).toBe(200);
+      const { movedItems, source, destination } = response.json();
+      expect(source.updatedAt).toBe(destination.updatedAt);
+      expect(source.updatedAt).toBe(hero.updatedAt);
+      expect(movedItems).toHaveLength(1);
+      expect(movedItems[0].data.dnd5eInventory).toMatchObject({ quantity: 20, weightLb: 0.05, parentItemId: quiver.id });
+      expect(dnd5eInventoryMetadata(arrows).parentItemId).toBeUndefined();
+      expect(dnd5eInventoryMetadata(bow).ammunitionSourceItemId).toBe(arrows.id);
+      expect((await send(url, "pack", reviewed)).headers["idempotency-replayed"]).toBe("true");
+      expect((await send(url, "stale", reviewed)).statusCode).toBe(409);
+      expect(arrows.data.quantity).toBe(20);
+      expect(store.state.items).toHaveLength(count + 1);
+      const carried = await send(url, "direct", split(10, null));
+      expect(carried.statusCode, carried.body).toBe(200);
+      expect(carried.json().movedItems[0].data.dnd5eInventory.parentItemId).toBeUndefined();
+      expect(arrows.data.quantity).toBe(10);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("charges and restocks ammunition by listed packs, counting shots only in the inventory", async () => {
+    const { app, store, hero, send } = await expedition();
+    try {
+      const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
+      const create = await send(base + "/dnd/merchants", "fletcher", {
+        name: "Fletcher", buybackRate: 0.5, currency: { gp: 10 },
+        catalog: [{ compendiumEntryId: "arrows", availableQuantity: 2 }], expectedCampaignUpdatedAt: campaign.updatedAt,
+      }, gm);
+      expect(create.statusCode, create.body).toBe(201);
+      const first = create.json().merchant;
+      const shop = base + "/dnd/merchants/" + first.id;
+      const purchase = await send(shop + "/buy", "two-packs", {
+        actorId: hero.id, catalogEntryId: "arrows", quantity: 2, expectedActorUpdatedAt: hero.updatedAt, expectedMerchantUpdatedAt: first.updatedAt,
+      });
+      expect(purchase.statusCode, purchase.body).toBe(200);
+      expect(purchase.json()).toMatchObject({
+        purchase: { quantity: 2, totalPriceGp: 2 }, actor: { data: { currency: { gp: 18 } } },
+        item: { data: { quantity: 40, weightLb: 0.05 } },
+      });
+      const { item, merchant } = purchase.json();
+      const sale = (quantity: number) => send(shop + "/sell", "sell-" + quantity, {
+        actorId: hero.id, itemId: item.id, quantity, expectedActorUpdatedAt: hero.updatedAt,
+        expectedMerchantUpdatedAt: merchant.updatedAt, expectedItemUpdatedAt: item.updatedAt,
+      });
+      expect((await sale(39)).statusCode).toBe(400);
+      expect(hero.data.currency).toMatchObject({ gp: 18 });
+      const sold = await sale(40);
+      expect(sold.statusCode, sold.body).toBe(200);
+      expect(sold.json()).toMatchObject({
+        actor: { data: { currency: { gp: 19 } } },
+        merchant: { data: { dnd5eMerchant: { catalog: [{ availableQuantity: 2 }] } } },
+        sale: { quantity: 40, unitPriceGp: 0.025, totalPriceGp: 1 },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("binds attunement to the reviewed item, explains duplicate limits and protects the last attuned copy", async () => {
+    const { app, hero, equip, path, patch, send } = await expedition();
+    try {
+      const gloves = equip("gauntlets-of-ogre-power");
+      const second = equip("gauntlets-of-ogre-power", hero);
+      second.id += "_spare";
+      const attune = (item: Item, key: string, extra = {}, userId = player) => send(path + "/attunement", key, {
+        itemId: item.id, attuned: true, expectedUpdatedAt: hero.updatedAt, expectedItemUpdatedAt: item.updatedAt, ...extra,
+      }, userId);
+      const overview = async () => {
+        const read = await app.inject({
+          method: "GET", url: base + "/dnd/inventory?actorId=" + hero.id, headers: { "x-user-id": player },
+        });
+        expect(read.statusCode, read.body).toBe(200);
+        return read.json();
+      };
+      expect((await overview()).actorSummary.capacityLb).toBe(150);
+      expect((await attune(gloves, "outdated", { expectedItemUpdatedAt: "2020-01-01T00:00:00.000Z" })).statusCode).toBe(409);
+      expect((await attune(gloves, "attune")).statusCode).toBe(200);
+      const current = await overview();
+      expect(current.actorSummary).toMatchObject({ capacityLb: 285, pushDragLiftLb: 570, coinWeightLb: 0.4 });
+      expect(current.attunement.restrictions).toEqual([{ itemId: second.id, reason: expect.stringContaining("another copy") }]);
+      expect((await attune(second, "repeat")).statusCode).toBe(400);
+      expect((await attune(second, "owner-override", { overrideReason: "Second pair" })).statusCode).toBe(403);
+      expect((await patch(gloves, "last-pair", { quantity: 0 })).statusCode).toBe(400);
+      expect((await attune(gloves, "unattune", { attuned: false })).statusCode).toBe(200);
+      expect((await overview()).actorSummary.capacityLb).toBe(150);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("charges the last consumable once and bounds manual kit uses without applying a second effect", async () => {
+    const { app, hero, equip, prepare, commit, patch } = await expedition();
+    try {
+      const acid = equip("acid");
+      const kit = equip("healers-kit");
+      const review = await prepare("acid", acid, "damage");
+      expect(review.statusCode, review.body).toBe(200);
+      const consumed = await commit("throw", "acid", hero.updatedAt);
+      expect(consumed.statusCode, consumed.body).toBe(200);
+      expect(acid.data.quantity).toBe(0);
+      expect(dnd5eInventoryMetadata(acid).quantity).toBe(0);
+      expect((await prepare("depleted", acid, "damage")).statusCode).not.toBe(200);
+      expect((await patch(acid, "restock", { quantity: 2 })).statusCode).toBe(200);
+      expect((await prepare("fresh", acid, "damage")).statusCode).toBe(200);
+      expect((await patch(kit, "spend", { adjustUses: -1 })).statusCode).toBe(200);
+      expect(kit.data).toMatchObject({ quantity: 1, uses: 9 });
+      expect((await patch(kit, "over", { adjustUses: 2 })).statusCode).toBe(400);
+      expect((await patch(kit, "refill", { adjustUses: 1 })).statusCode).toBe(200);
+      expect(kit.data.uses).toBe(10);
+      expect(hero.data.hp).toMatchObject({ current: 8 });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("previews and spends exactly one linked arrow, binds both revisions and undoes both", async () => {
     const { app, hero, arrows, prepare, commit, send } = await expedition();
     try {
