@@ -3869,6 +3869,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
 
 
+  const accountOpen = workspaceMode === "manage" && activeManageCategory === "account";
+  const demoSessionPicker = import.meta.env.DEV && snapshot.members.some((member) => member.user.id.startsWith("usr_demo_")) && (
+    <label className="session-switcher">
+      <span>Session user</span>
+      <select aria-label="Session user" value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch(reportError)}>
+        {snapshot.members.map((member) => (
+          <option key={member.id} value={member.user.id}>
+            {member.user.displayName} - {member.role}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const quickActions = (
     <div className="rail-quick-actions">
       {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
@@ -3919,20 +3932,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             if (!blankCanvasDemoOpen) void refresh(campaign.id, "").catch((error) => setStatus(`Could not load ${campaign.name}: ${errorMessage(error)}. Select the campaign again to retry.`));
           }}
         />
-        {import.meta.env.DEV && snapshot.members.some((member) => member.user.id.startsWith("usr_demo_")) && <label className="session-switcher">
-          <span>Session</span>
-          <select aria-label="Session user" value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch((error) => reportError(error))}>
-            {snapshot.members.length === 0 ? (
-              <option value={currentUserId}>{currentUserId}</option>
-            ) : (
-              snapshot.members.map((member) => (
-                <option key={member.id} value={member.user.id}>
-                  {member.user.displayName} - {member.role}
-                </option>
-              ))
-            )}
-          </select>
-        </label>}
+        {!accountOpen && demoSessionPicker}
         <div className="rail-mode workspace-mode-switcher" role="group" aria-label="Workspace mode">
           {workspaceModeOptions.map((mode) => (
             <button ref={(element) => { workspaceModeButtonRefs.current[mode.id] = element; }} className={workspaceMode === mode.id ? "ghost-button active" : "ghost-button"} key={mode.id} type="button" aria-label={mode.label} aria-pressed={workspaceMode === mode.id} title={mode.label} onClick={() => selectWorkspaceMode(mode.id)}>
@@ -4072,6 +4072,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div className="manage-category-content">
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
+                {accountOpen && demoSessionPicker}
                 {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
                 {characterTransferPanel}
                 {ssoEnabled && (
