@@ -493,6 +493,24 @@ test.describe("short phone scene view", () => {
     await expect(board).not.toHaveClass(/token-selecting/);
     await expect(inspector).toBeHidden();
 
+    const toggle = page.getByRole("button", { name: "Board actions", exact: true });
+    const foreground = page.getByRole("button", { name: "Foreground", exact: true });
+    await expect(foreground).toBeHidden();
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const name of ["Board actions", "Place map pin", "Foreground", "Levels"]) {
+      const control = page.getByRole("button", { name, exact: true });
+      await expect(control).toBeInViewport({ ratio: 1 });
+      expect(await control.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return button.contains(hit) ? Math.min(box.width, box.height) : 0;
+      }), name + " is a reachable touch target").toBeGreaterThanOrEqual(44);
+    }
+    await foreground.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(foreground).toBeHidden();
+
     await page.getByRole("button", { name: "Show inspector", exact: true }).click();
     await expect(inspector).toBeVisible();
     await expect(scene).toBeHidden();
