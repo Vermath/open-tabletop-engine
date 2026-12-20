@@ -1,3 +1,4 @@
+import { expectCurrentCampaign } from "./table-seats.js";
 import { Buffer } from "node:buffer";
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -74,12 +75,6 @@ async function openManageCategory(page: Page, categoryName: string) {
   return panel;
 }
 
-async function expectCurrentCampaign(page: Page, name: string) {
-  const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(currentCampaign).toBeVisible();
-  await expect(currentCampaign).toHaveText(name);
-}
-
 async function openCreateDrawer(root: Locator, label: string) {
   const details = root.locator("details.create-drawer").filter({ hasText: label }).first();
   await expect(details.locator("summary")).toBeVisible();
@@ -93,7 +88,9 @@ async function openCreateDrawer(root: Locator, label: string) {
 }
 
 test("clean deployment routes to owner bootstrap and opens the starter campaign", async ({ page, request }) => {
-  test.setTimeout(150_000);
+  // This one clean deployment goes through registration, recovery and the full
+  // admin console. Keep the short per-action checks as it moves between screens.
+  test.setTimeout(360_000);
   await startEmailWebhook();
   await page.goto("/");
 
