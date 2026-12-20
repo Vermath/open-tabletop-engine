@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
@@ -85,23 +86,27 @@ test("a GM reviews public highlights and a phone player replays the saved journa
   const whisper = "I hid the key · " + id;
   const secret = "Invisible guardian · " + id;
   const privateTitle = "A submerged trap · " + id;
-  const messages: { id: string; updatedAt: string }[] = [];
-  const entries: { id: string; updatedAt: string }[] = [];
+  const campaignName = "Chapel crossing " + id;
+  const campaign = await temporaryChat(page, campaignName);
+  const campaignJournals = campaign.url + "/journal";
+  const entries: { id: string }[] = [];
   const post = async (seat: Page, path: string, data: object) => {
-    const response = await seat.request.post(tableApi + path, { headers: mutation(), data: { campaignId: "camp_demo", ...data } });
+    const response = await seat.request.post(tableApi + path, { headers: mutation(), data: { campaignId: campaign.id, ...data } });
     expect(response.ok(), await response.text()).toBe(true);
-    if (path === "/chat/messages") messages.push(await response.json());
   };
   try {
     await page.setViewportSize({ width: 1366, height: 850 });
-    await tableSeat(page, "gm");
-    await tableSeat(player, "player");
+    await campaign.invitePlayer(player);
+    // Page one ends at moment 40. The GM's last row is private, while
+    // the public view ends that page with the player's roll instead.
+    for (let i = 1; i <= 38; i++) await campaign.post("Crossing marker " + i);
     await post(player, "/chat/messages", { visibility: "public", body: first });
     await post(player, "/chat/messages", { visibility: "whisper", recipientUserIds: ["usr_demo_gm"], body: whisper });
     await post(page, "/dice/roll", { visibility: "gm_only", formula: "1d20+811", label: secret });
     await post(player, "/dice/roll", { visibility: "public", formula: "1d20+573" });
     await post(player, "/chat/messages", { visibility: "public", body: last });
-    await page.reload();
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, campaignName);
     await selectInspectorPanel(page, "Journal");
     const launch = page.getByRole("button", { name: "Generate campaign activity recap" });
     await page.getByLabel("Recap scope", { exact: true }).selectOption("");
@@ -120,18 +125,17 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await expect(row(last)).toBeVisible();
     await expect(editor).not.toContainText(secret);
     await expect(editor).not.toContainText(whisper);
-    // The GM roll can shift the page break. Check each audience's own pages.
-    if (!(await row(first).count())) {
-      await previous.click();
-      await expect(row(first)).toBeVisible();
-      await expect(editor).not.toContainText(secret);
-      await expect(editor).not.toContainText(whisper);
-    }
+    await previous.click();
+    await expect(row(first)).toBeVisible();
+    await expect(row("1d20+573")).toBeVisible();
+    await expect(editor).not.toContainText(secret);
+    await expect(editor).not.toContainText(whisper);
     await button("GM only").click();
     await end();
     await expect(row(last)).toBeVisible();
+    await expect(row("1d20+573")).toBeVisible();
     await expect(editor).not.toContainText(whisper);
-    if (!(await row(secret).count())) await previous.click();
+    await previous.click();
     await expect(row(secret)).toBeVisible();
     await expect(editor).not.toContainText(whisper);
     await editor.getByLabel("Recap title").fill(privateTitle);
@@ -141,11 +145,10 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await editor.getByLabel("Opening note").fill("We found the last crossing before dusk.");
     await button("Clear").click();
     await end();
-    // All three recent rows can straddle a page boundary in a long-running fixture.
-    for (const name of [last, "1d20+573", first]) {
-      if (!(await row(name).count())) await previous.click();
-      await row(name).getByRole("checkbox").check();
-    }
+    await row(last).getByRole("checkbox").check();
+    await previous.click();
+    await row("1d20+573").getByRole("checkbox").check();
+    await row(first).getByRole("checkbox").check();
     await row(first).getByRole("checkbox").uncheck();
     await row(first).getByRole("checkbox").check();
     await end();
@@ -159,7 +162,6 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await expect(editor).toContainText("Draft restored from this device");
     await expect(editor).not.toContainText(privateTitle);
     await end();
-    if (!(await row(caption).count())) await button("Previous highlights page").click();
     await row(caption).getByRole("button").click();
     await editor.getByText("View original message").click();
     await expect(editor.getByText(last, { exact: true })).toBeVisible();
@@ -171,7 +173,7 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await capture(page, "replay-preview");
 
     const keys: string[] = [];
-    await page.route("**/api/v1/campaigns/camp_demo/journal", async (route) => {
+    await page.route(tableRoute(campaignJournals), async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       const response = await route.fetch();
       const record = await response.json();
@@ -201,12 +203,12 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await expect(editor).not.toBeVisible();
     expect(entries.at(-1)).toMatchObject({ visibility: "gm_only", title: privateTitle });
 
-    const response = await player.request.get(journals);
-    expect(response.ok()).toBe(true);
+    const response = await player.request.get(campaignJournals);
+    await expect(response).toBeOK();
     const visible = await response.text();
     expect(visible).toContain(caption);
     for (const hidden of [whisper, secret, privateTitle, last]) expect(visible).not.toContain(hidden);
-    await player.goto("/#/c/camp_demo/live/journal/" + entries[0]!.id);
+    await player.goto(campaign.live + "/journal/" + entries[0]!.id);
     await player.reload();
     const saved = player.getByRole("article", { name: "Journal entry " + title });
     await saved.getByRole("button", { name: "Replay highlights" }).click();
@@ -234,15 +236,7 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     for (const hidden of [whisper, secret, privateTitle, last, "<script"]) expect(output).not.toContain(hidden);
   } finally {
     await phone.close();
-    for (const entry of new Map(entries.map((item) => [item.id, item])).values()) {
-      await page.request.delete(tableApi + "/journal/" + entry.id + "?expectedUpdatedAt=" + encodeURIComponent(entry.updatedAt), { headers: mutation() });
-    }
-    for (const message of messages) {
-      const result = await page.request.delete(tableApi + "/chat/messages/" + message.id, {
-        headers: mutation(), params: { expectedUpdatedAt: message.updatedAt },
-      });
-      expect(result.ok(), await result.text()).toBe(true);
-    }
+    await campaign.remove();
   }
 });
 
