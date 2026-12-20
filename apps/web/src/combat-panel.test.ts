@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Actor, Combat, CombatLegendaryActionPrompt } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { boundedCombatCounter, combatRosterPatch, combatTurnCombatant, CombatVitalsControls, LegendaryActionPromptCard, nextCombatTurnPosition, parseCombatantConditions } from "./combat-panel.js";
+import { boundedCombatCounter, CombatPanel, combatRosterPatch, combatTurnCombatant, CombatVitalsControls, LegendaryActionPromptCard, nextCombatTurnPosition, parseCombatantConditions } from "./combat-panel.js";
 
 const source = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -42,6 +42,29 @@ describe("combatant draft editing", () => {
     expect(source).toContain('runPendingControl("combat:start", "Start combat", props.onStart)');
     expect(source).toContain("<RetryableActionNotice");
     expect(source).not.toContain("console.error");
+  });
+
+  it("offers only Reject for a GM when Undo restores a pending review from an earlier revision", () => {
+    const combat = testCombat();
+    combat.actions = [{
+      id: "attack", actorId: "actor-a", actorName: "A", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "sword", actionLabel: "Sword", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], preparedPreviewKey: "review",
+      expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {},
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    }];
+    const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+      combat, campaignId: combat.campaignId, currentUserId: "gm", canManage: true,
+      actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+    };
+    const review = () => renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]))
+      .split('aria-label="Pending combat actions"')[1]!.split("</section>")[0]!;
+    const buttons = (html: string) => Array.from(html.matchAll(/<button([^>]*)>(.*?)<\/button>/g), match =>
+      [match[2]!.replace(/<[^>]*>/g, "").trim(), match[1]!.includes("disabled")]);
+    expect(buttons(review())).toEqual([["Reject", false], ["Confirm", false]]);
+    combat.updatedAt = "2026-07-17T00:00:02.000Z";
+    expect(review()).toContain("This review has expired");
+    expect(buttons(review())).toEqual([["Reject", false], ["Confirm", true]]);
   });
 
   it("preserves the active combatant when initiative sorting changes around a roster update", () => {

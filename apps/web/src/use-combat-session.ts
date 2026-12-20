@@ -269,24 +269,49 @@ export function useCombatSession(options: CombatSessionOptions) {
 
   async function confirmCombatAction(combat: Combat, action: CombatAction) {
     const request = currentWorkspaceRequestIdentity();
+    if (request.campaignId !== combat.campaignId || action.combatId !== combat.id || action.campaignId !== combat.campaignId) return;
     if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !action.expectedActorUpdatedAt || !action.expectedItemUpdatedAt) {
       setStatus("This legacy pending action must be reviewed and prepared again before it can be confirmed.");
       return;
     }
+    const changed = "Combat changed. Check the latest pending actions.";
+    const current = snapshotRef.current.combats.find(row => row.id === combat.id && row.active);
+    const pending = current?.actions?.find(row => row.id === action.id && row.status === "pending_gm");
+    // Undo restores the original pending action inside a new combat revision.
+    // Never rebase a confirmation or a Retry button onto that revision.
+    if (!current || !pending || current.updatedAt !== action.expectedCombatUpdatedAt ||
+        pending.expectedCombatUpdatedAt !== current.updatedAt || (pending.defense && !pending.defense.choice)) {
+      setStatus(changed);
+      return;
+    }
+    const payload = {
+      expectedUpdatedAt: action.expectedCombatUpdatedAt,
+      expectedActorUpdatedAt: action.expectedActorUpdatedAt,
+      expectedItemUpdatedAt: action.expectedItemUpdatedAt
+    };
     try {
-      const result = await apiPost<CommittedActorActionResponse>(`/api/v1/combats/${combat.id}/actions/${action.id}/confirm`, {
-        expectedUpdatedAt: action.expectedCombatUpdatedAt,
-        expectedActorUpdatedAt: action.expectedActorUpdatedAt,
-        expectedItemUpdatedAt: action.expectedItemUpdatedAt
-      }, { idempotencyKey: `pending-action-confirm:${action.id}` });
+      const result = await apiPost<CommittedActorActionResponse>(`/api/v1/combats/${combat.id}/actions/${action.id}/confirm`, payload, {
+        idempotencyKey: sharedMutationIdempotencyKey(`combat-action:confirm:${combat.id}:${action.id}`, current.updatedAt, payload)
+      });
       if (!workspaceIdentityIsCurrent(request)) return;
-      if (result.undo) setLastDndRulesUndo(result.undo);
+      const synced = await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+      if (!workspaceIdentityIsCurrent(request)) return;
+      // A replayed receipt may predate an undo in another tab.
+      const loaded = synced.combats.find(row => row.id === combat.id);
+      const live = snapshotRef.current.combats.find(row => row.id === combat.id);
+      const latest = live && loaded && live.updatedAt > loaded.updatedAt ? live : loaded;
+      const confirmed = latest?.actions?.find(row => row.id === action.id && row.status === "confirmed");
+      if (!confirmed) {
+        setStatus(changed);
+        return;
+      }
+      // Automatic table effects may advance the tracker again. Keep the
+      // original descriptor so the GM can reverse those effects, then undo.
+      if (result.undo && result.undo.expectedCombatUpdatedAt === confirmed.confirmedAt) setLastDndRulesUndo(result.undo);
+      setStatus(`${action.actionLabel} confirmed`);
     } catch (error) {
       reportCombatError(request, error);
     }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`${action.actionLabel} confirmed`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   async function rejectCombatAction(combat: Combat, action: CombatAction) {

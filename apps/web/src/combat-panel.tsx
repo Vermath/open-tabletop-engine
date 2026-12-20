@@ -102,7 +102,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);
                 const defense = defenseForSeat(action, props.actors, props.currentUserId, props.canManage);
                 const waitingForDefense = Boolean(defense && !defense.choice);
-                const staleDefense = Boolean(defense && action.expectedCombatUpdatedAt !== props.combat?.updatedAt);
+                const staleAction = action.expectedCombatUpdatedAt !== props.combat?.updatedAt;
                 const decideForPlayer = Boolean(defense && props.canManage &&
                   actorById.get(defense.actorId)?.ownerUserId !== props.currentUserId);
                 return (
@@ -112,16 +112,17 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <span>{action.actorName}</span>
                         <strong>{action.actionLabel}</strong>
                       </div>
-                      <span className="status-pill">{staleDefense ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
+                      <span className="status-pill">{staleAction ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
                     </div>
                     {strike ? <>
                       <p>{[strike.target, strike.outcome, strike.amount, strike.hp].filter(Boolean).join(" · ")}</p>
                       {strike.concentration && <p>{strike.concentration}</p>}
                       {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
                     </> : (action.resultSummary || !defense?.summary) && <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
+                    {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? "Reject it and request a new action if needed." : "Ask the GM to reject it before trying again."}</p>}
                     {defense && props.combat && <StrikeDefenseCard
                       key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}
-                      defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleDefense}
+                      defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleAction}
                       reply={answer => runPendingControl(`action:${action.id}`, "Send defense", () =>
                         props.onDefendAction(props.combat!, action, {
                           ...answer, expectedUpdatedAt: props.combat!.updatedAt, expectedUserId: props.currentUserId,
@@ -136,7 +137,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <button className="ghost-button" onClick={() => runPendingControl(`action:${action.id}`, `Reject ${action.actionLabel}`, () => props.onRejectAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
                           <X size={14} /> Reject
                         </button>
-                        <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleDefense}>
+                        <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleAction}>
                           <Check size={14} /> Confirm
                         </button>
                       </div>
