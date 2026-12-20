@@ -1,6 +1,6 @@
 import type { Actor, Combat, CombatLegendaryActionPrompt, Dnd5eSrdLegendaryActionSpendRequest, DndLegendaryTarget } from "@open-tabletop/core";
 import {
-  closingLegendaryActionPrompt, dnd5eSrdArmorClass, dnd5eSrdArmorClassSheetData, dnd5eSrdCriticalHitsBecomeNormalHits,
+  closingLegendaryActionPrompt, dnd5eSrdTargetArmorClass, dnd5eSrdCriticalHitsBecomeNormalHits,
   dndLegendaryStrikes, resolveDndLegendaryStrike, spendDnd5eSrdLegendaryAction,
 } from "@open-tabletop/system-sdk";
 import type { FastifyReply } from "fastify";
@@ -86,7 +86,7 @@ export function planLegendaryUse(
   });
   if (revision !== true) return { response: revision };
   const items = actorItems(store, target);
-  const { armorClass } = dnd5eSrdArmorClassSheetData(target, dnd5eSrdArmorClass(target, items));
+  const armorClass = dnd5eSrdTargetArmorClass({ actor: target, items }, target, combat);
   return {
     prompt, spent,
     strike: resolveDndLegendaryStrike(attack, strike, armorClass, dnd5eSrdCriticalHitsBecomeNormalHits(target, items),

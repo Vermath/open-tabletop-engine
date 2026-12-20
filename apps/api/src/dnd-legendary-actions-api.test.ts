@@ -137,6 +137,8 @@ describe("legendary-action combat API", () => {
         id: "turn-" + id, tokenId: "token-" + id, actorId: id, name, initiative: 18 - i, defeated: false,
       })),
     });
+    // A previous reaction still protects the target until their next turn.
+    target.data.rulesEngine = { reactions: { [combat.id]: { actorId: target.id, rollId: "spell-protection-effect", shield: true } } };
     const url = "/api/v1/combats/" + combat.id;
     const route = url + "/legendary-actions/" + monster.id + "/spend";
     const get = async (url: string, headers = gm) => {
@@ -178,7 +180,7 @@ describe("legendary-action combat API", () => {
       const reply = await post("duel-spend", payload);
       expect(reply.statusCode, reply.body).toBe(200);
       const { use, actor, combat: spent } = reply.json();
-      expect(use).toMatchObject({ remainingUses: 3, maximumUses: 4, strike: { ...strike, attackBonus: 9 } });
+      expect(use).toMatchObject({ remainingUses: 3, maximumUses: 4, strike: { ...strike, attackBonus: 9, armorClass: 15 } });
       expect(use.strike.dice).toHaveLength(2);
       expect(use.strike.total).toBe(Math.max(...use.strike.dice) + 9);
       expect(use.strike.components).toEqual(use.strike.hit ? [expect.objectContaining({ damageType: "bludgeoning" })] : []);
