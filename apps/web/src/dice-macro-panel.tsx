@@ -30,7 +30,7 @@ interface PanelProps {
   diceVisibility: DiceRoll["visibility"];
   hotbarPrefix: string;
   busy: boolean;
-  onSave(update: MacroUpdate): Promise<void>;
+  onSave(update: MacroUpdate, onAccepted?: () => void): Promise<void>;
   onRestore: RestoreMacros;
   onRoll(data: MacroRoll, source?: MacroReference): Promise<void>;
   onClose(): void;
@@ -222,8 +222,8 @@ export function DiceMacroPanel(props: PanelProps) {
         {screen.kind === "edit" && !draftMissing && <DeviceDraftNotice status={device.status} />}
         {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDraftMissing(false); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
-            await props.onSave(update);
-            if (draftKey) device.reset(undefined);
+            // Retire this draft on acceptance but keep its fields visible while the library refreshes.
+            await props.onSave(update, draftKey ? () => device.reset(edits) : undefined);
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
           })} />}
         {invitationId && <div className="macro-result"><small>Table invitation</small><p>{props.invitation?.body}</p></div>}

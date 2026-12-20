@@ -62,8 +62,8 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   const outstanding = new Set(pending.map(({ entry }) => entry.id));
   const ordered = newest.sort((left, right) => Number(outstanding.has(right.id)) - Number(outstanding.has(left.id)));
 
-  async function mutate(path: string, body: object, idempotencyKey?: string): Promise<boolean> {
-    if (submitting.current) return false;
+  async function mutate(path: string, body: object, idempotencyKey?: string, onAccepted?: () => void) {
+    if (submitting.current) return;
     const controller = new AbortController();
     submitting.current = controller;
     const epoch = getSessionTransportEpoch();
@@ -72,16 +72,16 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
     setError("");
     try {
       await apiPost(path, body, { idempotencyKey, signal: controller.signal });
-      if (!current()) return false;
+      if (!current()) return;
+      // Realtime results can arrive before the refresh. Retire only the accepted draft now.
+      onAccepted?.();
       try { await onRefresh(); }
       catch { if (current()) setError("Saved. Reopen the table to refresh the results."); }
-      return current();
     } catch (cause) {
       if (current()) {
         setError(errorMessage(cause));
         if (cause instanceof ApiError && cause.status === 409) await onRefresh().catch(() => undefined);
       }
-      return false;
     } finally {
       submitting.current = null;
       if (current()) setBusy(false);
@@ -114,7 +114,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
       <header><h2>{canManage ? "Party rolls" : "My rolls"}</h2><button type="button" className="icon-button" aria-label="Close party rolls" onClick={() => setOpen(false)}><X size={18} /></button></header>
       {canManage ? <PartyRollComposer draftKey={draftKey} path={requestPath} busy={busy}
-        onSend={(input, key) => mutate(requestPath, input, key)} />
+        onSend={(input, key, onAccepted) => void mutate(requestPath, input, key, onAccepted)} />
         : <p>Each check uses your current sheet. Your roll is private to you, the GMs and chat moderators.</p>}
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite">{ordered.map((entry) => <PartyRollRoster key={entry.id}

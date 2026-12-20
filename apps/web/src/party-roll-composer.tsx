@@ -10,7 +10,7 @@ interface Props {
   draftKey?: string;
   path: string;
   busy: boolean;
-  onSend(input: PartyRollCreate, key: string): Promise<boolean>;
+  onSend(input: PartyRollCreate, key: string, onAccepted: () => void): void;
 }
 
 export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
@@ -32,9 +32,9 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
   const all = !stale && selected.length === eligible.length;
   const update = (patch: Partial<PartyRollDraft>) => setDraft({ ...draft, rollId, ...patch, key: crypto.randomUUID() });
 
-  return <form onSubmit={async (event) => {
+  return <form onSubmit={(event) => {
     event.preventDefault();
-    if (!busy && command && draft.key && await onSend(command, draft.key)) device.reset(emptyPartyRoll(rollId));
+    if (!busy && command && draft.key) onSend(command, draft.key, () => device.reset(emptyPartyRoll(rollId)));
   }}>
     <div className="party-roll-grid">
       <label>Skill check or save<select value={rollId} disabled={busy || !checks.length}

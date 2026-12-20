@@ -73,7 +73,7 @@ export function useDiceMacros(options: MacroOptions) {
     }
   }
 
-  async function saveCurrentDiceFormula(update: MacroUpdate) {
+  async function saveCurrentDiceFormula(update: MacroUpdate, onAccepted?: () => void) {
     const { fields, source, scope } = update;
     if (source && source.scope !== scope) throw new Error("Reopen this macro to make changes.");
     const payload = fields && normalizeMacro(fields);
@@ -86,6 +86,7 @@ export function useDiceMacros(options: MacroOptions) {
           throw error;
         }
         setVersion((value) => value + 1);
+        onAccepted?.();
         return;
       }
       if (!seat?.canManage || (!payload && !source)) throw new Error("This macro cannot be changed.");
@@ -100,6 +101,8 @@ export function useDiceMacros(options: MacroOptions) {
         else await apiDelete<DiceMacro>(path + "?expectedUpdatedAt=" + encodeURIComponent(source.updatedAt), config);
         options.completeAppendMutation(attemptScope, attempt);
       }, async () => {
+        if (committed.current.identity !== identity || getSessionTransportEpoch() !== epoch) return;
+        onAccepted?.();
         await options.refresh().catch(() => options.setStatus("Macro saved. Reconnect to refresh the library."));
       });
     });
@@ -168,8 +171,8 @@ export function useDiceMacros(options: MacroOptions) {
     await sendRoll(prepareMacroRoll(campaignId, latest, macroVisibility(latest, privateOnly ? "gm_only" : diceVisibility)));
   }
 
-  const events: MacroControls = {
-    entries, run, review,
+  const events: MacroControls & { identity: string } = {
+    identity, entries, run, review,
     reviewInvitation(messageId) {
       const entry = seat?.canRespond && invitedMacro(campaignId, invitation(messageId), entries);
       if (!entry) return options.setStatus("This invitation is no longer available.");
