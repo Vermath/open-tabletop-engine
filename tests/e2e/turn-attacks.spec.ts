@@ -145,3 +145,45 @@ test("a keyboard strike binds one hit, damage and remaining attack to the chosen
     await table.remove();
   }
 });
+
+test("a different Light weapon earns one Bonus Action attack without a positive damage modifier", async ({ page }) => {
+  test.slow();
+  const data = { category: "weapon", weaponKind: "melee", damage: "1d4", damageType: "piercing",
+    ability: "dexterity", properties: ["light", "finesse"], equipped: true, attackBonus: 12 };
+  const { table, hero, turn, preview, action, combatants, review, rollId, second } = await battle(page, {
+    class: "Fighter", level: 1, attributes: { strength: 10, dexterity: 16 },
+  }, { name: "Iron knife", data }, false, { name: "Silver knife", data });
+  try {
+    const extra = preview.getByLabel("Use Light extra attack");
+    const other = "item-" + second!.id;
+    await preview.getByLabel("Action target actor").selectOption(combatants[1]!.actorId!);
+    await action.selectOption(other + "-attack");
+    await expect(extra).toHaveCount(0);
+    await review(rollId, "0 Actions left");
+    await expect(turn).toContainText("0/1");
+    await expect(extra).toHaveCount(0);
+    await action.selectOption(other + "-attack");
+    await extra.check();
+    const prepared = page.waitForResponse((response) => response.url().endsWith("/actors/" + hero + "/roll") &&
+      response.request().method() === "POST" && response.request().postDataJSON()?.prepare === true);
+    await review(other + "-attack", "0 Actions left");
+    const response = await prepared;
+    expect(response.request().postDataJSON()).toMatchObject({ lightExtraAttack: true });
+    const { resolution } = await response.json();
+    expect(resolution.action.kind).toBe("bonusAction");
+    await expect(turn).toContainText("Bonus actionUsed");
+    await expect(extra).toHaveCount(0);
+    const [outcome] = resolution.action.metadata.criticalOutcomes;
+    if (outcome.outcome !== "miss") {
+      await action.selectOption(other + "-damage");
+      await expect(preview).toContainText("Bound to exact server ticket");
+      await expect(preview).toContainText("damage omits a positive ability modifier");
+      const hit = page.waitForResponse((response) => response.url().endsWith("/actors/" + hero + "/roll") &&
+        response.request().method() === "POST" && response.request().postDataJSON()?.prepare === true);
+      await review(other + "-damage", outcome.finalCritical ? "2d4" : "1d4");
+      expect((await (await hit).json()).resolution.rolls[0].formula).toBe(outcome.finalCritical ? "2d4" : "1d4");
+    }
+  } finally {
+    await table.remove();
+  }
+});

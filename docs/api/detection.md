@@ -23,4 +23,4 @@ Apply situational rulings yourself, including dim light or checks that require s
 
 Use `GET /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection` for the private review. Send a `POST` to the same path with its `revision`, an `Idempotency-Key` header and one of `hide`, `search`, `endHide`, `endSearch` or `setDc` in `action`. Include `dc` for a fixed DC. For a paid check supply `spend` as `action` or, where eligible, `bonusAction`. Retry an uncertain write with the same key and body. Read the review again for current results. A stale revision requires a fresh review.
 
-The SRD rules are described in the [content notice](../../packages/system-sdk/CONTENT_NOTICE.md).
+The SRD rules are described in the [content notice](../legal/system-sdk-content-notice.md).

@@ -20,9 +20,9 @@ async function reviewOwl(seat: Page, tokenId: string) {
   await preview.getByRole("button", { name: "Continue to final review for previewed action" }).click();
   const editor = panel(seat);
   await expect(editor).toContainText("Ritual without a spell slot");
-  await editor.getByLabel("Companion form", { exact: true }).selectOption("owl");
-  await editor.getByLabel("Spirit type").selectOption("Celestial");
-  await editor.getByLabel("Companion name").fill("Clover");
+  await editor.getByRole("combobox", { name: "Companion form", exact: true }).selectOption("owl");
+  await editor.getByRole("combobox", { name: "Spirit type" }).selectOption("Celestial");
+  await editor.getByRole("textbox", { name: "Companion name" }).fill("Clover");
   await expect(editor).toContainText("Tiny Celestial");
   await expect(editor).toContainText("Fly 60 ft.");
   await expect(editor).toContainText("Cannot attack");

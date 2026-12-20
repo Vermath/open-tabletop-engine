@@ -29,3 +29,18 @@ For damage, enable **Offer a damage review** on a choice. Use a fixed amount for
 ### Environment API
 
 Create, edit, delete and trigger through the existing [environment mechanics routes](rest.md). Each write needs `combat.manage`, the current combat's `expectedUpdatedAt` and an `Idempotency-Key`. Up to 20 options can include `damage` with `formula` and `damageType`. Use the returned option id on subsequent edits and as `optionId` when triggering. Trigger receipts retain a snapshot of the option and its damage settings. `turnPresentation.environmentActions` contains manager-only reminders with `mechanicId` and `when` (`before` or `after` the current turn). It is computed on read. The ordinary typed damage preview and commit check authorization separately.
+
+## Familiars, steeds and dragons
+
+1. On the caster’s sheet open **Actions**, choose **Find Familiar Effect** and check the spell slot or ritual. Leave **Review familiar placement** checked to include a token. Uncheck it to resolve just the spell. The action opens **Compendium → Summons, transformations, and companions** for review before anyone spends resources.
+2. Choose a form, spirit type and name. A player without placement access can choose **Draft request to GM**. Read the private draft in Chat and send it when ready. An existing draft stays intact. This request spends nothing. The GM opens the same caster’s action independently and checks the payment and placement.
+3. Select a token scene and coordinates. On a square grid, **Set position beside** suggests a clear footprint by the caster if one is available. Check the actual range, obstacles and size. Enter the familiar’s own initiative in combat. **Preview lifecycle** then **Confirm reviewed lifecycle** applies the reviewed action and placement together.
+4. The caster’s active owner can control the token and **Dismiss** the creature in Compendium. Dismiss an active familiar or steed before replacing it. Permanent dismissal removes the token and leaves a record of the persistent companion. Adjudicate temporary pocket-dimension dismissal at the table.
+
+The ordinary familiar choices use the bundled challenge 0 Beasts, without attacks. Check the incense cost at the table. **Wild Companion** uses a Fey form. Dismiss it after the caster’s Long Rest. Separate class exceptions to familiar attacks require a ruling.
+
+**Find Steed** and **Faithful Steed** offer three spirit types with the corresponding Slam damage. For a Draconic Spirit, choose the breath damage type. Its defenses and Rend use the reviewed stat block. Review multiattack order, breath targets and the caster’s shared Resistance at the table. The steed’s Life Bond, mounted movement restrictions and special bonus actions also require manual adjudication. Dismiss the creature if it drops to 0 HP.
+
+### API
+
+To place an ordinary familiar, include `controlledCreature: {}` or a scene and token in the actor roll preparation. Omitting it keeps spell-only casting. When `controlledCreatureHandoff.forms` is present, take the reviewed prefill and select one form’s complete `data` for `actor.data`. Its `monster.statBlock.creatureType` must be one of that form’s `types`. The actor may be renamed. The host validates the stored choices again at preview and confirmation, including any caster-linked resource or combat revisions. The optional `action.payment` describes tracked spending. Prepared keys belong to one account and must never be sent in a placement request.

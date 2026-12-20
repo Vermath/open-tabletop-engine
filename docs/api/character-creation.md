@@ -1,8 +1,16 @@
 # Build a level 1 character
 
-In a D&D SRD 5.2.1 campaign, open **Create a character**. Pick a class and choose **Quick build** for a playable character with standard scores, starting gear, proficiencies and any spells the class or origin grants. Review the sheet, edit the name and choose **Played by** before selecting **Create character**.
+In a D&D SRD 5.2.1 campaign, search for **Plan a character** as a player or **Create a character** as a GM. Pick a class and choose **Quick build** for a playable character with standard scores, starting gear, proficiencies and any spells the class or origin grants. A GM creating a character directly can choose **Played by** and select **Create character**.
 
 For your own build, choose **Next**. On **Origin** or **Background**, **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
+
+## Share a plan with the GM
+
+1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.
+2. GMs open **Review character plans** from Party or the command palette. Choose a player’s plan, then **Request changes** to send private feedback or **Approve and create** to add the character for that player. Edits during GM review are temporary. A separate campaign requirement for sheet approval still applies.
+3. Open **Plan a character** again to read feedback. **Edit plan** and **Resend to GM** replace your previous submission. **Withdraw plan** removes it and the feedback. A stale review cannot create a character.
+
+For a separate copy, **Download plan** on Finish saves the name and choices in a JSON file. From a fresh Class step choose **Load plan**. Choose the owner again when creating directly. Recorded rolls become manual scores in the file because the receipt belongs to the original seat. Share the file privately.
 
 ## Choose scores on Background
 
@@ -20,6 +28,12 @@ For your own build, choose **Next**. On **Origin** or **Background**, **Fill cho
 ## API
 
 Under `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd`, use `GET character-templates` and `GET character-origins` for the available choices. `POST characters/preview` takes `templateId` and origin options. These reads require `actor.read`. A valid preview includes sheet stats and details for armor, initiative, actions and starting equipment. Check `preview.issues` for invalid choices.
+
+`POST /api/v1/campaigns/{campaignId}/character-plans` requires an `Idempotency-Key`. Read `characterPlans` in your permission-filtered campaign snapshot after each write. Pending plans and feedback stay out of campaign archives.
+
+- Players send `action` set to `send`, their `memberId` and `memberUpdatedAt`, `expectedUpdatedAt` set to null and `choices` containing the name, template ID and guided origin options. To replace a submission, include its ID in `replaces` and its exact timestamp in `expectedUpdatedAt`.
+- Use `withdraw` as the sender or `return` as a GM, with the plan’s `id` and `expectedUpdatedAt`. Returning a plan requires `feedback` of 1–300 characters.
+- GMs can include `sourcePlanId` in both preview and creation. The host accepts the exact player roll on that plan, checks the active sender and chosen owner again, validates the choices and consumes the plan only on successful creation.
 
 Send `abilityScoreMethod` with one matching set of fields.
 

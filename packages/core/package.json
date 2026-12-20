@@ -31,6 +31,8 @@
     "dist/combat-zone-geometry.d.ts",
     "dist/firing-lines.js",
     "dist/firing-lines.d.ts",
+    "dist/weapon-map.js",
+    "dist/weapon-map.d.ts",
     "dist/board-art.js",
     "dist/board-art.d.ts",
     "dist/character-portability.js",

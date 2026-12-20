@@ -4,7 +4,7 @@ import { placeSceneToken } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign, temporaryCampaign } from "./table-seats.js";
 
-export async function battle(page: Page, data: Actor["data"], weapon: Pick<Item, "name" | "data">, ally = false) {
+export async function battle(page: Page, data: Actor["data"], weapon: Pick<Item, "name" | "data">, ally = false, secondWeapon?: Pick<Item, "name" | "data">) {
   const name = "Skirmish " + crypto.randomUUID().slice(0, 8);
   const table = await temporaryCampaign(page, name, "dnd-5e-srd");
   const create = async <T>(path: string, data: object) => {
@@ -34,6 +34,7 @@ export async function battle(page: Page, data: Actor["data"], weapon: Pick<Item,
     }
     const hero = combatants[0]!.actorId!;
     const item = await create<Item>("/items", { type: "item", systemId: "dnd-5e-srd", actorId: hero, ...weapon });
+    const second = secondWeapon && await create<Item>("/items", { type: "item", systemId: "dnd-5e-srd", actorId: hero, ...secondWeapon });
     await create<Combat>("/combats", { combatants });
     const sheet = page.getByRole("region", { name: "Actor action sheet" });
     const turn = sheet.getByRole("group", { name: "Turn resources" });
@@ -59,7 +60,7 @@ export async function battle(page: Page, data: Actor["data"], weapon: Pick<Item,
     }
     await page.goto(table.live);
     await open();
-    return { table, hero, turn, preview, action, combatants, open, review, sceneId: map.id, rollId: "item-" + item.id + "-attack" };
+    return { table, hero, turn, preview, action, combatants, open, review, sceneId: map.id, second, rollId: "item-" + item.id + "-attack" };
   } catch (error) {
     await table.remove();
     throw error;
