@@ -22,3 +22,10 @@ export async function tableSeat(page: Page, seat: "gm" | "player", address = "/"
 export async function expectEmberTable(page: Page) {
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault", { timeout: 20_000 });
 }
+
+/** Optional folder text sits beside the exact scene name in the same button. */
+export function sceneTab(page: Page, sceneName: string) {
+  return page.locator(".scene-tabs button.scene-tab").filter({
+    has: page.getByText(sceneName, { exact: true })
+  });
+}

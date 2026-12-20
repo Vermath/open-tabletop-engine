@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, sceneTab, tableApi, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
 
@@ -16,7 +16,7 @@ test("a fresh browser opens a scene link and traverses scenes with Back and Forw
   await expect(page).toHaveURL(link);
   await page.getByRole("button", { name: "Copy scene link" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
-  await page.locator(".scene-tab").filter({ hasText: /^Vault Entry$/ }).click();
+  await sceneTab(page, "Vault Entry").click();
   await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
   await expect(page).toHaveURL(origin + live + "scn_vault_entry");
   await page.goBack();
