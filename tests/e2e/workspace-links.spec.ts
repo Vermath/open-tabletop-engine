@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import type { Campaign } from "../../packages/core/src/index.js";
 import { test } from "./active-scene-fixture.js";
 import { expectImmediateEscape, selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
 import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
@@ -151,10 +152,10 @@ test("a slow, failed switch cannot mix two campaigns and Back restores the origi
       const { pathname } = new URL(request.url());
       if (pathname.startsWith("/api/v1/campaigns/" + id + "/systems/") && pathname.includes("/actors/")) mixed.push(pathname);
     });
-    await page.route(snapshot, async route => {
+    await routeOnce(page, snapshot, async route => {
       await paused;
       await route.fulfill({ status: 503, json: { error: "Paused for maintenance" } });
-    }, { times: 1 });
+    });
     await switcher.click();
     const started = page.waitForRequest(request => snapshot(new URL(request.url())));
     await campaigns.getByRole("button", { name, exact: true }).click();

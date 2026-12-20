@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
 import { expectEmberTable, tableApi as api, tableSeat } from "./table-seats.js";
 
 async function signIn(page: Page, account: "gm" | "player") {
@@ -72,7 +73,7 @@ test("GM authors weighted results, controls chat visibility and invalidates a pl
       await route.continue();
     };
     const resourceUrl = "**/rollable-tables/" + tableId + "*";
-    await page.route(resourceUrl, (route) => changeBefore(route, name + " concurrent edit"), { times: 1 });
+    await routeOnce(page, resourceUrl, (route) => changeBefore(route, name + " concurrent edit"));
     await panel.getByLabel("Table name").fill(name + " draft");
     await panel.getByRole("button", { name: "Save table" }).click();
     await expect(panel.getByRole("button", { name: "Save table" })).toBeDisabled();
@@ -83,7 +84,7 @@ test("GM authors weighted results, controls chat visibility and invalidates a pl
     await panel.getByRole("button", { name: "Save table" }).click();
     await expect(bar.getByRole("button", { name: "Slot 1: " + name + " updated (Public)" })).toBeEnabled();
     await panel.getByRole("button", { name: "Delete table" }).click();
-    await page.route(resourceUrl, (route) => changeBefore(route, name + " concurrent delete"), { times: 1 });
+    await routeOnce(page, resourceUrl, (route) => changeBefore(route, name + " concurrent delete"));
     await panel.getByRole("button", { name: "Confirm delete" }).click();
     await expect(panel.getByRole("button", { name: "Confirm delete" })).toBeDisabled();
     await panel.getByRole("button", { name: "Review latest deletion" }).click();
@@ -115,12 +116,12 @@ test("a delayed draw response cannot restore a message the GM deleted", async ({
     const draw = panel.getByRole("button", { name: "Draw to chat" });
     const result = page.getByLabel("Chat messages").getByText(new RegExp(name));
     let message: { id: string; updatedAt: string } | undefined;
-    await page.route("**/rollable-tables/" + table.id + "/draw", async route => {
+    await routeOnce(page, "**/rollable-tables/" + table.id + "/draw", async route => {
       const response = await route.fetch();
       message = await response.json();
       await delayed;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     await draw.click();
     await expect(draw).toBeDisabled();
     await expect(result).toHaveCount(1);

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
 import { expectCurrentCampaign, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const journals = tableApi + "/campaigns/camp_demo/journal";
@@ -304,7 +305,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
     await expect(button("Preview recap")).toBeDisabled();
     // The older page has left the database, but its original text must not
     // overwrite an edit that reaches the live connection before the page.
-    await page.route(tableRoute(tableApi + "/chat/messages?campaignId=" + campaign.id + "&limit=200"), async route => {
+    await routeOnce(page, tableRoute(tableApi + "/chat/messages?campaignId=" + campaign.id + "&limit=200"), async route => {
       const response = await route.fetch();
       await expect(response).toBeOK();
       expect((await response.json()).items).toContainEqual(expect.objectContaining({ id: opening.id, body: "The vines begin to move." }));
@@ -315,7 +316,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
       openingVersion = (await edit.json()).updatedAt;
       await expect.poll(() => sawEdit).toBe(true);
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     await button("Load earlier history").click();
     await expect(editor).toContainText(revised);
     await expect(editor).not.toContainText("The vines begin to move.");

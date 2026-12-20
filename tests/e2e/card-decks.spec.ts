@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectReadablePrimaryHover, selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
 import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const collection = tableApi + "/campaigns/camp_demo/card-decks";
@@ -384,8 +385,8 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
     await expect(text).toHaveValue(newText);
     expect(await live()).toMatchObject(design);
 
-    await page.route(tableRoute(collection + "/" + id + "/actions"), (route) =>
-      route.fulfill({ status: 400, json: { error: "Deck save rejected" } }), { times: 1 });
+    await routeOnce(page, tableRoute(collection + "/" + id + "/actions"), (route) =>
+      route.fulfill({ status: 400, json: { error: "Deck save rejected" } }));
     await gm.button("Save deck").click();
     await expect(gm.dialog.getByRole("alert")).toBeVisible();
     expect(await stored()).toEqual({ input, expectedUpdatedAt: updatedAt });

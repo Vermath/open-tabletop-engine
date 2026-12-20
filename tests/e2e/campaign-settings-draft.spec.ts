@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import type { Campaign } from "../../packages/core/src/index.js";
+import { routeOnce } from "./route-once.js";
 import { expectCurrentCampaign, prepareTableSeat, tableApi } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
@@ -85,10 +86,10 @@ test("retrying the destination after a copy or deletion only reads campaign data
   const cleanup = new Set([original.id]);
   const writes: string[] = [];
   const retry = page.getByRole("button", { name: "Retry campaign load" });
-  const failNextDestination = (current: string) => page.route(url => {
+  const failNextDestination = (current: string) => routeOnce(page, url => {
     const path = url.pathname;
     return /^\/api\/v1\/campaigns\/[^/]+\/snapshot$/.test(path) && path !== "/api/v1/campaigns/" + current + "/snapshot";
-  }, route => route.fulfill({ status: 503, json: { error: "Interrupted read" } }), { times: 1 });
+  }, route => route.fulfill({ status: 503, json: { error: "Interrupted read" } }));
   try {
     const editor = await settings(page, original);
     page.on("request", req => {

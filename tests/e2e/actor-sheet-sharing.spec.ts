@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Actor, Scene } from "../../packages/core/src/types.js";
 import { placeSceneToken } from "./active-scene-fixture.js";
 import { temporaryChat } from "./chat-fixture.js";
+import { routeOnce } from "./route-once.js";
 import { expectCurrentCampaign, tableApi, tableRoute } from "./table-seats.js";
 
 test("a token controller can retry a shared read-only sheet and loses it even with a late response", async ({ page: gm, browser }) => {
@@ -72,7 +73,7 @@ test("a token controller can retry a shared read-only sheet and loses it even wi
 
     expect(reads).toBe(0);
     // Only the first authorized read fails. Retry and subsequent updates use the real sheet.
-    await player.route(sheet, route => route.fulfill({ status: 503, json: { message: "Sheet temporarily unavailable" } }), { times: 1 });
+    await routeOnce(player, sheet, route => route.fulfill({ status: 503, json: { message: "Sheet temporarily unavailable" } }));
     const shared = await changeAccess("Share private sheet view");
     expect(shared.permissions.usr_demo_player).toContain("actor.readPrivate");
     await expect(inspector.getByRole("alert")).toContainText("Sheet temporarily unavailable");
@@ -89,13 +90,13 @@ test("a token controller can retry a shared read-only sheet and loses it even wi
 
     // The host has already returned private details when the GM revokes access.
     let heldRevision: string | undefined;
-    await player.route(sheet, async route => {
+    await routeOnce(player, sheet, async route => {
       const response = await route.fetch();
       await expect(response).toBeOK();
       heldRevision = (await response.json()).actorUpdatedAt;
       await hold;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     const renamed = await update(blessed, { name: "Night watch" });
     await expect.poll(() => heldRevision).toBe(renamed.updatedAt);
     await expect(character.locator("option:checked")).toHaveText(renamed.name);

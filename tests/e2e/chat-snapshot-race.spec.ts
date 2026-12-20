@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { ChatMessage, RollableTable } from "../../packages/core/src/types.js";
 import { temporaryChat } from "./chat-fixture.js";
+import { routeOnce } from "./route-once.js";
 
 test("a slow campaign refresh cannot restore a message deleted over the live connection", async ({ page }) => {
   test.setTimeout(75_000);
@@ -24,13 +25,13 @@ test("a slow campaign refresh cannot restore a message deleted over the live con
     const table = "Harbor rumors " + suffix;
     const option = page.locator("details.rollable-tables option", { hasText: table });
     let captured: { chat: ChatMessage[]; rollableTables: RollableTable[] } | undefined;
-    await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async route => {
+    await routeOnce(page, "**/api/v1/campaigns/" + campaign.id + "/snapshot*", async route => {
       const response = await route.fetch();
       await expect(response).toBeOK();
       captured = await response.json();
       await hold;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     await expect(await page.request.post(campaign.url + "/rollable-tables", {
       headers: { "idempotency-key": randomUUID() }, data: { name: table, visibility: "public", category: "rumor", entries: [{ text: "Fog", weight: 1 }] },
     })).toBeOK();

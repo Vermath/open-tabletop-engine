@@ -1,3 +1,4 @@
+import { routeOnce } from "./route-once.js";
 import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -330,10 +331,10 @@ test("move feedback stays in reach without displacing a zoomed map", async ({ pa
   const path = `/api/v1/scenes/${scene.id}/tokens/move`;
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route(`**${path}`, async route => {
+  await routeOnce(page, `**${path}`, async route => {
     await pending;
     await route.abort("failed");
-  }, { times: 1 });
+  });
 
   const notice = page.locator(".scene-action-failure");
   try {

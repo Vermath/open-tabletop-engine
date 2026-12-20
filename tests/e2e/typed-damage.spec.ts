@@ -3,6 +3,7 @@ import { expect, type APIRequestContext, type Locator, type Page, type TestInfo 
 import type { Actor, Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { routeOnce } from "./route-once.js";
 import { tableApi } from "./table-seats.js";
 
 const gm = "usr_demo_gm";
@@ -430,9 +431,9 @@ test("a public roll can become reviewed damage after replay verification, withou
     await summary.click();
     const launch = page.getByRole("button", { name: "Use total as damage", exact: true });
     const verifyPath = "/rolls/" + result.id + "/verify";
-    await page.route("**" + verifyPath, (route) => route.fulfill({
+    await routeOnce(page, "**" + verifyPath, (route) => route.fulfill({
       json: { verified: true, rollId: result.id, formula: result.formula, expected: { total: result.total }, recomputed: { total: 99 } }
-    }), { times: 1 });
+    }));
     await launch.click();
     const dialog = page.getByRole("dialog", { name: "Damage from chat" });
     await expect(dialog.getByRole("alert")).toContainText("could not verify");

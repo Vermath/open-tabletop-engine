@@ -1,3 +1,4 @@
+import { routeOnce } from "./route-once.js";
 import { deleteTokenById, expectEmberTable, sceneTab } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
@@ -2255,10 +2256,10 @@ test("GM can create a campaign through the setup wizard", async ({ page }) => {
     && url.pathname !== "/api/v1/campaigns/" + current + "/snapshot";
   let release!: () => void;
   const paused = new Promise<void>(resolve => { release = resolve; });
-  await page.route(destination, async route => {
+  await routeOnce(page, destination, async route => {
     await paused;
     await route.continue();
-  }, { times: 1 });
+  });
   try {
     await Promise.all([
       page.waitForRequest(request => destination(new URL(request.url()))),

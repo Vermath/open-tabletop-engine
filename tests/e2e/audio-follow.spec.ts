@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { button } from "./audio-fixture.js";
+import { routeOnce } from "./route-once.js";
 import { expectCurrentCampaign, tableRoute, temporaryCampaign } from "./table-seats.js";
 
 test("a delayed sound cue follows the activated map after its own broadcast refresh without playing twice", async ({ page }) => {
@@ -49,14 +50,14 @@ test("a delayed sound cue follows the activated map after its own broadcast refr
     let writes = 0;
     page.on("request", request => { if (request.method() === "POST" && cue(request.url())) writes++; });
     let held = false;
-    await page.route(tableRoute(snapshot + "?sceneId=" + encodeURIComponent(destination.id)), async route => {
+    await routeOnce(page, tableRoute(snapshot + "?sceneId=" + encodeURIComponent(destination.id)), async route => {
       const response = await route.fetch();
       await expect(response).toBeOK();
       held = true;
       deliver();
       await hold;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     waitForDestination = true;
     const [posted, broadcast] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && cue(response.url())),
