@@ -1361,7 +1361,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const boardSync = useBoardSync({
     campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
-    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, setStatus
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, reportError
   });
   const { persistSceneCanvasTokenResize } = boardSync;
   const boardHistory = useBoardHistory({
