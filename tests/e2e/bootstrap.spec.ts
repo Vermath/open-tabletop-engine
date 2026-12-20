@@ -88,7 +88,9 @@ async function openCreateDrawer(root: Locator, label: string) {
 }
 
 test("clean deployment routes to owner bootstrap and opens the starter campaign", async ({ page, request }) => {
-  test.setTimeout(150_000);
+  // This one clean deployment goes through registration, recovery and the full
+  // admin console. Keep the short per-action checks as it moves between screens.
+  test.setTimeout(360_000);
   await startEmailWebhook();
   await page.goto("/");
 

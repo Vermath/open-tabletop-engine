@@ -23,14 +23,14 @@ interface BoardSyncOptions extends SnapshotUpdates {
   latestAuthoritativeToken(tokenId: string, fallback?: Token): Token | undefined;
   applyTokensToSnapshot(tokens: Token[]): void;
   applySceneToSnapshot(scene: Scene): void;
-  setStatus(message: string): void;
+  reportError(message: string): void;
 }
 
 /** A drag commits immediately. Undo, paste and delete are optimistic and reconcile in order. */
 export function useBoardSync(options: BoardSyncOptions) {
   const {
     campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
-    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, setStatus
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, reportError
   } = options;
   const {
     workspaceRequestIsCurrent, runWorkspaceBoundAction, beginWorkspaceBoundRequest,
@@ -193,7 +193,7 @@ export function useBoardSync(options: BoardSyncOptions) {
     });
     boardSyncQueueRef.current = run.catch((error) => {
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
+      reportError(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
       refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
     }).finally(() => finishWorkspaceBoundRequest(request));
   }

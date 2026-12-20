@@ -63,22 +63,33 @@ test("an informative toast sits clear of the map dock", async ({ page }) => {
   expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dockBox.y);
 });
 
-test("a failed action raises an error toast whatever the message says", async ({ page }) => {
-  await openDemoTable(page);
-  const token = await topmostToken(page);
+async function denyDeletion(page: Page, token: Locator, message: string) {
+  await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
   const tokenId = await token.getAttribute("data-token-id");
+  expect(tokenId).toBeTruthy();
+
+  // Keep this page-scoped route until teardown. Removing it as the toast appears
+  // can interrupt media requests in the board's recovery snapshot.
+  await page.route("**/api/v1/tokens/**", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ statusCode: 503, error: "Service Unavailable", message }) });
+  });
   await token.click({ force: true }); // A token whose turn it is pulses and never reports as still.
   await expect(token).toHaveAttribute("aria-pressed", "true");
 
-  // The message has no "error" or "failed" in it, so only the typed path can mark it as an error.
-  await page.route("**/api/v1/tokens/**", async (route) => {
-    if (route.request().method() !== "DELETE") return route.continue();
-    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ statusCode: 503, error: "Service Unavailable", message: "Simulated outage" }) });
-  });
-  await page.keyboard.press("Delete");
-  await expect(page.locator(".toast.toast-error").first()).toBeVisible();
-  await page.unroute("**/api/v1/tokens/**");
+  // The optimistic deletion can precede the response. Check the rejection before the warning.
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.request().method() === "DELETE" && new URL(res.url()).pathname === `/api/v1/tokens/${tokenId}`),
+    page.keyboard.press("Delete")
+  ]);
+  expect(response.status()).toBe(503);
+  await expect(page.locator(".toast.toast-error").filter({ hasText: message })).toBeVisible();
+}
 
-  // The token is still on the board.
-  await expect(page.locator(`.scene-board [data-token-id="${tokenId}"]`)).toBeVisible();
+test("a failed action raises an error toast whatever the message says", async ({ page }) => {
+  await openDemoTable(page);
+  const token = await topmostToken(page);
+  // Inferred status toasts suppress reconnect messages. A typed error must still surface.
+  await denyDeletion(page, token, "Please reconnect");
+  await expect(token).toBeVisible();
 });

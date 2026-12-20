@@ -28,6 +28,7 @@ function tabletop(local = false) {
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId: "gm" } };
   const refresh = vi.fn(async () => snapshotRef.current);
   const setStatus = vi.fn();
+  const reportError = vi.fn();
   const applyTokensToSnapshot = vi.fn();
   const selectCanvasTokens = vi.fn();
   const changePlacement = vi.fn(async () => true);
@@ -38,7 +39,7 @@ function tabletop(local = false) {
     requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
     sync = useBoardSync({
       campaignId, currentUserId: "gm", blankCanvasDemoOpen: local, snapshotRef, setSnapshot, realtimeSelectionRef,
-      requests, refresh, setStatus, applySceneToSnapshot: vi.fn(), applyTokensToSnapshot,
+      requests, refresh, reportError, applySceneToSnapshot: vi.fn(), applyTokensToSnapshot,
       latestAuthoritativeToken: (id, fallback) => snapshotRef.current.tokens.find((token) => token.id === id) ?? fallback
     });
     history = useBoardHistory({
@@ -49,7 +50,7 @@ function tabletop(local = false) {
   }
   renderToStaticMarkup(<Probe />);
   return {
-    history, sync, requests, snapshotRef, scene, tokens, setStatus,
+    history, sync, requests, snapshotRef, scene, tokens, setStatus, reportError,
     applyTokensToSnapshot, refresh, changePlacement, selectCanvasTokens
   };
 }
@@ -99,13 +100,14 @@ describe("board history and synchronization", () => {
   });
 
   it("reconciles failed writes without dropping later commands and skips canceled queued work", async () => {
-    const { sync, requests, tokens, refresh, scene, setStatus } = tabletop();
-    const remove = vi.spyOn(api, "apiDelete").mockRejectedValueOnce(new Error("Blocked")).mockResolvedValue(undefined);
+    const { sync, requests, tokens, refresh, scene, setStatus, reportError } = tabletop();
+    const remove = vi.spyOn(api, "apiDelete").mockRejectedValueOnce(new Error("Please reconnect")).mockResolvedValue(undefined);
     sync.remove([tokens[0]!]);
     sync.remove([tokens[1]!]);
     await sync.flush();
     expect(remove).toHaveBeenCalledTimes(2);
-    expect(setStatus).toHaveBeenCalledWith("Board sync failed: Blocked");
+    expect(reportError).toHaveBeenCalledExactlyOnceWith("Board sync failed: Please reconnect");
+    expect(setStatus).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledExactlyOnceWith(scene.campaignId, scene.id, { syncStatus: false });
     sync.remove(tokens);
     requests.abortWorkspaceRequests();
