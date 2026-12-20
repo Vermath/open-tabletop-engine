@@ -54,9 +54,11 @@ It runs the deployment wiring smoke and API contract package tests. It is intent
 
 ### GitHub Actions costs
 
-Pull requests use standard Ubuntu runners. A newer run on the same pull request cancels the earlier one. Download failed browser traces within one day. Pull request gate evidence and software bills of materials are retained for seven days. On `main`, traces last seven days and other release artifacts follow the repository policy.
+Pull requests use standard Ubuntu runners. [GitHub covers standard runner time for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Check the separate storage allowances for artifacts and caches. A newer Release Smoke run on the same pull request cancels the earlier one. Download failed browser traces within one day. Pull request gate evidence and software bills of materials are retained for seven days. On `main`, traces last seven days and other release artifacts follow the repository policy.
 
-For a backup with no CI, GitHub supports [skipping a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/skipping-workflow-runs) with `[skip actions]` in the head commit. Skipped required checks can stay pending. Push a normal commit when ready to run the checks before merging. The repository owner can set an [Actions budget](https://docs.github.com/en/billing/how-tos/set-up-budgets) with **Stop usage when budget limit is reached** for an account-level spending limit.
+For a backup of a review branch, `[skip actions]` in the head commit [skips workflows for push and pull request events](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/skipping-workflow-runs). Already running jobs continue. Skipped required checks can stay pending and block merging. Push a normal commit when ready to run the checks. Switching a draft to ready for review alone does not start these workflows.
+
+The repository owner can set an [Actions budget](https://docs.github.com/en/billing/how-tos/set-up-budgets). Where available, select **Stop usage when budget limit is reached** to block additional metered usage. An alert alone only sends a notification.
 
 ### Full release evidence
 
