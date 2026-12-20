@@ -54,5 +54,25 @@ it("keeps private comparisons and disclosure choices out of a player review even
   expect(gm).toContain("Earlier Search expired");
   expect(gm).toContain("Second secret");
   expect(gm).toContain("Reveal on map");
+  expect(gm).toContain("When does Invisible apply?");
   expect(render(true, "gm")).not.toContain("Reveal on map");
+});
+
+it("shows only explicitly available action costs while keeping roll-only choices", () => {
+  const render = (turn?: DetectionReview["turn"]) => renderToStaticMarkup(<DetectionChecks review={{
+    revision: "v1", canJudge: false, canRoll: true, turn,
+    passive: { score: 11, base: 11, adjustment: 0, sources: [] },
+    stealth: { formula: "1d20+3", sources: [] }, perception: { formula: "1d20+1", sources: [] },
+  }} token={token} onCommand={() => {}} disabled={false} />);
+  const outside = render();
+  expect(outside).toContain("Hide · 1d20+3");
+  expect(outside).not.toContain("Spend");
+  const active = render({ round: 2 });
+  expect(active).toContain("Spend Action and Search");
+  expect(active).not.toContain("Cunning Action");
+  const rogue = render({ round: 2, actionBlocked: "Action used", cunningAction: {} });
+  expect(rogue).toContain("Action used");
+  expect(rogue).toContain("Cunning Action · Spend Bonus Action and Hide");
+  expect(rogue).not.toContain("Spend Action and Search");
+  expect(rogue).toContain("Search · 1d20+1");
 });

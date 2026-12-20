@@ -320,6 +320,8 @@ export function actionPreviewContinuationTickets(
       : requestedTargets.length > 0 && requestedTargets.every((targetId) => storedTargets.includes(targetId));
     const allowance = allowances.find((entry) => nonEmptyString(entry.rollId) === rollId);
     if (!continuationId || !targetMatches || !allowance) return [];
+    if (allowance.singleTargetIds !== undefined &&
+        (requestedTargets.length !== 1 || !stringList(allowance.singleTargetIds).includes(requestedTargets[0]!))) return [];
     const level = finiteInteger(allowance.spellSlotLevel);
     const metadata = actionPreviewContinuationMetadata({ action: { metadata: ticket } });
     const requestedTargetSet = new Set(requestedTargets);

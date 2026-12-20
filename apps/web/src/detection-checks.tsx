@@ -148,9 +148,10 @@ export function DetectionChecks({ review, token, disabled, onCommand, updateToke
     {canJudge && <>
       {dc !== undefined && <details className="detection-ruling">
         <summary>When does Invisible apply?</summary>
-        <p>Confirm cover or heavy obscurement and that enemies can’t see the creature. For a successful Hide, apply Invisible on the sheet if needed.
-          Check special senses before using attack modifiers.</p>
-        <p>End Hide when found, after an attack roll, a loud noise or a spell with a verbal component. Remove Invisible separately if no other effect grants it.</p>
+        <p>Confirm heavy obscurement, three-quarters cover or total cover, out of enemy sight.
+          For a successful Hide, apply Invisible under Stats if needed. Check special senses before using attack modifiers.</p>
+        <p>End Hide when an enemy finds the creature, after an attack roll, a sound louder than a whisper or a spell with a verbal component.
+          Remove Invisible separately if no other effect grants it.</p>
       </details>}
       <details key={hide?.checkedAt ?? "new"} open={!hide} className="detection-ruling">
         <summary>{hide ? "Change the DC" : "Stage a hidden threat"}</summary>

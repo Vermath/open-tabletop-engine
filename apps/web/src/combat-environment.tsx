@@ -79,6 +79,8 @@ export function CombatEnvironment(props: Props) {
   const available = actors.filter((row) => row.campaignId === combat.campaignId && row.systemId === "dnd-5e-srd" &&
     !("redacted" in row && row.redacted === true));
   const payload = environmentPayload(draft, combat);
+  const damageAvailable = Boolean(environmentDamage && canManage && available.length);
+  useEffect(() => { if (!damageAvailable) setReview(undefined); }, [damageAvailable]);
   const path = "/api/v1/combats/" + combat.id + "/environment-mechanics";
   const expectedUpdatedAt = combat.updatedAt;
 
@@ -90,15 +92,21 @@ export function CombatEnvironment(props: Props) {
     const endpoint = id ? path + "/" + id : path;
     const idempotencyKey = sharedMutationIdempotencyKey("combat:mechanic:" + action + ":" + combat.id + ":" + id, expectedUpdatedAt, body);
     try {
+      let replayed = false;
       const result = action === "delete"
         ? await apiDelete<Combat>(endpoint + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt), { idempotencyKey })
         : action === "toggle" || action === "edit"
           ? await apiPatch<Combat>(endpoint, body, { idempotencyKey })
-          : await apiPost<Combat>(endpoint + (action === "trigger" ? "/trigger" : ""), body, { idempotencyKey });
+          : await apiPost<Combat>(endpoint + (action === "trigger" ? "/trigger" : ""), body, { idempotencyKey, onReplay: () => { replayed = true; } });
       if (result.id !== combat.id || result.campaignId !== combat.campaignId) throw new Error("Refresh combat to verify this change.");
       if (action === "edit" || action === "create") device.reset(environmentDraft());
       if (!alive.current) return;
       setDeleting("");
+      if (replayed) {
+        props.onStatus("Already recorded. Refreshing combat and trigger history.");
+        await props.onRefresh();
+        return;
+      }
       props.onCombatUpdated(result);
       const trigger = action === "trigger" ? result.environmentMechanicTriggers?.at(-1) : undefined;
       if (trigger?.mechanicId === id && trigger.damage && environmentDamage && available.length) setReview(trigger);
@@ -124,13 +132,16 @@ export function CombatEnvironment(props: Props) {
   }
 
   return <details id={drawerId(combat)} className="create-drawer" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><Sparkles size={15} /> Lair &amp; regional mechanics <strong>{formatNumber(rules.length)}</strong></summary>
+    <summary><Sparkles size={15} /> Lair &amp; regional mechanics <strong>{formatNumber(rules.length)}</strong>
+      {!open && history.at(-1)?.round === combat.round && <small> · {history.at(-1)?.optionName ?? history.at(-1)?.mechanicName}</small>}
+    </summary>
     {error && <p role="alert" className="field-error">{error}</p>}
     {rules.length === 0 && <p className="empty-state compact">No environment prompts authored for this combat.</p>}
     <div className="admin-list">
       {rules.map((rule) => {
         const due = combat.turnPresentation?.environmentActions?.find((row) => row.mechanicId === rule.id);
         const repeated = rule.lastTriggeredRound === combat.round;
+        const deletion = JSON.stringify([rule.id, rule.updatedAt]);
         const disabled = !rule.enabled || pending || applying || !!review;
         return <article key={rule.id} className="operator-item admin-item" id={drawerId(combat) + "-" + rule.id} tabIndex={-1} aria-label={rule.name}>
           <div className="combatant-header">
@@ -159,12 +170,12 @@ export function CombatEnvironment(props: Props) {
                 onClick={() => void send("toggle", { expectedUpdatedAt, enabled: !rule.enabled }, rule.id)}>
                 {rule.enabled ? "Disable" : "Enable"}
               </button>
-              {deleting === rule.id ? <>
+              {deleting === deletion ? <>
                 <button type="button" className="ghost-button small" onClick={() => setDeleting("")}>Cancel</button>
                 <button type="button" className="ghost-button small danger" disabled={pending || draft.source?.id === rule.id}
                   onClick={() => void send("delete", { expectedUpdatedAt }, rule.id)}>Confirm delete</button>
               </> : <button type="button" className="ghost-button small danger" disabled={pending || draft.source?.id === rule.id}
-                onClick={() => setDeleting(rule.id)}>Delete</button>}
+                onClick={() => setDeleting(deletion)}>Delete</button>}
             </div>
           </>}
         </article>;

@@ -1,3 +1,4 @@
+import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import type { Actor, Item } from "@open-tabletop/core";
 import type { ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
@@ -13,6 +14,10 @@ export interface ActorActionResourceInput {
   resourceAmount?: number;
   ritualCast?: boolean;
   usePactSlot?: boolean;
+  sneakAttackEligible?: boolean;
+  lightExtraAttack?: boolean;
+  weaponTargeting?: DndWeaponTargetingInput;
+  strike?: boolean;
 }
 
 export interface ActorResourceDraft {
@@ -128,8 +133,8 @@ export function actorActionResourcePlan(
   const choices: Cost[] = [];
   const slots = recordValue(actor.data.spellSlots);
   const classes = dnd5eSrdActorClassLevels(actor);
-  const warlock = spell && classes.some((entry) => entry.className === "Warlock");
-  const pactOnly = warlock && (classes.length === 1 || Object.keys(slots).length === 0);
+  const warlock = (spell || rollId === "feature-divine-smite-damage") && classes.some((entry) => entry.className === "Warlock");
+  const pactOnly = spell && warlock && (classes.length === 1 || Object.keys(slots).length === 0);
   if (pactOnly) {
     // Do not invent a slot-level choice for fixed Pact Magic casting.
     const pactSlots = classes.length === 1 ? slots : recordValue(actor.data.pactSlots);

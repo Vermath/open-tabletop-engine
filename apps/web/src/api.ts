@@ -810,7 +810,9 @@ export interface Snapshot {
   cardDecks?: CardDeck[];
   audioTracks: AudioTrack[];
   encounters: Encounter[];
+  characterPlans?: import("@open-tabletop/api-contracts").CharacterPlan[];
   partyRollRequests?: PartyRollRequest[];
+  partyRest?: import("@open-tabletop/api-contracts").PartyRest;
   areaSpells?: AreaSpell[];
   combatZones?: CombatZone[];
   opportunityAttacks?: import("@open-tabletop/core").OpportunityAttack[];
@@ -864,7 +866,9 @@ interface CampaignSnapshotPayload {
   rollableTables?: RollableTable[];
   cardDecks?: CardDeck[];
   encounters: Encounter[];
+  characterPlans?: import("@open-tabletop/api-contracts").CharacterPlan[];
   partyRollRequests?: PartyRollRequest[];
+  partyRest?: import("@open-tabletop/api-contracts").PartyRest;
   areaSpells?: AreaSpell[];
   combatZones?: CombatZone[];
   opportunityAttacks?: import("@open-tabletop/core").OpportunityAttack[];
@@ -3762,7 +3766,9 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
     cardDecks: campaignSnapshot.cardDecks ?? [],
     audioTracks: displayAudioTracks,
     encounters: campaignSnapshot.encounters,
+    characterPlans: campaignSnapshot.characterPlans ?? [],
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],
+    partyRest: campaignSnapshot.partyRest,
     areaSpells: campaignSnapshot.areaSpells ?? [],
     combatZones: campaignSnapshot.combatZones ?? [],
     opportunityAttacks: campaignSnapshot.opportunityAttacks ?? [],

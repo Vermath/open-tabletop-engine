@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test as base, type APIResponse, type Page } from "@playwright/test";
-import type { Actor, Campaign, Item, Scene, Token } from "../../packages/core/src/types.js";
+import type { Actor, Campaign, Combat, CombatZone, Item, Scene, Token } from "../../packages/core/src/types.js";
 import { dnd5eSrdCompendiumEntry } from "../../packages/system-sdk/src/index.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
@@ -40,9 +40,9 @@ async function game(gm: Page, player: Page, title: string, table: Awaited<Return
   const version = async () => (await json<Campaign>(gm.request.get(table.url))).updatedAt;
   const scene = (await json<Scene[]>(gm.request.get(table.url + "/scenes"))).find(scene => scene.active)!;
   const sceneUrl = tableApi + "/scenes/" + scene.id;
-  async function wizard(name: string, ownerUserId: string, x: number, data: object = {}, hidden = false) {
+  async function wizard(name: string, ownerUserId: string, x: number, data: object = {}, hidden = false, publicName = name) {
     const actor = await post<Actor>(table.url + "/actors", {
-      name, type: "character", systemId: "dnd-5e-srd", ownerUserId, expectedUpdatedAt: await version(),
+      name: publicName, type: "character", systemId: "dnd-5e-srd", ownerUserId, expectedUpdatedAt: await version(),
       data: {
         class: "Wizard", level: 7, hp: { current: 40, max: 40 }, proficiencyBonus: 3,
         attributes: { strength: 10, dexterity: 12, constitution: 14, intelligence: 18, wisdom: 10, charisma: 10 },
@@ -72,13 +72,21 @@ async function game(gm: Page, player: Page, title: string, table: Awaited<Return
     await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
     await expect(page.locator("#table-battle-map")).toBeVisible();
   }
-  async function start(playerCasts: boolean) {
-    const caster = await wizard("Starling", playerCasts ? playerId : gmId, 100);
+  async function start(playerCasts: boolean, spellId: "moonbeam" | "fireball" = "fireball") {
+    const beam = spellId === "moonbeam";
+    const caster = await wizard("Starling", playerCasts ? playerId : gmId, 100, beam ? { class: "Druid" } : {});
     const guard = await wizard("Gatekeeper", playerCasts ? gmId : playerId, 600, { resistance: ["fire"], temporaryHitPoints: 2 });
-    const hidden = await wizard("Secret shadow", gmId, 700, { vulnerability: ["fire"] }, true);
-    if (!playerCasts) await guard.learn("counterspell");
-    await caster.learn("burning-hands");
-    const fireball = await caster.learn("fireball");
+    // The actor's roster name is public. Give the hidden token its own private label.
+    const hidden = await wizard("Secret shadow", gmId, 700, { vulnerability: ["fire"] }, true, beam ? "Visitor" : undefined);
+    if (!playerCasts && !beam) await guard.learn("counterspell");
+    if (!beam) await caster.learn("burning-hands");
+    const spell = await caster.learn(spellId);
+    if (beam) {
+      const combatants = [caster, guard].map(({ token }, i) => ({
+        id: "circle-" + i, actorId: token.actorId, tokenId: token.id, name: token.name, initiative: 18 - i, defeated: false,
+      }));
+      await post<Combat>(table.url + "/combats", { expectedUpdatedAt: await version(), combatants });
+    }
     await Promise.all([open(gm), open(player)]);
     const seat = playerCasts ? player : gm;
     await selectInspectorPanel(seat, "Actors");
@@ -86,7 +94,7 @@ async function game(gm: Page, player: Page, title: string, table: Awaited<Return
     const inspector = seat.locator(".inspector");
     await expect(inspector.getByRole("heading", { name: "Starling", exact: true })).toBeVisible();
     await inspector.getByRole("tab", { name: "Actions", exact: true }).click();
-    await inspector.getByLabel("Choose an action").selectOption("spell-" + fireball.id + "-damage");
+    await inspector.getByLabel("Choose an action").selectOption("spell-" + spell.id + "-damage");
     const preview = inspector.getByRole("region", { name: "Action resolution preview" });
     await preview.getByLabel("Spell slot or feature").selectOption("4");
     await preview.getByRole("button", { name: "Cast on map" }).click();
@@ -181,4 +189,71 @@ test("a phone seat answers a private Counterspell reaction and only its slot is 
   expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
   expect((await guard.read()).data.spellSlots).toMatchObject({ level3: { current: 1 } });
   expect((await guard.read()).data.hp).toMatchObject({ current: 40 });
+});
+
+test("Moonbeam stays private until shared and prompts once on turn end and again when swept across a hidden creature", async ({ page: gm, spellTable }) => {
+  const { player, start } = spellTable;
+  const { caster, guard, hidden } = await start(false, "moonbeam");
+  const cast = dialog(gm);
+  await cast.getByLabel("Center on").selectOption(guard.token.id);
+  await cast.getByRole("button", { name: "Review cast" }).click();
+  await cast.getByLabel("Shared radiant damage").fill("10");
+  await cast.getByLabel("Save for Gatekeeper").selectOption("failure");
+  await cast.getByLabel("GM note").fill("Physical dice.");
+  await cast.getByLabel("Resolution on this device").selectOption("fast");
+  await cast.getByRole("button", { name: "Roll and apply now" }).click();
+  await expect(cast.getByRole("region", { name: "Applied spell" })).toContainText("40 → 32 HP");
+  await cast.getByRole("button", { name: "Back to table" }).click();
+  const beam = (page: Page) => page.locator(".beam-marks [data-beam] > g > circle").first();
+  const zones = gm.getByRole("dialog", { name: "Watched areas" });
+  await expect(beam(gm)).toHaveAttribute("cx", "625");
+  await expect(beam(player)).toHaveCount(0);
+  await gm.getByRole("button", { name: "Watched areas · 1" }).click();
+  await zones.getByRole("button", { name: "Show beam on map" }).click();
+  await expect(beam(player)).toHaveAttribute("cx", "625");
+  await expect(zones).toContainText("Beam visibility updated");
+  await zones.getByRole("button", { name: "Close watched areas" }).click();
+
+  await selectInspectorPanel(gm, "Combat");
+  const next = gm.getByRole("group", { name: "Turn controls" }).getByRole("button", { name: "Next turn" });
+  await next.click();
+  await expect(gm.getByText("Gatekeeper is up", { exact: true })).toBeVisible();
+  await next.click();
+  const saves = gm.getByRole("button", { name: "Area saves · 1" });
+  await saves.click();
+  await expect(zones).toContainText("Turn ended in area · Round 1");
+  await zones.getByLabel("Shared radiant damage").fill("10");
+  await zones.getByLabel("Save for Gatekeeper").selectOption("success");
+  await zones.getByLabel("GM note").fill("Rolled a successful Constitution save.");
+  await zones.getByRole("button", { name: "Review saves" }).click();
+  await expect(zones).toContainText("32 → 27 HP");
+  await gm.reload();
+  await expectCurrentCampaign(gm, spellTable.title);
+  await saves.click();
+  await expect(zones).toContainText("32 → 27 HP");
+  await zones.getByRole("button", { name: "Apply saves" }).click();
+  await expect(zones).toContainText("Results applied");
+  await zones.getByRole("button", { name: "Back to table" }).click();
+  expect((await guard.read()).data.hp).toMatchObject({ current: 27 });
+
+  await gm.getByRole("button", { name: "Watched areas · 1" }).click();
+  const aim = zones.getByRole("group", { name: /Aim spell on map/ });
+  for (let i = 0; i < 4; i++) await aim.press("ArrowRight");
+  await expect(zones).toContainText("20 / 60 ft");
+  await expect(zones).toContainText("Secret shadow");
+  await zones.getByRole("button", { name: "Move beam · Magic action" }).click();
+  await expect(zones).toContainText("Beam moved. One Magic action spent");
+  await expect(zones.getByLabel("Save for Visitor")).toBeVisible();
+  await expect(beam(player)).toHaveAttribute("cx", "825");
+  await expect(player.getByRole("button", { name: /Area saves/ })).toHaveCount(0);
+  await expect(player.getByText(/Secret shadow/)).toHaveCount(0);
+  const view = await json<{ combatZones: CombatZone[]; tokens: Token[]; combats: Combat[] }>(
+    player.request.get(tableApi + "/campaigns/" + spellTable.campaignId + "/snapshot"));
+  expect(view.combatZones).toEqual([{ id: expect.any(String), sceneId: caster.token.sceneId, point: { x: 825, y: 375 } }]);
+  expect(view.tokens.some(row => row.id === hidden.token.id)).toBe(false);
+  expect(JSON.stringify(view.combats)).not.toContain(hidden.token.id);
+  await zones.getByRole("button", { name: "Skip this contact" }).click();
+  await expect(zones).toContainText("Contact skipped");
+  expect((await hidden.read()).data.hp).toMatchObject({ current: 40 });
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 }, level3: { current: 2 } });
 });

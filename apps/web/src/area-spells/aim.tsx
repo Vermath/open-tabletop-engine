@@ -23,6 +23,9 @@ export function SpellAim(props: AimProps) {
     return <p role="alert">Choose a prepared area spell from a character you control.</p>;
   }
   if (!scene) return <p role="status">Open a live map with the caster in view.</p>;
+  if (profile.id === "moonbeam" && !snapshot.combats.some(row => row.active && row.campaignId === seat.campaignId)) {
+    return <p role="status">Start initiative to track Moonbeam once per turn.</p>;
+  }
   const problem = spellMapProblem(scene, profile);
   if (problem) return <p role="alert">{problem}</p>;
   const tokens = snapshot.tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && token.actorId);
@@ -63,6 +66,7 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
         <strong><bdi>{spell.name}</bdi> · {profile.length} ft {self ? profile.shape : "radius"}</strong>
         <span><bdi>{actor.name}</bdi> · {profile.damageType} · {profile.ability} save{profile.half && " for half"}</span>
       </header>
+      {profile.id === "moonbeam" && <small>Concentration · 40 ft high. The GM watches for entry and turn ends, and can move the beam on your later turns.</small>}
       <fieldset className="spell-inputs" disabled={busy}>
         {(casters.length > 1 || !caster) && <label>Caster token
           <select value={source} onChange={e => { setSource(e.target.value); setPoint(undefined); }}>

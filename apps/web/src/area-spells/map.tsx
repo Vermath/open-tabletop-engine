@@ -2,7 +2,7 @@ import {
   isProjectedGrid, templateConePointList, tokenCenter, type areaSpellMap, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
 import { RefreshCw, ZoomIn, ZoomOut } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Snapshot } from "../api.js";
 import { ProjectedArea } from "../projected-grid.js";
 import { battleMapZoomStep, clampBattleMapZoom } from "../scene-canvas.js";
@@ -61,7 +61,13 @@ function Shape({ scene, point, estimate, caster }: Marker & { scene: Scene }) {
   </>;
 }
 
-export function SpellMap(props: MapSource & Marker) {
+type ReviewMarker = Omit<Marker, "caster"> & {
+  caster?: Token;
+  origin?: VisionPoint;
+  overlay?: ReactNode;
+};
+
+export function SpellMap(props: MapSource & ReviewMarker) {
   const { scene, snapshot, userId, choose } = props;
   const [zoom, setZoom] = useState(1);
   const zoomBy = (delta: number) => setZoom(value => clampBattleMapZoom(value + delta));
@@ -75,7 +81,8 @@ export function SpellMap(props: MapSource & Marker) {
     if (!choose || (!dx && !dy)) return;
     event.preventDefault();
     event.stopPropagation();
-    const point = props.point ?? tokenCenter(props.caster);
+    const point = props.point ?? props.origin ?? (props.caster && tokenCenter(props.caster));
+    if (!point) return;
     const step = event.shiftKey ? 1 : scene.gridSize;
     choose({
       x: Math.max(0, Math.min(scene.width, point.x + dx * step)),
@@ -109,7 +116,8 @@ export function SpellMap(props: MapSource & Marker) {
         onZoomBy={zoomBy} boardOverlay={<svg ref={surface} className="spell-burst" viewBox={"0 0 " + scene.width + " " + scene.height}
           preserveAspectRatio="none" role="group" tabIndex={choose ? 0 : undefined} onKeyDown={arrows}
           aria-label={choose ? "Aim spell on map. Tap or use arrow keys. Shift moves one pixel." : "Spell area"}>
-          <Shape {...props} />
+          {props.caster && <Shape {...props} caster={props.caster} />}
+          {props.overlay}
         </svg>} />
     </div>
     <div className="spell-map-footer">

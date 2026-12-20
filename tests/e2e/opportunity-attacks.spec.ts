@@ -57,10 +57,13 @@ test("a player can withdraw a planned move review, then wait for a GM to spend t
     await Promise.all([open(player), open(gm)]);
 
     const map = player.locator("#table-battle-map");
-    await map.locator('button[data-token-id="' + runnerId + '"]').press("Shift+F10");
-    await player.getByRole("menuitem", { name: "Plan move" }).click();
     const planner = player.getByRole("dialog", { name: "Plan move for Runner" });
-    await expect(planner).toBeVisible({ timeout: 20_000 });
+    async function plan() {
+      await map.locator('button[data-token-id="' + runnerId + '"]').press("Shift+F10");
+      await player.getByRole("menuitem", { name: "Plan move" }).click();
+      await expect(planner).toBeVisible({ timeout: 20_000 });
+    }
+    await plan();
     await map.locator(".movement-destination").press("ArrowRight");
     const warning = planner.getByRole("checkbox", { name: /Watcher on step 1/ });
     await expect(warning).toBeVisible();
@@ -73,10 +76,19 @@ test("a player can withdraw a planned move review, then wait for a GM to spend t
       await expect(inbox).toBeVisible();
     }
     await pause();
+    // A player can leave even if the GM is unavailable. The host keeps
+    // the request, the device keeps the route, and neither commits a move.
+    await review(player).getByRole("button", { name: "Back to planner" }).click();
+    await planner.getByRole("button", { name: "Close planner" }).click();
+    await expect(planner).toHaveCount(0);
+    await player.getByRole("button", { name: "Opportunity attacks · 1" }).click();
     await review(player).getByRole("button", { name: "Withdraw request" }).click();
     await expect(review(player)).toContainText("Review closed");
     await expect(inbox).toHaveCount(0);
-    await review(player).getByRole("button", { name: "Back to planner" }).click();
+    await review(player).getByRole("button", { name: "Back to table" }).click();
+    await plan();
+    await planner.getByRole("button", { name: "Resume plan" }).click();
+    await expect(warning).toBeVisible();
     await pause();
     await inbox.click();
     await expect(review(gm).getByLabel("Attack before leaving reach").locator("option:checked")).toHaveText("Step 1 · Watcher · Unarmed Strike");

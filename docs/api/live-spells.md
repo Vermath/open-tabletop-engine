@@ -20,6 +20,8 @@ Select **Prepare spells** in Spellbook or open **Loadout**. Choose when the chan
 
 Select **Preview preparation**. Resolve any blockers, check the exact additions and removals, then confirm and choose **Apply prepared spells**. A newly added spell stays on your sheet when you unprepare it. An incomplete imported or custom spell may need GM review.
 
+If your campaign requires GM approval, adding a new spell to your sheet changes the approved build. Swapping two spells you already own retains a current approval. An older approval that recorded the exact prepared list can require a new review after a swap.
+
 ## Client integration
 
 Use the private actor path `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd/actors/{actorId}`. Preparation requires update authority, private read access and a separate `Idempotency-Key` for each request. Reuse the same key only when retrying the same request.

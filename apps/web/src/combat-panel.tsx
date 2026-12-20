@@ -1,3 +1,4 @@
+import { weaponStrikeReceipt } from "./weapon-strike.js";
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
@@ -95,6 +96,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               <div className="section-title">Pending GM Confirmation</div>
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
+                const strike = props.canManage && weaponStrikeReceipt(action.resolution);
                 return (
                   <article className="operator-item admin-item" key={action.id}>
                     <div className="combatant-header">
@@ -104,7 +106,11 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                       </div>
                       <span className="status-pill">pending</span>
                     </div>
-                    <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>
+                    {strike ? <>
+                      <p>{[strike.target, strike.outcome, strike.amount, strike.hp].filter(Boolean).join(" · ")}</p>
+                      {strike.concentration && <p>{strike.concentration}</p>}
+                      {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
+                    </> : <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
                     <div className="admin-meta">
                       <span>{action.targetActorIds.length} target{action.targetActorIds.length === 1 ? "" : "s"}</span>
                       <span>{action.consumeResources ? "resources spent on confirm" : "no resource spend"}</span>

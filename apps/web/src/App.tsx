@@ -3808,7 +3808,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 showGeometry={geometry.shown}
                 drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
                 canShareRuler={canSketch}
-                combatActive={Boolean(activeCombat)}
+                combatActive={Boolean(activeCombat)} combatZones={playerPreview.open || blankCanvasDemoOpen ? undefined : snapshot.combatZones}
                 tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({
                   requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes,
@@ -3980,7 +3980,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                       actors={snapshot.actors}
                       items={snapshot.items}
                       scenes={accessibleScenes}
-                      combats={snapshot.combats}
+                      combats={snapshot.combats} tokens={snapshot.tokens}
+                      canPlace={hasPermission("actor.create") && hasPermission("token.create") && hasPermission("scene.update")}
+                      canManageCombat={hasPermission("combat.manage")}
+                      onDraftRequest={hasPermission("chat.write") ? (body) => { if (!chatPanelVisible) selectInspectorTab("chat"); beginChatDraft("gm", body); } : undefined}
                       canPrepare={hasPermission("actor.create") || hasPermission("actor.update") || hasPermission("actor.updateOwned")} handoff={controlledCreatureHandoff} onHandoffConsumed={() => setControlledCreatureHandoff(undefined)}
                       onChanged={() => { void refresh(campaignId, sceneId, { syncStatus: false }); }}
                       onStatus={setStatus}

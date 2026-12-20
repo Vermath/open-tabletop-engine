@@ -8,19 +8,21 @@ export function describeCheck(save: AreaSpellCheck) {
 }
 
 export function SpellOutcome({ result, review, applied, name }: {
-  result: AreaSpellResult; review: AreaSpellReview; applied: boolean; name: Name;
+  result: AreaSpellResult; review: AreaSpellReview | { targets: Array<{ actorId: string }>; damageType: string }; applied: boolean; name: Name;
 }) {
   const { impacts, attempts, countered } = result;
   const spared = review.targets.filter(target => !impacts.some(hit => hit.actorId === target.actorId));
   return <section className="spell-outcome" aria-label={applied ? "Applied spell" : "Spell preview"}>
     <h3>{countered ? "Spell interrupted" : result.damage + " " + review.damageType + " · " + impacts.length + " affected"}</h3>
     <p>{applied ? "Resolved." : "Preview only. Apply to commit."}{" "}
-      <bdi>{name(review.casterId)}</bdi> · {review.inCombat ? "Action" : "Outside initiative"} ·{" "}
-      {countered ? "No spell slot spent" : slotLabel(review.aim.slot)}
+      {"casterId" in review && <>
+        <bdi>{name(review.casterId)}</bdi> · {review.inCombat ? "Action" : "Outside initiative"} ·{" "}
+        {countered ? "No spell slot spent" : slotLabel(review.aim.slot)}
+      </>}
     </p>
     {attempts.map(attempt => <div className="spell-report" key={attempt.actorId}>
       <strong>Counterspell · <bdi>{name(attempt.actorId)}</bdi></strong>
-      <span>{slotLabel(attempt.slot)}{review.inCombat ? " + Reaction" : ""}</span>
+      <span>{slotLabel(attempt.slot)}{"inCombat" in review && review.inCombat ? " + Reaction" : ""}</span>
       <span>Caster CON save · {describeCheck(attempt.save)}</span>
     </div>)}
     {impacts.map(hit => <article key={hit.actorId}>

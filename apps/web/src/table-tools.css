@@ -89,7 +89,7 @@
   overscroll-behavior: contain;
 }
 .table-tools-dialog[open] { display: flex; flex-direction: column; }
-.table-tools-dialog[data-rules] { width: min(40rem, calc(100vw - 24px)); height: min(49rem, calc(100dvh - 24px)); }
+.table-tools-dialog:is([data-rules], [data-rest]) { width: min(40rem, calc(100vw - 24px)); height: min(49rem, calc(100dvh - 24px)); }
 .table-tools-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 56%, transparent); }
 .table-tools-dialog :is(h2, h3, h4, p, ul, fieldset) { margin: 0; }
 .table-tools-dialog :is(h2, h3) { font: 620 var(--type-heading)/1.18 var(--font-display); }
@@ -150,6 +150,8 @@
   border-radius: var(--radius-m);
 }
 .table-tools-tabs:has(> button:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.table-tools-tabs:has(> button:nth-child(7)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.table-tools-tabs:has(> button:nth-child(7)) button { flex-direction: column; gap: 4px; min-height: 48px; }
 .table-tools-tabs button {
   display: flex;
   align-items: center;
@@ -303,6 +305,11 @@
   .table-tools-dialog footer { gap: 8px; }
   .table-tools-callout { padding: var(--space-3); grid-template-columns: 64px minmax(0, 1fr); }
   .table-tools-dialog .table-clock-colors label { flex-direction: column; min-height: 54px; gap: 3px; font-size: var(--type-small); }
+}
+@media (max-width: 444px) {
+  .table-tools-tabs:has(> button:nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .table-tools-tabs:has(> button:nth-child(7)) button { flex-direction: row; min-height: 40px; padding-inline: 0; }
+  .table-tools-tabs:has(> button:nth-child(7)) button svg { display: none; }
 }
 @media (max-width: 385px) {
   .table-tools-tabs:has(> button:nth-child(6)) { gap: 1px; }

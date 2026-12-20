@@ -4,6 +4,8 @@ Use **Area template** to mark a circle, cone or line and check who would be affe
 
 For a prepared D&D spell such as Fireball, use [Cast on map](../api/area-spells.md) from the caster’s actions to include slot costs, Counterspell, saves and typed damage in a single GM review.
 
+For a lasting D&D spell, [Moonbeam](../api/area-spells.md#moonbeam-and-watched-areas) also tracks concentration, movement and new saves.
+
 ## Try a burst
 
 1. Choose **Burst**. It fills in a 15-foot radius, Dexterity save DC 14 and 3d6 fire damage on a gridded map. **Frost** fills in a cone and **Bolt** a line. These are editable examples. Adjust the numbers to match the effect at your table.
@@ -42,5 +44,12 @@ If the template changes, a selected figure moves, or you switch scenes, the open
 When a template includes both D&D characters and other figures, review the two groups separately. D&D sheets update together first. The other figures update individually afterward. If a later figure changes during resolution, check which updates already landed before trying again.
 
 Use one damage type for automatic resolution. For mixed damage such as “fire / cold”, resolve the components separately. **Try Blank Canvas** lets you practise aiming and targeting locally. Applying damage requires a connected campaign and suitable permissions.
+
+## Watch a hazard in combat
+
+1. With initiative running, select a template with a save, DC, damage formula and one D&D damage type. **Watch area** opens a GM-only prompt. Set **Entry only**, **Turn end only** or **Entry or turn end**. Choose whether a successful save halves or prevents damage, then **Start watching**.
+2. Move a linked D&D token into the area or end its turn inside. A planned move can also cross a hazard and leave. For ordinary dragging, check crossings yourself. Existing occupants do not take an immediate hit when the watch starts.
+3. Open **Area saves**. Check eligibility and cover at the time of contact. Use **Review saves** and **Apply saves** to settle one hit per character per turn. **Skip this contact** dismisses the prompt without rolling or applying damage. Avoid applying the same hit again through the template's ordinary damage buttons.
+4. **Areas** → **Stop watching** → **Confirm stop** drops pending saves and keeps the template. Editing or moving the template can also end its watch. [Active watches stay on this server](../api/area-spells.md#moonbeam-and-watched-areas) when you export.
 
 For movement costs, use [terrain painting](terrain-painting.md). To mark an idea during play, [sketch a route](tactical-sketches.md).

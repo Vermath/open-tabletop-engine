@@ -1,3 +1,4 @@
+import { weaponStrikeOption } from "./weapon-strike.js";
 import { dnd5eAbilities, type Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts/domain-types";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { SpellbookLauncher } from "./spellbook/launcher.js";
@@ -45,6 +46,8 @@ import { RulesSupportBoundaryNotice, rulesBoundaryFromAction } from "./rules-sup
 import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionForAction, weaponMasteryUseForSelection, type Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { ActorTurnActions } from "./actor-turn-actions.js";
 import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
+import { HitFeatures, sneakAttackScope, useSneakAttack } from "./actor-hit-features.js";
+import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { AreaSpellLauncher } from "./area-spells/launcher.js";
@@ -289,7 +292,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const actionDraftScopeKey = actorActionDraftScopeKey({ campaignId: props.campaignId, currentUserId: props.currentUserId, actorId: props.actor?.id ?? "", sceneId: props.scene?.id, combatId: props.combat?.id });
   const [storedActionDraft, setStoredActionDraft] = useState(() => initialActorActionDraft(actionDraftScopeKey, props.actor?.id ?? ""));
   const actionDraft = actorActionDraftForScope(storedActionDraft, actionDraftScopeKey, props.actor?.id ?? "");
-  const actionApplyEffect = actionDraft.applyEffect;
+  const [strikeScope, setStrikeScope] = useState<string>();
+  const [spellOnlyScope, setSpellOnlyScope] = useState<string>();
   const actionConsumeResources = actionDraft.consumeResources;
   const targets = useMemo(() => actorActionTargets({
     actors: showActionList ? props.actors : [], tokens: showActionList ? props.tokens : [],
@@ -358,10 +362,25 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const actionContinuationSelectionRequired = availableActionContinuations.length > 1 && !selectedActionContinuation;
   const costScope = (rollId?: string, continuationId?: string) => JSON.stringify([props.currentUserId, actionDraftScopeKey, rollId, continuationId]);
   const resourceScope = costScope(selectedPreviewAction?.rollId, selectedActionContinuationId);
+  const selectedQuickRoll = actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId);
+  const strike = showActionControls && props.canUseAction && !secondaryPreviewTargetId ?
+    weaponStrikeOption(props.actor, selectedPreviewTarget, props.combat, selectedQuickRoll, previewActorItems, actorQuickRolls) : undefined;
+  const strikeKey = strike && JSON.stringify([actionDraftScopeKey, strike.scope]);
+  const strikeActive = Boolean(strikeKey && strikeKey === strikeScope);
+  const strikeInput = strikeActive ? { strike: true } : {};
+  const actionApplyEffect = !strike && actionDraft.applyEffect;
+  useEffect(() => { setStrikeScope(undefined); }, [strikeKey]);
   const resourcePlan = actorActionResourcePlan(props.actor, previewActorItems, selectedPreviewAction?.rollId, actionConsumeResources,
-    resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation,
-    actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId));
-  const actionPreviewFingerprint = showActionControls && props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem
+    resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation, selectedQuickRoll);
+  const weaponPath = useWeaponPath({
+    seat: showActionControls && props.canUseAction && !props.onDemoCheck ? deviceSeat : undefined,
+    actor: readableActor, target: selectedPreviewTarget, scene: props.scene, selected: props.token,
+    tokens: props.tokens, items: previewActorItems, rollId: selectedPreviewAction?.rollId, scope: resourceScope, turn: props.combat?.updatedAt,
+  });
+  const sneak = useSneakAttack(showActionControls && props.canUseAction
+    ? sneakAttackScope(resourceScope, props.combat, props.actor, selectedPreviewTarget, selectedQuickRoll, previewActorItems)
+    : undefined);
+  const actionPreviewFingerprint = showActionControls && props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem && !weaponPath.problem
     ? createActionPreviewFingerprint({
         campaignId: props.campaignId,
         actorId: props.actor.id,
@@ -373,6 +392,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         applyEffect: actionApplyEffect,
         consumeResources: actionConsumeResources,
         ...resourcePlan.input,
+        ...weaponPath.input,
+        ...sneak.input,
+        ...strikeInput,
         saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
         effectChoice: actionEffectChoice || undefined,
         continuationId: selectedActionContinuationId,
@@ -491,6 +513,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       applyEffect: actionApplyEffect,
       consumeResources: actionConsumeResources,
       ...resourcePlan.input,
+      ...weaponPath.input,
+      ...sneak.input,
+      ...strikeInput,
       saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
       effectChoice: actionEffectChoice || undefined,
       continuationId: selectedActionContinuationId,
@@ -951,7 +976,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const previewWeaponMasterySelection = previewAction ? weaponMasterySelectionForAction(props.actor, actorItems, previewAction.rollId) : undefined;
   const previewWeaponMasteryUse = selectedPreviewWeaponMasteryUse;
   const actionPreviewStatus = actionPreviewStatusMessage(actionPreviewState, actionPreviewFingerprint);
-  const previewActionSupportsEffect = actorActionSupportsEffect(previewAction);
+  const previewActionSupportsEffect = strikeActive || actorActionSupportsEffect(previewAction);
   const requiredPendingSaves = actionPreview?.pendingSaves?.filter((save) => save.requiredForCommit === true) ?? [];
   const missingRequiredSaveOutcomes = requiredPendingSaves.some((save) => !actionSaveOutcomes[save.actorId]);
   const actionPreviewRequiresInput = actorActionPreviewRequiresInput(actionPreview, {
@@ -964,14 +989,20 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     !actionPreviewRequiresInput && !(actionApplyEffect && !previewActionSupportsEffect);
   const previewRoll = actionPreview?.rolls?.[0];
   const previewContinuation = actionPreviewContinuationMetadata(actionPreview);
-  const previewRulesBoundary = rulesBoundaryFromAction(actionPreview, previewActionSupportsEffect, actionApplyEffect);
+  const previewRulesBoundary = rulesBoundaryFromAction(actionPreview, previewActionSupportsEffect, actionApplyEffect || strikeActive);
   const selectedActionTarget = selectedPreviewTarget ?? props.actor;
   const actionSaveOutcomePayload = Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined;
   const actionEffectChoicePayload = actionEffectChoice || undefined;
+  const familiar = previewActorItems.some((item) => item.type === "spell" && item.data.oneFamiliarOnly === true &&
+    item.data.familiarCannotAttack === true && previewAction?.rollId === "spell-" + item.id + "-effect");
   const previewActionCommitOptions: ActorActionCommitOptions = {
+    ...(familiar && spellOnlyScope !== resourceScope ? { reviewFamiliar: true } : {}),
     targetActorId: actionTargetActorId, applyEffect: actionApplyEffect, consumeResources: actionConsumeResources,
     saveOutcomes: actionSaveOutcomePayload, effectChoice: actionEffectChoicePayload, weaponMastery: previewWeaponMasteryUse,
-    continuationId: previewContinuation.continuationId, reviewActorNames: actionTargetNameOverrides, ...resourcePlan.input
+    continuationId: previewContinuation.continuationId, reviewActorNames: actionTargetNameOverrides, ...resourcePlan.input,
+    ...weaponPath.input,
+    ...sneak.input,
+    ...strikeInput,
   };
   const commitCurrentActionPreview = (): void => {
     if (!actionPreviewReady || !actionPreview || !previewAction) return;
@@ -991,7 +1022,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   };
   const selectedActionTargetToken = tokenActionTargetOptions.find((option) => option.actor.id === actionTargetActorId)?.token
     ?? targets.firstToken.get(actionTargetActorId);
-  const selectedActionCover = sceneCoverOverrideBetween(props.scene, props.token?.id, selectedActionTargetToken?.id);
+  const mappedAttack = weaponPath.input.weaponTargeting;
+  const selectedActionCover = sceneCoverOverrideBetween(props.scene,
+    mappedAttack?.sourceTokenId ?? props.token?.id, mappedAttack?.targetTokenId ?? selectedActionTargetToken?.id);
   const selectedActionCoverLabel = selectedActionCover ? `${coverLevelLabel(selectedActionCover.level)} (manual ruling)` : "No manual cover override";
   const actionControls = showActionControls && (
     <div className="actor-action-controls">
@@ -1028,22 +1061,37 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         </div>
       )}
       <div className="actor-action-toggles">
-        <label className="inline-check">
+        {strike ? <label className="inline-check">
+          <input aria-label="Roll damage on a hit" type="checkbox" checked={strikeActive} onChange={(event) => {
+            invalidateActionPreview();
+            setStrikeScope(event.target.checked ? strikeKey : undefined);
+          }} />
+          <span><strong>On-hit damage</strong><small>{strike.label}</small></span>
+        </label> : <label className="inline-check">
           <input aria-label="Apply action effect" type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
           <span><strong>Effect mode</strong><small>Apply to target</small></span>
-        </label>
+        </label>}
         <label className="inline-check">
           <input aria-label="Consume action resources" type="checkbox" checked={actionConsumeResources} disabled={!props.canUseAction} onChange={(event) => selectActionConsumeResources(event.target.checked)} />
           <span><strong>Resources</strong><small>Spend on use</small></span>
         </label>
       </div>
-      <small className="actor-effect-mode">Effect support · {previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only"}</small>
+      {weaponPath.control}
+      {sneak.control}
+      {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
+        actions={actionOptions} targetId={actionTargetActorId} selected={previewAction.rollId} select={selectActionPreview} />}
+      <small className="actor-effect-mode">{strikeActive ? "Roll damage only on a hit. Other owners’ sheets require GM approval." :
+        strike ? "Attack only. Turn on damage to resolve both together." : "Effect support · " + (previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only")}</small>
+      {familiar && <label className="inline-check">
+        <input type="checkbox" checked={spellOnlyScope !== resourceScope} onChange={(event) => setSpellOnlyScope(event.target.checked ? undefined : resourceScope)} />
+        Review familiar placement · uncheck to cast the spell alone
+      </label>}
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
       {props.canUseAction && previewAction && <AreaSpellLauncher
         item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + "-damage")}
         slot={resourcePlan.control?.kind === "cast" ? resourcePlan.control.selected.value : undefined}
-        quickRoll={actorQuickRolls?.find((roll) => roll.id === previewAction.rollId)} />}
+        quickRoll={selectedQuickRoll} />}
     </div>
   );
   const armorClass = (coreStatistics?.actorId === props.actor.id ? coreStatistics.stats.armorClass : undefined) ?? actorArmorClass(props.actor, actorItems);
@@ -1541,7 +1589,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </div>
                 <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
                 {actionOptions.map((action) => {
-                  const supportsEffect = actorActionSupportsEffect(action);
+                  const supportsEffect = strikeActive && action.rollId === previewAction?.rollId || actorActionSupportsEffect(action);
                   const unsupportedEffect = actionApplyEffect && !supportsEffect;
                   const isPreviewed = action.rollId === previewAction?.rollId;
                   const previewBlocked = isPreviewed ? actionPreview?.blocked : undefined;

@@ -36,11 +36,11 @@ export function blockedPoint(review: AreaSpellReview) {
   return review.blocked || review.distance > review.range + 1e-7;
 }
 
-export function skippedTarget(target: AreaSpellTarget, choice: AreaSpellTargetRuling) {
+export function skippedTarget(target: Pick<AreaSpellTarget, "cover">, choice: AreaSpellTargetRuling) {
   return choice.exclude || (choice.cover ?? target.cover) === "total";
 }
 
-export function replaceTarget(current: AreaSpellRulings, target: AreaSpellTarget, change: Partial<AreaSpellTargetRuling>) {
+export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellTarget, "actorId" | "cover">, change: Partial<AreaSpellTargetRuling>) {
   const actorId = target.actorId;
   const next = { actorId, ...current.targets?.find(row => row.actorId === actorId), ...change };
   const targets = current.targets?.filter(row => row.actorId !== actorId) ?? [];
@@ -93,7 +93,13 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
   if (review.counters.some(row => row.player && row.choice !== "pass" && !counters.some(reaction => reaction.actorId === row.actorId))) {
     return "Ask eligible players, wait for a reply or explain any skipped reactions in a GM note.";
   }
-  if (rulings.allowPosition || rulings.damage !== undefined || counters.some(choice => choice.save) ||
+  return rulingProblem(rulings);
+}
+
+export function rulingProblem(rulings: AreaSpellRulings) {
+  if (rulings.note?.trim()) return;
+  const targets = rulings.targets ?? [];
+  if (rulings.allowPosition || rulings.damage !== undefined || rulings.counters?.some(choice => choice.save) ||
       targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration)) {
     return "Record a short GM note for manual rolls or rulings.";
   }

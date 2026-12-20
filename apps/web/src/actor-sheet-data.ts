@@ -586,6 +586,8 @@ export type ActorActionOption = {
 const dnd5eSrdKnownActionKinds: Readonly<Record<string, ActorActionKind>> = {
   "feature-second-wind-healing": "bonusAction",
   "feature-action-surge": "free",
+  "feature-sneak-attack-damage": "free",
+  "feature-divine-smite-damage": "bonusAction",
   "feature-tactical-mind-bonus": "free",
   "feature-rage": "bonusAction",
   "feature-rage-damage-bonus": "free",
@@ -694,6 +696,7 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 
 
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
+  if (actor.data.familiarCannotAttack === true) return [];
   const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
   for (const roll of homebrewFeatureActions(actor, dnd5eSrdClassLevel)) {

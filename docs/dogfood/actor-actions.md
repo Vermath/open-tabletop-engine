@@ -25,6 +25,13 @@ When a combat attack grants a follow-up, choose the matching committed attack if
 
 For **Lay On Hands**, enter the number of healing points to use. Check the recipient before applying the effect. **Divine Smite**, **Hunter’s Mark** and **Wild Companion** offer their own resource alternatives when available.
 
+For **Second Wind**, select yourself, enable **Resources** and **Effect mode**, and check the healing in the preview. Starting or ending **Rage** uses a reviewed action. The sheet already counts Rage damage for Strength-based weapon and Unarmed Strike damage. End Rage before casting spells, including Divine Smite.
+
+On your combat turn, these follow-ups use the hit you select.
+
+- **Sneak Attack** requires a Finesse or Ranged weapon. If an ally within 5 feet of this target isn’t Incapacitated, confirm that on the attack before rolling. Advantage qualifies automatically. Disadvantage prevents Sneak Attack. After a qualifying hit, select **Preview Sneak Attack** to add the weapon’s damage type to one target, once this turn.
+- **Divine Smite** follows a Melee weapon or Unarmed Strike hit. Select the follow-up and spend a Bonus Action with a slot, Pact Magic or your available free casting. A Fiend or Undead target with a recorded creature type adds 1d8. The preview doubles the hit’s damage dice on a critical hit.
+
 ## Attack again in combat
 
 Open **Actions** on a combatant’s sheet. The turn display shows remaining Actions, the Bonus Action and the Reaction. It shows committed changes. **After this action** previews what would remain after the selected roll.

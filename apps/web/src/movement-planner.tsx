@@ -82,7 +82,10 @@ export default function MovementPlanner(props: PlannerProps) {
   const members = useMemo(() => props.order.flatMap((id) => props.eligible.find((piece) => piece.id === id) ?? []),
     [props.order, props.eligible]);
   const draft = useMovementDraft(props, members, setMode);
-  const cancel = () => { if (draft.discard()) props.onClose(); };
+  const pending = useContext(OpportunityTable)?.waitingTokenId;
+  // Closing the planner must remain possible even if the GM or the host
+  // goes offline. A pending review keeps its separate local route draft.
+  const cancel = () => { if (pending && pending === props.order[0] || draft.discard()) props.onClose(); };
   const exitWarning = useId();
   const draftWarning = draft.warning && <>
     {draft.warning}
@@ -231,7 +234,7 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
 
   function keyboard(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
-    if (event.key === "Escape" && !moving) { event.preventDefault(); waiting ? reviewReactions() : onClose(); return; }
+    if (event.key === "Escape" && !moving) { event.preventDefault(); onClose(); return; }
     if (event.key === "Tab") {
       event.preventDefault();
       const controls = [overlay.current!, ...panel.current!.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled")];
@@ -300,18 +303,20 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
         </span>}
       </div>
     </>, board)}
-    <p id={id + "-help"} className="sr-only">Pick a destination with arrows. Page Up and Page Down use the other hex directions. Space adds a waypoint. Enter confirms a selected move. Escape cancels.</p>
+    <p id={id + "-help"} className="sr-only">{waiting ? "Escape closes the planner without withdrawing the request." :
+      "Pick a destination with arrows. Page Up and Page Down use the other hex directions. Space adds a waypoint. Enter confirms a selected move. Escape cancels."}</p>
     <header>
       <Footprints size={18} aria-hidden="true" />
       <strong title={token.name}>{token.name}</strong>
       <output aria-live={selected ? "polite" : "off"}>{cost} / {allowance} {unit} · {left} left</output>
-      <button type="button" className="icon-button small" aria-label="Cancel move" title="Cancel move (Esc)" disabled={busy} onClick={onClose}><X size={16} /></button>
+      <button type="button" className="icon-button small" aria-label={waiting ? "Close planner" : "Cancel move"}
+        title={waiting ? "Leave the request open (Esc)" : "Cancel move (Esc)"} disabled={moving} onClick={onClose}><X size={16} /></button>
     </header>
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
-    {!busy && draftWarning}
-    {!changed && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
+    {!moving && draftWarning}
+    {!changed && !waiting && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
     {group && <PartyChoices eligible={eligible} members={members} followers={followers} order={order} setOrder={setOrder}
       unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); edit({ mode: next }); setReviewed(""); setError(""); }} />}
     {(touch || smallCells) && <div className="movement-steps" role="group" aria-label="Adjust destination">

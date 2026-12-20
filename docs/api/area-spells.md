@@ -26,6 +26,20 @@ Record a **GM note** for manual changes, including accepting a blocked or distan
 
 Review temporary HP, resistance, immunity, vulnerability, the resulting HP and any effects on concentration, linked sheets and death saves. Controlled creatures tied to a broken concentration may require ending that link in **Controlled creatures** first. Cancel and aim again after changes to the map, combat, ownership or affected sheets. **Undo** uses the normal D&D rules history for the cast's sheet and combat changes. The chat and audit records remain. Separately triggered [table rules](table-rules.md) have their own effects.
 
+## Moonbeam and watched areas
+
+On the caster's turn in a live combat, choose **Cast on map** for a prepared Moonbeam. End any existing concentration first. Choose a slot of level 2 or higher. The spell places a five-foot radius, 40-foot high cylinder within 120 feet. Resolve the initial Constitution saves just like an instant spell. A successful cast starts concentration for up to ten rounds. A countered cast leaves no area.
+
+- Open **Areas** in Live Table. The dashed marker starts private to GMs. **Show beam on map** shares its current and future positions with every seat able to read that map, including coordinates in fog. It leaves fog and sight unchanged. Check dim light and shape-shifting effects at the table.
+- On later turns of the caster, aim a new point up to 60 feet away and choose **Move beam · Magic action**. This costs the action and keeps the same duration and slot. The GM can see creatures swept by the move. End concentration on the caster's sheet to stop the beam.
+- For a trap or environmental hazard, [watch a saved area template](../dogfood/area-templates.md#watch-a-hazard-in-combat). The template keeps its audience. Its watch and saves stay private to GMs.
+
+Open **Area saves** when a creature enters, the beam passes over it or its turn ends inside. Each affected D&D sheet prompts at most once per turn per area. A checked movement plan can cross an area without stopping there. A direct drag only reports entry if it lands inside. Verify the original contact and cover, including creatures that have since moved. The map shows their current positions. **Review saves** checks current sheets and rolls only new checks. Use **Apply saves**, **Adjust or refresh saves** or **Skip this contact**. If the turn or sheet changed after review, review again. Unchanged formulas keep their dice.
+
+Resolve contacts before ending combat, changing the map scale or background, ending concentration or editing the source template. These changes can end a watch and retire outstanding prompts. A combat can have 16 active watches. One watch queues up to 24 contacts or 96 affected sheets, with at most 48 per contact. Check missed saves manually if warned about capacity.
+
+Watches, shared beam positions and saved reviews remain on the original server across reloads. They do not travel in campaign archives. Existing templates and character data do travel. After importing, re-arm template watches and check concentration on the sheet. Track any remaining beam manually without spending the slot again.
+
 ## Scope and records
 
 - Supported instant spells are Acid Splash, Burning Hands, Shatter, Fireball, Lightning Bolt and Cone of Cold. Spheres center at ground level. Cones and lines follow the direction from the caster at its elevation. On projected grids use spheres. Use [manual templates](../dogfood/area-templates.md) for other geometry and manual adjudication.
@@ -47,3 +61,18 @@ Send `POST /api/v1/campaigns/{campaignId}/area-spells` with an `Idempotency-Key`
 | `cancel` | The original caster's seat or a GM can withdraw the pending cast. |
 
 All commands after `aim` include the request's `id` and `expectedUpdatedAt` from the latest snapshot, except for the invitation revision described above. See [command and receipt types](../../packages/api-contracts/src/area-spells.ts) and the [two-seat walkthrough](../../tests/e2e/area-spells.spec.ts).
+
+### Combat areas
+
+Use `POST /api/v1/campaigns/{campaignId}/combat-zones` or `client.combatZone(campaignId, command, idempotencyKey)` as an authorized GM. Supply an `Idempotency-Key`, `expectedUserId`, `expectedCombatUpdatedAt` and `expectedSceneUpdatedAt`. Read `combatZones` from the campaign snapshot on `combatZone.updated`. A shared beam projects only its watch ID, scene ID and center point to viewers. Only the GM projection includes the source, timing, revision and pending contacts.
+
+| Action | Inputs |
+| --- | --- |
+| `arm` | `combatId`, `sceneId`, `annotationId`, `timing` (`"enter"`, `"end"` or `"both"`) and `half`. |
+| `disarm` | Stops watching a template. End concentration on the caster to end a beam. |
+| `share` | `shared` toggles beam visibility. |
+| `move` | `point` in map pixels and `expectedActorUpdatedAt` for the caster. |
+| `review` | `triggerId` and `rulings`, including an explanation of manual results. |
+| `apply` or `skip` | `triggerId` of the pending contact. Only a reviewed result can be applied. |
+
+All except `arm` also require the watch `id` and the review's `updatedAt` as `expectedUpdatedAt`. On conflict read the current snapshot and check the contact again. See the [command and receipt types](../../packages/api-contracts/src/combat-zones.ts).

@@ -63,18 +63,8 @@ function Rulings({ name, entry, table, review, busy, send, back }: Props & { bac
             !next.some(use => use.actorId === row.actorId)).map(row => row.actorId));
         }}
         invite={actorIds => send({ action: "invite", actorIds, ...version })} />
-      <label>Shared {review.damageType} damage
-        <input type="number" step={1} min={0} max={9999} placeholder={"Roll " + review.formula}
-          value={fields.damage ?? ""} onChange={e => setFields({
-            ...fields, damage: e.target.value === "" ? undefined : e.target.valueAsNumber,
-          })} />
-      </label>
-      <SpellTargets review={review} name={name} snapshot={table.snapshot} mode={mode} rulings={fields} setRulings={setFields} />
-      <label>GM note
-        <textarea value={note} maxLength={240} rows={2} placeholder="Reason for a ruling or manual result"
-          onChange={e => setNote(e.target.value)} />
-      </label>
-      {device.notice}
+      <SpellTargets review={review} name={name} snapshot={table.snapshot} mode={mode} rulings={fields} setRulings={setFields}
+        damageType={review.damageType} formula={review.formula} note={note} setNote={setNote} notice={device.notice} />
       {back && <small>Previously rolled dice are reused. New checks roll once.</small>}
       {problem && <p role="status">{problem}</p>}
       <div className="spell-buttons">
@@ -118,6 +108,7 @@ export function SpellReview(props: Props) {
           {review.blocked && " · blocked path"}{review.obscured && " · obscured sight"}
           {review.distance > review.range + 1e-7 && " · out of range"}</span>
       </header>
+      {profile?.id === "moonbeam" && <small>Starts concentration. The GM tracks new saves under Areas. The beam stays private until shared.</small>}
       {locked ? <>
         <p role="alert">{review.manualReason ?? "The map, caster or spell changed. Cancel this request and aim again."}</p>
         <button className="ghost-button" type="button" disabled={busy} onClick={() => send({ action: "cancel", ...version })}>Cancel spell</button>

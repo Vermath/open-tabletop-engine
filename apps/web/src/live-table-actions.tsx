@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { PendingAreaSpells } from "./area-spells/launcher.js";
+import { WatchedAreas } from "./combat-zones/launcher.js";
 import { PendingOpportunities } from "./opportunities/launcher.js";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { DeferredPanel, LazyPartyRollPanel, LazyTableToolsPanel } from "./deferred-panels.js";
@@ -21,7 +22,7 @@ export interface CatchUpNavigation {
 }
 
 interface LiveTableActionsProps {
-  snapshot: Pick<Snapshot, "members" | "actors" | "partyRollRequests" | "areaSpells" | "opportunityAttacks" | "tableTools" | "tableRules" | "scenes"
+  snapshot: Pick<Snapshot, "members" | "actors" | "partyRollRequests" | "partyRest" | "areaSpells" | "opportunityAttacks" | "tableTools" | "tableRules" | "scenes"
     | "journals" | "handouts" | "combats" | "history" | "session" | "membershipScope" | "chat" | "rolls"> & Partial<Pick<Snapshot, "items">>;
   member: CampaignMemberInfo;
   catchUp?: CatchUpNavigation;
@@ -42,6 +43,7 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
   const reactions = member.permissions.includes("chat.read");
   if (!reactions && !canManage && !requests.length && !snapshot.areaSpells?.length && !snapshot.opportunityAttacks?.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">
+    <WatchedAreas />
     <PendingAreaSpells />
     <PendingOpportunities />
     {reactions && <TableEffects table={table} canSend={member.permissions.includes("chat.write")} canDirect={member.permissions.includes("scene.update")} sceneId={sceneId} showMap={showMap} />}
@@ -52,6 +54,7 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
     </DeferredPanel>}
     {tools?.campaignId === campaignId && <DeferredPanel label="table tools" compact>
       <LazyTableToolsPanel key={JSON.stringify([member.id, catchUp?.epoch])} tools={tools} members={snapshot.members} currentUserId={userId} canManage={canManage} onUpdate={onUpdate}
+        restContext={{ snapshot, seat: member, onRefresh }}
         catchUp={catchUp && { ...catchUp, snapshot, member, requests, showMap, openRequest: (id) => party.current?.openRequest(id) }}
         ruleContext={canManage && snapshot.tableRules?.campaignId === campaignId ? {
           board: snapshot.tableRules, scenes: snapshot.scenes.filter((scene) => scene.campaignId === campaignId), onRefresh,

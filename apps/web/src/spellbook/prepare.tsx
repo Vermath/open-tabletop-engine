@@ -67,7 +67,7 @@ export function LongRestChoices({ actor, spells, classes, catalog, additions, on
     {allowed && current ? <details className="class-catalog" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Browse {choices.length === 1 ? current.className : "class"} spells</summary>
       {open && <div>
-        <small>Choose from level 1{current.maxSpellLevel > 1 && " to " + current.maxSpellLevel}. New spells join your sheet only when you apply the changes.</small>
+        <small>Choose {current.maxSpellLevel > 1 ? "spells from level 1 to " + current.maxSpellLevel : "level 1 spells"}. New spells join your sheet only when you apply the changes.</small>
         {choices.length > 1 && <select aria-label="Class spell list" value={current.className} onChange={(event) => {
           setClassName(event.currentTarget.value);
           setLimit(5);
@@ -75,7 +75,7 @@ export function LongRestChoices({ actor, spells, classes, catalog, additions, on
         <input type="search" aria-label="Search class spells" placeholder="Name, school or effect" value={query}
           onChange={(event) => { setQuery(event.currentTarget.value); setLimit(5); }} />
         <small role="status">{!catalog.length ? "Class list unavailable. Reopen the Actor panel to try again." :
-          options.length ? options.length + " matching spells" : search ? "No matches. Try a shorter search." : "All eligible spells are already on your sheet."}</small>
+          options.length ? options.length + (options.length === 1 ? " matching spell" : " matching spells") : search ? "No matches. Try a shorter search." : "All eligible spells are already on your sheet."}</small>
         {options.slice(0, limit).map((entry) => {
           const chosen = additions.find((spell) => spell.className === current.className && spell.compendiumEntryId === entry.id);
           return <label key={entry.id} className="inline-check">

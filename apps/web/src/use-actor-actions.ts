@@ -78,8 +78,11 @@ export function useActorActions(options: ActorActionOptions) {
   async function commitActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
     if (!actor) return;
     const consumeResources = options.consumeResources ?? true;
-    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use || options.continuationId);
-    const actionRequest = actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility);
+    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.strike || options.applyEffect || options.weaponMastery?.use || options.continuationId);
+    const actionRequest = {
+      ...actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility),
+      ...(options.reviewFamiliar ? { controlledCreature: {} } : {}),
+    };
     let committedWithoutReview = false;
     try {
       await runWorkspaceBoundAction(
@@ -105,7 +108,7 @@ export function useActorActions(options: ActorActionOptions) {
           if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };
           const review = actorActionConsequenceReview(actor.name, prepared, {
             actorNames: new Map(snapshotRef.current.actors.map((candidate) => [candidate.id, options.reviewActorNames?.[candidate.id] ?? candidate.name])),
-            applyEffect: Boolean(options.applyEffect || options.weaponMastery?.use)
+            applyEffect: Boolean(options.applyEffect || options.strike || options.weaponMastery?.use)
           });
           committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
           if (!committedWithoutReview) {
