@@ -1,6 +1,6 @@
-import type { Scene } from "@open-tabletop/core";
+import type { Campaign, Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, applySceneResponse } from "./active-scene-state.js";
 
 function scene(id: string, campaignId: string, active: boolean, updatedAt = "2026-07-18T12:00:00.000Z"): Scene {
   return {
@@ -22,6 +22,48 @@ function scene(id: string, campaignId: string, active: boolean, updatedAt = "202
     updatedAt,
   };
 }
+
+describe("scene creation receipts", () => {
+  const campaign: Campaign = {
+    id: "table", name: "The Last Ferry", description: "", defaultSystemId: "custom",
+    ownerUserId: "gm", visibility: "private",
+    createdAt: "2026-07-18T12:00:00.000Z", updatedAt: "2026-07-18T12:00:00.000Z"
+  };
+  const other = { ...campaign, id: "another" };
+  const current = { campaigns: [campaign, other], scenes: [scene("pier", campaign.id, true)] };
+  const bridge = scene("bridge", campaign.id, true, "2026-07-18T12:00:01.000Z");
+  const campaignUpdatedAt = "2026-07-18T12:00:01.001Z";
+  const receipt = { ...bridge, campaignUpdatedAt };
+
+  it("advances only the matching campaign with a clean scene in the same render", () => {
+    const next = applySceneResponse(current, receipt);
+    expect(next.campaigns).toEqual([{ ...campaign, updatedAt: campaignUpdatedAt }, other]);
+    expect(next.campaigns[1]).toBe(other);
+    expect(next.scenes).toEqual([{ ...current.scenes[0], active: false }, bridge]);
+    expect(current.scenes[0]?.active).toBe(true);
+    expect(applySceneResponse(next, receipt)).toBe(next);
+  });
+
+  it("keeps the newer map, activation and campaign when delivery order changes", () => {
+    const later = "2026-07-18T12:01:00.000Z";
+    const state = { ...current, scenes: [...current.scenes, { ...bridge, active: false, updatedAt: later }] };
+    const arrivedFirst = applySceneResponse(state, receipt);
+    expect(arrivedFirst.scenes).toBe(state.scenes);
+    expect(arrivedFirst.campaigns[0]?.updatedAt).toBe(campaignUpdatedAt);
+    const deleted = { ...current, campaigns: [{ ...campaign, updatedAt: later }] };
+    expect(applySceneResponse(deleted, receipt)).toBe(deleted);
+    expect(applySceneResponse(current, { ...receipt, campaignId: "missing" })).toBe(current);
+  });
+
+  it("accepts older hosts and ordinary map changes without guessing a campaign revision", () => {
+    const created = applySceneResponse(current, bridge);
+    expect(created.campaigns).toBe(current.campaigns);
+    const changed = { ...bridge, name: "Broken bridge", updatedAt: "2026-07-18T12:01:00.000Z" };
+    const next = applySceneResponse(created, changed);
+    expect(next.scenes[1]).toBe(changed);
+    expect(next.campaigns).toBe(current.campaigns);
+  });
+});
 
 describe("active scene state", () => {
   it("applies a session-start activation identity in one immutable update", () => {

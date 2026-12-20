@@ -224,6 +224,22 @@ describe("api contracts", () => {
     });
   });
 
+  it("documents the optional campaign revision only on the scene creation response", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/SceneCreationReceipt" } } },
+    });
+    const { Scene, SceneCreateRequest, ScenePatchRequest, SceneCreationReceipt } = openApiSpec.components.schemas;
+    expect(SceneCreationReceipt).toMatchObject({
+      allOf: [{ $ref: "#/components/schemas/Scene" }],
+      properties: { campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true } },
+    });
+    expect(SceneCreationReceipt).not.toHaveProperty("required");
+    for (const schema of [Scene, SceneCreateRequest, ScenePatchRequest]) {
+      expect(schema.properties).not.toHaveProperty("campaignUpdatedAt");
+    }
+  });
+
   it("publishes exact-revision preview and atomic commit contracts for scene graph duplication", () => {
     expect(routes.sceneDuplications("camp/one")).toBe(
       "/api/v1/campaigns/camp%2Fone/scene-duplications",

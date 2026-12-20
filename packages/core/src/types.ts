@@ -37,6 +37,7 @@ export type {
   WorldRelationType,
   WorldRelation,
   Scene,
+  SceneCreationReceipt,
   SceneWeather,
   SceneDaylight,
   ZoneSound,

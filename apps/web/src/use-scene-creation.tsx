@@ -1,4 +1,4 @@
-import type { MapAsset, Scene } from "@open-tabletop/core";
+import type { MapAsset, Scene, SceneCreationReceipt } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiPost, type CampaignMemberInfo } from "./api.js";
@@ -26,7 +26,7 @@ interface SceneCreationOptions {
   refresh: RefreshWorkspace;
   blankCanvasDemoOpen: boolean;
   createDemoScene(input: DemoSceneInput): Scene;
-  onCreated(scene: Scene): void;
+  onCreated(scene: SceneCreationReceipt): void;
   setStatus(message: string): void;
 }
 
@@ -97,7 +97,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
     };
     const scene = blankCanvasDemoOpen
       ? createDemoScene({ ...payload, gridSize, metadata: { gridOverlayVisible: true, mapCalibrationComplete: input.gridType === "gridless" && Boolean(backgroundAsset), mapCalibrationCompletedAt: null } })
-      : await runSharedMutation(() => apiPost<Scene>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
+      : await runSharedMutation(() => apiPost<SceneCreationReceipt>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
     if (!current()) return;
     onCreated(scene);
     if (useDraft) {
