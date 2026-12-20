@@ -256,6 +256,11 @@ async function handleStaticRequest(
   }
   const url = new URL(request.url ?? "/", "http://localhost");
   const filePath = await resolveStaticPath(options.root, url.pathname);
+  if (!filePath) {
+    response.writeHead(404, { ...securityHeaders, "cache-control": "no-store" });
+    response.end();
+    return;
+  }
   response.writeHead(200, {
     ...securityHeaders,
     "content-type":
@@ -283,12 +288,12 @@ export function staticCacheControl(root: string, filePath: string): string {
 async function resolveStaticPath(
   root: string,
   pathname: string,
-): Promise<string> {
+): Promise<string | undefined> {
   let decoded = "/";
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    return join(root, "index.html");
+    return pathname.startsWith("/assets/") ? undefined : join(root, "index.html");
   }
   const normalized = normalize(decoded)
     .replace(/^[/\\]+/, "")
@@ -299,9 +304,13 @@ async function resolveStaticPath(
       const candidate = await stat(requested);
       if (candidate.isFile()) return requested;
     } catch {
-      // SPA fallback.
+      // Only application routes can fall back to the index.
     }
   }
+  if (
+    normalized.startsWith("assets" + sep) ||
+    /^(?:index\.html|offline\.html|table-worker\.js|tabletop\.webmanifest|favicon\.svg|tabletop-(?:192|512)\.png)$/.test(normalized)
+  ) return;
   return join(root, "index.html");
 }
 

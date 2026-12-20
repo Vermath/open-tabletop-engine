@@ -7,7 +7,7 @@ export interface WorkspaceRoute {
   campaignId: string;
   workspace: WorkspaceMode;
   sceneId?: string;
-  target?: { kind: "actor" | "journal"; id: string } | { kind: "panel"; id: InspectorTab };
+  target?: { kind: "actor" | "journal" | "handout"; id: string } | { kind: "panel"; id: InspectorTab };
 }
 
 type Address = Pick<Location, "pathname" | "search" | "hash">;
@@ -43,7 +43,7 @@ export function parseWorkspaceHash(hash: string): WorkspaceRoute | undefined {
   if (parts.length >= 4) {
     if (workspace !== "live" && workspace !== "prep") return;
     const [kind, id = ""] = parts.slice(-2);
-    if (kind === "actor" || kind === "journal") route.target = { kind, id };
+    if (kind === "actor" || kind === "journal" || kind === "handout") route.target = { kind, id };
     else if (kind === "panel" && isInspectorTabAllowed(workspace, id)) route.target = { kind, id };
     else return;
   }
@@ -58,7 +58,7 @@ export function workspaceHash({ campaignId, workspace, sceneId, target }: Worksp
 }
 
 /** The recipient chooses their own seat. Never copy a query, callback, prep tab or unrelated record. */
-export function workspaceSharePath(campaignId: string, kind: "scene" | "actor" | "journal", id: string) {
+export function workspaceSharePath(campaignId: string, kind: "scene" | "actor" | "journal" | "handout", id: string) {
   if (!id) return "";
   const hash = workspaceHash(kind === "scene"
     ? { campaignId, workspace: "live", sceneId: id }
@@ -72,6 +72,7 @@ interface WorkspaceAccess {
   accessibleScenes: readonly { id: string; campaignId: string }[];
   actors: readonly { id: string; campaignId: string }[];
   journals: readonly { id: string; campaignId: string }[];
+  handouts?: readonly { id: string; campaignId: string }[];
   canUsePrepWorkspace: boolean;
   canUseAiStudioWorkspace: boolean;
 }
@@ -87,5 +88,6 @@ export function resolveWorkspaceRoute(route: WorkspaceRoute, access: WorkspaceAc
   if (route.sceneId && !access.accessibleScenes.some((scene) => visible(scene, route.sceneId))) return "denied";
   if (route.target?.kind === "actor" && !access.actors.some((actor) => visible(actor, route.target?.id))) return "denied";
   if (route.target?.kind === "journal" && !access.journals.some((journal) => visible(journal, route.target?.id))) return "denied";
+  if (route.target?.kind === "handout" && !access.handouts?.some((handout) => visible(handout, route.target?.id))) return "denied";
   return "open";
 }

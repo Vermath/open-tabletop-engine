@@ -1,4 +1,7 @@
-import { canCampaign, canReadChatMessage, canReadDiceRoll } from "./campaign-record-access.js";
+import {
+  canCampaign, canReadDiceRoll, canReadStoredChatMessage, canReadStoredDiceRoll, canUpdateActorForUser,
+  inconsistentRollLinks, visibleChatHistory,
+} from "./campaign-record-access.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -7,7 +10,10 @@ import { type ListPaginationQuery, normalizeListPagination, paginateList } from 
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { apiContractPolicy } from "@open-tabletop/api-contracts";
-import { allowsChatReply, createTimestamped, isMacroInvite, nowIso, validMacroInvitation, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
+import {
+  allowsChatReply, chatSpeakerName, createTimestamped, isChatSpeaker, isMacroInvite, nowIso, validMacroInvitation,
+  type ChatMessage, type ChatSpeaker, type DiceRoll, type MessageType,
+} from "@open-tabletop/core";
 import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
 import { makeTableRoll, saveTableMessage } from "./table-roll.js";
 import { validateMacroTemplate } from "./dice-macro-roll.js";
@@ -24,8 +30,7 @@ interface ChatRoutes extends CampaignRouteDependencies {
 
 export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoutes) {
   const { store, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
-  const messagesFor = (userId: string, campaignId: string) =>
-    store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message));
+  const messagesFor = (userId: string, campaignId: string | ReadonlySet<string>) => visibleChatHistory(store, userId, campaignId).chat;
 
   app.get<{ Querystring: { campaignId?: string } & ListPaginationQuery }>("/api/v1/chat/messages", async (request, reply) => {
     const userId = requireUser(store, reply, request.headers);
@@ -37,7 +42,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
       const activeCampaignIds = new Set(store.state.campaigns
         .filter((campaign) => campaign.organizationId === workspaceId && canCampaign(store, userId, campaign.id, "chat.read"))
         .map((campaign) => campaign.id));
-      const messages = store.state.chat.filter((item) => activeCampaignIds.has(item.campaignId) && canReadChatMessage(store, userId, item));
+      const messages = messagesFor(userId, activeCampaignIds);
       return pagination.requested ? paginateList(messages, pagination) : messages;
     }
     const allowed = requireCampaignPermission(store, reply, request.headers, request.query.campaignId, "chat.read");
@@ -84,6 +89,20 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!rollLink.ok) return rollLink.reply;
     const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, visibility, recipientUserIds, reply);
     if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
+    let speakerName: string | undefined;
+    const selection = body.speakAs;
+    if (selection) {
+      const seat = activeCampaignSeat(store.state, body.campaignId, userId);
+      const actor = store.state.actors.find((item) => item.campaignId === body.campaignId && item.id === selection.actorId);
+      if (seat && actor && canCampaign(store, userId, body.campaignId, "actor.read") &&
+          canCampaign(store, userId, body.campaignId, "chat.read") && canUpdateActorForUser(store, userId, actor)) {
+        speakerName = chatSpeakerName(seat.member, actor);
+      }
+      if (!actor || !speakerName) return forbidden(reply, "That character is unavailable. Choose another speaker.");
+      if (actor.updatedAt !== selection.expectedActorUpdatedAt) {
+        return conflict(reply, "The character changed. Review its current name before sending.");
+      }
+    }
     let roll: DiceRoll | undefined;
     let text: Pick<ChatMessage, "body" | "inlineRollAt"> = { body: body.body };
     const type = body.type ?? (visibility === "whisper" ? "whisper" : "plain");
@@ -101,6 +120,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     }
     const message = createTimestamped("msg", {
       campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
+      ...(speakerName && { speakerName }),
       rollId: roll?.id ?? rollLink.rollId, replyToMessageId, macroInvite: body.macroInvite,
     }) satisfies ChatMessage;
     const invite = body.macroInvite;
@@ -127,10 +147,12 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     const canModerate = canCampaign(store, userId, message.campaignId, "chat.moderate");
     const canEditOwn = message.userId === userId && canCampaign(store, userId, message.campaignId, "chat.write");
     if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
+    if (!canReadStoredChatMessage(store, userId, message)) return notFound(reply, "Chat message not found");
     if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
     if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
     if (message.inlineRollAt !== undefined) return badRequest(reply, "Inline roll results cannot be edited");
     if (message.macroInvite) return badRequest(reply, "Macro invitations cannot be edited");
+    if (message.speakerName) return badRequest(reply, "Messages sent as a character cannot be edited");
     if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
     if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
     const before = messageAuditSummary(message);
@@ -172,9 +194,9 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (allowed !== true) return allowed;
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
-    store.state.chat = store.state.chat.filter((item) => item.id !== message.id);
+    const refreshFor = removeChatMessages(store, message.campaignId, (item) => item.id === message.id);
     saveCampaignRecord(dependencies, userId, message, {
-      action: "chat.message.delete", targetType: "chat", event: "chat.message.deleted",
+      action: "chat.message.delete", targetType: "chat", event: "chat.message.deleted", refreshFor,
       before: {
         ...messageAuditSummary(message), userId: message.userId, sceneId: message.sceneId,
         recipientCount: message.recipientUserIds.length, rollId: message.rollId
@@ -183,6 +205,36 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     });
     return message;
   });
+}
+
+// A removed link can be the only private part of an imported result.
+// Check all links before deleting one message or a whole scene's chat.
+export function removeChatMessages(store: StateStore, campaignId: string, matches: (message: ChatMessage) => boolean) {
+  const affected = new Map<string, ChatMessage[]>();
+  const remaining = store.state.chat.filter((message) => {
+    if (message.campaignId !== campaignId || !matches(message)) return true;
+    if (message.rollId && message.visibility !== "public") affected.set(message.rollId, []);
+    return false;
+  });
+  const previous: { roll: DiceRoll; links: ChatMessage[] }[] = [];
+  if (affected.size) {
+    for (const link of store.state.chat) {
+      if (link.campaignId === campaignId && link.rollId) affected.get(link.rollId)?.push(link);
+    }
+    for (const roll of store.state.rolls) {
+      if (roll.campaignId !== campaignId || roll.requiresChatModeration) continue;
+      const links = affected.get(roll.id);
+      if (!links || !inconsistentRollLinks(roll, links)) continue;
+      previous.push({ roll: { ...roll }, links });
+      roll.requiresChatModeration = true;
+      roll.updatedAt = nextRevisionTimestamp(roll.updatedAt);
+    }
+  }
+  store.state.chat = remaining;
+  if (!previous.length) return;
+  return (userId: string) => canCampaign(store, userId, campaignId, "chat.read") &&
+    !canCampaign(store, userId, campaignId, "chat.moderate") &&
+    previous.some(({ roll, links }) => links.every((link) => canReadDiceRoll(store, userId, roll, link)));
 }
 
 interface ChatMessageCreateBody {
@@ -195,6 +247,7 @@ interface ChatMessageCreateBody {
   recipientUserIds?: string[];
   rollId?: string;
   inlineRoll?: boolean;
+  speakAs?: ChatSpeaker;
   macroInvite?: ChatMessage["macroInvite"];
   replyToMessageId?: unknown;
 }
@@ -255,6 +308,15 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
     }
     body.inlineRoll = input.inlineRoll;
   }
+  if (input.speakAs !== undefined) {
+    if (!isChatSpeaker(input.speakAs) || !body.expectedUserId || !body.visibility || body.rollId ||
+      input.macroInvite !== undefined || (body.type && !["plain", "whisper", "emote", "gm"].includes(body.type)) ||
+      (body.type === "gm" && body.visibility !== "gm_only") || (body.type === "whisper" && body.visibility !== "whisper") ||
+      (body.visibility !== "whisper" && body.recipientUserIds?.length)) {
+      return { ok: false, reply: badRequest(reply, "Confirm the account, audience and character revision for this message.") };
+    }
+    body.speakAs = input.speakAs;
+  }
   if (input.macroInvite !== undefined) {
     if (!isMacroInvite(input.macroInvite) || !body.expectedUserId || body.visibility !== "public" || body.inlineRoll ||
       body.recipientUserIds?.length || (body.type !== undefined && body.type !== "plain") ||
@@ -293,9 +355,10 @@ function normalizeChatRecipients(store: StateStore, campaignId: string, userId: 
 function normalizeChatRollLink(store: StateStore, campaignId: string, userId: string, rollId: string | undefined, visibility: ChatMessage["visibility"], recipientUserIds: string[], reply: FastifyReply): { ok: true; rollId?: string } | { ok: false; reply: FastifyReply } {
   if (!rollId) return { ok: true };
   const roll = store.state.rolls.find((item) => item.id === rollId && item.campaignId === campaignId);
-  if (!roll || !canReadDiceRoll(store, userId, roll)) {
+  if (!roll || !canReadStoredDiceRoll(store, userId, roll)) {
     return { ok: false, reply: notFound(reply, "Dice roll not found") };
   }
+  if (roll.requiresChatModeration) return { ok: false, reply: conflict(reply, "A protected imported roll cannot be linked to a new message") };
   if (store.state.chat.some((message) => message.campaignId === campaignId && message.rollId === roll.id)) {
     return { ok: false, reply: conflict(reply, "Dice roll is already linked to a chat message") };
   }
@@ -318,7 +381,7 @@ function normalizeChatReplyToMessageId(
   if (!messageId) return undefined;
   const parent = store.state.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
   if (!parent) return badRequest(reply, "Reply target message not found");
-  if (!canCampaign(store, userId, campaignId, "chat.read") || !canReadChatMessage(store, userId, parent)) {
+  if (!canCampaign(store, userId, campaignId, "chat.read") || !canReadStoredChatMessage(store, userId, parent)) {
     return forbidden(reply, "Reply target message is not visible to this user");
   }
   if (!allowsChatReply(parent, visibility, recipientUserIds)) {

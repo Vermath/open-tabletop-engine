@@ -8,6 +8,7 @@ import {
   canReadJournalEntry,
   canReadSceneRecord,
   characterAudienceChange,
+  handoutPayloadForUser,
   itemPayloadForUser,
   journalPayloadForUser,
   readableScenesForUser,
@@ -109,6 +110,22 @@ describe("campaign record visibility", () => {
     expect(access(player)).toEqual([false, false]);
     journal.visibility = "public";
     expect(access("nonmember")).toEqual([false, false]);
+  });
+
+  it("keeps old audience IDs out of the current journal and handout without mutating the imported record", () => {
+    const store = fixture();
+    const actor = store.state.actors[0]!;
+    for (const visibility of ["public", "gm_only", "specific_players", "specific_characters"] as const) {
+      const source = { ...store.state.journals[0]!, visibility, visibleToUserIds: [player], visibleToActorIds: [actor.id] };
+      const viewer = visibility === "gm_only" ? gm : player;
+      const audience = {
+        visibleToUserIds: visibility === "specific_players" ? [player] : [],
+        visibleToActorIds: visibility === "specific_characters" ? [actor.id] : [],
+      };
+      expect(journalPayloadForUser(store, viewer, source)).toMatchObject(audience);
+      expect(handoutPayloadForUser(store, viewer, { ...source, assetIds: [] })).toMatchObject(audience);
+      expect(source).toMatchObject({ visibleToUserIds: [player], visibleToActorIds: [actor.id] });
+    }
   });
 
   it("invalidates character-specific lore only for the previous and next owners", () => {

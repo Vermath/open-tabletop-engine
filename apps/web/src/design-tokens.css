@@ -139,3 +139,9 @@
     radial-gradient(circle at 48% 45%, rgba(72, 105, 116, 0.26), transparent 30%),
     linear-gradient(135deg, #202a31, #101820 48%, #171612);
 }
+
+/* The table and offline sheet both use dark input surfaces. */
+:where(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}

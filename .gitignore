@@ -32,3 +32,4 @@ output/
 # Production build used only by `pnpm perf:board`
 apps/web/.perf-dist/
 apps/web/.sample-dist/
+apps/web/.table-dist/

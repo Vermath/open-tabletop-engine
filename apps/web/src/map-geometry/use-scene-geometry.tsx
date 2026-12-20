@@ -1,6 +1,6 @@
-import type { MapAsset, Scene, Token } from "@open-tabletop/core";
+import { canonicalSceneLight, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import { BrickWall } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSessionTransportEpoch, type CampaignMemberInfo } from "../api.js";
 import { TraceMapControl } from "../map-trace/control.js";
@@ -38,10 +38,18 @@ export interface LocalGeometry {
   undo(scene: Scene): void;
 }
 
+/** Older imports stored zero or redundant light ranges. Use the same
+ * baseline for editing, draft recovery and merge, without changing the live map. */
+export function geometryScene(scene: Scene): Scene {
+  const lights = scene.lights.map(canonicalSceneLight);
+  return lights.some((light, i) => light !== scene.lights[i]) ? { ...scene, lights } : scene;
+}
+
 /** The trace and the manual editor both save only the reviewed wall
  * and light collections. The live board remains unchanged during edits. */
 export function useSceneGeometry(options: Options) {
-  const { scene, asset, userId, tokens, canEdit, local, disabled, selected, clearSelection, setStatus, applySceneToSnapshot } = options;
+  const { asset, userId, tokens, canEdit, local, disabled, selected, clearSelection, setStatus, applySceneToSnapshot } = options;
+  const scene = useMemo(() => canEdit && options.scene ? geometryScene(options.scene) : options.scene, [canEdit, options.scene]);
   const seat = !local && canEdit && options.seat?.userId === userId && options.seat.campaignId === scene?.campaignId ? options.seat : undefined;
   const preferenceKey = devicePreferenceKeyForSeat("geometry-tools", seat);
   const draftKey = scene && options.canManageDoors ? privateMapDraftKey("map-geometry", scene, seat) : undefined;

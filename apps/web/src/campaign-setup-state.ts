@@ -1,4 +1,5 @@
 import { isGridType, type Campaign, type GridType, type Scene, type UserRole } from "@open-tabletop/core";
+import { openDeviceCopy, type DraftStorage, type DraftWriteStatus } from "./local-draft-storage.js";
 import type { InviteCreateInfo } from "./api.js";
 import { tableStorageKey } from "./table-path.js";
 
@@ -66,7 +67,7 @@ interface StoredCampaignSetupDraft {
 export type CampaignSetupDraftLoadResult =
   | { status: "missing" }
   | { status: "ready"; draft: CampaignSetupDraftInput; savedAt: number }
-  | { status: "expired" | "incompatible" | "corrupt"; message: string };
+  | { status: "expired" | "incompatible" | "corrupt" | "unavailable"; message: string };
 
 export const campaignSetupSteps: readonly CampaignSetupStepId[] = ["campaign", "scene", "invitation", "review"];
 
@@ -97,7 +98,7 @@ export function campaignSetupDraftStorageKey(scope: CampaignSetupDraftScope): st
   return `${campaignSetupDraftPrefix}:v${campaignSetupDraftVersion}:${encodeURIComponent(scope.organizationId)}:${encodeURIComponent(scope.userId)}:${encodeURIComponent(scope.campaignId || "new")}`;
 }
 
-export function saveCampaignSetupDraft(storage: Pick<Storage, "setItem">, scope: CampaignSetupDraftScope, draft: CampaignSetupDraftInput, now = Date.now()): void {
+function encodeSetup(scope: CampaignSetupDraftScope, draft: CampaignSetupDraftInput, now: number): string {
   const stored: StoredCampaignSetupDraft = {
     version: campaignSetupDraftVersion,
     scope: { ...scope, campaignId: scope.campaignId || "new" },
@@ -105,12 +106,12 @@ export function saveCampaignSetupDraft(storage: Pick<Storage, "setItem">, scope:
     expiresAt: now + campaignSetupDraftLifetimeMs,
     draft: sanitizeCampaignSetupDraft(draft)
   };
-  storage.setItem(campaignSetupDraftStorageKey(scope), JSON.stringify(stored));
+  return JSON.stringify(stored);
 }
 
-export function loadCampaignSetupDraft(storage: Pick<Storage, "getItem">, scope: CampaignSetupDraftScope, now = Date.now()): CampaignSetupDraftLoadResult {
-  const raw = storage.getItem(campaignSetupDraftStorageKey(scope));
-  if (!raw) return { status: "missing" };
+function decodeSetup(raw: string | null | undefined, scope: CampaignSetupDraftScope, now: number): CampaignSetupDraftLoadResult {
+  if (raw === undefined) return { status: "unavailable", message: setupStorageUnavailable };
+  if (raw === null) return { status: "missing" };
   try {
     const stored = JSON.parse(raw) as Partial<StoredCampaignSetupDraft>;
     if (stored.version !== campaignSetupDraftVersion) return { status: "incompatible", message: "This setup draft was saved by another app version. Start fresh to continue safely." };
@@ -125,8 +126,49 @@ export function loadCampaignSetupDraft(storage: Pick<Storage, "getItem">, scope:
   }
 }
 
-export function clearCampaignSetupDraft(storage: Pick<Storage, "removeItem">, scope: CampaignSetupDraftScope): void {
-  storage.removeItem(campaignSetupDraftStorageKey(scope));
+export const setupStorageUnavailable = "This browser could not save the setup draft. Keep this tab open until setup is complete.";
+export const setupStorageConflict = "The setup draft on this device changed in another tab. Your changes are only in this tab. Reload to see the saved copy.";
+
+/** A partially created campaign can be resumed from either side of the workspace switch.
+ * Only link identical, reviewed copies. A different setup in the other workspace is independent. */
+export function openCampaignSetupDraft(scope: CampaignSetupDraftScope, storage?: DraftStorage, now = Date.now()) {
+  const primary = openDeviceCopy(campaignSetupDraftStorageKey(scope), storage);
+  const initial = decodeSetup(primary.initial, scope, now);
+  let writable = initial.status === "ready" || initial.status === "missing";
+  let linked: { scope: CampaignSetupDraftScope; copy: ReturnType<typeof openDeviceCopy> } | undefined;
+
+  function link(draft: CampaignSetupDraftInput, restoring: boolean) {
+    const progress = draft.progress;
+    if (!progress || !draft.idempotencyKeys?.campaign) return;
+    const campaignId = progress.campaignId === scope.campaignId ? progress.sourceCampaignId : progress.campaignId;
+    if (!campaignId || scope.campaignId === campaignId) return;
+    const otherScope = { ...scope, campaignId };
+    const copy = openDeviceCopy(campaignSetupDraftStorageKey(otherScope), storage);
+    const other = decodeSetup(copy.initial, otherScope, now);
+    if (other.status === "missing" || (restoring && other.status === "ready" && JSON.stringify(other.draft) === JSON.stringify(draft))) {
+      linked = { scope: otherScope, copy };
+    }
+  }
+  if (initial.status === "ready") link(initial.draft, true);
+
+  function save(draft: CampaignSetupDraftInput, savedAt = Date.now()): DraftWriteStatus {
+    if (initial.status === "unavailable") return "failed";
+    if (!writable) return "conflict";
+    if (!linked) link(draft, false);
+    const result = primary.change(encodeSetup(scope, draft, savedAt));
+    if (result !== "saved" || !linked) return result;
+    return linked.copy.change(encodeSetup(linked.scope, draft, savedAt));
+  }
+
+  function clear(): DraftWriteStatus {
+    const result = primary.change(null);
+    if (result !== "idle") return result;
+    writable = true;
+    const other = linked?.copy.change(null) ?? "idle";
+    linked = undefined;
+    return other;
+  }
+  return { initial, save, clear };
 }
 
 export function moveCampaignSetupRoute(route: CampaignSetupRoute, action: "back" | "next" | "skip" | CampaignSetupStepId): CampaignSetupRoute {

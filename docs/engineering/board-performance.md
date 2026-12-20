@@ -4,6 +4,12 @@
 
 Frame figures vary from run to run (keyboard moves by plus or minus five slow frames on the same build). Take three runs of each thing you compare, on the same machine, in the same session.
 
+## Measuring the host’s visibility work
+
+Run `pnpm --filter @open-tabletop/api exec vitest run src/visibility-cache.test.ts` to count sight calculations separately from browser rendering. The fixture includes an owned piece carrying a light, visible and obscured targets, a private token, portraits, a cover ruling and a saved annotation.
+
+Within one synchronous scene read, the host can reuse a seat's fog, light and token sight geometry for the visible pieces and their attached records. A snapshot and the matching response projection can share those results only while sending that exact payload. The next request recalculates them, even if the scene revision is unchanged. Moving a piece or transferring control can change sight independently of the map revision.
+
 ## Options
 
 | Variable | Effect |
@@ -69,3 +75,16 @@ Three fresh runs of the standard fixture used headless Chromium at 1440 × 900 o
 The original harness selected a different token on its first key press. With the token already selected, nine extra moves took two App commits each to apply the token revision and record its undo entry.
 
 Undo and redo history now lives in refs read by the keyboard handler. The movement response records history alongside the saved position. The updated harness starts with a selected token and checks the successful API response for every move. On the same Windows machine and fixture, a production Chromium run measured one App render for each of ten moves, zero intervals over 33.4 ms, and zero long-task time.
+
+## Preparing map colour before a zoom
+
+On supported browsers a short-lived worker applies the stylesheet’s colour adjustments once per map revision and seat. The board can draw the source immediately and use the prepared bitmap at the next redraw. Spatial filters, changes to the colour filter, images above 16,777,216 pixels and unavailable workers use the normal canvas path. The worker keeps the bitmap in memory.
+
+Three production runs per revision used headless Chromium on the same Linux host. The 1440 × 900 viewport showed a 4096 × 3072 map. The fixture reported 301 walls, 13 lights and 50 tokens including existing features of the starting scene.
+
+| Wheel zoom | Main-thread draw time | Full redraws | Mean per redraw | Frame interval at the 95th percentile, by run |
+| --- | ---: | ---: | ---: | --- |
+| Before preparation, 73e7ebe | 1,512 ms | 12 | 126.0 ms | 83.4, 33.4, 83.4 ms |
+| With preparation, 2ad757a | 412 ms | 15 | 27.5 ms | 66.7, 33.3, 66.7 ms |
+
+The draw averages cover wheel movement after loading. They exclude the one-time worker cost. Slow frames still occurred, and the number of full redraws varied with input timing. The canvas renderer test compares the prepared result with a blocked worker at 125% and 150% zoom. It requires the mean difference across the image channels to stay below 1 on a scale of 0 to 255.

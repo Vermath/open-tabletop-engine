@@ -1,8 +1,10 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { loadOutbox, outboxLimit, outboxMaxAge, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
+import { chatBodyError } from "./chat-command.js";
+import { openOutbox, outboxLimit, outboxMaxAge, validOutboxSeatKey, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
 export interface OutboxView {
   items: PendingPost[];
+  legacyCount: number;
   offline: boolean;
   persisted: boolean;
   sending?: string;
@@ -12,6 +14,7 @@ export interface OutboxView {
 interface Transport {
   current(): boolean;
   online(): boolean;
+  allowed(item: PendingPost): boolean;
   send(item: PendingPost, signal: AbortSignal): Promise<ChatMessage | DiceRoll>;
   reconciled(items: PendingPost[]): void;
   retryable(error: unknown): boolean;
@@ -19,18 +22,58 @@ interface Transport {
 
 /** A tab can have one active sender per table. Replays use the original key,
  * even if the server committed immediately before a network failure. */
-export function createTableOutbox(campaignId: string, userId: string, transport: Transport) {
+export function createTableOutbox(campaignId: string, userId: string, seatKey: string | undefined, transport: Transport) {
   const listeners = new Set<() => void>();
-  let view: OutboxView = { items: loadOutbox(campaignId, userId), offline: !transport.online(), persisted: true };
+  const bound = validOutboxSeatKey(seatKey, campaignId, userId);
+  const queue = openOutbox(campaignId, userId, seatKey ?? "");
+  const legacy = openOutbox(campaignId, userId, bound ? undefined : "");
+  let view: OutboxView = {
+    items: [...legacy.initial, ...queue.initial], legacyCount: legacy.initial.length,
+    offline: !transport.online(), persisted: true,
+  };
   let controller = new AbortController();
   let delay = 1500;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const current = () => !controller.signal.aborted && transport.current();
+  const current = () => bound && !controller.signal.aborted && transport.current();
 
   function update(patch: Partial<OutboxView>) {
-    if (patch.items) patch.persisted = storeOutbox(campaignId, userId, patch.items);
     view = { ...view, ...patch };
+    if (patch.items) view.persisted = view.items.slice(view.legacyCount).every(queue.contains);
     listeners.forEach((notify) => notify());
+  }
+
+  // Replacing the page must never auto-submit an explicitly rejected post.
+  // Checkpoint before transmission, so even losing storage mid-request leaves
+  // the original receipt available for deliberate review.
+  function checkpoint(index: number) {
+    if (index < view.legacyCount) return legacy.unchanged();
+    const item = view.items[index]!;
+    if (!queue.contains(item)) return true; // The browser allowed memory only.
+    if (item.reviewRequired) return queue.unchanged();
+    const items = view.items.slice();
+    items[index] = { ...item, reviewRequired: true };
+    if (!queue.write(items.slice(view.legacyCount))) return false;
+    update({ items });
+    return true;
+  }
+
+  function remove(index: number, delivered: boolean) {
+    const item = view.items[index]!;
+    const items = view.items.filter((_, i) => i !== index);
+    const old = index < view.legacyCount;
+    const legacyCount = view.legacyCount - Number(old);
+    const copy = old ? legacy : queue;
+    if (!copy.write(old ? items.slice(0, legacyCount) : items.slice(legacyCount)) && copy.contains(item)) {
+      // Some storage policies block removal but still allow a saved pause.
+      const paused = checkpoint(index);
+      update({ error: delivered
+        ? "Delivered, but this browser could not clear the saved action. Check storage and remove the copy."
+        : paused ? "Could not remove the saved action. It is still queued for review. Check storage and try Remove again."
+        : "Could not remove the saved action. It may send after reload. Keep this page open and retry Remove." });
+      return false;
+    }
+    update({ items, legacyCount, ...(index === 0 ? { error: undefined } : {}) });
+    return true;
   }
 
   function retrySoon() {
@@ -39,15 +82,31 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
     delay = Math.min(delay * 2, 30_000);
   }
 
-  async function flush(manual = false) {
+  async function flush(reviewed?: PendingPost) {
     const signal = controller.signal;
-    if (!current() || view.sending || (view.error && !manual)) return;
+    if (!current() || view.sending || (reviewed && reviewed !== view.items[0])) return;
     const sent: PendingPost[] = [];
     try {
       while (!signal.aborted && current() && transport.online() && view.items.length > 0) {
         const item = view.items[0]!;
+        // A deliberate retry covers only the exact first action reviewed.
+        if (item !== reviewed && (view.error || view.legacyCount || item.reviewRequired)) break;
         if (Date.now() - item.queuedAt > outboxMaxAge) {
           update({ error: "This action is over a day old. Remove it and send a fresh one if it still applies." });
+          break;
+        }
+        // Preserve older queued text for copying even if the server can't accept it.
+        const problem = item.kind === "chat" && chatBodyError(item.data.body);
+        if (problem) {
+          update({ error: problem + " Copy the text before removing this action." });
+          break;
+        }
+        if (!checkpoint(0)) {
+          update({ error: "The saved outbox changed or storage is blocked. Nothing was sent. Check storage and reopen the table." });
+          break;
+        }
+        if (!transport.allowed(item)) {
+          update({ error: "This seat no longer has permission for the first action. Review your access before retrying." });
           break;
         }
         update({ sending: item.idempotencyKey, offline: false, error: undefined });
@@ -57,7 +116,13 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
           if (signal.aborted || !current()) return;
           if (transport.retryable(error)) {
             update({ offline: !transport.online() });
-            retrySoon();
+            if (!view.legacyCount && !item.reviewRequired) {
+              const items = [item, ...view.items.slice(1)];
+              if (queue.write(items) || !queue.contains(item)) {
+                update({ items });
+                retrySoon();
+              }
+            }
           } else {
             update({ error: error instanceof Error ? error.message : "The table could not accept this action." });
           }
@@ -65,7 +130,7 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
         }
         if (signal.aborted || !current()) return;
         sent.push(item);
-        update({ items: view.items.slice(1) });
+        if (!remove(0, true)) break;
         delay = 1500;
       }
     } finally {
@@ -79,6 +144,9 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
   async function post(action: OutboundAction, options: { idempotencyKey: string; signal?: AbortSignal }) {
     if (action.data.campaignId !== campaignId || !current()) throw new Error("The table changed. Reopen chat and try again.");
     const item: PendingPost = { ...action, userId, idempotencyKey: options.idempotencyKey, queuedAt: Date.now() };
+    if (!transport.allowed(item)) throw new Error("This seat no longer has permission for that action.");
+    const problem = item.kind === "chat" && chatBodyError(item.data.body);
+    if (problem) throw new Error(problem);
     const signal = controller.signal;
     if (transport.online() && !view.items.length) {
       try {
@@ -89,15 +157,16 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
     }
     if (view.items.some((entry) => entry.idempotencyKey === item.idempotencyKey)) return;
     if (view.items.length >= outboxLimit) throw new Error("Outbox full. Remove a queued action or reconnect before sending.");
-    update({ items: [...view.items, item], offline: !transport.online() });
+    const items = [...view.items, item];
+    queue.write(items.slice(view.legacyCount));
+    update({ items, offline: !transport.online() });
     retrySoon();
   }
 
   function discard(key: string) {
     if (!current() || view.sending === key) return;
-    const isFirst = view.items[0]?.idempotencyKey === key;
-    update({ items: view.items.filter((item) => item.idempotencyKey !== key), ...(isFirst ? { error: undefined } : {}) });
-    if (isFirst) void flush();
+    const index = view.items.findIndex((item) => item.idempotencyKey === key);
+    if (index >= 0 && remove(index, false) && index === 0) void flush();
   }
 
   function connectionChanged() {
@@ -119,7 +188,7 @@ export function createTableOutbox(campaignId: string, userId: string, transport:
 
   return {
     start, post, discard, connectionChanged,
-    retry: () => flush(true),
+    retry: (reviewed?: PendingPost) => flush(reviewed),
     snapshot: () => view,
     subscribe(listener: () => void) {
       listeners.add(listener);

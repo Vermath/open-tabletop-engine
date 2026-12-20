@@ -1,4 +1,5 @@
-import { normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
+import { shareUnavailable } from "./share-unavailable.js";
+import { InvalidWebSocketMessageError, isTableDocumentPath, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, requestIp, verifyHostTokenHash, type RelayTableRecord } from "./relay-core.js";
 
 export interface RelayEnv {
@@ -29,15 +30,34 @@ class RelayHttpResponseError extends Error {
   }
 }
 
-const rateLimiter = new MemoryRateLimiter({ windowMs: relayLimits.rateLimitWindowMs, maxRequests: relayLimits.maxRequestsPerWindow });
+const limiter = (maxRequests: number) => new MemoryRateLimiter({ windowMs: relayLimits.rateLimitWindowMs, maxRequests });
+const rateLimiter = limiter(relayLimits.maxRequestsPerWindow);
+const syncReadLimiter = limiter(relayLimits.maxSyncReadsPerWindow);
+const clientFileLimiter = limiter(relayLimits.maxClientFilesPerWindow);
+
+// The client loads many chunks at once. Count only direct, hashed build files
+// separately so a page reload cannot consume the budget for the next move.
+const clientFile = /^\/assets\/[A-Za-z0-9_.-]{1,128}-[A-Za-z0-9_-]{8,32}\.(?:js|mjs|css|woff2)$/;
+const campaignSync = /^\/api\/v1\/campaigns\/[A-Za-z0-9_-]{1,128}\/(?:snapshot|call|character-claims|character-transfers|worlds)$/;
+
+function requestLimiter(request: Request, table: RegExpExecArray | null) {
+  if (!table?.[2] || !/^tbl_[A-Za-z0-9_-]{20,128}$/.test(table[1]!) || request.headers.has("upgrade")
+    || (request.method !== "GET" && request.method !== "HEAD")) return rateLimiter;
+  if (clientFile.test(table[2])) return clientFileLimiter;
+  return campaignSync.test(table[2]) ? syncReadLimiter : rateLimiter;
+}
 
 export default {
   async fetch(request: Request, env: RelayEnv): Promise<Response> {
-    const rateLimit = rateLimiter.check(requestIp(request));
-    if (!rateLimit.allowed) {
-      return json({ error: "rate_limited" }, 429, { "retry-after": String(Math.ceil(rateLimit.retryAfterMs / 1000)) });
-    }
     const url = new URL(request.url);
+    const tableMatch = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
+    const rateLimit = requestLimiter(request, tableMatch).check(requestIp(request));
+    if (!rateLimit.allowed) {
+      const seconds = Math.ceil(rateLimit.retryAfterMs / 1000);
+      if (tableMatch && wantsTableDocument(request, tableMatch[2] ?? "/")) return shareUnavailable("rate_limited", 429, seconds);
+      return json({ error: "rate_limited", message: `The relay is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.` },
+        429, { "retry-after": String(seconds) });
+    }
     if (request.method === "POST" && url.pathname === "/v1/tables") return createTable(request, env);
 
     const hostMatch = /^\/v1\/hosts\/([^/]+)$/.exec(url.pathname);
@@ -52,11 +72,11 @@ export default {
       return stub ? stub.fetch(new Request("https://table.internal/status")) : json({ error: "bad_table_slug" }, 400);
     }
 
-    const tableMatch = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
     if (tableMatch) {
       const slug = tableMatch[1]!;
       const stub = maybeTableStub(env, slug);
-      if (!stub) return json({ error: "bad_table_slug" }, 400);
+      if (!stub) return wantsTableDocument(request, tableMatch[2] ?? "/")
+        ? shareUnavailable("unknown_table", 400) : json({ error: "bad_table_slug" }, 400);
       const localPath = `${tableMatch[2] ?? "/"}${url.search}`;
       const endpoint = request.headers.get("upgrade")?.toLowerCase() === "websocket" ? "/ws" : "/http";
       const proxied = doRequest(request, `${endpoint}?path=${encodeURIComponent(localPath)}`);
@@ -123,9 +143,9 @@ export class TableTunnel {
 
   private async proxyHttp(request: Request, path: string): Promise<Response> {
     const table = await this.table();
-    if (!table) return json({ error: "unknown_table" }, 404);
-    if (isExpired(table)) return json({ error: "table_expired" }, 410);
-    if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
+    if (!table) return missingShare(request, path, "unknown_table", 404);
+    if (isExpired(table)) return missingShare(request, path, "table_expired", 410);
+    if (!this.hostConnected()) return missingShare(request, path, "host_offline", 503);
     let tunnelPath: string;
     try {
       tunnelPath = safeRelayPath(path);
@@ -159,7 +179,7 @@ export class TableTunnel {
       } catch {
         this.discardPendingHttpResponse(requestId, new RelayHttpResponseError(503, "host_offline", "Desktop host is not connected"));
         void responsePromise.catch(() => undefined);
-        return json({ error: "host_offline" }, 503);
+        return missingShare(request, path, "host_offline", 503);
       }
       try {
         return await responsePromise;
@@ -191,6 +211,7 @@ export class TableTunnel {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     const socketId = crypto.randomUUID();
+    server.binaryType = "arraybuffer";
     server.accept();
     try {
       this.sendHost({ type: "ws.open", socketId, path: tunnelPath, headers: requestHeaders(request.headers) });
@@ -203,13 +224,10 @@ export class TableTunnel {
       this.handlePlayerWebSocketMessage(socketId, server, event.data as string | ArrayBuffer);
     });
     server.addEventListener("close", (event) => {
-      this.playerSockets.delete(socketId);
+      if (!this.playerSockets.delete(socketId)) return;
       this.trySendHost({ type: "ws.close", socketId, code: normalizeWebSocketCloseCode(event.code), reason: event.reason });
     });
-    server.addEventListener("error", () => {
-      this.playerSockets.delete(socketId);
-      this.trySendHost({ type: "ws.close", socketId, code: 1011, reason: "Relay client socket error" });
-    });
+    server.addEventListener("error", () => this.closePlayer(socketId, 1011, "Relay client socket error"));
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -218,7 +236,15 @@ export class TableTunnel {
   }
 
   private async handleHostMessage(text: string): Promise<void> {
-    const frame = parseTunnelFrameText(text);
+    let frame: TunnelFrame;
+    try {
+      frame = parseTunnelFrameText(text);
+    } catch (error) {
+      if (error instanceof InvalidWebSocketMessageError) {
+        return this.closePlayer(error.socketId, 1002, "Invalid WebSocket message frame");
+      }
+      throw error;
+    }
     if (frame.type === "host.hello" || frame.type === "control.ping") {
       const table = await this.table();
       if (table) await this.renewTable(table);
@@ -276,17 +302,27 @@ export class TableTunnel {
       if (!socket) return;
       const body = base64ToBytes(frame.bodyBase64);
       if (body.byteLength > relayLimits.maxClientWebSocketMessageBytes) {
-        this.playerSockets.delete(frame.socketId);
-        socket.close(1009, "Desktop host message is too large");
-        return;
+        return this.closePlayer(frame.socketId, 1009, "Desktop host message is too large");
       }
-      socket.send(body);
+      // A text WebSocket frame must reach the browser as a string, including
+      // when the payload is empty. Older senders omit the flag for binary.
+      let payload: string | Uint8Array = body;
+      if (frame.text) {
+        try {
+          payload = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+        } catch {
+          return this.closePlayer(frame.socketId, 1007, "Invalid WebSocket text");
+        }
+      }
+      try {
+        socket.send(payload);
+      } catch {
+        this.closePlayer(frame.socketId, 1011, "Relay client send failed");
+      }
       return;
     }
     if (frame.type === "ws.close") {
-      const socket = this.playerSockets.get(frame.socketId);
-      socket?.close(normalizeWebSocketCloseCode(frame.code, 1000), frame.reason);
-      this.playerSockets.delete(frame.socketId);
+      this.closePlayer(frame.socketId, normalizeWebSocketCloseCode(frame.code, 1000), frame.reason ?? "", false);
     }
   }
 
@@ -382,16 +418,25 @@ export class TableTunnel {
     }
   }
 
+  private closePlayer(socketId: string, code: number, reason: string, notifyHost = true): void {
+    const socket = this.playerSockets.get(socketId);
+    if (!socket) return;
+    this.playerSockets.delete(socketId);
+    try {
+      socket.close(code, reason);
+    } catch {
+      // A departing player must not interrupt the host or other sockets.
+    }
+    if (notifyHost) this.trySendHost({ type: "ws.close", socketId, code, reason });
+  }
+
   private handlePlayerWebSocketMessage(socketId: string, socket: WebSocket, data: string | ArrayBuffer): void {
     if (this.playerSockets.get(socketId) !== socket) return;
     const body = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
     if (body.byteLength > relayLimits.maxClientWebSocketMessageBytes) {
-      this.playerSockets.delete(socketId);
-      socket.close(1009, "Relay client message is too large");
-      this.trySendHost({ type: "ws.close", socketId, code: 1009, reason: "Relay client message is too large" });
-      return;
+      return this.closePlayer(socketId, 1009, "Relay client message is too large");
     }
-    this.trySendHost({ type: "ws.message", socketId, bodyBase64: bytesToBase64(body) });
+    this.trySendHost({ type: "ws.message", socketId, bodyBase64: bytesToBase64(body), ...(typeof data === "string" && { text: true }) });
   }
 
   private async table(): Promise<StoredTable | undefined> {
@@ -506,6 +551,15 @@ export function selectRelayWebSocketProtocol(value: string | null): string | und
 
 export function safeRelayPath(path: string): string {
   return validateTunnelPath(path);
+}
+
+function wantsTableDocument(request: Request, path: string) {
+  return request.method === "GET" && !request.headers.has("upgrade") && isTableDocumentPath(path)
+    && /(?:^|,)\s*text\/html\s*(?:[,;]|$)/i.test(request.headers.get("accept") ?? "");
+}
+
+function missingShare(request: Request, path: string, error: "unknown_table" | "table_expired" | "host_offline", status: number) {
+  return wantsTableDocument(request, path) ? shareUnavailable(error, status) : json({ error }, status);
 }
 
 function isExpired(table: StoredTable): boolean {

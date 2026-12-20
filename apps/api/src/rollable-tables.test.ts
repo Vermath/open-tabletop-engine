@@ -33,6 +33,9 @@ describe("campaign rollable tables", () => {
       const created = await app.inject({ method: "POST", url: collection, headers: keyed("table-create"), payload: input });
       expect(created.statusCode, created.body).toBe(200);
       const table = created.json<RollableTable>();
+      const recover = (payload = input) => app.inject({ method: "POST", url: collection,
+        headers: { ...keyed("table-create"), "x-otte-replay-only": "1" }, payload });
+      expect(table.id).toMatch(/^tbl_[a-f0-9]{32}_[a-f0-9]{32}$/);
       const url = collection + "/" + table.id;
       const draw = (key: string, visibility: string, who = gm) => app.inject({ method: "POST", url: url + "/draw", headers: keyed(key, who), payload: { visibility } });
       expect((await app.inject({ method: "GET", url: collection, headers: player })).json()).toEqual([]);
@@ -60,6 +63,20 @@ describe("campaign rollable tables", () => {
       expect(store.state.chat.filter((message) => message.rollableTableId === table.id)).toHaveLength(1);
       const edit = await app.inject({ method: "PATCH", url, headers: keyed("publish"), payload: { visibility: "public", expectedUpdatedAt: table.updatedAt } });
       expect(edit.statusCode, edit.body).toBe(200);
+      expect((await recover()).json()).toEqual(edit.json());
+      const evictReceipt = () => {
+        store.state.idempotencyRecords = store.state.idempotencyRecords.filter((record) => record.key !== "tables-table-create");
+      };
+      evictReceipt();
+      expect((await recover({ ...input, name: "Other" })).statusCode).toBe(409);
+      const live = await recover();
+      expect(live.headers["idempotency-replayed"]).toBe("true");
+      expect(live.json()).toEqual(edit.json());
+      const ordinary = await app.inject({ method: "POST", url: collection, headers: keyed("table-create"), payload: input });
+      expect(ordinary.headers["idempotency-replayed"]).toBe("true");
+      expect(ordinary.json()).toEqual(edit.json());
+      expect(store.state.idempotencyRecords.some(({ key }) => key === "tables-table-create")).toBe(true);
+      expect(store.state.rollableTables).toEqual([edit.json()]);
       expect((await app.inject({ method: "PATCH", url, headers: keyed("stale"), payload: { name: "Other", expectedUpdatedAt: table.updatedAt } })).statusCode).toBe(409);
       expect((await draw("player-private", "gm_only", player)).statusCode).toBe(403);
       const publicDraw = await draw("player-public", "public", player);
@@ -84,6 +101,9 @@ describe("campaign rollable tables", () => {
       expect((await app.inject({ method: "POST", url: `/api/v1/campaigns/${newCampaign}/rollable-tables/${table.id}/draw`, headers: keyed("cross-campaign"), payload: { visibility: "public" } })).statusCode).toBe(404);
       const deleted = await app.inject({ method: "DELETE", url: url + "?expectedUpdatedAt=" + encodeURIComponent(edit.json().updatedAt), headers: keyed("table-delete") });
       expect(deleted.statusCode, deleted.body).toBe(200);
+      expect((await recover()).statusCode).toBe(409);
+      evictReceipt();
+      expect((await recover()).statusCode).toBe(409);
       expect((await draw("after-delete", "public", player)).statusCode).toBe(404);
       expect(store.state.chat.find((entry) => entry.id === privateResult.id)).toEqual(privateResult);
       const restoreInput = {

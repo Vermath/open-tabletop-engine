@@ -1,11 +1,14 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { useMemo } from "react";
+import { apiChatExport, apiDelete, apiPatch, getSessionTransportEpoch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
-import { parseChatCommand } from "./chat-command.js";
+import { chatBodyError, parseChatCommand } from "./chat-command.js";
 import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
 import { chatAudience } from "./chat-recipient.js";
+import { chatSpeakers, reviewSpeaker } from "./chat-speaker.js";
+import type { CollectionCreation } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -13,6 +16,8 @@ import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
 import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
+import { activeTableSeat } from "./table-seat.js";
+import { sameEditRevision, sameEditTarget } from "./use-chat-message-edit.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
@@ -22,6 +27,8 @@ interface TableChatOptions extends SnapshotUpdates {
   currentUserId: string;
   deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
+  actors?: Snapshot["actors"];
+  members?: Snapshot["members"];
   diceFormula: string;
   diceVisibility: DiceRoll["visibility"];
   demo?: { sceneId?: string; nextId(prefix: string): string };
@@ -37,6 +44,16 @@ interface TableChatOptions extends SnapshotUpdates {
 type MessageChange = { kind: "edit"; body: string } | { kind: "delete" } | { kind: "moderate"; moderationStatus: ChatModerationResolution };
 type Origin = "table" | "chat-command";
 
+// Both transports acknowledge the write. Only the live projection tells us
+// which rows we may render. A roll also needs its matching chat entry.
+function receivedPost(snapshot: Snapshot, post: ChatMessage | DiceRoll) {
+  const isRoll = "total" in post;
+  const rollId = isRoll ? post.id : post.rollId;
+  return snapshot.chat.some(message => message.campaignId === post.campaignId && message.userId === post.userId
+    && (isRoll ? message.rollId === post.id : message.id === post.id && message.updatedAt >= post.updatedAt))
+    && (!rollId || snapshot.rolls.some(roll => roll.id === rollId && roll.campaignId === post.campaignId && roll.userId === post.userId));
+}
+
 export function useTableChat(options: TableChatOptions) {
   const { campaignId, currentUserId, messages, snapshotRef, setSnapshot, demo, diceFormula, diceVisibility,
     macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
@@ -45,31 +62,48 @@ export function useTableChat(options: TableChatOptions) {
   const seat = !demo && options.deviceSeat?.campaignId === campaignId && options.deviceSeat.userId === currentUserId
     ? options.deviceSeat : undefined;
   const { savedDiceFormulas, recentDiceCount, rememberFormula } = useDiceFormulas(seat, Boolean(demo));
-  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
+  const draftKey = tableDraftKey("chat", seat);
+  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(draftKey, empty,
     (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
-  const { command, replyId } = sameSeat(draft) ? draft : empty;
+  const { command, replyId, speakAs, whisperTo } = sameSeat(draft) ? draft : empty;
+  const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
-  const draftCommand = hasInline || command.trimStart().startsWith("/") || (replyId && replyTarget?.visibility !== "public")
+  const privateReply = replyId && replyTarget?.visibility !== "public";
+  const draftCommand = hasInline || command.trimStart().startsWith("/") || privateReply || whisperTo
     ? parseChatCommand(command) : undefined;
-  const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
-    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
-    : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
-  const inlinePreview = hasInline && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
-    ? inlineRollPreview(draftCommand.body, replyAudience ?? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId))
-    : undefined;
-  const commandAudience = draftCommand?.kind === "chat" && draftCommand.visibility !== "public" && !replyAudience
-    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId) : undefined;
+  const speaker = reviewSpeaker(speakAs, speakerOptions, draftCommand, !draftCommand && command.trimStart().startsWith("/"));
+  const privateCommand = whisperTo || (draftCommand?.kind === "chat" && draftCommand.visibility !== "public");
+  const previewAudience = privateReply && !replyTarget
+    ? { error: "The original message is unavailable. Clear the reply to choose a new audience." }
+    : privateReply || privateCommand || hasInline
+      ? chatAudience(draftCommand, options.members ?? snapshotRef.current.members, campaignId, currentUserId, replyTarget, whisperTo)
+      : undefined;
+  const replyAudience = privateReply ? previewAudience : undefined;
+  const commandAudience = privateCommand && !privateReply ? previewAudience : undefined;
+  const inlinePreview = hasInline && previewAudience && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
+    ? inlineRollPreview(draftCommand.body, previewAudience) : undefined;
 
-  function updateComposer(patch: { command?: string; replyId?: string }) {
+  function updateComposer(patch: Partial<Pick<ChatDraft, "command" | "replyId" | "speakAs" | "whisperTo">>) {
     setDraft((value) => {
       const current = sameSeat(value) ? value : empty;
       const next = { ...current, ...patch };
       // Keep a private draft in memory even during deletion of its command prefix.
-      const memoryOnly = Boolean(next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
+      const memoryOnly = Boolean(next.speakAs || next.replyId || next.whisperTo || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
       return { ...next, memoryOnly };
     });
+  }
+
+  function chooseWhisper(ids?: readonly string[]) {
+    assertCurrent();
+    if (!draftKey || !seat?.active) return;
+    // Ending a whisper also discards any unsent text. It must never migrate to public chat.
+    if (!ids) {
+      if (whisperTo) setDraft(empty);
+      return;
+    }
+    updateComposer({ whisperTo: [...new Set(ids)] });
   }
 
   function assertCurrent() {
@@ -85,7 +119,13 @@ export function useTableChat(options: TableChatOptions) {
   // the private audience from text typed while it was in flight.
   function clearSubmitted() {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value);
+    setDraft((value) => {
+      if (!sameSeat(value) || value.speakAs !== speakAs || value.whisperTo !== whisperTo) return value;
+      if (value.command === command && value.replyId === replyId) return whisperTo ? { ...empty, whisperTo, memoryOnly: true } : empty;
+      // Text typed during a delayed send keeps its audience, but a character
+      // selection is good for one post only.
+      return speakAs ? { ...value, speakAs: undefined } : value;
+    });
   }
 
   function macros() {
@@ -126,7 +166,7 @@ export function useTableChat(options: TableChatOptions) {
       const result = await outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal });
       completeAppendMutation(scope, attempt);
       return result;
-    }, async (result) => {
+    }, async (result, { controller }) => {
       if (fromChat) clearSubmitted();
       if (!result) return setStatus(action.kind === "chat" ? "Message queued for reconnection" : "Roll queued for reconnection");
       if ("total" in result) {
@@ -135,6 +175,16 @@ export function useTableChat(options: TableChatOptions) {
           rememberFormula(result.formula);
         }
         setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      }
+      // HTTP can finish before React commits the matching socket event. Give
+      // the event a short grace period, then reconcile missing or partial data.
+      if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
+        if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
+        if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+        if (receivedPost(snapshotRef.current, result)) {
+          if (action.kind === "chat") setStatus("Synced");
+          return;
+        }
       }
       await refreshTable(action.kind === "chat");
     });
@@ -147,7 +197,8 @@ export function useTableChat(options: TableChatOptions) {
 
   async function submitChatCommand(mode?: "inline") {
     assertCurrent();
-    if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
+    if (speaker?.error) return setStatus(speaker.error);
+    if (previewAudience && "error" in previewAudience) return setStatus(previewAudience.error);
     const inline = mode === "inline" ? inlinePreview : undefined;
     if (mode === "inline" && !inline) return setStatus("Add one inline roll to a chat message.");
     if (inline && "error" in inline) return setStatus(inline.error);
@@ -162,11 +213,15 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const audience = inline?.audience ?? replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    const problem = chatBodyError(parsed.body);
+    if (problem) return setStatus(problem);
+    const audience = whisperTo
+      ? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId, replyTarget, whisperTo)
+      : previewAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
     if ("error" in audience) return setStatus(audience.error);
     const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
-      campaignId, body: parsed.body, type, ...audience, ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
+      campaignId, body: parsed.body, type, ...audience, ...(speakAs && { speakAs }), ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
     } });
   }
 
@@ -176,6 +231,11 @@ export function useTableChat(options: TableChatOptions) {
     if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
     if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
     if (change.kind === "edit" && message.macroInvite) throw new Error("Macro invitations cannot be edited.");
+    if (change.kind === "edit" && message.speakerName) throw new Error("Messages sent as a character cannot be edited.");
+    const live = snapshotRef.current.chat.find((item) => item.id === message.id);
+    if (change.kind === "edit" && (!live || !sameEditRevision(live, message))) {
+      throw new Error("This message changed. Review the latest text before saving.");
+    }
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();
@@ -188,9 +248,11 @@ export function useTableChat(options: TableChatOptions) {
           : current.chat.filter((item) => item.id !== message.id)
       }));
       setStatus("Demo message " + (marked ?? (change.kind === "delete" ? "deleted locally" : "edited locally")));
-      return;
+      return change.kind === "edit" ? { ...message, ...patch, updatedAt } : undefined;
     }
-    const latest = snapshotRef.current.chat.find((item) => item.id === message.id) ?? message;
+    // Edits always use the revision reviewed in the editor, even if chat refreshes.
+    const latest = change.kind === "edit" ? message : live ?? message;
+    let saved: ChatMessage | undefined;
     const path = "/api/v1/chat/messages/" + encodeURIComponent(message.id);
     const scope = `chat:${change.kind}:${message.id}`;
     await runWorkspaceBoundAction(({ controller }) => {
@@ -205,7 +267,13 @@ export function useTableChat(options: TableChatOptions) {
       });
     }, async (updated) => {
       if (change.kind === "edit") {
-        if (updated.id !== message.id || updated.campaignId !== campaignId || updated.userId !== currentUserId) return;
+        if (!updated || !sameEditTarget(updated, message) || updated.body !== change.body
+          || !(Date.parse(updated.updatedAt) > Date.parse(message.updatedAt))) return;
+        const current = snapshotRef.current.chat.find((item) => item.id === message.id);
+        if (!current || (!sameEditRevision(current, message) && !sameEditRevision(current, updated))) {
+          throw new Error("The message changed again. Review the latest text before saving.");
+        }
+        saved = updated;
         setSnapshot((current) => ({ ...current, chat: current.chat.map((item) =>
           item.id === updated.id && item.updatedAt <= updated.updatedAt ? updated : item) }));
         return setStatus("Message edited");
@@ -213,6 +281,8 @@ export function useTableChat(options: TableChatOptions) {
       setStatus("Chat message " + (marked ?? "deleted"));
       await refreshTable(change.kind === "delete");
     });
+    if (change.kind === "edit" && !saved) throw new Error("Couldn't confirm this edit. Check the saved message before retrying.");
+    return saved;
   }
 
   async function exportChatHistory(format: ChatExportFormat) {
@@ -231,8 +301,18 @@ export function useTableChat(options: TableChatOptions) {
     setSnapshot(update);
   }
 
+  function checkCreation(kind: "deck" | "table", creation?: CollectionCreation) {
+    if (!creation) return;
+    const current = activeTableSeat(snapshotRef.current, campaignId, currentUserId, getSessionTransportEpoch());
+    if (!current || !creation.draftKey || tableDraftKey(kind, current) !== creation.draftKey) {
+      throw new Error("Your campaign seat changed. Reopen the collection to review your draft.");
+    }
+  }
+
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
+    speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
+    whisperTo, onWhisperTo: draftKey && seat?.active ? chooseWhisper : undefined,
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
     deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
@@ -243,32 +323,37 @@ export function useTableChat(options: TableChatOptions) {
     onClearReply: () => updateComposer({ replyId: "" }),
     onRollDice: rollDice, onSaveDiceFormula: saveCurrentDiceFormula, onSubmitCommand: submitChatCommand,
     onEditMessage: (message, body) => changeMessage(message, { kind: "edit", body }),
-    onDeleteMessage: (message) => changeMessage(message, { kind: "delete" }),
-    onModerateMessage: (message, moderationStatus) => changeMessage(message, { kind: "moderate", moderationStatus }),
+    onDeleteMessage: async (message) => { await changeMessage(message, { kind: "delete" }); },
+    onModerateMessage: async (message, moderationStatus) => { await changeMessage(message, { kind: "moderate", moderationStatus }); },
     async onCardDeckMutation(mutation, onApplied?: (deckId: string) => void) {
       requireCampaign();
+      const creation = mutation.kind === "create" ? mutation.creation : undefined;
+      checkCreation("deck", creation);
       await runWorkspaceBoundAction(
         (request) => submitCardDeckMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-        ({ update, deckId }) => { apply(update); onApplied?.(deckId); }
+        ({ update, deckId }) => { checkCreation("deck", creation); apply(update); onApplied?.(deckId); }
       );
     },
-    async onTableMutation(mutation, onApplied?: () => void) {
+    async onTableMutation(mutation, onApplied?: (createdId?: string) => void) {
       requireCampaign();
+      const creation = mutation.kind === "create" ? mutation.creation : undefined;
+      checkCreation("table", creation);
+      let createdId: string | undefined;
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-        (update) => { apply(update); onApplied?.(); }
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation, (id) => { createdId = id; }),
+        (update) => { checkCreation("table", creation); apply(update); onApplied?.(createdId); }
       );
     }
   } satisfies Partial<ChatRailProps>;
 
   function beginChatDraft(mode: "gm" | "emote") {
     requireCampaign();
-    if (command || replyId) {
+    if (command || replyId || speakAs || whisperTo) {
       setStatus("Finish your current message or reply before starting a new draft.");
       return;
     }
     const prefix = mode === "gm" ? "/gm " : "/me ";
-    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix, memoryOnly: true });
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs || value.whisperTo) ? value : { ...empty, command: prefix, memoryOnly: true });
     window.requestAnimationFrame(() => {
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");

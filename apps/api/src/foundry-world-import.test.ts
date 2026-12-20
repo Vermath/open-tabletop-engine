@@ -59,6 +59,40 @@ async function fixture() {
 }
 
 describe("Foundry documents in the content import lifecycle", () => {
+  it("stores editable one-zone lights and can update a legacy bright-only light", async () => {
+    const { app, store, preview, command } = await fixture();
+    const scene = example()[0]!;
+    if (scene.kind !== "scene") throw new Error("Expected scene fixture");
+    const light = scene.data.lights[0]!;
+    scene.data.tokens = [];
+    scene.data.lights = [{ ...light, brightRadius: 0 }, { ...light, x: 160, brightRadius: 50, dimRadius: 0 }];
+    const staged = await preview([scene]);
+    expect(staged.statusCode, staged.body.slice(0, 200)).toBe(200);
+    const result = await command(staged.json<ContentImportBatch>(), "apply");
+    expect(result.statusCode, result.body.slice(0, 200)).toBe(200);
+    const imported = store.state.scenes.find((s) => s.name === scene.name)!;
+    const [dim, bright] = imported.lights;
+    expect(dim).toMatchObject({ radius: 50, dimRadius: 50 });
+    expect(dim).not.toHaveProperty("brightRadius");
+    expect(bright).toMatchObject({ radius: 50, brightRadius: 50 });
+    expect(bright).not.toHaveProperty("dimRadius");
+    async function update(id: string, changes: object, status = 200) {
+      const response = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + imported.id + "/lights/" + id, headers: headers(),
+        payload: { expectedUpdatedAt: imported.updatedAt, ...changes },
+      });
+      expect(response.statusCode, response.body.slice(0, 200)).toBe(status);
+    }
+    await update(dim!.id, { animation: "pulse" });
+    await update(bright!.id, { animation: "pulse" });
+    imported.lights[1]!.dimRadius = 0;
+    await update(bright!.id, { brightRadius: 51 }, 400);
+    expect(imported.lights[1]).toHaveProperty("dimRadius", 0);
+    await update(bright!.id, { animation: "flicker" });
+    expect(imported.lights[1]).toMatchObject({ radius: 50, brightRadius: 50, animation: "flicker" });
+    expect(imported.lights[1]).not.toHaveProperty("dimRadius");
+  });
+
   it("stages a private review, commits linked records once, and rolls back every unchanged record together", async () => {
     const { app, store, image, preview, command } = await fixture();
     const assetId = await image();

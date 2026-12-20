@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { draftContains, withPendingSnapshot } from "./pending-snapshot.js";
@@ -26,8 +27,87 @@ async function removeMacro(page: Page, name: string) {
   }
 }
 
+test("repair preserves the original file and a missing draft cannot close a macro editor", async ({ page }, info) => {
+  test.slow();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Chat");
+  await launch(page);
+  const form = dialog(page);
+  const title = form.getByRole("textbox", { name: "Macro name", exact: true });
+  await button(page, "New macro").click();
+  await title.fill("Camp watch");
+  await form.getByRole("textbox", { name: "Formula", exact: true }).fill("2d6");
+  await button(page, "Save macro").click();
+  await expect(button(page, "Review Camp watch")).toBeVisible();
+  const original = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("otte:personalMacros:1:"))!;
+    const value = JSON.stringify([...JSON.parse(localStorage.getItem(key)!), { damaged: "not a formula" }]);
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
+    return value;
+  });
+  await expect(form).toContainText("Repair keeps 1 readable macro");
+  const download = page.waitForEvent("download");
+  await button(page, "Save original macro data").click();
+  expect(await readFile(await (await download).path(), "utf8")).toBe(original);
+  await expect(button(page, "Repair personal macros")).toBeDisabled();
+  await form.getByRole("checkbox", { name: /I have the original file/ }).check();
+  await capture(page, info, "macro-repair");
+  await button(page, "Repair personal macros").click();
+  await expect(form.getByText("Personal macro backups")).toBeVisible();
+  await expect(button(page, "Review Camp watch")).toBeVisible();
+
+  await button(page, "New macro").click();
+  await title.fill("Do not lose");
+  await button(page, "Close dice macros").click();
+  await expect(button(page, "Keep draft")).toBeVisible();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("otte:draft:macro:"))!;
+    localStorage.removeItem(key);
+  });
+  await button(page, "Keep draft").click();
+  await expect(form).toContainText("The saved draft changed");
+  await expect(title).toHaveValue("Do not lose");
+});
+
 test.describe("variable dice on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+
+  test("a player can carry a personal macro backup to a phone without sending or rolling anything", async ({ page }, info) => {
+    test.slow();
+    await tableSeat(page, "player");
+    await page.getByRole("button", { name: "Chat · full screen" }).tap();
+    await launch(page);
+    const form = dialog(page);
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && /\/(?:dice-macros|dice\/roll|chat)(?:\?|\/|$)/.test(request.url())) writes.push(request.method());
+    });
+    const macro = { name: "Quiet watch", formula: "/gmroll 1d20+@ask.bonus", visibility: "gm_only" };
+    const backup = { format: "open-tabletop/personal-macros", version: 1,
+      macros: [macro, { name: "Leave this one", formula: "2d6", visibility: "public" }] };
+    await form.getByText("Personal macro backups", { exact: true }).tap();
+    const file = form.getByLabel("Review macro backup");
+    await file.setInputFiles({ name: "macros.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+    await expect(form.getByRole("checkbox", { name: /Quiet watch.*GM only/ })).toBeChecked();
+    await expect(button(page, "Review Quiet watch")).toHaveCount(0);
+    await form.getByRole("checkbox", { name: /Leave this one/ }).uncheck();
+    expect(await form.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await capture(page, info, "personal-macros-phone");
+    await button(page, "Add selected (1)").tap();
+    await expect(button(page, "Review Quiet watch")).toBeVisible();
+    await expect(button(page, "Review Leave this one")).toHaveCount(0);
+    const download = page.waitForEvent("download");
+    await button(page, "Save macro backup").tap();
+    const saved = await (await download).path();
+    await file.setInputFiles(saved);
+    await expect(form.getByText("All macros in this backup are already on this device.")).toBeVisible();
+    await button(page, "Review Quiet watch").tap();
+    await expect(button(page, "Roll for GM")).toBeVisible();
+    await expect(button(page, "Roll for everyone")).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
 
   test("a player builds a pool, reviews both variable limits and sends only the chosen roll", async ({ page }, info) => {
     const name = "Scouting " + randomUUID().slice(0, 6);
@@ -184,7 +264,8 @@ test("a GM builds a shared macro and a phone player reviews their current sheet 
 });
 
 test("GM shortcuts stay private in pinned chat, keyboard, offline retry, roll history and the palette", async ({ page, browser, baseURL }, info) => {
-  test.setTimeout(120_000);
+  // Two seats plus a loss of connectivity, outbox recovery and a full reload.
+  test.setTimeout(180_000);
   const other = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } });
   const player = await other.newPage();
   const name = "Hidden reaction " + randomUUID().slice(0, 6);
@@ -272,6 +353,10 @@ test("GM shortcuts stay private in pinned chat, keyboard, offline retry, roll hi
     expect(await (await page.request.get(campaign + "/dice-macros")).text()).not.toContain(personal);
 
     await launch(player);
+    await expect(dialog(player).getByRole("searchbox", { name: "Search macros" })).toBeVisible({ timeout: 15_000 });
+    const library = await player.request.get(campaign + "/dice-macros");
+    expect(library.ok(), await library.text()).toBe(true);
+    for (const secret of [name, formula, personal, "1d6+574"]) expect(await library.text()).not.toContain(secret);
     await expect(dialog(player)).not.toContainText(name);
     await expect(dialog(player)).not.toContainText(personal);
     await button(player, "Close dice macros").click();

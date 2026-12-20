@@ -5,6 +5,47 @@ import { MemoryStateStore } from "./store.js";
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 
 describe("editor optimistic concurrency", () => {
+  it("replays a lost create only while authorized and rejects an old revision if the receipt is gone", async () => {
+    const store = new MemoryStateStore();
+    const member = store.state.members.find((row) => row.campaignId === "camp_demo" && row.userId === "usr_demo_player")!;
+    member.role = "gm";
+    const app = await buildApp({ store, requestLogStream: { write() {} } });
+    try {
+      for (const collection of ["handouts", "worlds", "encounters"] as const) {
+        const expectedUpdatedAt = store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt;
+        const before = store.state[collection].length;
+        const key = "retry-" + collection;
+        const route = collection === "encounters" ? "systems/dnd-5e-srd/encounter-plan" : collection;
+        const send = () => app.inject({
+          method: "POST", url: "/api/v1/campaigns/camp_demo/" + route,
+          headers: { "x-user-id": member.userId, "idempotency-key": key },
+          payload: collection === "handouts"
+            ? { expectedUpdatedAt, title: "A lost save", body: "Keep this private", visibility: "gm_only" }
+            : collection === "encounters"
+              ? { expectedUpdatedAt, createEncounter: true, name: "A lost save", partyActorIds: [], threats: [{ id: "animated-armor", count: 1 }] }
+              : { expectedUpdatedAt, name: "A lost save", description: "The coastal region" },
+        });
+        const accepted = await send();
+        expect(accepted.statusCode, accepted.body).toBe(200);
+        const replay = await send();
+        expect(replay.headers["idempotency-replayed"]).toBe("true");
+        expect(replay.json()).toEqual(accepted.json());
+        member.role = "player";
+        const revoked = await send();
+        expect(revoked.statusCode).toBe(403);
+        expect(revoked.body).not.toContain("A lost save");
+        member.role = "gm";
+        store.state.idempotencyRecords = store.state.idempotencyRecords.filter((row) => row.key !== key);
+        const expired = await send();
+        expect(expired.statusCode).toBe(409);
+        expect(expired.json()).toMatchObject({ code: "stale_write" });
+        expect(store.state[collection]).toHaveLength(before + 1);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns the campaign revision for a handout after world creation and replays only the original receipt", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

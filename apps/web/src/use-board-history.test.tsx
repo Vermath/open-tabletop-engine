@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { reviewedChanges } from "./movement-party.js";
-import { tokenFaceState } from "./token-face-state.js";
+import { setTokenFaceList, tokenFaceSelection, tokenFaceState } from "./token-face-state.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync, type BoardSync } from "./use-board-sync.js";
 import { useWorkspaceRequests, type SnapshotUpdates, type WorkspaceRequests } from "./use-workspace-requests.js";
@@ -213,6 +213,44 @@ describe("board history and synchronization", () => {
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 49, redoCount: 1 });
     history.pushBoardHistoryAction({ kind: "tokens.create", tokens });
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 50, redoCount: 0 });
+  });
+
+  it("keeps outside art or a default marker when editing private faces until a face is selected", () => {
+    const faces = [{ label: "Dawn", imageAssetId: "sun" }, { label: "Dusk", imageAssetId: "moon" }];
+    for (const imageAssetId of ["cover", null]) {
+      const source = { imageAssetId, faces };
+      expect(tokenFaceSelection(source, [...faces].reverse(), imageAssetId)).toBe(imageAssetId);
+      expect(tokenFaceSelection(source, faces, "moon")).toBe("moon");
+      expect(tokenFaceSelection(source, faces.slice(1), "sun")).toBe(imageAssetId);
+    }
+    expect(tokenFaceSelection({ imageAssetId: "sun", faces }, faces.slice(1), "sun")).toBe("sun");
+    expect(tokenFaceSelection({ imageAssetId: "cover", faces: null }, faces, "cover")).toBe("cover");
+    expect(tokenFaceSelection({ imageAssetId: null, faces: null }, faces, null)).toBe("sun");
+  });
+
+  it("edits, undoes and redoes a private label without resubmitting unrelated public art", async () => {
+    const { tokens, history, snapshotRef, applyTokensToSnapshot } = tabletop();
+    const token = tokens[0]!;
+    token.imageAssetId = "cover";
+    const faces = [{ label: "Dawn", imageAssetId: "sun" }, { label: "Dusk", imageAssetId: "moon" }];
+    const renamed = [{ label: "Day", imageAssetId: "sun" }, faces[1]!];
+    snapshotRef.current.tokenFaceSets = [{ tokenId: token.id, faces }];
+    const before = tokenFaceState(token, snapshotRef.current.tokenFaceSets);
+    applyTokensToSnapshot.mockImplementation(([updated]: Token[]) => { snapshotRef.current.tokens = [updated!]; });
+    const patch = vi.spyOn(api, "apiPatch")
+      .mockResolvedValueOnce({ ...token, updatedAt: "2026-07-17T12:00:01.000Z" })
+      .mockResolvedValueOnce({ ...token, updatedAt: "2026-07-17T12:00:02.000Z" })
+      .mockResolvedValueOnce({ ...token, updatedAt: "2026-07-17T12:00:03.000Z" });
+    await history.changeTokenFace(token, before, setTokenFaceList(before, { ...before, faces: renamed }));
+    await history.undo();
+    expect(tokenFaceState(snapshotRef.current.tokens[0]!, snapshotRef.current.tokenFaceSets)).toEqual(before);
+    await history.redo();
+    expect(tokenFaceState(snapshotRef.current.tokens[0]!, snapshotRef.current.tokenFaceSets)).toEqual({ ...before, faces: renamed });
+    expect(patch.mock.calls.map(([, data]) => data)).toEqual([
+      { faceChange: { action: "set", faces: renamed }, expectedUpdatedAt: timestamp },
+      { faceChange: { action: "set", faces }, expectedUpdatedAt: "2026-07-17T12:00:01.000Z" },
+      { faceChange: { action: "set", faces: renamed }, expectedUpdatedAt: "2026-07-17T12:00:02.000Z" },
+    ]);
   });
 
   it("waits for a pending token move and replays the actual rolled image on redo", async () => {

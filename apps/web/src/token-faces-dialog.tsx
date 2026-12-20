@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Check, Eye, Images, Plus, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { assetThumbnailUrl } from "./api.js";
-import { sameTokenFaces, type TokenFaceState } from "./token-face-state.js";
+import { sameTokenFaces, setTokenFaceList, tokenFaceSelection, type TokenFaceState } from "./token-face-state.js";
 
 function faceFor(asset: MapAsset, index: number): TokenFace {
   const title = asset.name.replace(/\.[^./]+$/, "").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, " ");
@@ -28,8 +28,8 @@ export default function TokenFacesDialog({ campaignId, token, assets, source, cu
   const chosen = new Set(faces.map((face) => face.imageAssetId));
   const filtered = [...library.values()].filter((asset) => asset.name.toLowerCase().includes(query.trim().toLowerCase()));
   const stale = !sameTokenFaces(source, current);
-  const imageAssetId = selected && chosen.has(selected) ? selected : faces[0]?.imageAssetId;
-  const next = { faces: faces.map((face) => ({ ...face, label: face.label.trim() })), imageAssetId: imageAssetId ?? null };
+  const imageAssetId = tokenFaceSelection(source, faces, selected);
+  const next = { faces: faces.map((face) => ({ ...face, label: face.label.trim() })), imageAssetId };
   const warning = stale ? "The artwork changed elsewhere. Close and reopen to see the latest faces."
     : !removing && faces.length < 2 ? "Choose at least two images."
     : !removing && !isTokenFaceList(next.faces) ? "Give each face a short private label."
@@ -78,7 +78,9 @@ export default function TokenFacesDialog({ campaignId, token, assets, source, cu
           </section>
           <section>
             <h3>Flip order <span>{faces.length} / {maxTokenFaces}</span></h3>
-            <p>Pick the image to show. Each face has an equal chance on a roll.</p>
+            <p>{faces.length > 0 && (!imageAssetId || !chosen.has(imageAssetId))
+              ? "The current marker or artwork stays on the board unless you select a face."
+              : "Pick the image to show."} Each face has an equal chance on a roll.</p>
             {!faces.length && <p>Your faces will appear here.</p>}
             {faces.map((face, index) => {
               const art = library.get(face.imageAssetId);
@@ -110,7 +112,7 @@ export default function TokenFacesDialog({ campaignId, token, assets, source, cu
         {removing ? "Back" : "Remove list"}
       </button>}
       <button className="primary-button" type="button" disabled={busy || !!warning || (!removing && sameTokenFaces(source, next))}
-        onClick={() => submit(removing ? { action: "set", faces: null } : { action: "set", ...next })}>
+        onClick={() => submit(removing ? { action: "set", faces: null } : setTokenFaceList(source, next))}>
         {busy ? "Saving…" : removing ? "Confirm removal" : "Save faces"}
       </button>
     </footer>

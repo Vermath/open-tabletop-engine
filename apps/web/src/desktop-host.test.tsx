@@ -1,0 +1,88 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import type { DesktopPreloadApi, DesktopShareStatus, DesktopStatus } from "./desktop-api.js";
+import { DesktopHostPanel, useDesktopHost } from "./desktop-host.js";
+import { RailTools } from "./rail-tools.js";
+
+const local = "http://127.0.0.1:42000";
+const relayBaseUrl = "https://share.example.test";
+const publicUrl = relayBaseUrl + "/t/test";
+const inviteUrl = publicUrl + "/join?invite=sample";
+
+function status(state: DesktopShareStatus["state"], details: Partial<DesktopShareStatus> = {}): DesktopStatus {
+  return {
+    webUrl: local, dataRoot: "/private/root", uploadDir: "/private/uploads", logsDir: "/private/logs",
+    relay: { relayBaseUrl, state, ...details },
+  };
+}
+
+function panel(state: DesktopStatus, busy = false) {
+  return renderToStaticMarkup(<RailTools quickActions={null}>
+    <DesktopHostPanel status={state} busy={busy} onShare={vi.fn()} onCopy={vi.fn()}
+      onOpenFolder={vi.fn()} onExport={vi.fn()} onRefresh={vi.fn()} />
+  </RailTools>);
+}
+
+it("keeps sharing controls available in Tools, with a reminder linked to Stop only while connected", () => {
+  const initial = panel(status("stopped"));
+  expect(initial).toMatch(/class="rail-tool-items"[^>]*>\s*<section class="desktop-host-panel" aria-label="Desktop host" data-keep-tools-open/);
+  expect(initial).toContain(local);
+  expect(initial).toMatch(/ Share<\/button>/);
+  expect(initial).toMatch(/<button[^>]*disabled=""[^>]*title="Copy invite link"/);
+  for (const label of ["Open data folder", "Export logs", "Refresh desktop status"]) {
+    expect(initial).toContain(`aria-label="${label}"`);
+  }
+  const starting = panel(status("starting"), true);
+  expect(starting).toMatch(/<button[^>]*disabled=""[^>]*title="Stop internet sharing"/);
+  const error = panel(status("error", { lastError: "Host unavailable" }));
+  expect(error).toContain('role="alert">Host unavailable');
+  expect(error).toMatch(/ Share<\/button>/);
+  for (const html of [initial, starting, error]) expect(html).not.toContain("Before stopping");
+  const active = panel(status("connected", { publicUrl, inviteUrl }));
+  expect(active).toContain(inviteUrl);
+  expect(active).not.toContain("/private/");
+  expect(active).not.toMatch(/<button[^>]*disabled/);
+  const hint = active.match(/aria-describedby="([^"]+)"[^>]*title="Stop internet sharing"/)?.[1];
+  expect(hint).toBeTruthy();
+  expect(active).toContain(`id="${hint}">Before stopping, ask remote players`);
+  expect(active).toContain("My notes → Files");
+  expect(panel(status("connected", { publicUrl }))).toContain(publicUrl);
+});
+
+it("uses only the preload bridge for host operations and passes the live invite to Share", async () => {
+  const desktop = {
+    getDesktopStatus: vi.fn(async () => status("stopped")),
+    startInternetShare: vi.fn(async () => status("connected", { publicUrl, inviteUrl })),
+    stopInternetShare: vi.fn(async () => status("stopped")),
+    copyInviteLink: vi.fn(async () => inviteUrl),
+    openDataFolder: vi.fn(async () => ""),
+    exportLogs: vi.fn(async () => "diagnostics.zip"),
+  } satisfies DesktopPreloadApi;
+  const onStatus = vi.fn();
+  const onError = vi.fn();
+  let actions!: ReturnType<typeof useDesktopHost>;
+  function Host() {
+    actions = useDesktopHost({ desktop, inviteToken: "sample", onStatus, onError });
+    return null;
+  }
+  renderToStaticMarkup(<Host />);
+  expect(desktop.startInternetShare).not.toHaveBeenCalled();
+  await actions.onShare(false);
+  expect(desktop.startInternetShare).toHaveBeenCalledWith({ inviteToken: "sample" });
+  await actions.onCopy();
+  await actions.onOpenFolder();
+  await actions.onExport();
+  await actions.onRefresh();
+  await actions.onShare(true);
+  for (const method of Object.values(desktop)) expect(method).toHaveBeenCalledOnce();
+  expect(onStatus.mock.calls.flat()).toEqual([
+    "Internet sharing started", "Invite link copied", "Logs exported to diagnostics.zip", "Internet sharing stopped",
+  ]);
+  desktop.copyInviteLink.mockResolvedValueOnce("");
+  await actions.onCopy();
+  expect(onStatus).toHaveBeenLastCalledWith("Start sharing before copying an invite link");
+  const failure = new Error("Sharing unavailable");
+  desktop.startInternetShare.mockRejectedValueOnce(failure);
+  await actions.onShare(false);
+  expect(onError).toHaveBeenCalledWith(failure);
+});

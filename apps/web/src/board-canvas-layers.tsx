@@ -2,7 +2,8 @@ import type { LightSource, Scene } from "@open-tabletop/core";
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { hasAnimatedLights } from "./scene-motion.js";
-import { boardCanvasPinsImage, boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
+import { watchBoardImage, type BoardBitmap } from "./board-map-image.js";
+import { boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
 import "./board-canvas-layers.css";
 
 export type MapRenderer = "canvas" | "dom";
@@ -128,7 +129,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
   const drawnRef = useRef<{ rect: BoardRect; boardWidth: number } | null>(null);
   const settleTimer = useRef<number | undefined>(undefined);
   /** The decoded map, kept so a draw never waits for the browser to decode the image again. */
-  const pinnedImage = useRef<ImageBitmap | null>(null);
+  const pinnedImage = useRef<BoardBitmap | null>(null);
   const latest = useRef(options);
   latest.current = options;
   // The scene object is replaced on every change (a token move included), so compare the lights by value.
@@ -156,6 +157,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
     const image = imageRef.current;
     let drawsLights = false;
+    let prepared = false;
     if (image && image.complete && image.naturalWidth > 0) {
       const imageRect = containedImageRect(image.naturalWidth, image.naturalHeight, boardBounds.width, boardBounds.height);
       // Allow for layout rounding and the board border. When the board background is exposed,
@@ -171,14 +173,19 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
         const style = window.getComputedStyle(image);
         const opacity = Number(style.opacity);
         context.globalAlpha = Number.isFinite(opacity) ? opacity : 1;
-        context.filter = style.filter && style.filter !== "none" ? style.filter : "none";
+        const filter = style.filter || "none";
+        const saved = pinnedImage.current;
+        prepared = saved?.filter === filter;
+        context.filter = prepared ? "none" : filter;
         context.imageSmoothingEnabled = true;
         context.imageSmoothingQuality = "high";
-        context.drawImage(pinnedImage.current ?? image, rects.source.left, rects.source.top, rects.source.width, rects.source.height, rects.destination.left, rects.destination.top, rects.destination.width, rects.destination.height);
+        const source = saved && (!saved.filter || prepared) ? saved.bitmap : image;
+        context.drawImage(source, rects.source.left, rects.source.top, rects.source.width, rects.source.height, rects.destination.left, rects.destination.top, rects.destination.width, rects.destination.height);
         context.filter = "none";
       }
     }
 
+    canvas.toggleAttribute("data-prepared-map", prepared);
     canvas.toggleAttribute("data-draws-lights", drawsLights);
     for (const light of drawsLights ? scene.lights : []) {
       const shape = lightGlow(light, scene, boardBounds.width, boardBounds.height, drawn);
@@ -238,37 +245,25 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
+  // Dispose the old seat's bitmap before the next layout draw can read it.
+  useLayoutEffect(() => {
+    const image = options.imageRef.current;
+    if (options.enabled && image) return watchBoardImage(image, pinnedImage, () => draw(true));
+  }, [draw, options.enabled, options.imageKey, options.imageRef]);
+
   useEffect(() => {
     if (!options.enabled) return;
     const viewport = options.viewportRef.current;
-    const image = options.imageRef.current;
     const redraw = () => draw(true);
     const follow = () => draw(false);
     viewport?.addEventListener("scroll", follow, { passive: true });
     const observer = viewport && typeof ResizeObserver !== "undefined" ? new ResizeObserver(redraw) : undefined;
     if (viewport) observer?.observe(viewport);
-    let current = true;
-    const pin = () => {
-      redraw();
-      if (!image || !boardCanvasPinsImage(image.naturalWidth, image.naturalHeight) || typeof createImageBitmap !== "function") return;
-      createImageBitmap(image).then((bitmap) => {
-        if (!current) { bitmap.close(); return; }
-        pinnedImage.current?.close();
-        pinnedImage.current = bitmap;
-      }, () => undefined);
-    };
-    image?.addEventListener("load", pin);
-    // Decode ahead of the first draw so a large map does not stall a frame.
-    image?.decode?.().then(pin, () => undefined);
     return () => {
-      current = false;
-      pinnedImage.current?.close();
-      pinnedImage.current = null;
       viewport?.removeEventListener("scroll", follow);
       observer?.disconnect();
-      image?.removeEventListener("load", pin);
     };
-  }, [draw, options.enabled, options.imageKey, options.imageRef, options.viewportRef]);
+  }, [draw, options.enabled, options.viewportRef]);
 
   const animatedLights = useAnimatedBoardLights(options, lightsKey);
   if (!options.enabled) return { mapCanvas: null };

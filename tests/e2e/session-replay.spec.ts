@@ -5,7 +5,70 @@ import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
+const journals = tableApi + "/campaigns/camp_demo/journal";
 const mutation = () => ({ "idempotency-key": "replay:" + randomUUID() });
+
+test("keeping highlights and publishing a recap protect the hidden draft after a second tab clears it", async ({ page, context }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await tableSeat(page, "gm");
+  await selectInspectorPanel(page, "Journal");
+  await page.getByLabel("Recap scope", { exact: true }).selectOption("");
+  await page.getByRole("button", { name: "Generate campaign activity recap" }).click();
+  const editor = page.getByRole("dialog", { name: "Session highlights" });
+  const title = editor.getByLabel("Recap title");
+  const button = (name: string) => editor.getByRole("button", { name, exact: true });
+  await title.fill("The crossing");
+  await button("GM only").click();
+  await title.fill("Secret crossing");
+  await editor.getByLabel("Opening note").fill("A hidden way through the marsh");
+  await button("For the table").click();
+  await editor.press("Escape");
+  await expect(button("Keep drafts and close")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  const removed = await other.evaluate(() => {
+    const key = Object.keys(localStorage).find(value => value.startsWith("otte:draft:session-recap:") && value.endsWith(":gm_only"));
+    if (!key) return false;
+    localStorage.removeItem(key);
+    return true;
+  });
+  expect(removed).toBe(true);
+  await other.close();
+  await button("Keep drafts and close").click();
+  await expect(editor.getByRole("alert")).toContainText("A saved draft changed");
+  await expect(title).toHaveValue("The crossing");
+  await expect(button("Keep drafts and close")).toHaveCount(0);
+  await button("Keep editing").click();
+  await button("GM only").click();
+  await expect(title).toHaveValue("Secret crossing");
+  await button("For the table").click();
+  if (await button("Clear").isEnabled()) await button("Clear").click();
+  await button("Add moment").click();
+  await editor.getByLabel("Moment text").fill("We reached the shore.");
+  await button("Preview recap").click();
+  const journalRoute = tableRoute(journals);
+  const saved = page.waitForResponse((response) => journalRoute(response.url()) && response.request().method() === "POST");
+  await button("Save public recap").click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const entry = await response.json() as { id: string; updatedAt: string };
+  try {
+    expect(response.request().postDataJSON()).toMatchObject({ title: "The crossing", visibility: "public" });
+    expect(response.request().postData()).not.toMatch(/Secret crossing|hidden way/);
+    await expect(editor.getByRole("alert")).toContainText("Public recap saved");
+    await expect(editor).not.toContainText("A hidden way through the marsh");
+    await expect(title).not.toHaveValue("Secret crossing");
+    await button("Review GM draft").click();
+    await expect(title).toHaveValue("Secret crossing");
+    await expect(editor.getByLabel("Opening note")).toHaveValue("A hidden way through the marsh");
+    await editor.press("Escape");
+    await expect(button("Keep drafts and close")).toHaveCount(0);
+    await button("Discard").click();
+  } finally {
+    await page.request.delete(tableApi + "/journal/" + entry.id + "?expectedUpdatedAt=" + encodeURIComponent(entry.updatedAt), { headers: mutation() });
+  }
+});
 
 test("a GM reviews public highlights and a phone player replays the saved journal offline", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(150_000);
@@ -208,7 +271,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
       return route.continue({ url: url.toString() });
     });
     await page.goto("/?replay=bounded#/c/" + campaign.id + "/prep/panel/sessions");
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(name);
+    await expectCurrentCampaign(page, name);
     const desk = page.getByRole("region", { name: "Session Desk" });
     await desk.getByRole("button", { name: /Secret garden/ }).first().click();
     await desk.getByRole("button", { name: "Session highlights" }).click();

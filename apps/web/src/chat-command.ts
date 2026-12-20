@@ -1,4 +1,14 @@
+import type { apiContractPolicy } from "@open-tabletop/api-contracts";
 import type { ChatMessage, MessageType } from "@open-tabletop/core";
+
+// Keep the contract's literal limit without loading the OpenAPI document in the browser.
+export const chatBodyLimit: typeof apiContractPolicy.chat.messageBodyMaxLength = 4096;
+export const chatDraftLimit = 20_000;
+
+export function chatBodyError(body: string) {
+  if (body.length > chatBodyLimit) return `Shorten your message to ${chatBodyLimit} characters or fewer.`;
+  if (!body.trim()) return "Write a message before sending.";
+}
 
 export type ParsedChatCommand =
   | { kind: "macro"; query: string }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiceCastPlan } from "./dice-3d.js";
-import { castPhysicsDiceWhenReady, diceBoxContainerId, diceBoxStatus, physicsDiceBoxConfig, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
+import { castPhysicsDiceWhenReady, diceBoxStatus, physicsDiceBoxConfig, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
 
 const diceBoxMock = vi.hoisted(() => {
   let initializeResolve: (() => void) | null = null;
@@ -51,7 +51,6 @@ vi.mock("@3d-dice/dice-box-threejs", () => ({ default: diceBoxMock.MockDiceBox }
 describe("physics dice stage config", () => {
   beforeEach(() => {
     diceBoxMock.reset();
-    vi.stubGlobal("document", { getElementById: vi.fn(() => ({ id: diceBoxContainerId })) });
     vi.stubGlobal("window", {
       clearTimeout: globalThis.clearTimeout.bind(globalThis),
       setTimeout: globalThis.setTimeout.bind(globalThis)
@@ -66,8 +65,26 @@ describe("physics dice stage config", () => {
     expect(physicsDiceLingerMs).toBeLessThanOrEqual(2200);
   });
 
+  it("uses the layered cast without constructing the physics renderer when contexts are unavailable", async () => {
+    vi.resetModules();
+    const disabled = await import("./dice-box-stage.js");
+    const probe = vi.fn(() => ({ getContext: () => null }));
+    vi.stubGlobal("document", { getElementById: () => ({}), createElement: probe });
+    await expect(disabled.primePhysicsDiceStage()).resolves.toBe(false);
+    await expect(disabled.castPhysicsDiceWhenReady(testCastPlan())).resolves.toBe(false);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(disabled.diceBoxStatus()).toBe("unavailable");
+    expect(diceBoxMock.instances).toHaveLength(0);
+  });
+
   it("preloads the dice box and lets a first roll wait for initialization", async () => {
+    const release = vi.fn();
+    vi.stubGlobal("document", {
+      getElementById: () => ({}),
+      createElement: () => ({ getContext: (api: string) => api === "webgl" ? { getExtension: () => ({ loseContext: release }) } : null })
+    });
     const preload = primePhysicsDiceStage();
+    expect(release).toHaveBeenCalledTimes(1);
     expect(diceBoxStatus()).toBe("loading");
     await vi.waitFor(() => expect(diceBoxMock.instances).toHaveLength(1));
 

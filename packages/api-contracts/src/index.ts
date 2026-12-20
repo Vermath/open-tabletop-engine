@@ -944,6 +944,7 @@ const endpointSpecs = [
   ["PATCH", "/api/v1/scenes/{sceneId}/lights/{lightId}"],
   ["DELETE", "/api/v1/scenes/{sceneId}/lights/{lightId}"],
   ["POST", "/api/v1/scenes/{sceneId}/annotations"],
+  ["PATCH", "/api/v1/scenes/{sceneId}/annotations"],
   ["PATCH", "/api/v1/scenes/{sceneId}/annotations/{annotationId}"],
   ["DELETE", "/api/v1/scenes/{sceneId}/annotations/{annotationId}"],
   ["GET", "/api/v1/scenes/{sceneId}/tokens"],
@@ -1294,6 +1295,17 @@ const idempotencyKeyParameter: OpenApiParameter = {
   },
 };
 
+const creationParameters: OpenApiParameter[] = [
+  { ...idempotencyKeyParameter, required: true },
+  {
+    name: "X-OTTE-Replay-Only",
+    in: "header",
+    required: false,
+    description: "Use 1 with the original creation body and Idempotency-Key to check an unconfirmed save. Returns the current authorized record or a conflict. Never creates a new record.",
+    schema: { type: "string", enum: ["1"] },
+  },
+];
+
 const requiredWebhookIdempotencyKeyParameter: OpenApiParameter = {
   ...idempotencyKeyParameter,
   required: true,
@@ -1452,6 +1464,12 @@ const stringSchema = {
   type: "string",
 };
 
+// The limit applies after trimming and counts UTF-16 code units, unlike JSON Schema maxLength.
+const tokenNotesInputSchema = {
+  type: "string",
+  description: "Token notes are trimmed before saving. The limit is 2000 UTF-16 code units after trimming. Send an empty string to clear notes.",
+};
+
 const nullableStringSchema = {
   anyOf: [stringSchema, { type: "null" }],
 };
@@ -1511,6 +1529,19 @@ const chatMessageBodySchema = {
 const idSchema = {
   type: "string",
   minLength: 1,
+};
+
+const campaignRoleSchema = {
+  type: "string",
+  enum: ["owner", "gm", "assistant_gm", "player", "observer", "plugin", "ai_assistant"],
+};
+
+const expectedTableSeatSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "role", "createdAt"],
+  properties: { id: idSchema, role: campaignRoleSchema, createdAt: dateTimeSchema },
+  description: "Submit with expectedUserId. The original campaign membership, role and creation time must still match, including on retry.",
 };
 
 const macroInviteSchema = {
@@ -1670,6 +1701,11 @@ const campaignWebhookEnvelopeEventTypeValues = [
   ...campaignWebhookEventTypeValues,
   "webhook.test",
 ] as const;
+
+const annotationSelection = {
+  annotationIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: idSchema },
+  expectedUpdatedAt: dateTimeSchema,
+};
 
 const worldSchema = {
   type: "object",
@@ -2246,18 +2282,7 @@ const componentSchemas = {
       ...idTimestampProperties,
       campaignId: idSchema,
       userId: idSchema,
-      role: {
-        type: "string",
-        enum: [
-          "owner",
-          "gm",
-          "assistant_gm",
-          "player",
-          "observer",
-          "plugin",
-          "ai_assistant",
-        ],
-      },
+      role: campaignRoleSchema,
       user: schemaRef("CampaignMemberUser"),
       active: { type: "boolean" },
       permissions: arrayOf(stringSchema),
@@ -5024,6 +5049,17 @@ const componentSchemas = {
       serverAdmins: schemaRef("ServerAdminPosture"),
       organization: schemaRef("OrganizationWorkspace"),
       organizations: arrayOf(schemaRef("OrganizationWorkspaceInfo")),
+      workspaceResources: schemaRef("SessionWorkspaceResources"),
+    },
+  },
+  SessionWorkspaceResources: {
+    type: "object",
+    additionalProperties: false,
+    required: ["campaigns", "organizationMembers"],
+    properties: {
+      campaigns: arrayOf(schemaRef("Campaign")),
+      organizationMembers: arrayOf(schemaRef("OrganizationMember")),
+      organizationInvites: arrayOf(schemaRef("OrganizationInvite")),
     },
   },
   OrganizationWorkspace: {
@@ -6984,6 +7020,25 @@ const componentSchemas = {
       expiresInSeconds: { type: "integer", minimum: 1 },
     },
   },
+  SceneAnnotationGroupRequest: {
+    oneOf: [
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action", "delta"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["move"] }, delta: schemaRef("VisionPoint") },
+      },
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action", "color"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["recolor"] }, color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" } },
+      },
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["delete"] } },
+      },
+    ],
+  },
   SceneAnnotationUpdateRequest: {
     type: "object",
     additionalProperties: false,
@@ -7172,7 +7227,7 @@ const componentSchemas = {
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
-      notes: stringSchema,
+      notes: tokenNotesInputSchema,
       conditions: arrayOf({ type: "object", additionalProperties: true }),
       auras: arrayOf({ type: "object", additionalProperties: true }),
       metadata: { type: "object", additionalProperties: true },
@@ -7182,7 +7237,7 @@ const componentSchemas = {
     type: "object",
     additionalProperties: false,
     properties: {
-      actorId: idSchema,
+      actorId: { type: ["string", "null"], minLength: 1, description: "Link a campaign actor. Send null to detach, or omit to keep the current link." },
       name: stringSchema,
       x: { type: "number" },
       y: { type: "number" },
@@ -7203,9 +7258,9 @@ const componentSchemas = {
       lampControl: schemaRef("TokenLampControl"),
       faceChange: schemaRef("TokenFaceCommand"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
-      imageAssetId: idSchema,
+      imageAssetId: { type: ["string", "null"], minLength: 1, description: "Set campaign image art. Send null to clear the token image, or omit to keep it." },
       ownerUserIds: arrayOf(idSchema),
-      notes: stringSchema,
+      notes: tokenNotesInputSchema,
       conditions: arrayOf({ type: "object", additionalProperties: true }),
       auras: arrayOf({ type: "object", additionalProperties: true }),
       targetedByUserIds: arrayOf(idSchema),
@@ -7340,6 +7395,7 @@ const componentSchemas = {
       recipientUserIds: arrayOf(idSchema),
       rollId: idSchema,
       inlineRollAt: { type: "integer", minimum: 0, description: "UTF-16 offset of the linked roll total in the saved message body." },
+      speakerName: { type: "string", minLength: 1, maxLength: 120, description: "Character name at send time. Always display the actual sender (userId) alongside it." },
       macroInvite: macroInviteSchema,
       rollableTableId: idSchema,
       cardDeckId: idSchema,
@@ -7362,6 +7418,7 @@ const componentSchemas = {
     properties: {
       campaignId: idSchema,
       expectedUserId: { ...idSchema, description: "Reject a queued message if the signed-in player has changed." },
+      expectedSeat: expectedTableSeatSchema,
       sceneId: idSchema,
       type: {
         type: "string",
@@ -7382,6 +7439,11 @@ const componentSchemas = {
       recipientUserIds: arrayOf(idSchema),
       rollId: idSchema,
       inlineRoll: { type: "boolean", description: "Explicitly roll one numeric [[formula]] in this new message. Requires dice.roll. Excludes rollId." },
+      speakAs: {
+        type: "object", additionalProperties: false, required: ["actorId", "expectedActorUpdatedAt"],
+        properties: { actorId: idSchema, expectedActorUpdatedAt: { type: "string", format: "date-time" } },
+        description: "Show this actor's name beside the sender for one message. Confirm expectedUserId and visibility. The actor must still be under your control.",
+      },
       macroInvite: macroInviteSchema,
       replyToMessageId: idSchema,
     },
@@ -7429,6 +7491,7 @@ const componentSchemas = {
       terms: arrayOf(schemaRef("DiceRollTerm")),
       total: { type: "number" },
       fairness: schemaRef("DiceRollFairness"),
+      requiresChatModeration: { type: "boolean", enum: [true] },
     },
   },
   DiceRollFairness: {
@@ -7540,6 +7603,7 @@ const componentSchemas = {
     properties: {
       campaignId: idSchema,
       expectedUserId: { ...idSchema, description: "Reject a queued roll if the signed-in player has changed." },
+      expectedSeat: expectedTableSeatSchema,
       formula: stringSchema,
       macro: schemaRef("DiceMacroReview"),
       visibility: { type: "string", enum: ["public", "gm_only", "whisper"] },
@@ -8189,7 +8253,7 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
+      readByUserIds: { ...arrayOf(idSchema), readOnly: true, description: "Current edition opens. Other readers are visible only to handout managers." },
       createdBy: idSchema,
       updatedBy: idSchema,
     },
@@ -8209,7 +8273,6 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
     },
   },
   HandoutPatchRequest: {
@@ -8228,7 +8291,6 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
     },
   },
   CombatEnvironmentMechanicSchedule: {
@@ -13629,6 +13691,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "GET /api/v1/auth/session": {
+    parameters: [{
+      name: "include",
+      in: "query",
+      required: false,
+      schema: { type: "string", enum: ["workspace"] },
+      description: "Include visible campaigns and members of the active organization, plus invitations for workspace managers.",
+    }],
     responses: {
       "200": jsonResponse(
         "Current authenticated user session",
@@ -15512,6 +15581,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       ),
     },
   },
+  "PATCH /api/v1/scenes/{sceneId}/annotations": {
+    requestBody: jsonRequestBody(schemaRef("SceneAnnotationGroupRequest")),
+    responses: {
+      "200": jsonResponse("Scene after a single undoable group edit", schemaRef("Scene")),
+    },
+  },
   "PATCH /api/v1/scenes/{sceneId}/annotations/{annotationId}": {
     requestBody: jsonRequestBody(schemaRef("SceneAnnotationUpdateRequest")),
     responses: {
@@ -16399,9 +16474,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: { "200": jsonResponse("Decks visible to the current seat", arrayOf(schemaRef("CardDeck"))) },
   },
   "POST /api/v1/campaigns/{campaignId}/card-decks": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("CardDeckInput")),
-    responses: { "200": jsonResponse("New shuffled deck", schemaRef("CardDeck")) },
+    responses: {
+      "200": jsonResponse("Created deck or current authorized view", schemaRef("CardDeck")),
+      "409": jsonResponse("No matching deck or key already used", schemaRef("ErrorResponse")),
+    },
   },
   "POST /api/v1/campaigns/{campaignId}/card-decks/{deckId}/actions": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
@@ -16419,9 +16497,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: { "200": jsonResponse("Visible weighted tables", arrayOf(schemaRef("RollableTable"))) },
   },
   "POST /api/v1/campaigns/{campaignId}/rollable-tables": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("RollableTableInput")),
-    responses: { "200": jsonResponse("Created table", schemaRef("RollableTable")) },
+    responses: {
+      "200": jsonResponse("Created or recovered table", schemaRef("RollableTable")),
+      "409": jsonResponse("No matching table or key already used", schemaRef("ErrorResponse")),
+    },
   },
   "PATCH /api/v1/campaigns/{campaignId}/rollable-tables/{tableId}": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
@@ -16886,6 +16967,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters": {
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("SystemCharacterCreateRequest")),
     responses: {
       "200": jsonResponse(
@@ -16893,6 +16975,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         schemaRef("SystemCharacterCreateResponse"),
       ),
       "400": jsonResponse("Invalid or incomplete guided character choices", schemaRef("ErrorResponse")),
+      "409": jsonResponse("No matching character or key already used", schemaRef("ErrorResponse")),
       "422": unsupportedSystemCapabilityResponse,
     },
   },
@@ -17937,7 +18020,9 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/handouts/{handoutId}/read": {
+    requestBody: optionalJsonRequestBody({ type: "object", additionalProperties: false, properties: { expectedUpdatedAt: dateTimeSchema } }),
     responses: {
+      "409": jsonResponse("The handout has changed since it was opened", schemaRef("ErrorResponse")),
       "200": jsonResponse(
         "Marked handout read for the caller",
         schemaRef("Handout"),

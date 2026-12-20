@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { workspaceSelectionMatches } from "./realtime-refresh.js";
-import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
+import { settleWorkspaceLoreLoad, workspaceLoreCallbacks } from "./workspace-lore-load.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -11,6 +11,33 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+describe("workspaceLoreCallbacks", () => {
+  it("checks the active session before refreshing, reloading or reporting the result", async () => {
+    const deferredRefresh = deferred<void>();
+    let active = false;
+    const refresh = vi.fn(() => deferredRefresh.promise);
+    const reload = vi.fn();
+    const status = vi.fn();
+    const callbacks = workspaceLoreCallbacks({ current: () => active, refresh, reload, status });
+    await callbacks.onRefreshSharedState();
+    expect(refresh).not.toHaveBeenCalled();
+    active = true;
+    const pending = callbacks.onRefreshSharedState();
+    active = false;
+    deferredRefresh.resolve();
+    await pending;
+    callbacks.onStatus("Secret handout saved");
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
+    active = true;
+    await callbacks.onRefreshSharedState();
+    callbacks.onStatus("Entry saved");
+    expect(reload).toHaveBeenCalledOnce();
+    expect(status).toHaveBeenCalledExactlyOnceWith("Entry saved");
+  });
+});
 
 describe("settleWorkspaceLoreLoad", () => {
   it("commits a result while the requesting workspace remains selected", async () => {

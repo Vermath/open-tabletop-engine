@@ -6,7 +6,9 @@ import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
 import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
-import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
+import {
+  canKeepBoth, discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook,
+} from "./personal-notebook-store.js";
 import {
   decodeNotes, encodeNotes, matchingNotes, notebookKey, notebookLimits, notebookTargets, notesAsText, reviewNotebook,
   type NotebookContext, type PersonalNote,
@@ -46,6 +48,37 @@ function storageFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal notes stay with the signed-in seat", () => {
+  it("explains expiring links and keeps a second publication separate until a backup is reviewed", async () => {
+    const { memory, saved } = storageFixture();
+    const context: NotebookContext = { session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
+    async function open(path: string) {
+      vi.stubGlobal("location", new URL(path, "https://relay.test"));
+      vi.resetModules();
+      const { default: Panel } = await import("./personal-notebook-panel.js");
+      const { notebookKey, allowOfflineNotebook } = await import("./offline-notebook.js");
+      const render = () => renderToStaticMarkup(<Panel seat={seat} context={context} journals={[journal]} actors={[]}
+        close={vi.fn()} onJournal={vi.fn()} />);
+      return { storage: notebookKey(seat), allowOfflineNotebook, render };
+    }
+    const first = await open("/t/tbl_synthetic_public_table_A/");
+    const current = saveNotebook(memory, loadNotebook(first.storage, memory), [entry], true, { text: "Unfinished", link: "", task: false });
+    expect(first.render()).toContain("This link can expire");
+    expect(first.render()).toContain(entry.text);
+    expect(first.allowOfflineNotebook(seat)).toBe(false);
+    const second = await open("/t/tbl_synthetic_public_table_B/");
+    expect(second.storage).not.toBe(first.storage);
+    expect(second.render()).not.toMatch(/ferryman|Unfinished/);
+    const backup = new File([encodeNotes(current.notes, true)], "private.json");
+    const { additions } = await reviewNotebook(backup, []);
+    expect(additions[0]?.link).toBeUndefined();
+    expect(saved.get(second.storage)).toBeUndefined();
+    saveNotebook(memory, loadNotebook(second.storage, memory), additions);
+    expect(second.render()).toContain(entry.text);
+    expect(second.render()).not.toMatch(/Unfinished/);
+    expect(saved.get(first.storage)).toBe(current.raw);
+    expect((await open("/")).render()).not.toContain("This link can expire");
+  });
+
   it("links just one existing notebook offline by consent, without copying personal content", () => {
     const { saved, memory } = storageFixture();
     saveNotebook(memory, loadNotebook(key, memory), [entry], true, { text: "Private thread", link: "", task: false });
@@ -146,7 +179,7 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(encodeNotes(editing.notes, true)).not.toContain(draft.text);
     expect(() => decodeNotes(editing.raw!, true)).toThrow();
     expect(() => saveNotebook(memory, legacy, legacy.notes, true, draft)).toThrow("another tab");
-    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(4001) }, { task: 1 }]) {
+    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(notebookLimits.text + 1) }, { task: 1 }]) {
       const raw = JSON.stringify({ ...JSON.parse(editing.raw!), draft: { ...draft, ...invalid } });
       saved.set(key, raw);
       expect(loadNotebook(key, new Map()).problem).toBe("damaged");
@@ -224,6 +257,85 @@ describe("personal notes stay with the signed-in seat", () => {
   });
 });
 
+describe("local notebook recovery", () => {
+  const mine = { text: " My task ", task: true, link: "actor:friend", edit: entry.id };
+  const theirs = { text: "Other tab", task: false, link: "journal:folio-1" };
+
+  it("refuses an earlier discard when only the saved draft changed, even before a storage event", () => {
+    const { memory, storage } = storageFixture();
+    const earlier = saveNotebook(memory, loadNotebook(key, memory), [], true, theirs);
+    const newer = saveNotebook(new Map(), earlier, [], true, { ...theirs, text: "Newer clue" });
+    expect(() => saveNotebook(memory, earlier, earlier.notes)).toThrow(NotebookChangedError);
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory)).toEqual(newer);
+  });
+
+  it("adds a separate unlinked entry without taking over the newer draft or its records", () => {
+    const { memory } = storageFixture();
+    const current = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    saveNotebook(new Map(), current, [memo], true, theirs);
+    const reviewed = reviewSavedNotebook(current);
+    expect(canKeepBoth(current, reviewed, mine)).toBe(true);
+    expect(canKeepBoth(current, reviewed, theirs)).toBe(false);
+    expect(canKeepBoth(current, reviewed, { ...mine, text: memo.text })).toBe(false);
+    const next = restoreNotebook(memory, current, reviewed, mine);
+    expect(next.notes).toEqual([{
+      id: expect.any(String), text: "My task", done: false, task: true, pinned: false,
+      createdAt: expect.any(Number), updatedAt: expect.any(Number),
+    }, memo]);
+    expect(next.notes[0]?.id).not.toBe(entry.id);
+    expect(next.draft).toEqual(theirs);
+    expect(loadNotebook(key, new Map())).toEqual(next);
+  });
+
+  it("requires a new review after another edit and rejects unrelated or damaged copies", () => {
+    const { memory, saved } = storageFixture();
+    const current = loadNotebook(key, memory);
+    const reviewed = saveNotebook(new Map(), current, [memo], true, theirs);
+    const latest = saveNotebook(new Map(), reviewed, [memo, entry], true, { ...theirs, text: "One more change" });
+    expect(() => restoreNotebook(memory, current, reviewed)).toThrow(NotebookChangedError);
+    expect(() => restoreNotebook(memory, current, reviewed, mine)).toThrow(NotebookChangedError);
+    expect(() => restoreNotebook(memory, current, { ...latest, key: "different-seat" })).toThrow("different notebook");
+    expect(saved.get(key)).toBe(latest.raw);
+    saved.set(key, "{");
+    expect(() => reviewSavedNotebook(current)).toThrow("Unable to read");
+    expect(saved.get(key)).toBe("{");
+  });
+
+  it("cannot revive an erased notebook or a device copy switched to session-only", () => {
+    const { memory, saved } = storageFixture();
+    const old = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    const temporary = saveNotebook(new Map(), old, [memo], false, theirs);
+    const optedOut = reviewSavedNotebook(old);
+    expect(optedOut).toMatchObject({ device: false, notes: [] });
+    expect(canKeepBoth(old, optedOut, mine)).toBe(false);
+    expect(() => restoreNotebook(memory, old, optedOut, mine)).toThrow("separate entry");
+    expect(restoreNotebook(memory, old, optedOut)).toEqual(optedOut);
+    expect(saved.get(key)).toBe(temporary.raw);
+    saved.delete(key);
+    const erased = reviewSavedNotebook(old);
+    expect(canKeepBoth(old, erased, mine)).toBe(false);
+    expect(() => restoreNotebook(memory, old, erased, mine)).toThrow("separate entry");
+    expect(restoreNotebook(memory, old, erased).notes).toEqual([]);
+    expect(saved.has(key)).toBe(false);
+  });
+
+  it("recovers the prior draft without writing and leaves a temporary session isolated", () => {
+    const { memory, saved, storage } = storageFixture();
+    const current = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    storage.setItem.mockImplementationOnce(() => { throw new Error("quota"); });
+    expect(() => saveNotebook(memory, current, [entry], true, theirs)).toThrow("saved copy");
+    storage.setItem.mockClear();
+    expect(restoreNotebook(memory, current, reviewSavedNotebook(current)).draft).toEqual(mine);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const temporary = saveNotebook(memory, current, [entry], false, mine);
+    saved.set(key, encodeNotes([memo]));
+    expect(reviewSavedNotebook(temporary)).toBe(temporary);
+    expect(restoreNotebook(memory, temporary, temporary)).toBe(temporary);
+    expect(saved.get(key)).toBe(encodeNotes([memo]));
+  });
+});
+
 describe("portable notebook review", () => {
   it("exports only the writer's content and keeps existing task state when merging duplicates", async () => {
     const portable = encodeNotes([entry, memo, { ...memo, id: "repeat" }], true);
@@ -240,6 +352,18 @@ describe("portable notebook review", () => {
     expect(notesAsText(current)).not.toContain("folio-1");
   });
 
+  it("keeps a long draft and backup intact at the text limit without replacing it on overflow", () => {
+    const { memory } = storageFixture();
+    const text = "🌒".repeat(notebookLimits.text / 2);
+    const draft = { text, task: false, link: "" };
+    const editing = saveNotebook(memory, loadNotebook(key, memory), [], true, draft);
+    expect(loadNotebook(key, new Map()).draft).toEqual(draft);
+    expect(() => saveNotebook(memory, editing, [], true, { ...draft, text: text + "!" })).toThrow();
+    expect(loadNotebook(key, new Map())).toEqual(editing);
+    const complete = saveNotebook(memory, editing, [{ ...memo, text }]);
+    expect(decodeNotes(encodeNotes(complete.notes, true), true)[0]?.text).toBe(text);
+  });
+
   it("rejects oversized, malformed, cross-format and linked records before adding anything", async () => {
     const read = vi.fn();
     await expect(reviewNotebook({ size: notebookLimits.bytes + 1, arrayBuffer: read }, [])).rejects.toThrow("512 KiB");
@@ -249,7 +373,7 @@ describe("portable notebook review", () => {
     for (const raw of ["{}", "not json", JSON.stringify({ ...valid, version: 2 }), JSON.stringify({ ...valid, external: "https://invalid" })]) {
       expect(() => decodeNotes(raw, true)).toThrow();
     }
-    for (const bad of [{ done: 1 }, { createdAt: -20 }, { text: " " }, { text: "a".repeat(4001) },
+    for (const bad of [{ done: 1 }, { createdAt: -20 }, { text: " " }, { text: "a".repeat(notebookLimits.text + 1) },
       { link: { kind: "journal", id: "injected" } }, { task: false, done: true }]) {
       const raw = JSON.stringify({ ...valid, notes: [{ ...valid.notes[0], ...bad }] });
       expect(() => decodeNotes(raw, true)).toThrow();

@@ -22,7 +22,7 @@ export function campaignMemberManagementReason(member: CampaignMemberInfo, curre
   if (!canManage) return "You can view campaign members, but only an authorized campaign manager can change access.";
   if (member.role === "owner") return "Use campaign ownership transfer to change the protected owner role.";
   if (member.source?.type === "scim_group") return "This membership is managed by its SCIM group mapping.";
-  if (member.userId === currentUserId) return "Manage your own campaign access from the account workflow to avoid locking yourself out.";
+  if (member.userId === currentUserId) return "Ask another campaign manager to change your role or remove you from this campaign.";
   return undefined;
 }
 
@@ -98,7 +98,8 @@ export function CampaignMembersPanel(props: {
       <div className="operator-heading">
         <div>
           <div className="section-title">Campaign Members</div>
-          <p>Roles control campaign, actor, scene, combat, and private-information access.</p>
+          <p>Roles control access to the campaign and its private information.</p>
+          {props.canManage && <p>Each role has a separate notebook. Before a planned role change, give the player time to export from My notes → Files.</p>}
         </div>
         <strong>{visibleMembers.length === props.members.length ? `${props.members.length} members` : `${visibleMembers.length} of ${props.members.length} members`}</strong>
       </div>

@@ -6,7 +6,7 @@ import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
 import {
   currentPersonalMacro, macroPalette, macroPin, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey,
-  prepareMacroRoll, readPersonalMacros, repeatableRoll, updatePersonalMacros, type MacroEntry,
+  personalLibrary, prepareMacroRoll, readPersonalMacros, repairPersonalLibrary, repeatableRoll, updatePersonalMacros, type MacroEntry,
 } from "./dice-macro-state.js";
 import { readHotbar, validHotbarFormula } from "./personal-hotbar-state.js";
 import { loadOutbox, storeOutbox } from "./table-outbox-store.js";
@@ -88,8 +88,15 @@ describe("macro availability", () => {
     expect(() => updatePersonalMacros(key, saved)).toThrow("changed");
     expect(() => currentPersonalMacro(key, saved)).toThrow("changed");
     expect(currentPersonalMacro(key, updated)).toEqual(updated);
-    data.set(key, JSON.stringify([null, {}, { ...saved, formula: "@arbitrary.path" }, updated]));
+    const damaged = JSON.stringify([null, {}, { ...saved, formula: "@arbitrary.path" }, updated]);
+    data.set(key, damaged);
     expect(readPersonalMacros(key)).toEqual([updated]);
+    expect(personalLibrary(key).damaged).toEqual(damaged);
+    expect(() => updatePersonalMacros(key, updated)).toThrow("unreadable");
+    expect(() => updatePersonalMacros(key, undefined, macro)).toThrow("unreadable");
+    expect(data.get(key)).toBe(damaged);
+    repairPersonalLibrary(key, damaged);
+    expect(personalLibrary(key)).toEqual({ entries: [updated] });
     expect(updatePersonalMacros(key, updated)).toEqual([]);
   });
 });

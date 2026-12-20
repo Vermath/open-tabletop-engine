@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, watchForSentText } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -226,6 +226,62 @@ test("T31 creates, edits, and imports representative custom D&D content", async 
   await expect(entry).toContainText("Private home game");
   await entry.getByRole("button", { name: "Import to Valen Ash" }).click();
   await expect(catalog.locator(".admin-status")).toContainText(`${revisedName}: imported.`);
+});
+
+test("a GM can resume unpublished campaign text, monster actions and workshop drafts without sharing them", async ({ page }) => {
+  test.setTimeout(110_000);
+  const marker = "local-" + crypto.randomUUID();
+  const sent = watchForSentText(page, marker);
+  await loginAsDemoGm(page);
+
+  const builder = (await openInspectorPanel(page, "Compendium")).locator("section.dnd-custom-content");
+  const form = builder.locator("form.custom-content-form");
+  const name = form.getByRole("textbox", { name: "Name", exact: true });
+  const actions = form.getByRole("textbox", { name: /^Actions \(/ });
+  const licenseUrl = form.getByLabel("License URL");
+  await name.fill(marker);
+  await licenseUrl.fill("https://example.invalid/terms?code=" + marker);
+  await actions.fill("Hide: Step into the shadows.\n");
+  // Keep unfinished rows character by character, before there is a separator.
+  await actions.pressSequentially("Call");
+  const rows = "Hide: Step into the shadows.\nCall";
+  await expect(actions).toHaveValue(rows);
+
+  const workshop = builder.getByRole("region", { name: "Monster variant workshop" });
+  const view = workshop.getByRole("group", { name: "Monster workshop view" });
+  const variant = workshop.getByLabel("Variant name");
+  const template = workshop.getByLabel("Template name");
+  const traits = workshop.getByRole("textbox", { name: /^Traits \(/ });
+  await variant.fill(marker + " scout");
+  await traits.fill("Darkvision: 30 feet.\nNight");
+  await view.getByRole("button", { name: "Manage templates" }).click();
+  await template.fill(marker + " template");
+  await traits.fill("Unfinished template trait");
+  const settings = await openManageCampaign(page);
+  const description = settings.getByLabel("Edit campaign description");
+  const visibility = settings.getByLabel("Edit campaign visibility");
+  const original = await visibility.inputValue();
+  await description.fill(marker + " description");
+  await visibility.selectOption(original === "public" ? "private" : "public");
+
+  await page.reload();
+  await expectEmberTable(page);
+  await openManageCampaign(page);
+  await expect(description).toHaveValue(marker + " description");
+  await expect(visibility).toHaveValue(original);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  await openInspectorPanel(page, "Compendium");
+  await expect(name).toHaveValue(marker);
+  await expect(licenseUrl).toHaveValue("");
+  await expect(actions).toHaveValue(rows);
+  await expect(form.getByRole("article", { name: "Custom content preview" })).toHaveCount(0);
+  await view.getByRole("button", { name: "Manage templates" }).click();
+  await expect(template).toHaveValue(marker + " template");
+  await expect(traits).toHaveValue("Unfinished template trait");
+  await view.getByRole("button", { name: "Create variant" }).click();
+  await expect(variant).toHaveValue(marker + " scout");
+  await expect(traits).toHaveValue("Darkvision: 30 feet.\nNight");
+  expect(sent).toEqual([]);
 });
 
 test("T33 completes summon, command, dismiss, transform, and revert journeys", async ({ page }) => {

@@ -54,6 +54,7 @@ pnpm docs:site:check
 
 ## Client UX
 
+- [Try the Ember Vault with two seats](docs/dogfood/ember-vault-tour.md) walks a GM and player through a private clue, an inline roll, a hidden card and a watch alarm.
 - [What stays on this device](docs/api/device-storage.md) explains private notes, autosaved drafts, offline play, shared records and backups.
 - Two crafted themes: Midnight (default) and Ember, toggled from the rail and persisted per browser.
 - Command palette: press `Ctrl+K` (or `Cmd+K`) to jump to scenes, switch workspaces or campaigns, toggle the AI Agent, and roll dice formulas such as `2d6+3` directly from the search box.
@@ -71,7 +72,9 @@ pnpm check
 
 API defaults to `http://localhost:4000`. Web defaults to `http://localhost:5173`.
 
-Start the API and web client in separate terminals:
+To keep a local campaign on this computer, run `pnpm table` after installing dependencies. Open the address printed in the terminal and create your owner account. The same command reopens that address, SQLite database and uploads. Private notes stay in the browser profile. Read [Run a persistent local table](docs/deployment/self-hosting.md#run-a-persistent-local-table) for backups, alternate folders and player invitations.
+
+For development, start the API and web client in separate terminals:
 
 ```bash
 pnpm --filter @open-tabletop/api dev
@@ -95,8 +98,9 @@ pnpm --filter @open-tabletop/tunnel-protocol test
 
 ## Desktop Local Hosting
 
-OpenTabletop can be packaged as an Electron desktop app for Windows and macOS. The desktop app starts the existing API on `127.0.0.1:<ephemeral>`, serves the built web client on `127.0.0.1:<ephemeral>`, and proxies `/api` plus realtime WebSockets to the local API. It uses SQLite and local asset storage under Electron `userData`:
+OpenTabletop can be packaged as an Electron desktop app for Windows and macOS. The desktop app starts the existing API on `127.0.0.1:<ephemeral>`, serves the built web client on a [saved loopback port](docs/deployment/desktop-hosting.md) so private notes and preferences survive a restart, and proxies `/api` plus realtime WebSockets to the local API. It uses SQLite and local asset storage under Electron `userData`:
 
+- `desktop-web-port`
 - `data/opentabletop.sqlite`
 - `uploads/`
 - `plugins/`

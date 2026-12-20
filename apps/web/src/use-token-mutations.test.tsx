@@ -79,6 +79,62 @@ describe("token mutations", () => {
     expect(refresh).toHaveBeenCalledExactlyOnceWith(snapshot.scenes[0]!.campaignId, snapshot.scenes[0]!.id, { syncStatus: false });
   });
 
+  it("rejects stale queued edits but lets unrelated changes rebase", async () => {
+    const { mutations, token, snapshotRef } = tokenFixture();
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, updatedAt: later });
+    const current = { ...token, x: 50, notes: "Other GM", name: "New", ownerUserIds: ["one"], updatedAt: later };
+    snapshotRef.current = { ...snapshotRef.current, tokens: [current] };
+    for (const stale of [{ notes: "" }, { name: "Old" }, { x: 140 }, { width: 90 }, { height: 80 }, { ownerUserIds: [] }])
+      await expect(mutations.updateSelectedToken(stale)).resolves.toBe(false);
+    expect(patch).not.toHaveBeenCalled();
+    await expect(mutations.updateSelectedToken({ elevation: 20 })).resolves.toBe(true);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/tokens/one", { elevation: 20, expectedUpdatedAt: later }, expect.anything());
+  });
+
+  it("won’t replace an earlier edit on the same queue or a newly issued token", async () => {
+    const { mutations, token, snapshot, snapshotRef } = tokenFixture();
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, ownerUserIds: ["first"], updatedAt: later });
+    const first = mutations.updateSelectedToken({ ownerUserIds: ["first"] });
+    const second = mutations.updateSelectedToken({ ownerUserIds: ["second"] });
+    await expect(Promise.all([first, second])).resolves.toEqual([true, false]);
+    expect(patch).toHaveBeenCalledOnce();
+    mutations.clearTokenQueues();
+    snapshotRef.current = { ...snapshot, tokens: [{ ...token, createdAt: later, updatedAt: later }] };
+    await expect(mutations.updateSelectedToken({ notes: "Do not copy" })).resolves.toBe(false);
+    expect(patch).toHaveBeenCalledOnce();
+  });
+
+  it("does not retire note drafts on a mismatched reply or a newer write arriving before the acknowledgement", async () => {
+    const { mutations, token, snapshot, snapshotRef } = tokenFixture();
+    const written = { ...token, updatedAt: later, notes: "Sent" };
+    const replacement = { ...written, updatedAt: "2026-07-17T12:00:02.000Z", notes: "Updated again" };
+    vi.spyOn(api, "apiPatch")
+      .mockResolvedValueOnce({ ...written, id: "two" })
+      .mockImplementationOnce(async () => {
+        snapshotRef.current = { ...snapshot, tokens: [replacement] };
+        return written;
+      });
+    await expect(mutations.updateSelectedToken({ notes: "Sent" })).resolves.toBe(false);
+    expect(snapshotRef.current.tokens).toEqual(snapshot.tokens);
+    await expect(mutations.updateSelectedToken({ notes: "Sent" })).resolves.toBe(false);
+    expect(snapshotRef.current.tokens).toEqual([replacement]);
+  });
+
+  it("clears actor and image only for explicit nulls, both live and in the local demo", async () => {
+    const { mutations, token } = tokenFixture();
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, updatedAt: later });
+    await expect(mutations.updateSelectedToken({ actorId: null, imageAssetId: null })).resolves.toBe(true);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/tokens/one",
+      { actorId: null, imageAssetId: null, expectedUpdatedAt: timestamp }, expect.anything());
+    const demo = tokenFixture(true);
+    Object.assign(demo.token, { actorId: "hero", imageAssetId: "portrait" });
+    await demo.mutations.updateSelectedToken({ imageAssetId: null });
+    expect(demo.snapshotRef.current.tokens[0]).toMatchObject({ actorId: "hero", imageAssetId: undefined });
+    await demo.mutations.updateSelectedToken({ actorId: null });
+    expect(demo.snapshotRef.current.tokens[0]?.actorId).toBeUndefined();
+    expect(patch).toHaveBeenCalledOnce();
+  });
+
   it("uses the last confirmed edit for subsequent targets before a new render", async () => {
     const { mutations, token, snapshot, snapshotRef } = tokenFixture();
     vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, name: "Mira", updatedAt: later });

@@ -1,5 +1,5 @@
 import type { BoardAction as BoardEdit, MonsterPlacementHistory } from "./compendium-placement-client.js";
-import { copyTokenFaces, replaceTokenFaces, sameTokenFaces, type ChangeTokenFace, type PrivateTokenFaces, type TokenFaceHistory } from "./token-face-state.js";
+import { copyTokenFaces, replaceTokenFaces, sameTokenFaces, setTokenFaceList, type ChangeTokenFace, type PrivateTokenFaces, type TokenFaceHistory } from "./token-face-state.js";
 import type { Scene, Token } from "@open-tabletop/core";
 import { useRef } from "react";
 import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange, type ReviewedMove } from "./board-history.js";
@@ -149,7 +149,7 @@ export function useBoardHistory(options: BoardHistoryOptions) {
         await sync.flush();
         if (from.current.at(-1) !== action) return;
         const [source, target] = direction === "undo" ? [action.after, action.before] : [action.before, action.after];
-        const restored = await sync.changeFaces(action.token, source, { action: "set", ...target });
+        const restored = await sync.changeFaces(action.token, source, setTokenFaceList(source, target));
         if (!restored) return;
         selectCanvasTokens([restored.id]);
         setStatus(direction === "undo" ? "Token face undone" : "Token face redone");

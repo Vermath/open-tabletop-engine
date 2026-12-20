@@ -1,4 +1,4 @@
-import type { CampaignMember, ChatMessage, DiceRoll, PermissionGrant, PermissionName, UserRole } from "./types.js";
+import type { Actor, CampaignMember, ChatMessage, ChatSpeaker, DiceRoll, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
@@ -155,6 +155,26 @@ export function permissionsForRole(role: UserRole): PermissionName[] {
 
 type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;
 
+export function isChatSpeaker(value: unknown): value is ChatSpeaker {
+  const ref = value as ChatSpeaker;
+  return typeof ref?.actorId === "string" && Boolean(ref.actorId.trim()) && Object.keys(ref).length === 2 &&
+    typeof ref.expectedActorUpdatedAt === "string" && Number.isFinite(Date.parse(ref.expectedActorUpdatedAt));
+}
+
+/** A byline must stay on one line and cannot reorder the actual sender's name. */
+export function validSpeakerName(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 120 && value.trim() === value &&
+    !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+/** In addition to actor read and update permission, speaking requires direct
+ * ownership or a GM acting for an unassigned character. */
+export function chatSpeakerName(member: CampaignMember, actor: Actor): string | undefined {
+  if (actor.campaignId !== member.campaignId || !validSpeakerName(actor.name)) return;
+  if (actor.ownerUserId === member.userId && ["player", "owner", "gm", "assistant_gm"].includes(member.role)) return actor.name;
+  if (!actor.ownerUserId && ["owner", "gm", "assistant_gm"].includes(member.role)) return actor.name;
+}
+
 /** An invitation is an inert reference, never an expression or a saved character selection. */
 export function isMacroInvite(value: unknown): value is NonNullable<ChatMessage["macroInvite"]> {
   const ref = value as ChatMessage["macroInvite"];
@@ -170,7 +190,7 @@ export function validMacroInvitation(message: ChatMessage) {
   return isMacroInvite(message.macroInvite) && isMacroPrompt(message.body) && message.type === "plain" &&
     message.visibility === "public" && Array.isArray(message.recipientUserIds) && !message.recipientUserIds.length &&
     !message.replyToMessageId && !message.rollId && message.inlineRollAt === undefined &&
-    !message.sceneId && !message.cardDeckId && !message.rollableTableId;
+    !message.sceneId && !message.cardDeckId && !message.rollableTableId && !message.speakerName;
 }
 
 /** An inline result may grant its author replay access only for the exact

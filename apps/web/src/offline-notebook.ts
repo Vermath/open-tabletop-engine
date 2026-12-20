@@ -11,9 +11,19 @@ export function notebookKey({ campaignId, userId, id, createdAt, role }: Campaig
   return prefix + JSON.stringify([campaignId, userId, id, createdAt, role]);
 }
 
-function eligible(seat: CampaignMemberInfo) {
+export function canUseNotebook(seat: CampaignMemberInfo) {
   return seat.active && seat.userId === seat.user.id && seat.permissions.includes("campaign.read")
     && seat.permissions.includes("journal.read");
+}
+
+/** Identity guard for a draft that's already open. It cannot grant notebook access. */
+export function activeNotebookOwner(key: string | null): key is string {
+  try {
+    if (tableMount || !key?.startsWith(prefix)) return false;
+    const scope: unknown = JSON.parse(key.slice(prefix.length));
+    return Array.isArray(scope) && scope.length === 5 && scope.every(part => typeof part === "string" && part)
+      && key === prefix + JSON.stringify(scope) && activeOfflineUser(scope[1]);
+  } catch { return false; }
 }
 
 // Only an explicit choice in the live workspace can enable this shortcut.
@@ -22,17 +32,14 @@ export function readOfflineNotebook() {
   try {
     if (tableMount) return;
     const key = localStorage.getItem(pointer);
-    if (!key?.startsWith(prefix)) return;
-    const scope: unknown = JSON.parse(key.slice(prefix.length));
-    if (!Array.isArray(scope) || scope.length !== 5 || scope.some(part => typeof part !== "string" || !part)
-      || key !== prefix + JSON.stringify(scope) || !activeOfflineUser(scope[1])) return;
+    if (!activeNotebookOwner(key)) return;
     if (localStorage.getItem(key) !== sessionOnlyMarker) return key;
   } catch { /* The notebook stays private when browser storage is unavailable. */ }
 }
 
 export function allowOfflineNotebook(seat: CampaignMemberInfo) {
   try {
-    if (tableMount || !eligible(seat) || !activeOfflineUser(seat.userId)) return false;
+    if (tableMount || !canUseNotebook(seat) || !activeOfflineUser(seat.userId)) return false;
     const key = notebookKey(seat);
     if (localStorage.getItem(key) === sessionOnlyMarker) return false;
     localStorage.setItem(pointer, key);
@@ -54,7 +61,7 @@ export function reconcileOfflineNotebook(userId: string, campaigns: { id: string
   if (!key) return;
   const [campaign, author] = JSON.parse(key.slice(prefix.length)) as string[];
   if (author !== userId || !campaigns.some(c => c.id === campaign)
-    || (campaign === selectedId && !members?.some(seat => eligible(seat) && notebookKey(seat) === key))) {
+    || (campaign === selectedId && !members?.some(seat => canUseNotebook(seat) && notebookKey(seat) === key))) {
     forgetOfflineNotebook(key);
   }
 }

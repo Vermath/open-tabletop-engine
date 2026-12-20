@@ -1,6 +1,7 @@
 import type { CallPeer } from "@open-tabletop/core";
 import { AudioLines, Expand, Mic, MicOff, MonitorUp, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { readDevicePreference, writeDevicePreference } from "../device-preference.js";
 import type { PeerLink, LinkQuality } from "./peer.js";
 
 const connectionLabel: Record<LinkQuality, string> = {
@@ -29,12 +30,25 @@ function Video({ stream, peer, local }: { stream: MediaStream; peer: CallPeer; l
   </>;
 }
 
+type Mix = { volume: number; muted: boolean };
+
+function isMix(value: unknown): value is Mix {
+  if (!value || typeof value !== "object" || !("volume" in value) || !("muted" in value)) return false;
+  return typeof value.volume === "number" && Number.isInteger(value.volume) && value.volume >= 0 && value.volume <= 100
+    && typeof value.muted === "boolean";
+}
+
 /** Audio has its own lifetime so a camera change or panel collapse keeps the conversation going. */
-function Audio({ name, connection, mic }: { name: string; connection: PeerLink; mic: boolean }) {
+function Audio({ name, connection, mic, mixKey }: { name: string; connection: PeerLink; mic: boolean; mixKey?: string }) {
   const audio = useRef<HTMLAudioElement>(null);
-  const [volume, setVolume] = useState(100);
-  const [muted, setMuted] = useState(false);
+  // A settings clear elsewhere must not suddenly make a silenced speaker audible.
+  const [{ volume, muted }, setMix] = useState<Mix>(() => readDevicePreference(mixKey, isMix) ?? { volume: 100, muted: false });
+  function adjust(mix: Mix) {
+    setMix(mix);
+    writeDevicePreference(mixKey, mix);
+  }
   const [blocked, setBlocked] = useState(false);
+  useEffect(() => { audio.current!.volume = volume / 100; }, [volume]);
   useEffect(() => {
     const element = audio.current!;
     element.srcObject = connection.stream;
@@ -47,17 +61,16 @@ function Audio({ name, connection, mic }: { name: string; connection: PeerLink; 
     void element.play().catch(() => { if (attached) setBlocked(true); });
     return () => { attached = false; };
   }, [mic, connection, connection.status]);
-  useEffect(() => { audio.current!.volume = volume / 100; }, [volume]);
   const action = (muted ? "Hear " : "Silence ") + name + " on this device";
   return <div className="call-volume">
     <audio ref={audio} muted={muted} onPlaying={() => setBlocked(false)} />
-    <button className="icon-button" type="button" aria-label={action} title={action} onClick={() => setMuted(!muted)}>
+    <button className="icon-button" type="button" aria-label={action} title={action} onClick={() => adjust({ volume, muted: !muted })}>
       {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
     </button>
     {blocked && mic
       ? <button type="button" className="ghost-button" onClick={() => void audio.current?.play().catch(() => setBlocked(true))}>Play audio</button>
       : <input aria-label={name + " volume"} type="range" min={0} max={100} step={1} value={volume} disabled={muted}
-          onChange={(event) => setVolume(event.currentTarget.valueAsNumber)} />}
+          onChange={(event) => adjust({ volume: event.currentTarget.valueAsNumber, muted })} />}
   </div>;
 }
 
@@ -71,7 +84,8 @@ function useSpeaker(connection: PeerLink | undefined, live: boolean) {
   return live && speaking;
 }
 
-export function MediaTile({ peer, connection, preview }: {
+export function MediaTile({ peer, connection, preview, mixKey }: {
+  mixKey?: string;
   peer: CallPeer;
   connection?: PeerLink;
   preview?: MediaStream;
@@ -95,7 +109,7 @@ export function MediaTile({ peer, connection, preview }: {
     </div>
     {connection && <>
       {connection.status !== "connected" && <small role="status">{status}</small>}
-      <Audio connection={connection} name={peer.name} mic={peer.mic} />
+      <Audio key={mixKey} mixKey={mixKey} connection={connection} name={peer.name} mic={peer.mic} />
     </>}
   </article>;
 }

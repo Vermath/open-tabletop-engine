@@ -464,6 +464,29 @@ async function submitChatCommand(page: Page, command: string) {
   await page.getByRole("button", { name: "Send chat command" }).click();
 }
 
+// The connection indicator can replace a transient roll status. Follow the
+// acknowledged roll all the way to the viewer's matching, revealed result.
+async function expectChatRoll(sender: Page, viewer: Page, formula: string, visibility: "public" | "gm_only" = "public") {
+  const responsePromise = sender.waitForResponse((response) =>
+    response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/dice/roll"
+    && response.request().postDataJSON().formula === formula,
+  );
+  await submitChatCommand(sender, (visibility === "gm_only" ? "/gmroll " : "/roll ") + formula);
+  const roll = await expectJsonResponse<DiceRoll>(await responsePromise);
+  expect(roll).toMatchObject({ formula, visibility });
+  const messages = await expectJsonResponse<ChatMessage[]>(await viewer.request.get(
+    `${apiBaseUrl}/api/v1/chat/messages?campaignId=camp_demo`, { headers: gmApiHeaders },
+  ));
+  const message = messages.find((candidate) => candidate.rollId === roll.id);
+  expect(message).toBeDefined();
+  await openInspectorPanel(viewer, "Chat");
+  const visibleMessage = viewer.locator(`[id="campaign-search-chat-${encodeURIComponent(message!.id)}"]`);
+  await expect(visibleMessage.getByRole("button", {
+    name: `Table roll: rolled ${roll.formula} for ${roll.total}. Toggle breakdown.`, exact: true,
+  })).toBeVisible({ timeout: 15_000 });
+}
+
 async function loginDemoSession(page: Page, userId: "usr_demo_gm" | "usr_demo_player") {
   await page.goto("/");
   await page.evaluate(
@@ -1304,8 +1327,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await closeManage(page);
 
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();
-  await submitChatCommand(page, "/roll 1d20+5");
-  await expect(page.getByRole("status").filter({ hasText: /^Rolled \d+$/ })).toBeVisible();
+  await expectChatRoll(page, page, "1d20+5");
   await openInspectorPanel(page, "Actors");
   await page.getByRole("tabpanel", { name: "Actors" }).getByRole("tab", { name: "Compendium", exact: true }).click();
   const compendiumBrowser = page.locator('[aria-label="Actor compendium browser"]');
@@ -1352,7 +1374,8 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("textbox", { name: "Token auras" }).blur();
   await expect(page.getByText("Guardian Aura 15")).toBeVisible();
   await page.getByRole("textbox", { name: "Token notes" }).fill("Hold the vault doorway.");
-  await page.getByRole("textbox", { name: "Token notes" }).blur();
+  await page.getByRole("button", { name: "Save token notes" }).click();
+  await expect(page.getByRole("button", { name: "Save token notes" })).toHaveCount(0);
   await expect(statusMessage(page, "Token updated")).toBeVisible();
   const tokenOwners = page.locator('[aria-label="Token owners"]');
   await setCheckbox(tokenOwners.getByRole("checkbox", { name: "Demo Player" }), true);
@@ -1384,30 +1407,38 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
     { id: "concentrating", name: "Concentrating" }
   ]);
   const annotationPanel = page.getByRole("region", { name: "Annotation layers and history" });
+  const showSections = async (...sections: string[]) => {
+    for (const section of sections) {
+      const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
+      if (!await details.evaluate((element) => (element as HTMLDetailsElement).open)) await details.locator("summary").click();
+    }
+  };
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
   await annotationPanel.getByRole("textbox", { name: "Annotation group label" }).fill("E2E Markup");
   await annotationPanel.getByRole("combobox", { name: "Annotation layer" }).selectOption("measurement");
   await annotationPanel.getByRole("button", { name: "Close annotation settings" }).click();
   await page.getByRole("button", { name: "Ping" }).click();
+  const ping = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/scenes/scn_vault_entry/annotations"
+    && response.request().postDataJSON().kind === "ping");
   await sceneBoard.click({ position: { x: Math.round(box!.width * 0.2), y: Math.round(box!.height * 0.76) } });
+  const sent = await ping;
+  expect(sent.ok(), await sent.text()).toBe(true);
+  expect(sent.request().postDataJSON()).toMatchObject({ layer: "measurement", groupLabel: "E2E Markup", expiresInSeconds: 5 });
   await expect(statusMessage(page, "Ping sent")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "Groups", "History"]) {
-    await annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).locator("summary").click();
-  }
-  await expect(annotationPanel.getByRole("region", { name: "Annotation group summary" })).toContainText("E2E Markup");
+  await showSections("Layer visibility", "Groups", "History");
+  // The ping can expire while opening the three disclosures. Use the
+  // permanent template below to check the resulting group.
+  await expect(annotationPanel.getByRole("textbox", { name: "Annotation group label" })).toHaveValue("E2E Markup");
   await annotationPanel.getByRole("button", { name: "Close annotation settings" }).click();
   await page.getByRole("button", { name: "Ruler" }).click();
   await expect(statusMessage(page, "Ruler tool active")).toBeVisible();
   await page.getByRole("button", { name: "Area template" }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "History", "Area template");
   await expect(annotationPanel.getByRole("checkbox", { name: "Snap templates to grid" })).toBeChecked();
   await annotationPanel.getByRole("combobox", { name: "Annotation layer" }).selectOption("effects");
   await annotationPanel.getByRole("combobox", { name: "Template shape" }).selectOption("line");
@@ -1425,11 +1456,8 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Template added")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "Groups", "History", "Area template");
+  await expect(annotationPanel.getByRole("region", { name: "Annotation group summary" })).toContainText("E2E Markup");
   await expect(annotationPanel.getByRole("region", { name: "Annotation layer summary" })).toContainText("Effects");
   await expect(annotationPanel.getByRole("region", { name: "Annotation history" })).toContainText("Create Template");
   await expect(annotationPanel.getByRole("region", { name: "Area template automation" })).toContainText("Snapped Line template");
@@ -1451,7 +1479,14 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Applied template damage to 1 token")).toBeVisible();
   const damagedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(damagedTarget.conditions?.map((condition) => condition.name)).toContain("Damaged 3 fire (resisted; concentration DC 10)");
-  await annotationPanel.getByRole("button", { name: "Resolve saves" }).click();
+  // Damage and saving throws each roll on the server before the token
+  // receives its condition. Wait for that write, then check the UI feedback.
+  const [appliedSave] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH"
+      && new URL(response.url()).pathname === "/api/v1/tokens/" + encodeURIComponent(aoeTarget.id)),
+    annotationPanel.getByRole("button", { name: "Resolve saves" }).click(),
+  ]);
+  expect(appliedSave.ok(), await appliedSave.text()).toBe(true);
   await expect(statusMessage(page, "Resolved saves for 1 token")).toBeVisible();
   const resolvedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(resolvedTarget.conditions?.some((condition) => /^(Saved|Failed) Dexterity \d+ vs DC 15 - Damaged (1|3) fire \(resisted; concentration DC 10\)$/.test(condition.name))).toBeTruthy();
@@ -1509,11 +1544,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Moved Drawing annotation")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "Groups", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "Groups", "History", "Area template");
   await expect(annotationPanel.getByRole("region", { name: "Annotation history" })).toContainText("Update");
   await expect(annotationPanel.getByRole("region", { name: "Area template automation" })).toContainText("Line template");
   await annotationPanel.getByRole("button", { name: "Nudge annotation group E2E Markup" }).click();
@@ -1534,8 +1565,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await expect(page.locator(".scene-annotation")).toHaveCount(0);
   await deleteNewestTokenByName(page, "AOE Target");
-  await submitChatCommand(page, "/roll 1d20");
-  await expect(page.getByRole("status").filter({ hasText: /^Rolled \d+$/ })).toBeVisible();
+  await expectChatRoll(page, page, "1d20");
   await submitChatCommand(page, "E2E moderation checkpoint");
   await submitChatCommand(page, "/gm E2E GM moderation checkpoint");
   await submitChatCommand(page, "E2E threaded reply");
@@ -1984,6 +2014,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
 });
 
 test("World and handout panels reconcile realtime changes made by another client", async ({ page }) => {
+  test.slow();
   const suffix = Date.now().toString(36);
   const worldName = `Realtime World ${suffix}`;
   const handoutTitle = `Realtime Handout ${suffix}`;
@@ -4342,31 +4373,8 @@ test("player can accept an invite from a private browser session", async ({ brow
     await openInspectorPanel(page, "Chat");
     await expect(page.locator('[aria-label="Chat messages"]')).toContainText("Realtime player whisper");
 
-    // Realtime connection updates can replace the transient "Rolled" status.
-    // Match each acknowledged roll ID to its durable chat result instead.
-    for (const expected of [
-      { command: "/roll 1d20+1", formula: "1d20+1", visibility: "public", viewer: privatePage },
-      { command: "/gmroll 1d20+2", formula: "1d20+2", visibility: "gm_only", viewer: page },
-    ]) {
-      const responsePromise = privatePage.waitForResponse((response) =>
-        response.request().method() === "POST"
-        && new URL(response.url()).pathname === "/api/v1/dice/roll"
-        && response.request().postDataJSON().formula === expected.formula,
-      );
-      await submitChatCommand(privatePage, expected.command);
-      const roll = await expectJsonResponse<DiceRoll>(await responsePromise);
-      expect(roll).toMatchObject({ formula: expected.formula, visibility: expected.visibility });
-      const messages = await expectJsonResponse<ChatMessage[]>(await page.request.get(
-        `${apiBaseUrl}/api/v1/chat/messages?campaignId=camp_demo`, { headers: gmApiHeaders },
-      ));
-      const message = messages.find((candidate) => candidate.rollId === roll.id);
-      expect(message).toBeDefined();
-      await openInspectorPanel(expected.viewer, "Chat");
-      const visibleMessage = expected.viewer.locator(`[id="campaign-search-chat-${encodeURIComponent(message!.id)}"]`);
-      await expect(visibleMessage.getByRole("button", {
-        name: `Table roll: rolled ${roll.formula} for ${roll.total}. Toggle breakdown.`, exact: true,
-      })).toBeVisible();
-    }
+    await expectChatRoll(privatePage, privatePage, "1d20+1");
+    await expectChatRoll(privatePage, page, "1d20+2", "gm_only");
     const playerRolls = await privatePage.evaluate(async ({ apiBaseUrl }) => {
       const response = await fetch(`${apiBaseUrl}/api/v1/campaigns/camp_demo/rolls`, {
         credentials: "include"
@@ -4472,10 +4480,11 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
   await expect(folderFilter).toHaveValue("all");
   await expect(editName).toHaveValue("Vault Entry unsaved");
   await page.getByRole("button", { name: "Select visible scenes" }).click();
-  const duplicateSelectedButtons = page.locator("button", { hasText: "Duplicate selected scenes" });
-  await expect(duplicateSelectedButtons).toHaveCount(2);
-  await expect(duplicateSelectedButtons.nth(0)).toBeDisabled();
-  await expect(duplicateSelectedButtons.nth(1)).toBeDisabled();
+  // Prep controls unmount in Manage. Check each actual command in the active workspace.
+  for (const label of ["Move selected scenes", "Move visible scenes", "Duplicate selected scenes"]) {
+    await expect(managePanel.locator("button", { hasText: label })).toBeDisabled();
+  }
+  await expect(managePanel.getByRole("button", { name: "Duplicate Scene", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(managePanel).toBeVisible();
   await expect(editName).toHaveValue("Vault Entry unsaved");

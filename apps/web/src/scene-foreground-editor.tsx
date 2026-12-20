@@ -1,5 +1,5 @@
 import type { MapAsset, Scene, SceneForegroundCommand, SceneForegroundTile } from "@open-tabletop/core";
-import { Check, House, Image, Layers, MessageSquareText, Move, PencilRuler, Trash2, Trees, X } from "lucide-react";
+import { BringToFront, Check, House, Image, MessageSquareText, Move, PencilRuler, Trash2, Trees, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
@@ -49,7 +49,7 @@ export function ForegroundTools(props: EditorProps) {
   return <>
     <button type="button" className="ghost-button" aria-label="Foreground" aria-haspopup="dialog" ref={opener}
       title="Foreground · roofs, canopies and entry cues" onClick={() => setOpen(true)}>
-      <Layers size={16} aria-hidden="true" /><span>Foreground{count ? ` · ${count}` : ""}</span>
+      <BringToFront size={16} aria-hidden="true" /><span>Foreground{count ? ` · ${count}` : ""}</span>
     </button>
     {open && <ForegroundEditor key={draftKey} {...props} draftKey={draftKey} onClose={() => { setOpen(false); opener.current?.focus(); }} />}
   </>;
@@ -132,7 +132,7 @@ function ForegroundEditor({ scene, images, boardRef, onSave, onClose, draftKey }
   }
 
   return <dialog className="foreground-editor" aria-label="Foreground" ref={dialog} onCancel={onClose} onKeyDown={(event) => event.stopPropagation()}>
-    <header><Layers size={18} /><h2>Foreground</h2>
+    <header><BringToFront size={18} aria-hidden="true" /><h2>Foreground</h2>
       <button className="icon-button" type="button" aria-label="Close foreground editor" onClick={onClose}><X size={17} /></button>
     </header>
     {recovering && draft ? <fieldset>

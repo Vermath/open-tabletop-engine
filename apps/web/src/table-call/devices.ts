@@ -1,4 +1,5 @@
 import type { CallMedia } from "@open-tabletop/core";
+import { readDevicePreference, writeDevicePreference } from "../device-preference.js";
 import type { LocalTracks } from "./peer.js";
 
 export type DeviceSource = "microphone" | "camera" | "screen";
@@ -26,9 +27,19 @@ export interface DeviceView {
 export class CallDevices {
   readonly tracks: LocalTracks = {};
   private serial = 0;
-  private state: DeviceView = { media: devicesOff, pushToTalk: false };
+  private state: DeviceView;
 
-  constructor(private changed: (view: DeviceView, error?: string) => void, private connected: () => boolean) {}
+  constructor(
+    private changed: (view: DeviceView, error?: string) => void,
+    private connected: () => boolean,
+    private pushToTalkKey?: string,
+  ) {
+    // Read once per call. A storage event must never change an active input.
+    const pushToTalk = readDevicePreference(pushToTalkKey, (v) => typeof v === "boolean") ?? false;
+    this.state = { media: devicesOff, pushToTalk };
+  }
+
+  snapshot() { return this.state; }
 
   private emit(next: Partial<DeviceView>, error?: string) {
     this.state = { ...this.state, ...next };
@@ -91,7 +102,8 @@ export class CallDevices {
   setPushToTalk(pushToTalk: boolean) {
     if (pushToTalk === this.state.pushToTalk) return;
     // Changing modes can silence a live mic, never open one.
-    if (this.tracks.audio) this.stop("audio");
+    if (this.tracks.audio || this.state.pending === "microphone") this.stop("audio");
+    writeDevicePreference(this.pushToTalkKey, pushToTalk);
     this.emit({ pushToTalk });
   }
   hold(pressed: boolean) {

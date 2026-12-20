@@ -11,13 +11,13 @@ const message: ChatMessage = {
 };
 const messages: ChatMessage[] = [
   message,
-  { ...message, id: "second", userId: "b", type: "whisper", visibility: "whisper", body: "Scout ahead?" },
+  { ...message, id: "second", userId: "b", type: "whisper", visibility: "whisper", recipientUserIds: ["a", "c"], body: "Scout ahead?" },
   { ...message, id: "third", campaignId: "other", body: "A different game" },
   { ...message, id: "hidden", type: "roll", rollId: "concealed", body: "Unrevealed result" },
   { ...message, id: "fourth", userId: "b", type: "roll", visibility: "gm_only", body: "Stealth check" }
 ];
 const log = {
-  campaignId: "vault", messages, memberNames: new Map([["a", "Ari"], ["b", "Bex"]]),
+  campaignId: "vault", currentUserId: "a", canModerate: false, messages, memberNames: new Map([["a", "Ari"], ["b", "Bex"], ["c", "Jay"]]),
   concealedRollIds: new Set(["concealed"]), onJump: vi.fn(), onExport: vi.fn(), onClose: vi.fn()
 };
 const ids = (query = "", type = "", visibility = "") => chatLogMatches(log, { query, type, visibility }).map((item) => item.id);
@@ -31,6 +31,30 @@ describe("chat log", () => {
     expect(ids("Bex", "roll", "whisper")).toEqual([]);
     expect(ids("unrevealed")).toEqual([]);
     expect(messages[0]).toBe(message);
+  });
+
+  it("finds only visible whisper recipients and stops matching revoked messages, members and moderation grants", () => {
+    const filters = { query: " jAy ", type: "", visibility: "" };
+    const whisper = messages[1]!;
+    const search = (patch: Partial<typeof log>) => chatLogMatches({ ...log, ...patch }, filters);
+    expect(search({})).toEqual([whisper]);
+    expect(ids("jay", "whisper", "whisper")).toEqual(["second"]);
+    expect(ids("jay", "", "public")).toEqual([]);
+    expect(search({ currentUserId: "b" })).toEqual([whisper]);
+    expect(search({ currentUserId: "mod", canModerate: true })).toEqual([whisper]);
+    expect(search({ currentUserId: "mod", canModerate: false })).toEqual([]);
+    expect(search({ messages: [{ ...whisper, recipientUserIds: ["c"] }] })).toEqual([]);
+    expect(search({ memberNames: new Map([["a", "Ari"], ["b", "Bex"]]) })).toEqual([]);
+    expect(search({ messages: [] })).toEqual([]);
+    expect(search({ messages: [
+      { ...whisper, rollId: "concealed" }, { ...whisper, campaignId: "other" }, { ...whisper, visibility: "public" },
+    ] })).toEqual([]);
+    expect(renderToStaticMarkup(<ChatLogDialog {...log} />)).toContain("Ari, Jay");
+    expect(renderToStaticMarkup(<ChatLogDialog {...log} currentUserId="mod" />)).not.toContain("Jay");
+    const group = [{ ...whisper, recipientUserIds: ["a", "d", "c"] }];
+    expect(renderToStaticMarkup(<ChatLogDialog {...log} messages={group} />)).toContain(" + 1 other");
+    expect(search({ messages: group })).toEqual(group);
+    expect(log.onExport).not.toHaveBeenCalled();
   });
 
   it("keeps search separate from explicit full-log exports and constrains the initial list", () => {

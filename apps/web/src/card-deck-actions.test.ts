@@ -2,6 +2,7 @@ import type { CardDeck, CardDeckInput } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "./api.js";
 import { cardDeckEventUpdate, submitCardDeckMutation, type CardDeckMutation } from "./card-deck-actions.js";
+import { newCreationKey } from "./creation-receipt.js";
 
 const api = vi.hoisted(() => ({ apiPost: vi.fn(), apiDelete: vi.fn(), apiGet: vi.fn() }));
 vi.mock("./api.js", () => api);
@@ -26,6 +27,36 @@ function snapshot(cards: CardDeck[] = []): Snapshot {
 const event = (payload: CardDeck) => ({ type: "cardDeck.updated", campaignId, targetId: payload.id, payload: { ...payload } });
 
 describe("private card updates", () => {
+  it("keeps a recovered creation private and rejects foreign, missing or unconfirmed receipts", async () => {
+    const request = { campaignId, userId, campaignUpdatedAt: "0", controller: new AbortController() };
+    const creation = { draftKey: "seat-key", idempotencyKey: newCreationKey(), replayOnly: true };
+    const begin = vi.fn(), complete = vi.fn();
+    const retry = () => submitCardDeckMutation(request, { kind: "create", input, creation }, begin, complete);
+    const valid = { ...deck(1), contents: input.contents };
+    const foreign = { ...valid, viewerUserId: "another seat" };
+    const replay = (result: unknown) => api.apiPost.mockImplementationOnce((_path, _body, { onReplay }) => { onReplay(); return result; });
+    for (const receipt of [null, foreign, { ...valid, hand: null }, { ...valid, campaignId: "another" }, deck(1)]) {
+      replay(receipt);
+      await expect(retry()).rejects.toThrow("verify");
+    }
+    api.apiPost.mockResolvedValueOnce(valid);
+    await expect(retry()).rejects.toThrow("confirm");
+    replay(valid);
+    api.apiGet.mockResolvedValueOnce([foreign]);
+    await expect(retry()).rejects.toThrow("verify");
+    replay(valid);
+    api.apiGet.mockResolvedValueOnce([]);
+    await expect(retry()).rejects.toThrow("available");
+    replay(valid);
+    api.apiGet.mockResolvedValueOnce([valid]);
+    expect((await retry()).deckId).toBe(valid.id);
+    expect(api.apiPost).toHaveBeenLastCalledWith(expect.stringContaining("/card-decks"), input, {
+      idempotencyKey: creation.idempotencyKey, replayOnly: true, signal: request.controller.signal, onReplay: expect.any(Function),
+    });
+    expect(begin).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it("accepts a response for this hand after other seats answered, and rejects it after a later choice or lost rights", async () => {
     const choosing = (revision: number, choiceUpdatedAt: string): CardDeck => ({
       ...deck(revision), round: { phase: "choosing", prompt: "Whose map?", answerCount: 1, choiceUpdatedAt },

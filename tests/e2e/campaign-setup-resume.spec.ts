@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { expectEmberTable } from "./table-seats.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
 
 async function openDetails(details: Locator) {
   const summary = details.locator(":scope > summary");
@@ -21,6 +22,59 @@ async function openCampaignDraft(page: Page) {
   await openDetails(panel.locator("details.create-drawer").filter({ hasText: "New campaign" }).first());
   return panel;
 }
+
+test("a browser that blocks storage can still set up a campaign and take temporary player notes", async ({ page }) => {
+  test.setTimeout(120_000);
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.addInitScript(() => {
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, name, { configurable: true, get() { throw new DOMException("Blocked by browser", "SecurityError"); } });
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
+  const panel = await openCampaignDraft(page);
+  await panel.getByRole("textbox", { name: "Campaign name", exact: true }).fill("A temporary setup");
+  await expect(panel.getByText(/could not save the setup draft/)).toBeVisible();
+  await panel.getByRole("button", { name: "Next: Scene & map" }).click();
+  await expect(panel.getByRole("heading", { name: "Prepare the first scene" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Session user" }).selectOption("usr_demo_player");
+  await expect(page.getByRole("combobox", { name: "Session user" })).toHaveValue("usr_demo_player");
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  await selectInspectorPanel(page, "Journal");
+  await page.getByRole("button", { name: "My notes", exact: true }).click();
+  const notes = page.getByRole("dialog", { name: "My notes" });
+  await expect(notes.getByText(/You can still take temporary notes/)).toBeVisible();
+  const input = notes.getByRole("textbox", { name: "Personal note", exact: true });
+  await input.fill("Keep an eye on the old bridge");
+  await input.press("Control+Enter");
+  await expect(notes.getByRole("list", { name: "Personal notes" })).toContainText("Keep an eye on the old bridge");
+  expect(failures).toEqual([]);
+});
+
+test("a second tab cannot silently replace or discard another GM setup draft", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
+  const first = await openCampaignDraft(page);
+  const second = await context.newPage();
+  await second.goto("/");
+  await expectEmberTable(second);
+  const late = await openCampaignDraft(second);
+  const name = (panel: Locator) => panel.getByRole("textbox", { name: "Campaign name", exact: true });
+  await name(first).fill("First GM draft");
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes("First GM draft")))).toBe(true);
+  await name(late).fill("Second GM draft");
+  await expect(late.getByText(/changed in another tab/)).toBeVisible();
+  await late.getByRole("button", { name: "Start fresh", exact: true }).click();
+  await expect(name(late)).toHaveValue("Second GM draft");
+  await second.reload();
+  await expectEmberTable(second);
+  await expect(name(await openCampaignDraft(second))).toHaveValue("First GM draft");
+});
 
 test("campaign setup survives reload and sign-out without crossing users", async ({ page }) => {
   // Includes three logins and a cold load of each campaign and account panel.

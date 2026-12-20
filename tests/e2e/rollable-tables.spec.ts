@@ -1,20 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-
-const api = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
+import { expectEmberTable, tableApi as api, tableSeat } from "./table-seats.js";
 
 async function signIn(page: Page, account: "gm" | "player") {
-  await page.goto("/");
-  const response = await page.request.post(api + "/auth/login", { data: { email: account + "@example.test" } });
-  expect(response.ok()).toBe(true);
-  const { user } = await response.json();
-  await page.evaluate((id) => {
-    localStorage.setItem("otte:selectedCampaignId", "camp_demo");
-    localStorage.setItem("otte:userId", id);
-    localStorage.setItem("otte:sessionTransport", "cookie");
-  }, user.id);
-  await page.reload();
+  await tableSeat(page, account);
   await selectInspectorPanel(page, "Chat");
 }
 
@@ -62,6 +52,7 @@ test("GM authors weighted results, controls chat visibility and invalidates a pl
     await editor.getByRole("combobox", { name: "Rollable table" }).selectOption(tableId);
     await editor.getByRole("button", { name: "Pin to slot 1" }).click();
     await player.reload();
+    await expectEmberTable(player);
     await selectInspectorPanel(player, "Chat");
     const slot = bar.getByRole("button", { name: "Slot 1: " + name + " (Public)" });
     await expect(slot).toBeEnabled();

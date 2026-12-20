@@ -248,8 +248,18 @@ test.describe("final strict browser acceptance", () => {
 
     await page.reload();
     await expectEmberTable(page);
-    await page.getByRole("button", { name: "Open character creator", exact: true }).click();
+    const origins = "**/character-origins";
+    const open = page.getByRole("button", { name: "Open character creator", exact: true });
     const recovery = page.getByRole("dialog", { name: "Recover character draft?" });
+    // A failed catalog lookup must not turn an in-progress character into a name-only draft.
+    await page.route(origins, (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
+    await open.click();
+    await expect(recovery).toContainText("Your saved choices are unchanged.");
+    await expect(recovery.getByRole("button", { name: "Resume saved draft" })).toHaveCount(0);
+    await recovery.getByRole("button", { name: "Keep and close", exact: true }).click();
+    await expect(recovery).toBeHidden();
+    await page.unroute(origins);
+    await open.click();
     await expect(recovery).toContainText("A saved character is waiting in this browser");
     await recovery.getByRole("button", { name: "Resume saved draft" }).click();
 
@@ -297,12 +307,45 @@ test.describe("final strict browser acceptance", () => {
     await expect(authoritativePreview).toContainText("Hit Points");
     await expect(authoritativePreview).toContainText("Speed");
 
-    const creationResponse = page.waitForResponse((response) => response.request().method() === "POST"
-      && /\/systems\/dnd-5e-srd\/characters$/.test(new URL(response.url()).pathname));
+    // The host commits the character and starter gear, but the creator never
+    // receives the response. Reloading must not start another creation.
+    const endpoint = /\/systems\/dnd-5e-srd\/characters$/;
+    const attempts: { key?: string; check?: string; input: string | null }[] = [];
+    let original: { actor: E2EActor; items: E2EItem[] } | undefined;
+    await page.route(endpoint, async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      attempts.push({ key: request.headers()["idempotency-key"], check: request.headers()["x-otte-replay-only"], input: request.postData() });
+      if (attempts.length > 1) return route.continue();
+      const response = await route.fetch();
+      expect(response.ok(), await response.text()).toBeTruthy();
+      original = await response.json();
+      return route.abort("connectionfailed");
+    });
     await creator.getByRole("button", { name: "Create character" }).click();
+    const check = page.getByRole("dialog", { name: "Check character creation" });
+    await expect(check).toContainText(characterName);
+    expect(original?.items.length).toBeGreaterThan(0);
+    await page.reload();
+    await expectEmberTable(page);
+    await page.getByRole("button", { name: "Open character creator", exact: true }).click();
+    await expect(recovery).toContainText("may already be in the party");
+    await recovery.getByRole("button", { name: "Resume saved draft" }).click();
+    await expect(check).toContainText(characterName);
+    expect(attempts).toHaveLength(1);
+    const creationResponse = page.waitForResponse((response) => response.request().method() === "POST"
+      && endpoint.test(new URL(response.url()).pathname));
+    await check.getByRole("button", { name: "Check original submission" }).click();
     const createdResponse = await creationResponse;
     expect(createdResponse.ok(), await createdResponse.text()).toBeTruthy();
-    const created = await createdResponse.json() as { actor: E2EActor };
+    expect(createdResponse.headers()["idempotency-replayed"]).toBe("true");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]!.key).toMatch(/^create:[a-f0-9-]{36}$/);
+    expect(attempts[0]!.check).toBeUndefined();
+    expect(attempts[1]).toEqual({ ...attempts[0], check: "1" });
+    const created = await createdResponse.json() as { actor: E2EActor; items: E2EItem[] };
+    expect(created.actor.id).toBe(original!.actor.id);
+    expect(created.items.map((item) => item.id)).toEqual(original!.items.map((item) => item.id));
     await expect(statusMessage(page, `${characterName} joined the party`)).toBeVisible();
 
     const committed = await apiJson<E2EActor>(page, "GET", `/api/v1/actors/${created.actor.id}`);

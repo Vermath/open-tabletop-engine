@@ -27,13 +27,15 @@ Server admins can run redacted enterprise-auth readiness checks with `POST /api/
 
 Versioning policy: public routes live under `/api/v1`; v1 additions should be backward-compatible, and incompatible request/response semantics require a new `/api/v{n}` base path. Error responses should keep a stable machine-readable `error` field and may include `message`, `code`, `details`, and `requestId`. Mutating clients should send `Idempotency-Key` per logical user action; the runtime persists successful JSON mutation responses in the engine store and replays matching method/path/user/body requests with `Idempotency-Replayed: true`, while reusing a key for a different request returns `409`. List-style `GET` routes should converge on `limit`, `cursor`, `filter`, and `sort`. The API runtime enforces a fixed-window per-route caller rate limit when `OTTE_RATE_LIMIT_ENABLED=true` and enables it by default in production; throttled requests return `429` with `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Tune the limiter with `OTTE_RATE_LIMIT_WINDOW_SECONDS` and `OTTE_RATE_LIMIT_MAX_REQUESTS`.
 
+The engine retains up to 1,000 eligible idempotency responses across the server. D&D keeps up to 1,000 undo records and 500 pending advancement drafts, with one draft per actor. Each new entry counts as the most recent accepted write, including a revised draft. This order survives restarts even if the system clock goes back or multiple writes have the same timestamp. After a response leaves the history, check the current resource state before retrying a write.
+
 - `GET /api/v1/health`
 - `GET /api/v1/auth/bootstrap`
 - `POST /api/v1/auth/bootstrap`
 - `POST /api/v1/auth/register`
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/logout`
-- `GET /api/v1/auth/session`
+- `GET /api/v1/auth/session` returns the active session and workspace defaults. For startup, `GET /api/v1/auth/session?include=workspace` (SDK `client.session({ include: "workspace" })`) also returns `workspaceResources` with the active workspace’s readable campaigns and organization members. Only workspace managers receive `organizationInvites`, with the same fields as the invitations list. The response is private and marked `no-store`. When an older host omits `workspaceResources`, read the separate campaigns, defaults, members and permitted invitation endpoints. A missing invitations field inside a bundle never triggers a second lookup.
 - `POST /api/v1/auth/session/upgrade-cookie`
 - `POST /api/v1/auth/session/upgrade-cookie/confirm`
 - `POST /api/v1/auth/password-reset/request`
@@ -138,7 +140,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/walls/{wallId}`
 - `POST /api/v1/scenes/{sceneId}/lights`
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/lights/{lightId}`
-- `POST /api/v1/scenes/{sceneId}/annotations`
+- `POST|PATCH /api/v1/scenes/{sceneId}/annotations`
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/annotations/{annotationId}`
 - `GET|POST /api/v1/scenes/{sceneId}/tokens`
 - `POST /api/v1/tokens/{tokenId}/target`
@@ -151,13 +153,17 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/journal`
 - `GET|PATCH|DELETE /api/v1/journal/{entryId}`; `specific_characters` entries are visible to users who own an actor listed in `visibleToActorIds`.
 - `GET|POST /api/v1/campaigns/{campaignId}/handouts`; `GET|PATCH|DELETE /api/v1/handouts/{handoutId}`; and `POST /api/v1/handouts/{handoutId}/read` provide audience-scoped handouts and idempotent per-user read receipts.
+  - Send `expectedUpdatedAt` on `POST .../read` to acknowledge the edition that was opened. A stale revision returns `409` and an unavailable handout returns `404`. Older clients can still acknowledge the current edition with an empty body. The SDK supports `markHandoutRead(handoutId, expectedUpdatedAt)`.
+  - `readByUserIds` is response-only and scoped to the active reader unless they have `handout.update`. Editing the title, body or attached asset list clears receipts. Read acknowledgements do not change `updatedAt`. See [handout links and reading progress](./table-tools.md#handouts-and-reading-progress).
 - `POST /api/v1/dice/roll` accepts ordinary dice, [success pools and Fate dice](./dice-pools.md).
-- `GET /api/v1/campaigns/{campaignId}/rolls`
+- `GET /api/v1/campaigns/{campaignId}/rolls` checks the audience of the roll and every same-campaign message linked to it. Older imports can have conflicting links. The same checks protect verification, search, snapshots, chat exports and the linked message text.
+  - When a conflicting private link disappears through message or scene deletion, the server sets `requiresChatModeration` to `true` on the roll. Only readers with `chat.moderate` can see the remaining result and linked text. The restriction survives restart and archive copies. The server refuses to attach the result to a new message or reuse it for Heroic Inspiration.
+  - Ordinary rolls omit this flag. Deleting a message with one matching link keeps the roll's own visibility rules.
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
-- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md) and [explicit inline rolls](./inline-rolls.md). Whispers require active campaign recipients with chat access.
+- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md), [one-message character names](./chat-replies.md#speak-as-a-character) and [explicit inline rolls](./inline-rolls.md). Whispers require active campaign recipients with chat access.
 - `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`.
 - `GET /api/v1/campaigns/{campaignId}/chat/export?format=json|ndjson` exports only chat messages visible to the caller and appends a redacted `chat.export` audit row.
 - `GET|POST /api/v1/campaigns/{campaignId}/encounters`
@@ -247,6 +253,8 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rest`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/roll`
+  - Tactical Mind requires `chat.read` and access to the failed check and its linked messages, in addition to the character permissions. Preparation and confirmation both check the current audience. An unavailable check returns the same error as an unknown check.
+  - A retry with the same idempotency key checks current access to the included private character data and stored rolls. An authorized retry returns the original result. If access has ended, the server refuses the receipt without rolling or spending again.
 - `GET /api/v1/campaigns/{campaignId}/export`; use `scope=world&scopeId={worldId}` for a dependency-closed world package or `scope=selected_collections&collections=actors,journals,...` for a portable collection subset. The manifest records the requested scope, selections, dependency warnings, and compatibility/redaction metadata.
 - `GET /api/v1/campaigns/{campaignId}/dogfood-report-bundle`
 - `POST /api/v1/import/campaign`
@@ -405,7 +413,7 @@ Proposal approval is a two-step flow: `POST /api/v1/proposals/{proposalId}/appro
 
 Scene vision requests return the same permission-filtered polygons used by token visibility checks. Players receive revealed fog polygons, owned-token vision polygons, hide/erase fog polygons, and wall-clipped colored light polygons when fog is active; GM-capable users receive unmasked lighting polygons with `fogActive: false`. Tokens can use the compatibility `visionRadius` field or optional `brightVisionRadius`/`dimVisionRadius` zones; zoned token vision emits separate `lightLevel: "bright" | "dim"` polygons so darkvision-style sight can distinguish close bright visibility from farther dim visibility. Lights can use the compatibility `radius` field or optional `brightRadius`/`dimRadius` zones; zoned lights emit separate `lightLevel: "bright" | "dim"` polygons with dim opacity lower than bright opacity. `GET /api/v1/scenes/{sceneId}/vision/sample?x=...&y=...` returns point-level diagnostics with `visible`, `fogActive`, `revealedBy`, `hiddenBy`, `illuminatedBy`, and `blockedBy` so clients and operators can explain a specific scene coordinate. Sample polygon diagnostics include radius plus token/light level and light color/opacity when applicable, and blocked-wall diagnostics identify the token or light source that was obstructed. `GET /api/v1/scenes/{sceneId}/rendering/diagnostics` requires `scene.update` and returns read-only authoring diagnostics for renderer tooling, including fog/wall/light/source counts, generated polygon vertex counts, source-count complexity summaries, rendering budget posture, issue severity/code rollups, `actionRequired`/`actionReasons`, and warning/error issue codes for invalid fog radius, invalid fog polygons, fog origins or points outside scene bounds, zero-length walls, wall endpoints outside scene bounds, duplicate wall segments, crossing vision-blocking wall segments, duplicate light sources, invalid token vision radius, invalid token vision zone radii, token vision origins outside scene bounds, invalid light radius, invalid light zone radii, invalid light colors, invalid light intensity, and high-complexity vision geometry. Server admins can inspect the same diagnostics across all scenes through `GET /api/v1/admin/rendering/operations`, which returns global scene/fog/wall/light/token-source totals, feature-coverage posture for polygon fog, smoothed fog, terrain walls, colored lights, dimmed lights, bright/dim dual-zone lights, bright/dim token vision, and token vision, a required-feature evidence matrix with per-feature presence, coverage rate, missing feature codes, and bounded scene samples, audited `authoringOperations` for recent fog/wall/light edits with action, target, actor, scene, and campaign rollups, audited `failedAuthoringOperations` for invalid fog/wall/light authoring attempts with action, reason, target, actor, scene, campaign, and bounded recent failure samples, `staleIssueOperations` for flagged scenes with no rendering authoring activity, issue severity/code rollups, max and total polygon vertex budget thresholds, budget usage ratios/exceeded flags, high-complexity geometry totals, scenes requiring action, a bounded remediation queue with affected scenes, sample targets, and the top triggering issue code/severity/message/details for each sample, an audited `actionRequired` flag, and aggregated `actionReasons`. Rendering remediation details preserve safe diagnostic context such as crossing or duplicate wall/light ids, invalid point/intensity values, failed authoring reasons/messages, and exceeded vertex budgets. Scenes that require action but have no fog/wall/light authoring history add a `triage_stale_rendering_issues` remediation row so untouched rendering problems are visible from the operator console. Failed rendering authoring attempts add `rendering_authoring_failures` plus `review_rendering_authoring_failures` remediation without storing map payloads or raw brush geometry. Rendering action reasons are `rendering_errors`, `large_vision_polygon`, `high_vision_vertex_count`, and `rendering_authoring_failures`. Fog authoring accepts circle regions, `shape: "polygon"` with `points`, or `shape: "brush"` with raw freehand `points` and optional `brushRadius`; brush strokes are smoothed and compacted into persisted polygon fog. Use `mode: "reveal" | "hide"` for reveal and erase brushes. Fog regions can be patched with the same validation rules to remediate invalid radius, invalid polygon, or wrong reveal/hide mode diagnostics. Fog create/delete operations append scene-local history entries, `GET /fog/history` exposes the GM-only history log, and `POST /fog/undo` reverses the latest still-applicable create/delete entry. Campaign fog presets copy enabled regions from the reviewed source scene and survive its deletion. A client with `token.reveal` receives `fogPresets.updated` refresh events on creation and deletion. To use `POST /fog/apply-preset`, send `presetId`, `expectedUpdatedAt` for the destination, and the reviewed `expectedPresetUpdatedAt` alongside `mode` (`append` by default, or `replace`). Older clients may omit the preset revision. Application preserves coordinates, rejects control points outside the destination or a result over 5,000 regions, and records one scene edit for full undo. Wall authoring accepts `kind: "wall" | "terrain"` and optional `blocksMovement`, and scene editors can patch or delete individual wall segments to remediate zero-length, out-of-bounds, duplicate, crossing, or wrong movement-blocking diagnostics. Light authoring accepts `color`, `intensity`, `brightRadius`, and `dimRadius`, and scene editors can patch or delete individual light sources to remediate invalid radius/color/intensity/zone-radii or duplicate-light diagnostics. Token create/update validates `brightVisionRadius` and `dimVisionRadius` so bright token vision must be smaller than dim token vision, and the browser Actor panel exposes selected-token vision enable, dim-radius, and bright-radius controls through that normal token update path. Fog, wall, and light create/update/delete operations are audited and broadcast as scene updates; invalid fog, wall, and light update attempts append redacted failure audit rows before returning validation errors.
 
-GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory.md) with a revision-guarded `mapMemory` scene PATCH. The vision endpoint returns a separate mask for remembered ground. Only current sight determines token visibility, movement and actions.
+GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory.md) with a revision-guarded `mapMemory` scene PATCH. The vision endpoint returns a separate mask for remembered ground. Only current sight determines token visibility, movement and actions. The host may sample up to 11 intermediate positions along a confirmed `movementPlan`, subject to its visibility work limit. These samples affect only discovery masks. Clients still receive one movement event with final positions.
 
 [One-way walls](../dogfood/walls-and-lights.md#give-a-balcony-a-one-way-view) use `blocksVisionFrom` on a sight-blocking wall. Looking from `(x1, y1)` towards `(x2, y2)`, choose the side whose sources are blocked, `left` or `right`. For a line drawn down the map, `left` blocks eastern sources and permits sight from west to east. Omit the field or set `both` for the usual two-sided barrier. Whole-scene writes require `blocksVision: true` for a directional segment. An individual wall command sets that flag when a direction is selected. Clearing `blocksVision` also removes the side. The same direction applies to shadow-casting light and darkness. `blocksMovement` is independent. Wall updates use the scene revision and an `Idempotency-Key`.
 
@@ -438,6 +446,20 @@ The server and browser share `templateTargets` in `@open-tabletop/core`. A line 
 Scene responses filter target IDs and the count in `effectHint` for the receiving seat. Private templates require `token.reveal`. Placing a template requires `scene.update` and has no automatic dice, resource or hit-point changes.
 
 Deleting a token or moving it to another floor clears it from live templates on the old map. Undoing a scene edit restores only targets still present on that map. Each scene accepts up to 100 annotations. Creating a mark clears expired entries and can replace a ping at capacity. If every slot is in use by a saved mark, the request returns HTTP 409 without changing the scene.
+
+### Edit an annotation group
+
+`PATCH /api/v1/scenes/{sceneId}/annotations` takes an `Idempotency-Key`, the scene's `expectedUpdatedAt` and the complete set of reviewed `annotationIds` (1–100 unique IDs). Send one `action` per request.
+
+| Action | Extra fields | Result |
+| --- | --- | --- |
+| `move` | `delta` with numeric `x` and `y` in scene pixels | Snap the whole selection if any mark snaps, bound it to the scene edges and refresh affected token lists. |
+| `recolor` | `color` in `#RRGGBB` format | Set one color for every member. |
+| `delete` | None | Remove all reviewed marks. |
+
+An active editor must be able to read and update the scene. The server groups active marks by their `groupLabel` (falling back to `groupId`) and audience. GM-only groups require `token.reveal`. Unnamed marks form a separate group for each audience. Missing, expired, mixed and inaccessible sets all produce the same 404 response. An outdated scene revision returns 409 before any group changes.
+
+One successful request produces one scene revision, one scene update and one undo step. The SDK exposes `editSceneAnnotationGroup(sceneId, input, idempotencyKey)`.
 
 ### Terrain, distance and cover
 
@@ -867,6 +889,8 @@ Content imports use a campaign-local preview separate from campaign archive impo
 
 `POST /api/v1/content-imports/{importId}/apply` creates the selected records and audits `contentImport.applied`. `POST /api/v1/content-imports/{importId}/rollback` checks the complete batch for later edits and outside references before removing unchanged records. `DELETE /api/v1/content-imports/{importId}` deletes unapplied or rolled-back preview state. Every write needs an `Idempotency-Key`. Apply, rollback and deletion also require `expectedUpdatedAt`. Plugins must use the same permission-checked commands. Only use authorized exports and retain their source and license notices. Scraping, authentication bypass and proprietary service payloads are outside these adapters.
 
+Use each `appliedRecords[].id` for follow-up requests and `entityId` to match it to the preview. New imports keep campaign-prefixed IDs up to 128 characters. Longer IDs use a record-type prefix and a SHA-256 digest of the campaign, kind and source ID. The importer resolves references to selected actors and parent journals in the same batch. Existing records keep their IDs. Direct REST routes accept path parameters up to 512 characters and return `414` for longer parameters.
+
 ## D&D inventory, commerce, and typed loot
 
 The strict D&D inventory API stores versioned metadata on normal campaign `Item` records, so actor inventory, party stashes, merchants, and combat loot persist through SQLite and campaign archives without a parallel storage path. Every consequential write requires an `Idempotency-Key` and the current `updatedAt` value for every resource it can change; stale requests return `409` before any mutation.
@@ -911,6 +935,8 @@ socket.addEventListener("message", (message) => {
 ```
 
 Use `client.connectRealtime(campaignId)` to send the bearer token through the `otte.auth.<token>` websocket subprotocol when a framework or custom WebSocket implementation owns socket construction.
+
+The desktop relay preserves WebSocket text and binary frames. Older hosts and relays may carry JSON in binary frames. `connectRealtime` requests `arraybuffer` when supported. If you create a browser socket yourself, set `socket.binaryType = "arraybuffer"` before reading messages. `parseRealtimeMessage` accepts text and UTF-8 ArrayBuffers in arrival order and throws on invalid UTF-8 or invalid JSON.
 
 ### Map spotlights
 

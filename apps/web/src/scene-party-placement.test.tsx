@@ -86,6 +86,38 @@ describe("selected-scene party placement", () => {
       for (const q of centers.slice(0, i)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y))).toBeGreaterThanOrEqual(37.5 - 1e-8);
     }
   });
+
+  // These cell sequences come from the original per-actor search. The wide
+  // blockers overlap and the sliver crosses only part of a calibrated cell.
+  it.each<[Scene["gridType"], string]>([
+    ["square", "2,5 0,4 3,5 2,1 0,5 1,1 5,4 4,5"],
+    ["gridless", "2,1 0,4 3,1 5,3 2,0 1,1 5,4 3,0"],
+    ["hex-flat", "2,4 0,4 0,3 2,0 0,5 4,3 0,2 6,1"],
+    ["hex-pointy", "1,1 3,4 2,1 0,1 3,1 4,2"],
+    ["isometric", "11,7 7,7 4,1 12,6 5,0 9,9 11,1 3,2"],
+    ["dimetric", "12,8 13,7 5,1 9,9 4,2 13,3 14,6 6,0"],
+  ])("preserves %s placement order and blocked actors with overlapping tokens", (gridType, sequence) => {
+    const board = { ...scene, width: 270, height: 215, gridType, gridSize: 37.5, gridOrigin: { x: 8.25, y: -11 } };
+    const missing = Array.from({ length: 8 }, (_, i) => actor("missing-" + i));
+    const party = [actor("present"), ...missing, missing[1]!];
+    const blockers = [
+      token({ id: "wide", actorId: "present", x: 104, y: 87.75, width: 77, height: 72 }),
+      token({ id: "narrow", actorId: undefined, x: 61.25, y: 91, width: 52, height: 40 }),
+      token({ id: "overlap", actorId: undefined, x: 77, y: 79, width: 67, height: 55 }),
+      token({ id: "sliver", actorId: undefined, x: 54, y: 160, width: 12, height: 45 }),
+      token({ id: "edge", actorId: undefined, x: 1, y: 16, width: 10, height: 116 }),
+    ];
+    const plan = planMissingPartyTokenPlacements(board, party, blockers);
+    const cells = sequence.split(" ");
+    expect(plan.placements.map(({ centerX: x, centerY: y }) => {
+      const { q, r } = gridCellAt(board, { x, y });
+      return `${q},${r}`;
+    })).toEqual(cells);
+    expect(plan.placements.map(({ actorId }) => actorId)).toEqual(missing.slice(0, cells.length).map(({ id }) => id));
+    expect(plan.blockedActorIds).toEqual(missing.slice(cells.length).map(({ id }) => id));
+    expect(planMissingPartyTokenPlacements(board, party, [...blockers].reverse())).toEqual(plan);
+  });
+
   it("plans only missing actors and never overlaps or relocates existing tokens", () => {
     const aric = actor("act-aric", "Aric");
     const maelin = actor("act-maelin", "Maelin");
@@ -213,13 +245,40 @@ describe("selected-scene party placement", () => {
       width: scene.gridSize,
       height: scene.gridSize,
       targetSceneRevision: scene,
-      idempotencyKey: `party-place:${scene.id}:${party[0]!.id}:attempt-1`,
+      idempotencyKey: expect.stringMatching(/^party-place:attempt-1:[a-f0-9]{16}$/),
     }));
     expect(createToken.mock.calls[1]![0]).toEqual(expect.objectContaining({
       actorId: party[1]!.id,
       targetSceneRevision: firstRevision,
-      idempotencyKey: `party-place:${scene.id}:${party[1]!.id}:attempt-1`,
+      idempotencyKey: expect.stringMatching(/^party-place:attempt-1:[a-f0-9]{16}$/),
     }));
+  });
+
+  it("keeps a short, distinct key for each imported actor across partial retries", async () => {
+    const campaign = "camp_abcdefghijklmnop";
+    const imported = { ...scene, id: `scn_imp_${campaign}_cie_abcdefghijklmnop` };
+    const party = ["1", "2"].map((suffix) => actor(`act_imp_${campaign}_00000000_0000_4000_a000_00000000000${suffix}`));
+    const attempt = "8a9ba0a7-5d0e-4337-9900-1dda3cdcb33c";
+    async function place(placementAttemptId: string, partyActors = party, target = imported) {
+      const keys: string[] = [];
+      await placeMissingPartyTokens({
+        scene: target, partyActors, tokens: [], placementAttemptId,
+        async createToken({ idempotencyKey, actorId, x, y }) {
+          keys.push(idempotencyKey);
+          return token({ id: `placed-${actorId}`, actorId, x, y });
+        }
+      });
+      return keys;
+    }
+    const keys = await place(attempt);
+    expect(new Set(keys).size).toBe(2);
+    for (const key of keys) {
+      expect(key.length).toBeLessThanOrEqual(160);
+      expect(key).not.toContain(campaign);
+    }
+    expect(await place(attempt, party.slice(1))).toEqual(keys.slice(1));
+    expect(await place(attempt, party, { ...imported, id: "another-scene" })).not.toEqual(keys);
+    expect(await place("another-attempt")).not.toEqual(keys);
   });
 
   it("exposes an explicit permission-disabled selected-scene action", () => {

@@ -33,6 +33,7 @@ function sessionFixture(starting = false) {
   const snapshotRef = { current: snapshot };
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId: "gm" } };
   const refresh = vi.fn(async () => snapshot);
+  const get = vi.spyOn(api, "apiGet").mockResolvedValueOnce(snapshot.campaigns[0]).mockResolvedValueOnce(snapshot.tokens);
   const records = {
     applyActorToSnapshot: vi.fn(), applyCombatToSnapshot: vi.fn(),
     reconcileStaleWriteConflict: vi.fn(() => true)
@@ -51,14 +52,14 @@ function sessionFixture(starting = false) {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh };
+  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh, get, snapshot };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("combat session commands", () => {
   it("keeps reviewed ordering, individual surprise and the encounter reference in a single start request", async () => {
-    const { session, combat, refresh, showCombatTracker } = sessionFixture(true);
+    const { session, combat, refresh, showCombatTracker, records, get, snapshot } = sessionFixture(true);
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ combat, rolls: [], chatMessages: [] });
     session.openEncounterCombatSetup("ambush");
     expect(showCombatTracker).not.toHaveBeenCalled();
@@ -73,7 +74,20 @@ describe("combat session commands", () => {
         { tokenId: "a", initiativeMode: "manual", initiative: 12, surprised: false }
       ]
     }), { idempotencyKey: setup.idempotencyKey });
-    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls).toEqual([[`/api/v1/campaigns/${combat.campaignId}`], [`/api/v1/scenes/${snapshot.scenes[0]!.id}/tokens`]]);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(records.applyCombatToSnapshot).toHaveBeenCalledExactlyOnceWith(combat);
+    expect(records.applyCombatToSnapshot.mock.invocationCallOrder[0]).toBeLessThan(refresh.mock.invocationCallOrder[0]!);
+  });
+
+  it("rechecks scene participants before committing, even when the campaign revision is unchanged", async () => {
+    const { session, snapshot, refresh, showCombatTracker } = sessionFixture(true);
+    snapshot.tokens[0]!.layer = "map";
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(undefined);
+    await expect(session.startCombat(setup)).rejects.toThrow("selected tokens changed");
+    expect(post).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(showCombatTracker).not.toHaveBeenCalled();
   });
 
   it("leaves the new workspace alone if a start response arrives after changing maps", async () => {

@@ -184,6 +184,28 @@ describe("reviewed marching order", () => {
 });
 
 describe("reviewed movement", () => {
+  it("uses the latest visible elevations for avoidance without disclosing a hidden foe or changing height", async () => {
+    token.elevation = 25;
+    const enemy = { ...token, id: "sentry", ownerUserIds: [], actorId: undefined, disposition: "hostile" as const,
+      x: 150, y: 50, elevation: 20 };
+    store.state.tokens.push(enemy, { ...enemy, id: "private-sentry", elevation: 25, hidden: true });
+    store.state.combats.push(createTimestamped("combat", { campaignId: scene.campaignId, active: true, round: 1, turnIndex: 0, combatants: [] }));
+    store.save();
+    store.flush();
+    const claim = prepare({ x: 325, y: 125 });
+    const straight = { ...claim, movementPlan: { ...claim.movementPlan, avoidReactions: true } };
+    const rejected = await post(straight);
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.body).not.toContain("sentry");
+    store.state.tokens.find((item) => item.id === enemy.id)!.elevation = 0;
+    const approved = await post(straight);
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(token).toMatchObject({ x: 300, elevation: 25 });
+    const revert = await post(approved.json<TokenMoveBatchResult>().undo);
+    expect(revert.statusCode, revert.body).toBe(200);
+    expect(token).toMatchObject({ x: 50, elevation: 25 });
+  });
+
   it("routes around visible opponents only, rejects stale detours and never spends a reaction", async () => {
     const end = { x: 325, y: 125 };
     const enemy = { ...token, id: "spear", x: 150, y: 50, actorId: undefined, ownerUserIds: [], disposition: "hostile" as const };

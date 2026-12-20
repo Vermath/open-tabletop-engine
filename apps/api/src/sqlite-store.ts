@@ -1,5 +1,6 @@
 import { stableJson } from "./stable-json.js";
-import { SqliteRecordChanges } from "./sqlite-record-changes.js";
+import { recordUnchanged, snapshotRecord, type RecordSnapshot } from "./sqlite-record-changes.js";
+import { newestFirstCollections } from "./recent-history.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -81,8 +82,27 @@ interface StoredEngineRecordRow {
   data: string;
 }
 
+// Match the database's (collection, id) key without serializing a tuple for
+// every unchanged row on every flush.
+type CollectionIndex = Map<string, PersistedEngineRecord>;
+type PersistedRecordIndex = Map<string, CollectionIndex>;
+
+// Until the first difference, the existing map has already checked the keys
+// and order of the accepted prefix. Detach only a changed collection.
+function copyPrefix(previous: CollectionIndex | undefined, count: number): CollectionIndex {
+  if (previous?.size === count) return new Map(previous);
+  const result: CollectionIndex = new Map();
+  if (previous && count) {
+    for (const record of previous.values()) {
+      result.set(record.id, record);
+      if (result.size === count) break;
+    }
+  }
+  return result;
+}
+
 interface PendingEngineRecords {
-  records: Map<string, PersistedEngineRecord>;
+  records: PersistedRecordIndex;
   writes: { record: PersistedEngineRecord; insert: boolean }[];
   deleted: PersistedEngineRecord[];
 }
@@ -94,7 +114,7 @@ interface PersistedEngineRecord {
   createdAt: string | null;
   updatedAt: string | null;
   data: string;
-  source?: IdentifiedRecord;
+  snapshot?: RecordSnapshot;
 }
 
 interface CountRow {
@@ -284,6 +304,7 @@ export interface SqliteBackupResult {
 
 export interface SqliteStateStoreOptions extends StoreSeedOptions {
   backupRetentionCount?: number;
+  requireExistingSqlite?: boolean;
   /** Test-only deterministic failure injection for atomic restore verification. */
   restoreFaultInjector?: (phase: SqliteRestoreFaultPhase) => void;
 }
@@ -339,8 +360,7 @@ export class SqliteStateStore implements StateStore {
   db: SqliteDatabase;
   private stateValue: EngineState = emptyState();
   private readonly writer: CoalescedStateWriter;
-  private persistedRecords = new Map<string, PersistedEngineRecord>();
-  private readonly changes = new SqliteRecordChanges();
+  private persistedRecords: PersistedRecordIndex = new Map();
   private closed = false;
 
   get state(): EngineState {
@@ -361,6 +381,14 @@ export class SqliteStateStore implements StateStore {
   ) {
     mkdirSync(dirname(filePath), { recursive: true });
     recoverInterruptedRestore(filePath);
+    // A restore can temporarily rename the live file. Only check a returning
+    // profile once its journal has had a chance to put that file back.
+    if (options.requireExistingSqlite) {
+      const database = statSync(filePath, { throwIfNoEntry: false });
+      if (!database?.isFile() || !database.size) {
+        throw new Error(`Incomplete table folder. Restore ${filePath} from the same backup or start in a new empty folder.`);
+      }
+    }
     // Create new filesystem databases privately before SQLite opens the main
     // file and derives permissions for its WAL. Leave existing files, temporary
     // databases and SQLite URI open modes to the caller.
@@ -433,6 +461,7 @@ export class SqliteStateStore implements StateStore {
         set campaign_id = ?, created_at = ?, updated_at = ?, data = ?
         where collection = ? and id = ?
       `);
+      let renew: SqliteStatement | undefined;
 
       for (const record of pending.deleted) deleteRecord.run(record.collection, record.id);
 
@@ -448,7 +477,17 @@ export class SqliteStateStore implements StateStore {
             record.data,
           );
         } else {
-          update.run(
+          // Re-preparing a draft or replacing a receipt reuses its key. Give
+          // it a new position even if several renewals share this transaction.
+          const statement = record.collection === "pendingAdvancements" || record.collection === "idempotencyRecords"
+            ? (renew ??= this.db.prepare(`
+                update engine_records
+                set campaign_id = ?, created_at = ?, updated_at = ?, data = ?,
+                    rowid = (select max(rowid) + 1 from engine_records)
+                where collection = ? and id = ?
+              `))
+            : update;
+          statement.run(
             record.campaignId,
             record.createdAt,
             record.updatedAt,
@@ -465,7 +504,6 @@ export class SqliteStateStore implements StateStore {
       throw error;
     }
     this.persistedRecords = pending.records;
-    this.changes.committed();
   }
 
   replace(state: EngineState, options: { flush?: boolean } = {}): void {
@@ -1014,9 +1052,8 @@ export class SqliteStateStore implements StateStore {
 
   private load(): EngineState {
     const state = emptyState();
-    // Writes insert new records in collection order and UPDATE existing rows
-    // in place. Reading in that same sequence preserves chat history and the
-    // actual last roll when several checks share a timestamp and random IDs.
+    // Reading rows in acceptance order preserves chat history and the actual
+    // last roll when several checks share a timestamp and random IDs.
     const rows = this.db
       .prepare(
         `
@@ -1026,31 +1063,34 @@ export class SqliteStateStore implements StateStore {
     `,
       )
       .all() as StoredEngineRecordRow[];
+    const records: PersistedRecordIndex = new Map();
     for (const row of rows) {
+      let collection = records.get(row.collection);
+      if (!collection) {
+        collection = new Map();
+        records.set(row.collection, collection);
+      }
+      collection.set(row.id, {
+        collection: row.collection,
+        id: row.id,
+        campaignId: row.campaign_id,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        data: row.data,
+      });
       if (!isStateCollection(row.collection)) continue;
       (state[row.collection] as unknown[]).push(JSON.parse(row.data));
     }
+    for (const collection of newestFirstCollections) state[collection].reverse();
     const normalizedState = normalizeEngineState(state);
     assertDeclarativeSystemState(normalizedState);
-    this.persistedRecords = new Map(
-      rows.map((row) => [
-        engineRecordKey(row.collection, row.id),
-        {
-          collection: row.collection,
-          id: row.id,
-          campaignId: row.campaign_id,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-          data: row.data,
-        },
-      ]),
-    );
+    this.persistedRecords = records;
     this.initializeRecordTracking(normalizedState);
     return normalizedState;
   }
 
   private pendingRecords(): PendingEngineRecords {
-    const records = new Map<string, PersistedEngineRecord>();
+    const records: PersistedRecordIndex = new Map();
     const writes: PendingEngineRecords["writes"] = [];
     const deleted: PersistedEngineRecord[] = [];
     const declarativeChanges: DeclarativeStateRecordChange[] = [];
@@ -1066,16 +1106,27 @@ export class SqliteStateStore implements StateStore {
     }
 
     for (const collection of stateCollections) {
-      for (const source of this.state[collection] as IdentifiedRecord[]) {
+      const rows = this.state[collection] as IdentifiedRecord[];
+      const persisted = this.persistedRecords.get(collection);
+      if (rows.length === 0 && !persisted) continue;
+      let current: CollectionIndex | undefined;
+      const accepted = persisted?.values();
+      let retained = 0;
+      // Insert older rows first even when several changes are flushed at once.
+      const oldestFirst = newestFirstCollections.has(collection) ? rows.slice().reverse() : rows;
+      for (const source of oldestFirst) {
         if (!source || typeof source !== "object") {
           throw new Error(`State record is not an object: ${collection}`);
         }
         const id = stateRecordId(collection, source);
-        const key = engineRecordKey(collection, id);
-        if (records.has(key)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
-
-        const previous = this.persistedRecords.get(key);
-        const dirty = this.changes.changed(source) || previous?.source !== source;
+        // Identical leading IDs are already unique in the accepted map.
+        // On a mismatch, check the rest against the copied prefix as usual.
+        const ordered = current ? undefined : accepted?.next().value;
+        if (!current && ordered?.id !== id) current = copyPrefix(persisted, retained);
+        if (current?.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+        const previous = current ? persisted?.get(id) : ordered;
+        const dirty = !recordUnchanged(source, previous?.snapshot);
+        const snapshot = dirty ? snapshotRecord(source) : previous?.snapshot;
         const data = !previous || dirty ? recordJson(collection, id, source) : previous.data;
         if (dirty && isDeclarativeStateCollection(collection)) {
           declarativeChanges.push({
@@ -1101,22 +1152,31 @@ export class SqliteStateStore implements StateStore {
           previous.updatedAt === updatedAt;
         // A byte-identical replacement still becomes the tracked object for
         // the next flush. Only a database change belongs in the write list.
-        if (unchanged && previous.source === source) {
-          records.set(key, previous);
+        if (unchanged && !dirty) {
+          current?.set(id, previous);
+          retained++;
           continue;
         }
-        const record = { collection, id, campaignId, createdAt, updatedAt, data, source };
-        records.set(key, record);
+        const record = { collection, id, campaignId, createdAt, updatedAt, data, snapshot };
+        current ??= copyPrefix(persisted, retained);
+        current.set(id, record);
+        if (previous) retained++;
         if (!unchanged) writes.push({ record, insert: !previous });
       }
+      // A truncated tail is a change even if every surviving row matched.
+      current ??= persisted && retained === persisted.size ? persisted : copyPrefix(persisted, retained);
+      if (rows.length) records.set(collection, current);
+      // Duplicate IDs were rejected above, so only scan for removals when
+      // some old IDs went missing. Unknown collections stay untouched.
+      if (persisted && retained !== persisted.size) {
+        for (const [id, record] of persisted) {
+          if (!current.has(id)) deleted.push(record);
+        }
+      }
     }
-    for (const [key, record] of this.persistedRecords) {
-      // A newer engine may have written an unfamiliar collection. Its absence
-      // from the in-memory schema does not represent a user deletion.
-      if (records.has(key) || !isStateCollection(record.collection)) continue;
-      deleted.push(record);
-      if (isDeclarativeStateCollection(record.collection)) {
-        declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
+    for (const { collection, id, data } of deleted) {
+      if (isDeclarativeStateCollection(collection)) {
+        declarativeChanges.push({ collection, id, beforeJson: data });
       }
     }
     // Keep raw fields that JSON may omit available for validation.
@@ -1128,18 +1188,14 @@ export class SqliteStateStore implements StateStore {
     for (const collection of stateCollections) {
       for (const record of state[collection] as IdentifiedRecord[]) {
         if (!record || typeof record !== "object") continue;
-        this.changes.changed(record);
-        const key = engineRecordKey(
-          collection,
-          stateRecordId(collection, record),
-        );
-        const persisted = this.persistedRecords.get(key);
+        const id = stateRecordId(collection, record);
+        const persisted = this.persistedRecords.get(collection)?.get(id);
         // Normalization may have supplied defaults missing from the database.
         // Only byte-equivalent rows may reuse their serialized data on save.
-        if (persisted && JSON.stringify(record) === persisted.data) persisted.source = record;
+        const snapshot = snapshotRecord(record);
+        if (persisted && JSON.stringify(record) === persisted.data) persisted.snapshot = snapshot;
       }
     }
-    this.changes.committed();
   }
 
   private backupDir(): string {
@@ -2291,10 +2347,6 @@ function sha256Text(value: string): string {
 
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values)];
-}
-
-function engineRecordKey(collection: string, id: string): string {
-  return JSON.stringify([collection, id]);
 }
 
 function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {

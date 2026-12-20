@@ -2,7 +2,7 @@ import { setDoorConcealed, wallBlocksMovement, type LightSource, type Scene, typ
 import { ChevronLeft, ChevronRight, DoorOpen, Scissors, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { titleCaseWallKind } from "../board-layers.js";
-import { fitPortal, identify, remove, setBarrierKind, splitBarrier, update, type Change, type Feature, type Geometry, type Selection } from "./edit.js";
+import { fitPortal, identify, remove, resizeLight, setBarrierKind, splitBarrier, update, type Change, type Feature, type Geometry, type Selection } from "./edit.js";
 import { midpoint } from "./placement.js";
 import { WallSightSettings, type SightProbe } from "./wall-sight.js";
 
@@ -99,11 +99,9 @@ function LightSettings({ scene, geometry, feature: light, onChange }: Props & { 
     <div className="trace-numbers">
       <NumberField label="Light X" max={scene.width} value={light.x} onValue={(x) => patch({ x })} />
       <NumberField label="Light Y" max={scene.height} value={light.y} onValue={(y) => patch({ y })} />
-      <NumberField label="Total radius" min={1} max={10000} value={radius} onValue={(size) => patch({
-        radius: size, dimRadius: size, brightRadius: light.brightRadius && Math.min(light.brightRadius, size * .99),
-      })} />
-      {!dark && <NumberField label="Bright radius" min={0} max={radius * .99} value={light.brightRadius ?? 0}
-        onValue={(brightRadius) => patch({ brightRadius: brightRadius || undefined })} />}
+      <NumberField label="Total radius" min={1} max={10000} value={radius} onValue={(size) => patch(resizeLight(light, size))} />
+      {!dark && <NumberField label="Bright radius" min={0} max={radius} value={light.brightRadius ?? 0}
+        onValue={(brightRadius) => patch({ brightRadius: brightRadius || undefined, dimRadius: brightRadius === radius ? undefined : radius })} />}
       <NumberField label="Intensity %" min={0} max={100} value={(light.intensity ?? .28) * 100} onValue={(percent) => patch({ intensity: percent / 100 })} />
       <label>Colour<input type="color" value={light.color} onChange={(event) => patch({ color: event.target.value })} /></label>
     </div>

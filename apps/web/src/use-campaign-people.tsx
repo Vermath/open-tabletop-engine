@@ -2,10 +2,9 @@ import type { Campaign, PermissionName, UserRole } from "@open-tabletop/core";
 import { Copy, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiPost, loadOrganizationInvites, revokeInvite, transferCampaignOwnership, type InviteCreateInfo, type Snapshot } from "./api.js";
-import { CampaignOwnershipTransfer, type CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
-import { CampaignMembersPanel } from "./campaign-members-panel.js";
+import type { CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
 import { reconcileInviteCreation } from "./campaign-people-state.js";
-import { OrganizationInviteRoster } from "./organization-invite-roster.js";
+import { DeferredPanel, LazyCampaignMembersPanel, LazyCampaignOwnershipTransfer, LazyOrganizationInviteRoster } from "./deferred-panels.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { CampaignSetupProgress } from "./campaign-setup-state.js";
 import { absoluteInviteUrl } from "./startup-state.js";
@@ -141,16 +140,18 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
   function renderCampaignPeople({ selectedCampaign, hasPermission }: CampaignPeoplePanelData) {
     return (
       <>
-        <CampaignMembersPanel
-          campaignId={campaignId}
-          currentUserId={currentUserId}
-          members={snapshot.members}
-          canManage={hasPermission("campaign.update")}
-          onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))}
-          onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))}
-          onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-          onStatus={setStatus}
-        />
+        <DeferredPanel label="campaign members">
+          <LazyCampaignMembersPanel
+            campaignId={campaignId}
+            currentUserId={currentUserId}
+            members={snapshot.members}
+            canManage={hasPermission("campaign.update")}
+            onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))}
+            onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))}
+            onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+            onStatus={setStatus}
+          />
+        </DeferredPanel>
         {(hasPermission("campaign.update") || canManageActiveOrganization) && (
           <form
             className="account-box"
@@ -179,16 +180,20 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
               </div>
             )}
             {inviteToken && <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />}
-            <OrganizationInviteRoster invites={snapshot.organizationInvites} onRevoke={(invite) => { void revokeOrganizationInvite(invite.id).catch(reportError); }} />
+            <DeferredPanel label="invitation list">
+              <LazyOrganizationInviteRoster invites={snapshot.organizationInvites} onRevoke={(invite) => { void revokeOrganizationInvite(invite.id).catch(reportError); }} />
+            </DeferredPanel>
           </form>
         )}
         {selectedCampaign && (
-          <CampaignOwnershipTransfer
-            campaign={selectedCampaign}
-            members={snapshot.members}
-            currentUserId={currentUserId}
-            onTransfer={transferSelectedCampaignOwnership}
-          />
+          <DeferredPanel label="ownership transfer">
+            <LazyCampaignOwnershipTransfer
+              campaign={selectedCampaign}
+              members={snapshot.members}
+              currentUserId={currentUserId}
+              onTransfer={transferSelectedCampaignOwnership}
+            />
+          </DeferredPanel>
         )}
       </>
     );

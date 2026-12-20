@@ -18,28 +18,37 @@ While you prepare a poll, countdown or progress clock, the editor saves your unf
 
 ## Returning after a break
 
-Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Choose a row to jump to its source. Opening a request leaves the decision to you.
+Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Players also see their unread handouts under **Waiting for you**. Choose a row to jump to its source. Opening a request leaves the decision to you.
 
 When you hide the tab, disconnect or leave the live table, the browser keeps your place. **Step away** bookmarks the current moment even if you leave the tab visible. On return, **Catch up** shows changes since that point. **Show earlier updates** reveals ten more at a time. **Mark as seen** resumes live tracking on this device. Answering a check or visiting a journal leaves your bookmark intact.
 
 The list uses the current seat’s loaded history. It includes standalone public messages and linked public rolls from other people, plus shared journal titles. Whispers, replies, concealed dice, private notes and GM-only rolls stay out. A warning appears if the history window is incomplete. The board shows the latest visible scene, round and turn, so several changes can appear as one update.
 
-The local bookmark contains a timestamp, scene, combat and visible turn identifiers, and the round number. It is scoped to the table, campaign, membership and role. No message text, names, journal content or dice results are stored in it. Clearing browser data clears the bookmark. With storage disabled, it lasts only while the live table stays open.
+The local bookmark contains a timestamp, scene, combat and visible turn identifiers, the round number and whether you chose **Step away**. It survives a reload even when nothing has changed. Following live play in another tab leaves that bookmark in place until you choose **Resume live** or **Mark as seen**. The bookmark is scoped to the table, account, campaign, membership and role. It contains no names, messages, handout content or dice results. Clear it with **View and play settings** in device storage. If storage is disabled it lasts only while the live table stays open.
 
 ## Taking personal notes
 
 Anyone who can read the Journal can open **Journal → My notes** while signed in. Write a clue or check **Task** to track something you need to do. Choose **Add note** or **Add task**, or press Ctrl+Enter or Command+Enter. Pin an important entry, search the text or filter by **To do** and **Done**.
 
+For quick keyboard entry, press Ctrl+K or Command+K, type **private notes** and press Enter. Focus moves to the editor. Escape cancels an open confirmation or returns from **Files**. Closing the notebook returns focus to **My notes** in the Journal.
+
 You can link a journal entry, character or scene available to your seat. Select that link later to open the record. The notebook looks up the name when it opens and displays **Reference unavailable** if you lose access. Your writing stays separate from shared journal entries, campaign archives, chat and AI tools.
 
-**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
+**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook. [Back up before changing roles or leaving a desktop sharing link](device-storage.md#before-joining-a-new-link-or-changing-roles).
+
+Choose **Discard draft** and confirm **Discard** to remove unfinished changes. Choose **Keep editing** or press Escape to return to your draft. If another tab changes the saved copy during confirmation, the notebook cancels the discard so you can review both versions.
 
 - **Files → Open My notes offline** gives your most recent chosen notebook a shortcut on the installed web client. Signing out removes the shortcut. [Read about offline access and local storage](device-storage.md).
 - **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
 - Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
 - **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.
-- If the browser blocks storage you can keep working in this session. If storage fills up or another tab changes your copy, save the draft as a text file before leaving the editor.
-- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB. If another tab changes the saved notebook, download your current copy before reopening and merging.
+- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 20,000 characters each, with a total limit of 512 KiB.
+
+### Recovering a personal draft
+
+If storage fills up, your current text stays in the editor. Use **Save draft file** before leaving the page. After freeing space, choose **Retry autosave**. To go back to the previous draft, choose **Review saved copy** and compare it with your text before restoring it. If your browser blocks storage altogether, you can still write temporary notes in this session.
+
+When another tab changes the notebook, autosave pauses. **Review saved copy** shows both drafts. **Keep editing** returns to your text. **Load saved copy** replaces this tab’s version with the saved one. When available, **Keep both** adds your text as a separate note or task without its link and keeps the newer draft intact. If another tab changes the copy again, review it again before choosing. Erasing the saved copy or switching to session-only storage removes the option to append to it.
 
 ## Recovering journal and handout drafts
 
@@ -52,6 +61,26 @@ The server receives a record when you submit the form. If the saved version has 
 **Campaign canon review** keeps unfinished note text on the reviewer's device. Reopening the journal loads the saved decision. If someone revised the entry, copy any local text you want to keep before loading the latest review. **Apply review** saves the decision and note to the campaign. Readers can see the status. Only campaign managers can read the note.
 
 **Selected players** follows the chosen accounts. **Character owners** follows the current owners of the chosen characters. Switching to **GM only** removes the previous audience. To share again, select the recipients again. Former readers get a refresh without the private text or record ID. A read receipt checks the current audience on every attempt. Revoking access cannot erase files, notes or screenshots that people already saved.
+
+### When a save goes unconfirmed
+
+If the connection drops while creating a handout, world, record or connection, the table may already have accepted the save. Reopen the same editor on this device. **Retry** sends the original request and checks the current library or atlas. You can safely retry even if the campaign changed while you were away. A previous receipt cannot restore deleted content.
+
+If the host can no longer confirm the request, check the library or atlas first. Choose **Discard draft** if the entry is already there. Otherwise choose **Edit as new** to unlock the fields and review the audience before submitting again. The pending revision lives with the draft. Clearing device drafts removes it. When device storage is blocked, keep the tab open until the save is confirmed.
+
+## Handouts and reading progress
+
+The chain icon on a saved handout copies a link. Anyone following it signs in with their own seat. The link opens only if their current campaign snapshot includes that handout. Neither a link nor a browser bookmark grants access.
+
+Opening a row in **Handouts** records an open for that edition. Following a link or jumping from **Catch up** or search lets you review it first. Choose **Mark as read** to acknowledge it. A late acknowledgement for an earlier edition cannot mark the new one read.
+
+Editors see **Player opens** for the saved handout’s active player audience. Expand it to see who opened this edition. An open does not establish that someone read the text. The server keeps each account's progress across devices. Changing the title, text or attachments starts a fresh edition. Changing tags or moving the same handout between worlds keeps existing progress. Other players see only their own receipt.
+
+For a brief reveal, choose **Show to players**, then **Review saved handout**. Check the saved text and uploaded images, select recipients and choose **Show selected players**. The five-minute presentation leaves device drafts and the saved audience alone. An updated handout closes the recipient list. Reopen it to review the new edition. A presentation does not mark the handout read.
+
+Switching a journal or handout between audiences clears previous selections. Choose players or characters again before saving to a limited audience.
+
+For a handout, journal, planned session or atlas record, **Delete** opens a second step with a **Keep** option. A change from another seat cancels the confirmation so you can review the updated record first.
 
 ## Preparing a world
 
@@ -76,6 +105,8 @@ Unsent session plans, date proposals and partial replies save on this device for
 Before play, use [Check table](./session-check.md) to preview the starting map through each player’s eyes and review pieces, lighting and art. After play, use [Session highlights](./session-highlights.md) to review the timeline, write a recap and replay it from the journal.
 
 ## Privacy and storage
+
+Closing a ready check or named poll keeps only answers from active players at that moment. Returning to the player role later cannot add a previously excluded answer. The poll totals stay fixed even if a voter later leaves.
 
 The server checks the current campaign membership on each action. A concealed poll sends neither voter identities nor individual choices to other seats, including GMs. Each voter can recover and revise their own choice after reconnecting. A poll-specific account digest keeps the same voter from casting a second ballot after leaving and rejoining. Removing a player leaves their concealed vote in the tally. Closing a concealed poll removes the individual ballots from live state.
 

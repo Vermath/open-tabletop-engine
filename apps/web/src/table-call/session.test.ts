@@ -5,7 +5,7 @@ import { CallSession } from "./session.js";
 
 const pulse: CallAvailability = { type: "available", mode: "direct", publicCount: 0, capacity: 8, hosts: [] };
 
-function fixture() {
+function fixture(pushToTalkKey?: string) {
   vi.useFakeTimers();
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget());
@@ -15,7 +15,7 @@ function fixture() {
   const sent: CallCommand[] = [];
   const link = tableCallLink("campaign");
   link.connect((command) => { sent.push(command); return true; });
-  const session = new CallSession(link);
+  const session = new CallSession(link, pushToTalkKey);
   const detach = session.attach();
   const send = (event: CallEvent, campaignId = "campaign") => link.receive({ campaignId, event, channel: "table.call" });
   const joined = (id = "self", aside = false) => {
@@ -114,6 +114,56 @@ describe("local device and audience lifetime", () => {
     expect(session.snapshot().devices.media.video).toBe("camera");
     current.track.onended!();
     expect(session.snapshot().devices.media.video).toBe("off");
+  });
+
+  it("remembers only the selected mode and never requests or enables capture on rejoin", async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    });
+    const first = fixture("key");
+    first.join();
+    expect(values.size).toBe(0);
+    first.session.devices.setPushToTalk(true);
+    first.getUserMedia.mockResolvedValueOnce(input().stream);
+    await first.session.devices.start("microphone", "input-device-id");
+    first.session.devices.hold(true);
+    first.detach();
+    expect([...values]).toEqual([["key", "true"]]);
+
+    const again = fixture("key");
+    again.join();
+    expect(again.session.snapshot().devices).toEqual({ media: { mic: false, video: "off" }, pushToTalk: true });
+    expect(again.getUserMedia).not.toHaveBeenCalled();
+    expect(again.sent).toEqual([{ action: "join" }]);
+    const microphone = input();
+    again.getUserMedia.mockResolvedValueOnce(microphone.stream);
+    await again.session.devices.start("microphone");
+    expect(microphone.track.enabled).toBe(false);
+    again.session.devices.setPushToTalk(false);
+    expect([...values]).toEqual([["key", "false"]]);
+    again.detach();
+  });
+
+  it("ignores invalid mode data and cancels a pending mic request when changing modes", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => '"true"',
+      setItem: () => { throw new Error("Storage unavailable"); },
+    });
+    const { session, getUserMedia, join, sent } = fixture("key");
+    join();
+    expect(session.snapshot().devices.pushToTalk).toBe(false);
+    session.devices.setPushToTalk(true);
+    expect(session.snapshot().devices.pushToTalk).toBe(true);
+    const mic = input();
+    getUserMedia.mockResolvedValueOnce(mic.stream);
+    const late = session.devices.start("microphone");
+    session.devices.setPushToTalk(false);
+    await late;
+    expect(mic.track.stop).toHaveBeenCalledOnce();
+    expect(session.snapshot().devices.audio).toBeUndefined();
+    expect(sent).toEqual([{ action: "join" }]);
   });
 
   it("keeps push-to-talk quiet on permission, focus loss and mode change", async () => {

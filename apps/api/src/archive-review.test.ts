@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { makeArchive, type CampaignArchive } from "@open-tabletop/core";
+import { makeArchive, type CampaignArchive, type User } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { campaignIdsForArchiveConflicts, findArchiveConflicts } from "./archive-operations.js";
+import { campaignIdsForArchiveConflicts, findArchiveConflicts, upsertRecords, upsertUsers } from "./archive-operations.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE } from "./archive-stream.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -12,6 +12,61 @@ const player = "usr_demo_player";
 const headers = (userId = gm, key = randomUUID() as string) => ({ "x-user-id": userId, "idempotency-key": key });
 
 describe("reviewed campaign imports", () => {
+  it("replaces the first matching row in place and appends new IDs once, in archive order", () => {
+    const first = { id: "existing", value: 1 };
+    const duplicate = { id: "existing", value: 2 };
+    const unchanged = { id: "unchanged", value: 3 };
+    const target = [first, duplicate, unchanged];
+    const incoming = [
+      { id: "new", value: 4 }, { id: first.id, value: 5 }, { id: "another", value: 6 },
+      { id: "new", value: 7 }, { id: first.id, value: 8 },
+    ];
+    expect(upsertRecords(target, incoming)).toBe(incoming.length);
+    expect(target).toEqual([incoming[4], duplicate, unchanged, incoming[3], incoming[2]]);
+    expect(target[0]).toBe(incoming[4]);
+    expect(target[2]).toBe(unchanged);
+    expect(target[3]).toBe(incoming[3]);
+    // A one-row patch follows the same first-match and append rules.
+    expect(upsertRecords(target, [first])).toBe(1);
+    const extra = { id: "fresh", value: 9 };
+    expect(upsertRecords(target, [extra])).toBe(1);
+    expect(target).toEqual([first, duplicate, unchanged, incoming[3], incoming[2], extra]);
+  });
+
+  it("scans the host collection once when merging a long session", () => {
+    let reads = 0;
+    const target = Array.from({ length: 600 }, (_, i) => ({ get id() { reads++; return String(i); } }));
+    const incoming = Array.from({ length: 600 }, (_, i) => ({ id: String(i + 300) }));
+    expect(upsertRecords(target, [])).toBe(0);
+    expect(reads).toBe(0);
+    expect(upsertRecords(target, incoming)).toBe(600);
+    expect(reads).toBeLessThanOrEqual(600);
+    expect(target).toHaveLength(900);
+  });
+
+  it("retains host account controls even when a user occurs several times in an archive", () => {
+    const at = "2026-05-21T10:00:00.000Z";
+    const existing: User = {
+      id: "known", createdAt: at, updatedAt: at, displayName: "Former name",
+      passwordHash: "host-hash", passwordUpdatedAt: at, passwordResetRequired: false, serverAdmin: false,
+      mfa: { totpEnabledAt: at }, scim: { externalId: "host" },
+      disabledAt: at, disabledByUserId: gm, disabledReason: "Paused",
+    };
+    const fresh: User = { id: "new", displayName: "New player", createdAt: at, updatedAt: at, serverAdmin: true };
+    const target = [existing];
+    expect(upsertUsers(target, [
+      fresh, { ...fresh, id: existing.id, passwordHash: "archive-hash" },
+      { ...fresh, passwordHash: "later-hash", displayName: "New player renamed" },
+      { ...fresh, id: existing.id, displayName: "Current name" },
+    ])).toBe(4);
+    expect(target).toHaveLength(2);
+    expect(target[0]).toStrictEqual({ ...existing, displayName: "Current name" });
+    expect(target[1]).toMatchObject({ displayName: "New player renamed", passwordResetRequired: true });
+    expect(target[1]?.serverAdmin).toBeUndefined();
+    expect(target[1]?.passwordHash).toBeUndefined();
+    expect(fresh.serverAdmin).toBe(true);
+  });
+
   it("lets the configured web app preflight streamed confirmation and authenticates the upload before parsing", async () => {
     const app = await buildApp({ store: new MemoryStateStore() });
     const origin = "http://127.0.0.1:5173";
@@ -28,13 +83,17 @@ describe("reviewed campaign imports", () => {
       expect(check.headers["access-control-allow-origin"]).toBe(origin);
       expect(check.headers["access-control-allow-credentials"]).toBe("true");
       expect(check.headers["access-control-allow-headers"]).toContain("idempotency-key");
-      expect((await preflight("https://another.invalid")).headers["access-control-allow-origin"]).toBeUndefined();
+      expect(String(check.headers["access-control-max-age"])).toBe("60");
+      const denied = await preflight("https://another.invalid");
+      expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
+      expect(denied.headers["access-control-max-age"]).toBeUndefined();
       const upload = await app.inject({
         method: "POST", url, headers: { origin, "content-type": CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE },
         payload: Buffer.from("not an archive"),
       });
       expect(upload.statusCode).toBe(401);
       expect(upload.headers["access-control-allow-origin"]).toBe(origin);
+      expect(upload.headers["access-control-max-age"]).toBeUndefined();
     } finally { await app.close(); }
   });
 
@@ -169,6 +228,77 @@ describe("reviewed campaign imports", () => {
       const legacy = await post({ regenerateIds: true, mode: "dry_run" });
       expect(legacy.statusCode, legacy.body.slice(0, 190)).toBe(200);
       expect(legacy.json().counts).toMatchObject({ pluginStorage: 1, permissionGrants: 2, proposals: 6 });
+    } finally { await app.close(); }
+  });
+
+  it("checks active scenes after conflict filtering and permits an exclusive switch or unchanged restore", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const previous = structuredClone(makeArchive(store.state, "camp_demo"));
+    const first = previous.data.scenes[0]!;
+    const restore = (archive: CampaignArchive, options: object) => app.inject({
+      method: "POST", url: route, headers: headers(), payload: { archive, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt, ...options },
+    });
+    const active = () => store.state.scenes.filter((row) => row.active).map((row) => row.id);
+    try {
+      const created = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", headers: headers(),
+        payload: { name: "Hilltop", active: true, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const second = created.json().id;
+      expect(active()).toEqual([second]);
+      for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+        const denied = await restore(previous, options);
+        expect(denied.statusCode, denied.body.slice(0, 190)).toBe(400);
+        expect(denied.json().message).toContain("New independent campaign");
+      }
+      expect(active()).toEqual([second]);
+      expect(store.state.campaignArchiveImportOperations).toHaveLength(0);
+      expect((await restore(previous, { mode: "dry_run", reviewFor: "skip_conflicts" })).statusCode).toBe(200);
+      const both = structuredClone(makeArchive(store.state, "camp_demo"));
+      for (const scene of both.data.scenes) scene.active = scene.id === first.id;
+      for (const archive of [both, previous]) {
+        const result = await restore(archive, { mode: "upsert" });
+        expect(result.statusCode, result.body.slice(0, 190)).toBe(200);
+        expect(active()).toEqual([first.id]);
+      }
+    } finally { await app.close(); }
+  });
+
+  it("blocks ambiguous new campaigns and repairs an existing double activation by saving the chosen map", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const first = store.state.scenes[0]!;
+    store.state.scenes.push({ ...first, id: "scn_second_active", name: "Hilltop" });
+    const archive = makeArchive(store.state, "camp_demo");
+    const duplicate = () => app.inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/duplicate", headers: headers(),
+      payload: { expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+    });
+    const restore = (options: object) => app.inject({ method: "POST", url: route, headers: headers(), payload: { archive, ...options } });
+    try {
+      for (const result of [
+        await duplicate(),
+        await restore({ mode: "reject_conflicts", regenerateIds: true, copyName: "New table" }),
+      ]) {
+        expect(result.statusCode, result.body.slice(0, 190)).toBe(400);
+        expect(result.json().message).toContain("choose Save");
+      }
+      expect(store.state.campaigns).toHaveLength(1);
+      const unaffected = await restore({ mode: "dry_run", scope: "selected_collections", collections: ["actors"] });
+      expect(unaffected.statusCode, unaffected.body.slice(0, 190)).toBe(200);
+      const saved = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + first.id, headers: headers(),
+        payload: { active: true, expectedUpdatedAt: first.updatedAt },
+      });
+      expect(saved.statusCode, saved.body.slice(0, 190)).toBe(200);
+      expect(store.state.scenes.filter((scene) => scene.active).map((scene) => scene.id)).toEqual([first.id]);
+      const copied = await duplicate();
+      expect(copied.statusCode, copied.body.slice(0, 190)).toBe(201);
+      const active = store.state.scenes.filter((scene) => scene.active);
+      expect(active).toHaveLength(2);
+      expect(new Set(active.map((scene) => scene.campaignId)).size).toBe(2);
     } finally { await app.close(); }
   });
 

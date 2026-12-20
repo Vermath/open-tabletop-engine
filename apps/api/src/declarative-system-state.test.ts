@@ -641,12 +641,20 @@ describe.each(storeKinds)("%s declarative state commits", (kind) => {
 });
 
 describe("SQLite candidates retaining accepted actor and item objects", () => {
-  it("preflights and persists a compatible pin switch without treating retained tracking accessors as user data", () => {
+  it.each(["plain fields", "accessors"])("preflights and persists a compatible pin switch with retained %s", (kind) => {
     const harness = createHarness("sqlite");
     const previous = harness.store.state;
     const accepted = structuredClone(previous);
-    expect(Object.getOwnPropertyDescriptor(previous.actors[0]!.data, "wits")?.get).toBeTypeOf("function");
-    expect(Object.getOwnPropertyDescriptor(previous.items[0]!.data, "quality")?.get).toBeTypeOf("function");
+    for (const [data, key] of [[previous.actors[0]!.data, "wits"], [previous.items[0]!.data, "quality"]] as const) {
+      const value = data[key];
+      expect(Object.getOwnPropertyDescriptor(data, key)).toMatchObject({ value, writable: true });
+      if (kind === "accessors") {
+        // An already accepted row may have a getter. A newly supplied copy
+        // with the same getter must still fail the raw-data checks below.
+        Object.defineProperty(data, key, { enumerable: true, configurable: true, get: () => value });
+        expect(Object.getOwnPropertyDescriptor(data, key)?.get).toBeTypeOf("function");
+      }
+    }
     const next = lanternManifest("2.0.0");
     const nextIdentity = identity(next);
     const candidate = sharedRecordPinCandidate(previous, next);

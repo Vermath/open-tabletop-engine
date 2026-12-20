@@ -205,18 +205,3 @@ export const DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL: Record<number, { easy: nu
 };
 
 export const DND_5E_SRD_DAMAGE_TYPE_IDS = ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"] as const;
-
-export const DND_5E_SRD_ATTUNEMENT_MODIFIER_KEYS = [
-  "abilityScoreIncrease",
-  "abilityScoreSet",
-  "armorClassBonus",
-  "attackBonus",
-  "damageBonus",
-  "hitPointMaximumBonus",
-  "initiativeBonus",
-  "magicBonus",
-  "proficiencyBonusIncrease",
-  "savingThrowBonus",
-  "spellAttackBonus",
-  "spellSaveDcBonus"
-] as const;

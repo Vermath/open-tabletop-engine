@@ -35,6 +35,19 @@ describe("campaign snapshot history bounds", () => {
     });
   });
 
+  it("keeps the later insertion at a tied boundary and falls back when the clock moves backwards", () => {
+    const first = { id: "first", createdAt: "2026-01-01T00:00:00.000Z" };
+    const tied = [1, 2, 3].map((id) => ({ id, updatedAt: "2026-01-02T00:00:00.000Z" }));
+    const tail = { id: "tail", createdAt: "2026-01-03T00:00:00.000Z" };
+    const chat = [first, ...tied, tail];
+    const rolls = [first, tail, ...tied];
+    const bounded = boundCampaignSnapshotHistory({ chat, rolls }, 2);
+    expect(bounded.chat).toEqual([tied[2], tail]);
+    expect(bounded.rolls).toEqual([tail, tied[2]]);
+    expect(chat).toEqual([first, ...tied, tail]);
+    expect(rolls).toEqual([first, tail, ...tied]);
+  });
+
   it("prioritizes actionable state ahead of newer completed history", () => {
     const snapshot = {
       campaignSessions: [

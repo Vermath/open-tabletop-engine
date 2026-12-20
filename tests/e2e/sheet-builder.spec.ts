@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { remountInspectorPanel, selectInspectorPanel } from "./inspector-navigation.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
 const headers = () => ({ "idempotency-key": "sheet-" + randomUUID() });
 const inspectorSheet = (page: Page) => page.locator("#workspace-inspector").getByRole("region", { name: "Custom character sheet" });
-const post = (page: Page, endpoint: string) => page.waitForResponse((response) =>
-  response.request().method() === "POST" && response.url() === endpoint);
+function post(page: Page, endpoint: string) {
+  const matches = tableRoute(endpoint);
+  return page.waitForResponse(response => response.request().method() === "POST" && matches(response.url()));
+}
 
 async function capture(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE !== "true") return;
@@ -22,7 +24,8 @@ async function studio(page: Page) {
   await selectInspectorPanel(page, "Plugins");
   await page.getByRole("button", { name: "Sheet builder", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Sheet builder", exact: true });
-  await expect(dialog).toBeVisible();
+  // The first launch fetches the editor separately from the Plugins panel.
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
   return {
     dialog,
     button: (name: string) => dialog.getByRole("button", { name, exact: true }),
@@ -173,6 +176,59 @@ test("a GM designs, tests and publishes a sheet, then a player edits and rolls w
     await peer.close();
     if (original) await cleanup(page, original, systemId, actorId);
   }
+});
+
+test("a sheet draft survives panel changes without keeping sample rolls or files", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { dialog, button, field, tab, number } = await studio(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/(?:systems\/[^?]+|actors|dice\/roll)$/.test(request.url())) writes.push(request.url());
+  });
+  const copies = () => page.evaluate(() => Object.keys(localStorage)
+    .filter((key) => key.includes("otte:draft:sheet-builder:")).map((key) => localStorage.getItem(key)));
+  const reopen = async () => {
+    await button("Close sheet builder").click();
+    await expect(dialog).toBeHidden();
+    await remountInspectorPanel(page, "Plugins", "Journal");
+    await page.getByRole("button", { name: "Sheet builder", exact: true }).click();
+  };
+  await dialog.getByRole("button", { name: /Cloudbreak Crew/ }).click();
+  const downloading = page.waitForEvent("download");
+  await button("Download draft").click();
+  const file = await downloading;
+  await field("System name").fill("My private design");
+  await button("Try Ride the gale").click();
+  await expect(number("Sample Spark")).toHaveValue("2");
+  await tab("Fields").click();
+  await field("Field label").fill("");
+  await expect(dialog.getByText("Draft saved on this device.")).toBeVisible();
+  await reopen();
+  await expect(field("System name")).toHaveValue("My private design");
+  await expect(dialog.getByText("Draft restored from this device.")).toBeVisible();
+  await tab("Fields").click();
+  await expect(field("Field label")).toHaveValue("");
+  await expect(number("Sample Spark")).toHaveValue("3");
+  await field("Field label").fill("Resolve");
+  const kept = await copies();
+  expect(kept).toHaveLength(1);
+  await field("Field label").fill("https://private.example.test/map");
+  await expect(dialog.getByText(/Autosave paused/)).toBeVisible();
+  expect(await copies()).toEqual(kept);
+  await dialog.locator('input[type="file"]').setInputFiles(await file.path());
+  await button("Replace draft").click();
+  await field("System name").fill("Temporary file edit");
+  await button("Undo design change").click();
+  await button("Redo design change").click();
+  expect(await copies()).toEqual(kept);
+  await button("Close opened file").click();
+  await button("Confirm discard").click();
+  await expect(field("System name")).toHaveValue("My private design");
+  await button("Discard draft").click();
+  await button("Confirm discard").click();
+  await expect(dialog.getByRole("button", { name: /Blank sheet/ })).toBeVisible();
+  expect(await copies()).toEqual([]);
+  expect(writes).toEqual([]);
 });
 
 test("the sheet editor and practice preview fit on a phone with motion reduced", async ({ page }, info) => {

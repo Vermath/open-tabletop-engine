@@ -1,3 +1,7 @@
+import { WorkspaceLinkButton } from "./workspace-link.js";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
+import { handoutAudience, handoutPresentationImages, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
+export { mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { HandoutAssetGallery } from "./handout-asset-gallery.js";
 export { HandoutAssetGallery } from "./handout-asset-gallery.js";
 import { PresentToPlayers } from "./presentation.js";
@@ -7,34 +11,18 @@ import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
 import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { MarkdownDocument } from "./markdown-document.js";
-import { errorMessage, formatNumber } from "./sheet-format.js";
-import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
+import { formatNumber } from "./sheet-format.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { loreMutationFeedback } from "./lore-mutation-feedback.js";
+import type { LoreCreateAttempt } from "./lore-create-attempt.js";
 import type { LoreCollectionLoadState, WorldAtlasWorld } from "./world-atlas-panel.js";
 
 const PageClipDialog = lazy(() => import("./page-clip-dialog.js"));
-
-export interface HandoutLibraryItem {
-  id: string;
-  campaignId: string;
-  worldId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  assetIds: string[];
-  tags: string[];
-  readByUserIds: string[];
-  createdBy?: string;
-  updatedBy?: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export type HandoutReadFilter = "all" | "unread" | "read";
 
@@ -51,27 +39,6 @@ export interface HandoutDraft {
   tags: string;
 }
 
-export type HandoutLibraryUpdate = (current: HandoutLibraryItem[]) => HandoutLibraryItem[];
-
-export function upsertHandoutItem(items: HandoutLibraryItem[], updated: HandoutLibraryItem, prependNew = false): HandoutLibraryItem[] {
-  if (items.some((item) => item.id === updated.id)) {
-    return items.map((item) => {
-      if (item.id !== updated.id) return item;
-      const content = item.updatedAt.localeCompare(updated.updatedAt) > 0 ? item : updated;
-      return { ...content, readByUserIds: [...new Set([...item.readByUserIds, ...updated.readByUserIds])] };
-    });
-  }
-  // Only a create response may introduce an item. A delayed read/update
-  // response must not resurrect an item removed by a concurrent delete.
-  return prependNew ? [updated, ...items] : items;
-}
-
-export function mergeHandoutReadReceipt(items: HandoutLibraryItem[], receipt: HandoutLibraryItem): HandoutLibraryItem[] {
-  return items.map((item) => item.id === receipt.id
-    ? { ...item, readByUserIds: [...new Set([...item.readByUserIds, ...receipt.readByUserIds])] }
-    : item);
-}
-
 export function parseHandoutTags(value: string): string[] {
   return [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))];
 }
@@ -85,11 +52,11 @@ export function filterHandoutLibrary(items: HandoutLibraryItem[], input: { query
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-export function markHandoutRead(handoutId: string): Promise<HandoutLibraryItem> {
-  return apiPost<HandoutLibraryItem>(`/api/v1/handouts/${handoutId}/read`, {});
+export function markHandoutRead(handoutId: string, expectedUpdatedAt: string): Promise<HandoutLibraryItem> {
+  return apiPost<HandoutLibraryItem>(`/api/v1/handouts/${encodeURIComponent(handoutId)}/read`, { expectedUpdatedAt });
 }
 
-export function persistHandout(campaignId: string, campaignUpdatedAt: string, input: HandoutDraft): Promise<HandoutLibraryItem> {
+export function persistHandout(campaignId: string, campaignUpdatedAt: string, input: HandoutDraft, onReplay?: () => void): Promise<HandoutLibraryItem> {
   const expectedUpdatedAt = input.id ? input.expectedUpdatedAt : campaignUpdatedAt;
   if (!expectedUpdatedAt) return Promise.reject(new Error("The handout revision is unavailable. Refresh and try again."));
   const payload = { ...handoutPayload(input), expectedUpdatedAt };
@@ -98,7 +65,7 @@ export function persistHandout(campaignId: string, campaignUpdatedAt: string, in
       idempotencyKey: sharedMutationIdempotencyKey(`handout:update:${input.id}`, expectedUpdatedAt, payload)
     })
     : apiPost<HandoutLibraryItem>(`/api/v1/campaigns/${campaignId}/handouts`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`handout:create:${campaignId}`, expectedUpdatedAt, payload)
+      idempotencyKey: sharedMutationIdempotencyKey(`handout:create:${campaignId}`, expectedUpdatedAt, payload), onReplay
     });
 }
 
@@ -137,6 +104,8 @@ export function HandoutLibraryPanel(props: {
   campaignUpdatedAt: string;
   currentUserId: string;
   handouts: HandoutLibraryItem[];
+  selectedHandoutId?: string;
+  onSelectHandout?(id: string): void;
   worlds: WorldAtlasWorld[];
   members: Snapshot["members"];
   actors: Actor[];
@@ -156,13 +125,16 @@ export function HandoutLibraryPanel(props: {
   const [query, setQuery] = useState("");
   const [worldFilter, setWorldFilter] = useState("");
   const [readFilter, setReadFilter] = useState<HandoutReadFilter>("all");
-  const [selectedId, setSelectedId] = useState("");
+  const [localId, setLocalId] = useState("");
+  const selectedId = props.selectedHandoutId ?? localId;
+  const setSelectedId = props.onSelectHandout ?? setLocalId;
+  const [opening, setOpening] = useState("");
   const [creating, setCreating] = useState(false);
   const [clipping, setClipping] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [deleteArmed, setDeleteArmed] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const selected = props.handouts.find((item) => item.id === selectedId);
+  const deletion = useDeleteConfirmation(props.canDelete ? selected : undefined);
   const filtered = useMemo(() => filterHandoutLibrary(props.handouts, { query, worldId: worldFilter, read: readFilter, userId: props.currentUserId }), [props.handouts, props.currentUserId, query, readFilter, worldFilter]);
 
   useEffect(() => {
@@ -171,6 +143,7 @@ export function HandoutLibraryPanel(props: {
   }, [props.handouts, selectedId]);
 
   useEffect(() => {
+    if (selectedId) setCreating(false);
     if (!creating && !selectedId) return;
     const editor = editorRef.current;
     if (!editor) return;
@@ -178,38 +151,46 @@ export function HandoutLibraryPanel(props: {
     editor.querySelector<HTMLInputElement>('input[aria-label="Handout title"]')?.focus();
   }, [creating, selectedId]);
 
-  async function handleMutationError(prefix: string, error: unknown) {
-    if (isStaleWriteError(error)) {
-      await props.onRefreshSharedState();
-      props.onStatus(`${prefix}: ${staleDraftPreservedMessage}`);
-      return;
-    }
-    props.onStatus(`${prefix}: ${errorMessage(error)}`);
-  }
+  const { handleMutationError, refreshAfterSave } = loreMutationFeedback(props);
 
   async function openHandout(item: HandoutLibraryItem) {
     setSelectedId(item.id);
     setCreating(false);
-    setDeleteArmed(false);
-    if (item.readByUserIds.includes(props.currentUserId)) return;
+    deletion.cancel();
+    if (item.readByUserIds.includes(props.currentUserId) || opening === item.id) return;
+    setOpening(item.id);
     try {
-      const updated = await markHandoutRead(item.id);
+      const updated = await markHandoutRead(item.id, item.updatedAt);
       props.onHandoutsChange((current) => mergeHandoutReadReceipt(current, updated));
-    } catch {
-      // Reading remains available even when an older server does not support read receipts.
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        props.onStatus("The handout changed. Check the latest version before marking it read.");
+        await props.onRefreshSharedState().catch(() => props.onStatus("Refresh to see the current handout."));
+      } else {
+        props.onStatus("Could not mark this handout read. Open it again to retry.");
+      }
+    } finally {
+      setOpening((id) => id === item.id ? "" : id);
     }
   }
 
-  async function saveHandout(input: HandoutDraft): Promise<boolean> {
-    if (busy || !input.title.trim()) return false;
+  async function saveHandout(input: HandoutDraft, attempt?: LoreCreateAttempt): Promise<boolean> {
+    if (busy || !input.title.trim() || !(input.id ? props.canUpdate : props.canCreate)) return false;
     setBusy(true);
     try {
-      const updated = await persistHandout(props.campaignId, props.campaignUpdatedAt, input);
-      props.onHandoutsChange((current) => upsertHandoutItem(current, updated, !input.id));
-      setSelectedId(updated.id);
+      const send = (revision: string, onReplay?: () => void) => persistHandout(props.campaignId, revision, input, onReplay);
+      const updated = await (attempt ? attempt.send(send) : send(props.campaignUpdatedAt));
+      if (updated.campaignId !== props.campaignId) return false;
+      if (attempt?.retry) {
+        // A replay acknowledges the earlier save. Its audience or content can have changed since then.
+        props.onStatus("Handout save confirmed. Check the current library.");
+      } else {
+        props.onHandoutsChange((current) => upsertHandoutItem(current, updated, !input.id));
+        setSelectedId(updated.id);
+        props.onStatus(`${updated.title} ${input.id ? "updated" : updated.visibility === "gm_only" ? "saved privately" : "shared"}`);
+      }
       setCreating(false);
-      props.onStatus(`${updated.title} ${input.id ? "updated" : "shared"}`);
-      if (!input.id) await props.onRefreshSharedState();
+      if (!input.id) void refreshAfterSave("Handout saved. Refresh to update the library.");
       return true;
     } catch (error) {
       await handleMutationError("Handout save failed", error);
@@ -225,23 +206,23 @@ export function HandoutLibraryPanel(props: {
       props.onHandoutsChange((current) => upsertHandoutItem(current, result.handout, true));
       setSelectedId(result.handout.id);
       setCreating(false);
-      setDeleteArmed(false);
+      deletion.cancel();
       setQuery("");
       setReadFilter("all");
       setWorldFilter("");
       props.onStatus(props.canPresent ? "Private handout saved. Choose Show to players to present it." : "Private handout saved.");
     } else props.onStatus(`${result.scene.name} saved as an inactive map in Prep.`);
-    void props.onRefreshSharedState().catch(() => props.onStatus("Clipping saved. Refresh to load the latest image."));
+    void refreshAfterSave("Clipping saved. Refresh to load the latest image.");
   }
 
   async function deleteHandout() {
-    if (!selected || busy) return;
+    if (!selected || !deletion.armed || busy) return;
     setBusy(true);
     try {
       await deleteLibraryHandout(selected.id, selected.updatedAt);
       props.onHandoutsChange((current) => current.filter((item) => item.id !== selected.id));
       setSelectedId("");
-      setDeleteArmed(false);
+      deletion.cancel();
       props.onStatus(`${selected.title} deleted`);
     } catch (error) {
       await handleMutationError("Handout deletion failed", error);
@@ -265,7 +246,8 @@ export function HandoutLibraryPanel(props: {
             {props.canCreate && <button className="primary-button" type="button" aria-label="Create handout" title="Create handout" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Create handout</button>}
           </div>
         </div>
-        <p className="account-summary">Keep campaign documents together and choose who can read each one.</p>
+        <p className="account-summary">{props.canUpdate ? "Keep campaign documents together and choose who can read each one."
+          : "Opening a handout from the list marks this edition as read for the GM."}</p>
       </div>
 
       {clipping && <Suspense fallback={<span role="status">Opening page editor…</span>}>
@@ -338,6 +320,7 @@ export function HandoutLibraryPanel(props: {
             <HandoutEditor
               key={selected?.id ?? "new"}
               campaignId={props.campaignId}
+              campaignUpdatedAt={props.campaignUpdatedAt}
               currentUserId={props.currentUserId}
               item={selected}
               worlds={props.worlds}
@@ -345,20 +328,23 @@ export function HandoutLibraryPanel(props: {
               actors={props.actors}
               assets={props.assets}
               canManage={selected ? props.canUpdate : props.canCreate}
+              opening={selected?.id === opening}
+              onRead={selected ? () => void openHandout(selected) : undefined}
               busy={busy}
               onSave={saveHandout}
-              onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
+              onCancel={() => { setCreating(false); setSelectedId(""); deletion.cancel(); }}
             />
 
-            {selected && props.canPresent && <PresentToPlayers key={`present:${selected.id}`} campaignId={props.campaignId} members={props.members}
-              target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }} />}
+            {selected && props.canPresent && <PresentToPlayers campaignId={props.campaignId} members={props.members}
+              target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }}
+              savedPreview={<details className="handout-preview">
+                <summary>Review saved handout · {selected.title}</summary>
+                <MarkdownDocument source={selected.body} label="Saved handout for presentation" />
+                <HandoutAssetGallery assets={handoutPresentationImages(selected, props.assets)} />
+              </details>} />}
             {selected && props.canDelete && (
               <div className="handout-danger-row">
-                {deleteArmed ? (
-                  <button className="danger-button" type="button" disabled={busy} onClick={() => void deleteHandout()}><Trash2 size={14} /> Confirm delete</button>
-                ) : (
-                  <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete handout</button>
-                )}
+                <DeleteAction confirmation={deletion} label="Delete handout" keep="Keep handout" busy={busy} onConfirm={deleteHandout} />
               </div>
             )}
           </div>
@@ -408,8 +394,8 @@ export function handoutDraftFromItem(item?: HandoutLibraryItem): HandoutDraft {
     title: item?.title ?? "",
     body: item?.body ?? "",
     visibility: item?.visibility ?? "public",
-    visibleToUserIds: item?.visibleToUserIds ?? [],
-    visibleToActorIds: item?.visibleToActorIds ?? [],
+    visibleToUserIds: item?.visibility === "specific_players" ? item.visibleToUserIds : [],
+    visibleToActorIds: item?.visibility === "specific_characters" ? item.visibleToActorIds : [],
     assetIds: item?.assetIds ?? [],
     tags: item?.tags.join(", ") ?? ""
   };
@@ -417,6 +403,7 @@ export function handoutDraftFromItem(item?: HandoutLibraryItem): HandoutDraft {
 
 export function HandoutEditor(props: {
   campaignId: string;
+  campaignUpdatedAt?: string;
   currentUserId: string;
   item?: HandoutLibraryItem;
   worlds: WorldAtlasWorld[];
@@ -424,8 +411,10 @@ export function HandoutEditor(props: {
   actors: Actor[];
   assets: MapAsset[];
   canManage: boolean;
+  opening?: boolean;
+  onRead?(): void;
   busy: boolean;
-  onSave(input: HandoutDraft): Promise<boolean>;
+  onSave(input: HandoutDraft, attempt?: LoreCreateAttempt): Promise<boolean>;
   onCancel(): void;
 }) {
   const member = props.canManage && (!props.item || props.item.campaignId === props.campaignId)
@@ -441,14 +430,22 @@ export function HandoutEditor(props: {
     },
   });
   const draft = props.canManage ? editor.draft : initial;
+  const locked = props.busy || editor.creation.pending;
   const stale = Boolean(props.item && props.item.updatedAt !== draft.expectedUpdatedAt);
   const canSaveTargets = draft.visibility !== "specific_players" || draft.visibleToUserIds.length > 0;
   const canSaveCharacters = draft.visibility !== "specific_characters" || draft.visibleToActorIds.length > 0;
-  const readCount = props.item?.readByUserIds.length ?? 0;
+  const audience = props.item && member?.permissions.includes("handout.read")
+    ? handoutAudience(props.item, props.members, props.actors) : undefined;
+  const opened = props.item?.readByUserIds.includes(props.currentUserId);
   const linkedAssets = props.assets.filter((asset) => draft.assetIds.includes(asset.id));
   const updateDraft = editor.update;
   const saveDraft = async () => {
     if (props.busy || stale || !props.canManage || !canSaveTargets || !canSaveCharacters || !draft.title.trim()) return;
+    if (!props.item && props.campaignUpdatedAt !== undefined) {
+      const attempt = editor.creation.begin(props.campaignUpdatedAt);
+      if (attempt && await props.onSave(draft, attempt)) attempt.confirm();
+      return;
+    }
     await clearHandoutDraftAfterConfirmedSave(draft, props.onSave, editor.reset);
   };
   const discardDraft = () => {
@@ -460,8 +457,19 @@ export function HandoutEditor(props: {
     <form className="lore-editor handout-editor" aria-label={props.item ? `Edit handout ${props.item.title}` : "Create handout"} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
       <div className="lore-editor-title">
         <strong>{props.item ? "Handout details" : "New handout"}</strong>
-        {props.item && <span><Eye size={13} /> Read by {formatNumber(readCount)}</span>}
+        {props.item && <div className="button-row wrap">
+          {!props.canManage && (opened ? <span><Check size={14} /> Read</span> : props.onRead &&
+            <button className="ghost-button small" type="button" disabled={props.opening || props.busy} onClick={props.onRead}>
+              {props.opening ? "Marking read…" : "Mark as read"}
+            </button>)}
+          <WorkspaceLinkButton campaignId={props.campaignId} kind="handout" id={props.item.id} label={`Copy handout link for ${props.item.title}`} />
+        </div>}
       </div>
+      {audience && audience.count > 0 && <details className="lore-link-drawer">
+        <summary><Eye size={14} aria-hidden="true" /> Player opens · {audience.opened.length} of {audience.count}</summary>
+        <p>{audience.opened.length ? audience.opened.map(({ user }) => user.displayName).join(", ") : "No opens recorded yet."}</p>
+        <p className="muted-copy">The list covers the saved edition and current audience. Changes to the title, text or images reset these opens.</p>
+      </details>}
       {props.canManage && editor.notice}
       {stale && editor.touched && props.item && (
         <div className="lore-load-state error editor-conflict" role="alert">
@@ -482,13 +490,13 @@ export function HandoutEditor(props: {
       )}
       <label>
         <span>Title</span>
-        <input aria-label="Handout title" value={draft.title} readOnly={!props.canManage} disabled={props.busy} required onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
+        <input aria-label="Handout title" value={draft.title} readOnly={!props.canManage} disabled={locked} required onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
       </label>
       {props.canManage ? (
         <>
           <label>
             <span>Body</span>
-            <textarea aria-label="Handout body" value={draft.body} rows={9} disabled={props.busy} placeholder="Markdown-friendly handout text" onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} />
+            <textarea aria-label="Handout body" value={draft.body} rows={9} disabled={locked} placeholder="Markdown-friendly handout text" onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} />
           </label>
           <details className="handout-preview" open={Boolean(draft.body.trim())}>
             <summary>Rendered preview</summary>
@@ -505,14 +513,14 @@ export function HandoutEditor(props: {
       <div className="lore-filter-grid">
         <label>
           <span>World</span>
-          <select aria-label="Handout world" value={draft.worldId} disabled={!props.canManage || props.busy} onChange={(event) => updateDraft((current) => ({ ...current, worldId: event.target.value }))}>
+          <select aria-label="Handout world" value={draft.worldId} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, worldId: event.target.value }))}>
             <option value="">Unfiled</option>
             {props.worlds.map((world) => <option key={world.id} value={world.id}>{world.name}</option>)}
           </select>
         </label>
         <label>
           <span>Audience</span>
-          <select aria-label="Handout visibility" value={draft.visibility} disabled={!props.canManage || props.busy} onChange={(event) => updateDraft((current) => ({ ...current, visibility: event.target.value as Visibility }))}>
+          <select aria-label="Handout visibility" value={draft.visibility} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, visibility: event.target.value as Visibility }))}>
             <option value="public">Everyone</option>
             <option value="gm_only">GM only</option>
             <option value="specific_players">Selected players</option>
@@ -522,7 +530,7 @@ export function HandoutEditor(props: {
       </div>
       <label>
         <span>Tags</span>
-        <input aria-label="Handout tags" value={draft.tags} readOnly={!props.canManage} disabled={props.busy} placeholder="lore, quest, session-3" onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} />
+        <input aria-label="Handout tags" value={draft.tags} readOnly={!props.canManage} disabled={locked} placeholder="lore, quest, session-3" onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} />
       </label>
 
       {draft.visibility === "specific_players" && (
@@ -530,7 +538,7 @@ export function HandoutEditor(props: {
           <legend><Users size={13} /> Players who can read</legend>
           {props.members.map((member) => (
             <label key={member.user.id}>
-              <input type="checkbox" checked={draft.visibleToUserIds.includes(member.user.id)} disabled={!props.canManage || props.busy} onChange={(event) => updateDraft((current) => ({ ...current, visibleToUserIds: toggleId(current.visibleToUserIds, member.user.id, event.target.checked) }))} />
+              <input type="checkbox" checked={draft.visibleToUserIds.includes(member.user.id)} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, visibleToUserIds: toggleId(current.visibleToUserIds, member.user.id, event.target.checked) }))} />
               <span>{member.user.displayName}</span>
             </label>
           ))}
@@ -541,7 +549,7 @@ export function HandoutEditor(props: {
           <legend><Users size={13} /> Character owners who can read</legend>
           {props.actors.map((actor) => (
             <label key={actor.id}>
-              <input type="checkbox" checked={draft.visibleToActorIds.includes(actor.id)} disabled={!props.canManage || props.busy} onChange={(event) => updateDraft((current) => ({ ...current, visibleToActorIds: toggleId(current.visibleToActorIds, actor.id, event.target.checked) }))} />
+              <input type="checkbox" checked={draft.visibleToActorIds.includes(actor.id)} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, visibleToActorIds: toggleId(current.visibleToActorIds, actor.id, event.target.checked) }))} />
               <span>{actor.name}</span>
             </label>
           ))}
@@ -553,7 +561,7 @@ export function HandoutEditor(props: {
         <div className="lore-target-grid">
           {props.assets.length === 0 ? <span className="account-summary">No campaign assets yet.</span> : props.assets.map((asset) => (
             <label key={asset.id}>
-              <input type="checkbox" checked={draft.assetIds.includes(asset.id)} disabled={!props.canManage || props.busy} onChange={(event) => updateDraft((current) => ({ ...current, assetIds: toggleId(current.assetIds, asset.id, event.target.checked) }))} />
+              <input type="checkbox" checked={draft.assetIds.includes(asset.id)} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, assetIds: toggleId(current.assetIds, asset.id, event.target.checked) }))} />
               <span>{asset.name}</span>
             </label>
           ))}
@@ -562,7 +570,9 @@ export function HandoutEditor(props: {
 
       {props.canManage && (
         <div className="button-row wrap">
-          <button className="primary-button" type="submit" disabled={props.busy || stale || !draft.title.trim() || !canSaveTargets || !canSaveCharacters}><Save size={14} /> {props.item ? "Save handout" : "Share handout"}</button>
+          <button className="primary-button" type="submit" disabled={props.busy || stale || !draft.title.trim() || !canSaveTargets || !canSaveCharacters}>
+            <Save size={14} /> {props.item ? "Save handout" : editor.creation.pending ? "Retry handout save" : "Share handout"}
+          </button>
           <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><Check size={14} /> Close and keep draft</button>
           {editor.touched && <button className="ghost-button" type="button" disabled={props.busy} onClick={discardDraft}><Trash2 size={14} /> Discard draft</button>}
         </div>

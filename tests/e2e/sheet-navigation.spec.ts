@@ -1,5 +1,36 @@
 import { expect, test } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat, watchForSentText } from "./table-seats.js";
+
+test("a phone returns to the character's sheet tab and inventory filter without saving searches or actions", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const marker = "Unsent inventory search";
+  const sent = watchForSentText(page, marker);
+  await tableSeat(page, "player");
+  const sheet = page.getByRole("button", { name: "Sheet · full screen" });
+  const loadout = page.getByRole("tab", { name: "Loadout" });
+  const search = page.getByRole("textbox", { name: "Inventory search" });
+  const filter = page.getByRole("combobox", { name: "Inventory filter" });
+  await sheet.click();
+  await loadout.click();
+  await filter.selectOption("consumable");
+  await search.fill(marker);
+  await page.getByRole("button", { name: "Chat · full screen" }).click();
+  await expect(page.getByRole("textbox", { name: "Chat message" })).toBeVisible();
+  await sheet.click();
+  await expect(loadout).toHaveAttribute("aria-selected", "true");
+  await expect(filter).toHaveValue("consumable");
+  await page.reload();
+  await expectEmberTable(page);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  await sheet.click();
+  await expect(loadout).toHaveAttribute("aria-selected", "true");
+  await expect(filter).toHaveValue("consumable");
+  await expect(search).toHaveValue("");
+  const choices = await page.evaluate(() => Object.entries(localStorage)
+    .filter(([key]) => key.startsWith("otte:preference:sheet-")).map(([, raw]) => JSON.parse(raw)));
+  expect(choices.sort()).toEqual(["consumable", "loadout"]);
+  expect(sent).toEqual([]);
+});
 
 test("sheet keyboard navigation, compendium paging and item costs work at phone width", async ({ page }, info) => {
   test.setTimeout(75_000);

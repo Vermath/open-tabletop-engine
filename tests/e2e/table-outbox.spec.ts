@@ -1,7 +1,54 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+
+test("an older tab queue needs approval for each action and a replaced seat stays isolated", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await tableSeat(page, "player");
+  const mark = randomUUID().slice(0, 8);
+  const first = "The hidden road " + mark;
+  const attempted: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/chat/messages")) attempted.push(request.postDataJSON().body);
+  });
+  await page.evaluate(({ first, mark }) => {
+    const campaignId = "camp_demo", userId = "usr_demo_player";
+    const key = "otte:outbox:1:";
+    const post = (body: string) => ({
+      kind: "chat", queuedAt: Date.now(), idempotencyKey: "append:review:" + crypto.randomUUID(), userId,
+      data: { campaignId, body, visibility: "whisper", type: "whisper", recipientUserIds: ["usr_demo_gm"] },
+    });
+    sessionStorage.setItem(key + JSON.stringify([campaignId, userId]), JSON.stringify([post(first), post("Remove " + mark)]));
+    sessionStorage.setItem(key + JSON.stringify([campaignId, userId, "replaced", "player", "2026-03-02T12:00:00Z"]),
+      JSON.stringify([post("Replaced " + mark)]));
+  }, { first, mark });
+  await page.reload();
+  await expectEmberTable(page);
+  await selectInspectorPanel(page, "Chat");
+  const trigger = page.getByRole("button", { name: "Outbox · Needs review" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Table outbox" });
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog).toContainText("To Demo GM");
+  await expect(dialog).not.toContainText("Replaced " + mark);
+  expect(attempted).toEqual([]);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("outbox-legacy.png") });
+  const posted = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/chat/messages"));
+  await dialog.getByRole("button", { name: "Send first from this seat" }).click();
+  const result = await posted;
+  expect(result.ok(), await result.text()).toBe(true);
+  expect(result.request().postDataJSON()).toMatchObject({
+    body: first, expectedUserId: "usr_demo_player", visibility: "whisper", recipientUserIds: ["usr_demo_gm"],
+    expectedSeat: { id: expect.any(String), role: "player", createdAt: expect.any(String) },
+  });
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Remove queued action 1" }).click();
+  await expect(trigger).toHaveCount(0);
+  await expect(page.locator(".chat-rail-stream")).toContainText(first);
+  expect(attempted).toEqual([first]);
+});
 
 test("a phone player can remove an offline draft and deliver a message and attack roll in order", async ({ page }, info) => {
   test.setTimeout(90_000);

@@ -5,6 +5,7 @@ import {
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { isRecord } from "./route-input.js";
 import { memoryRaster } from "./scene-memory-mask.js";
+import { memoryRouteFrames, type VerifiedPath } from "./scene-memory-route.js";
 import { canCampaign } from "./campaign-record-access.js";
 import type { StateStore } from "./store.js";
 
@@ -80,26 +81,43 @@ interface Discovery {
  * membership, map access and the moving pieces' own sight. Neither a GET
  * preview nor the party's historical mask can ever contribute live sight. */
 export function rememberSight(
-  state: State, scene: Scene, moved: Token[], permission: (userId: string) => boolean,
-  owns: (userId: string, token: Token) => boolean, sight: (userId: string, tokens: Token[]) => Discovery | undefined,
+  state: State & Pick<EngineState, "tokens">, scene: Scene, moved: Token[], permission: (userId: string) => boolean,
+  owns: (userId: string, token: Token) => boolean,
+  viewAt: (projection?: Token[]) => ((userId: string, tokens: Token[]) => Discovery) | undefined,
+  checked?: VerifiedPath,
 ) {
   if (!state.sceneMemories.length) return;
   const memory = memoryForScene(state, scene);
   if (!memory || memory.surface !== surface(scene)) return;
   const sources = moved.filter((token) => token.sceneId === scene.id && token.visionEnabled && !token.hidden && (token.layer ?? "player") === "player");
   if (!sources.length) return;
-  const raster = memoryRaster(scene);
-  for (const seat of state.members) {
-    if (seat.campaignId !== scene.campaignId || seat.role !== "player") continue;
+  const observers = state.members.flatMap((seat) => {
+    if (seat.campaignId !== scene.campaignId || seat.role !== "player") return [];
     const tokens = sources.filter((token) => owns(seat.userId, token));
-    if (!tokens.length || !permission(seat.userId)) continue;
-    const frame = sight(seat.userId, tokens);
-    if (!frame) continue;
-    const existing = memory.masks.find((mask) => matchesSeat(mask, memory.mode, seat));
-    const next = raster.capture(frame.polygons, frame.covered, existing);
-    if (!next || next.cells === existing?.cells) continue;
-    if (existing) existing.cells = next.cells;
-    else memory.masks.push(memory.mode === "party" ? next : { ...next, userId: seat.userId, memberId: seat.id });
-    memory.updatedAt = nextRevisionTimestamp(memory.updatedAt);
+    return tokens.length && permission(seat.userId) ? [{ seat, tokens }] : [];
+  });
+  if (!observers.length) return;
+  const record = (raster: ReturnType<typeof memoryRaster>, projection?: Token[]) => {
+    const sight = viewAt(projection);
+    if (!sight) return false;
+    const positions = projection && new Map(projection.map((piece) => [piece.id, piece]));
+    for (const { seat, tokens } of observers) {
+      const viewing = positions ? tokens.flatMap((piece) => positions.get(piece.id) ?? []) : tokens;
+      if (!viewing.length) continue;
+      const frame = sight(seat.userId, viewing);
+      const existing = memory.masks.find((mask) => matchesSeat(mask, memory.mode, seat));
+      const next = raster.capture(frame.polygons, frame.covered, existing);
+      if (!next || next.cells === existing?.cells) continue;
+      if (existing) existing.cells = next.cells;
+      else memory.masks.push(memory.mode === "party" ? next : { ...next, userId: seat.userId, memberId: seat.id });
+      memory.updatedAt = nextRevisionTimestamp(memory.updatedAt);
+    }
+    return true;
+  };
+  if (!record(memoryRaster(scene)) || !checked) return;
+  // One extra raster budget shared by every intermediate step and seat.
+  const raster = memoryRaster(scene);
+  for (const projection of memoryRouteFrames(scene, state.tokens, moved, checked, observers.length)) {
+    if (!record(raster, projection)) break;
   }
 }

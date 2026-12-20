@@ -117,6 +117,8 @@ describe("web static runtime", () => {
       "<main>OpenTabletop Desktop</main>",
     );
     writeFileSync(join(dist, "assets", "index-ABCDEFGH.js"), "export {};");
+    writeFileSync(join(dist, "offline.html"), "<main>Offline reference</main>");
+    writeFileSync(join(dist, "table-worker.js"), "// worker");
     writeFileSync(join(dist, "assets", "pdf.worker.min-ABCDEFGH.mjs"), "export {};");
     writeFileSync(
       join(dist, "assets", "figtree-latin-wght-normal-ABCDEFGH.woff2"),
@@ -140,6 +142,20 @@ describe("web static runtime", () => {
     try {
       const indexResponse = await fetch(`${web.url}/`);
       expect(await indexResponse.text()).toContain("OpenTabletop Desktop");
+      expect(indexResponse.headers.get("cache-control")).toBe("no-cache");
+      for (const path of ["/index.html", "/offline.html", "/table-worker.js", "/join?token=invite"]) {
+        const entry = await fetch(web.url + path);
+        expect(entry.status).toBe(200);
+        expect(entry.headers.get("cache-control")).toBe("no-cache");
+        if (path.startsWith("/join")) expect(await entry.text()).toContain("OpenTabletop Desktop");
+      }
+      for (const path of ["/assets/old.js", "/assets/worker-old.mjs", "/assets/dice-box/missing.css", "/tabletop.webmanifest"]) {
+        const missing = await fetch(web.url + path);
+        expect(missing.status).toBe(404);
+        expect(missing.headers.get("cache-control")).toBe("no-store");
+        expect(missing.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(await missing.text()).toBe("");
+      }
       expect(indexResponse.headers.get("content-security-policy")).toContain("default-src 'self'");
       expect(indexResponse.headers.get("content-security-policy")).toContain("object-src 'none'");
       expect(indexResponse.headers.get("content-security-policy")).toContain("connect-src 'self'");

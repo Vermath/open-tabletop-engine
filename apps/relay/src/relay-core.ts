@@ -9,7 +9,12 @@ export const relayLimits = {
   maxClientWebSocketsPerTable: 64,
   maxHttpWaitMs: 30_000,
   rateLimitWindowMs: 60_000,
-  maxRequestsPerWindow: 120
+  maxRequestsPerWindow: 120,
+  // A returning seat loads the campaign, call state, character claims and worlds.
+  maxSyncReadsPerWindow: 120,
+  // A cold table loads roughly 90 hashed scripts, styles and fonts per seat.
+  // Several seats can join from one household and reload during that minute.
+  maxClientFilesPerWindow: 1024
 } as const;
 
 export interface RelayTableRecord {

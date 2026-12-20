@@ -56,6 +56,10 @@
   font: 400 var(--type-control)/1.45 var(--font-sans);
 }
 .dice-macros .macro-search input:not([type="checkbox"]) { padding-left: 35px; }
+.macro-files summary { cursor: pointer; padding-block: 8px; }
+.macro-files .macro-form { padding-block: 6px; }
+.macro-files label.macro-restore { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.macro-files .macro-restore code { display: block; white-space: normal; }
 .macro-list, .macro-pin { gap: 6px; }
 .macro-list h3 { padding-block: 4px; }
 .macro-list h3 small { color: var(--muted); }

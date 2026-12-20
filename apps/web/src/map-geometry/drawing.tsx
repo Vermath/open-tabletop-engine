@@ -56,7 +56,7 @@ export function Grips({ feature, unit }: { feature: Feature; unit: number }) {
   const radius = feature.dimRadius ?? feature.radius;
   return <>
     <circle className="geometry-radius" cx={feature.x} cy={feature.y} r={radius} />
-    {feature.brightRadius && <circle className="geometry-radius" cx={feature.x} cy={feature.y} r={feature.brightRadius} />}
+    {feature.brightRadius !== undefined && feature.brightRadius < radius && <circle className="geometry-radius" cx={feature.x} cy={feature.y} r={feature.brightRadius} />}
     {handle({ x: feature.x + radius, y: feature.y }, "radius")}
     {handle(feature, "move")}
   </>;

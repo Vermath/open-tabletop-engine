@@ -181,6 +181,15 @@ describe("seat-specific planning", () => {
     const protectedRange = movementRange(scene, token, policy, undefined, visible);
     const detour = protectedRange.routeTo(end)!;
     expect(detour.cost).toBe(29.14);
+    for (const sign of [-1, 1]) {
+      const high = { ...token, elevation: 20 * sign };
+      const near = { ...foe, elevation: 12.5 * sign };
+      const far = { ...foe, elevation: 12.49 * sign };
+      expect(movementReactions(scene, high, direct.points, [far])).toEqual([]);
+      expect(movementReactions(scene, high, direct.points, [near])).toEqual([near]);
+      expect(movementRange(scene, high, policy, undefined, [far]).routeTo(end)).toEqual(direct);
+      expect(movementRange(scene, high, policy, undefined, [near]).routeTo(end)).toEqual(detour);
+    }
     expect(movementReactions(scene, token, detour.points, visible)).toEqual([]);
     expect(protectedRange.routeTo(target)?.cost).toBe(15);
     expect(movementRange(scene, token, { ...policy, budget: 26 }, undefined, visible).routeTo(end)).toBeUndefined();
@@ -199,6 +208,7 @@ describe("seat-specific planning", () => {
     const enemy = { ...token, ...spot(2), id: "enemy", disposition: "hostile" as const };
     const direct = movementRange(map, mover, options).routeTo(point(4))!;
     expect(movementReactions(map, mover, direct.points, [enemy])).toEqual([enemy]);
+    expect(movementReactions(map, { ...mover, elevation: -10 }, direct.points, [enemy])).toEqual([]);
     const field = movementRange(map, mover, { ...options, budget: 60, avoidReactions: true }, undefined, [enemy]);
     const detour = field.routeTo(point(4))!;
     expect(detour.cost).toBeGreaterThan(direct.cost);

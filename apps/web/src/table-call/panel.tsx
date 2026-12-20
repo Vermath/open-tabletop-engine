@@ -1,6 +1,8 @@
 import type { CallAvailability } from "@open-tabletop/core";
 import { AudioLines, ChevronDown, ChevronUp, CornerUpLeft, Grip, GripVertical, LockKeyhole, Mic, MicOff, Phone, PhoneOff, Radio, UsersRound, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { CampaignMemberInfo } from "../api.js";
+import { devicePreferenceKeyForSeat } from "../table-seat.js";
 import { useMovablePanel } from "../movable-panel.js";
 import { Capture } from "./capture.js";
 import type { TableCallLink } from "./link.js";
@@ -10,6 +12,7 @@ import "./panel.css";
 
 interface Props {
   link: TableCallLink;
+  seat: CampaignMemberInfo;
   campaign: string;
   available: CallAvailability;
   reveal?: number;
@@ -74,7 +77,7 @@ function Audience({ room, invite, session }: Conversation) {
   </fieldset>;
 }
 
-function Participants({ room, session, view }: Conversation & { view: CallView }) {
+function Participants({ room, session, view, seat }: Conversation & { view: CallView; seat: CampaignMemberInfo }) {
   const failed = room.peers.some(({ id }) => {
     const peer = session.peer(id);
     return peer?.status === "negotiation-error" || peer?.status === "failed";
@@ -82,6 +85,7 @@ function Participants({ room, session, view }: Conversation & { view: CallView }
   return <>
     <div className="call-people">
       {room.peers.map((peer) => <MediaTile key={peer.id}
+        mixKey={peer.id !== room.id ? devicePreferenceKeyForSeat("call-mix", seat, peer.userId) : undefined}
         peer={peer.id === room.id ? { ...peer, ...view.devices.media } : peer}
         preview={peer.id === room.id ? view.devices.preview : undefined} connection={session.peer(peer.id)} />)}
     </div>
@@ -89,8 +93,9 @@ function Participants({ room, session, view }: Conversation & { view: CallView }
   </>;
 }
 
-export default function CallPanel({ link, campaign, available, reveal }: Props) {
-  const session = useMemo(() => new CallSession(link), [link]);
+export default function CallPanel({ link, campaign, available, reveal, seat }: Props) {
+  const pushToTalkKey = devicePreferenceKeyForSeat("call-push", seat);
+  const session = useMemo(() => new CallSession(link, pushToTalkKey), [link, pushToTalkKey]);
   const view = useSyncExternalStore(session.subscribe, session.snapshot);
   const { room, phase, invite, devices, message } = view;
   const panel = useMovablePanel(() => ({ x: window.innerWidth - 394, y: 64 }), { width: 378, height: 520 }, { minWidth: 285, minHeight: 250 });
@@ -152,7 +157,7 @@ export default function CallPanel({ link, campaign, available, reveal }: Props) 
       {phase === "waiting" && <p role="status">Connecting to the table…</p>}
       {room && <>
         <Audience key={room.id} room={room} session={session} invite={invite} />
-        <Participants room={room} session={session} view={view} />
+        <Participants seat={seat} room={room} session={session} view={view} />
       </>}
     </div>
     {room && <Capture key={room.id} devices={session.devices} view={devices} />}

@@ -14,6 +14,10 @@ In **Manage → Archives**, choose the import mode, select records if needed, th
 | Skip conflicts | Keeps the current versions of conflicting records and adds new records. |
 | Dry run validation | Returns a report without an apply button. |
 
+Only one scene can be active for the table. If an older backup would activate a second map, open **Manage → Scenes**, select the map that was active in the backup and choose **Activate** before retrying. This switches the players' map immediately. To keep the current table unchanged, import the full archive as a **New independent campaign**.
+
+If two maps are already marked active, select the one players should see in **Manage → Scenes** and choose **Save**. Saving that active map clears the others. Export a fresh archive after the repair. API clients can make the same repair by sending `active: true` and the selected map's `expectedUpdatedAt` to `PATCH /api/v1/scenes/{sceneId}` with a fresh `Idempotency-Key`.
+
 If the file points to another campaign, check its name and ID carefully. Existing campaigns require `campaign.update` and preserve local ownership, membership, permissions and plugin grants. Additional restrictions on private content still apply. A full archive whose original campaign ID is absent can create a campaign under that ID and restore archived memberships. Use an independent copy to avoid carrying over accounts or memberships.
 
 **New independent campaign** requires one full campaign export. A world export or selected-records export cannot be used for an independent copy. Change the name in the review and select **Review new name** to check the revised destination. A copy assigns existing explicit token controls to you. Table rules arrive disabled. Imported card decks start shuffled, without old hands or discards. The receiving server must support any required game systems and versions.

@@ -28,6 +28,51 @@
 .topbar .scene-tab small { overflow: hidden; text-overflow: ellipsis; }
 .topbar .scene-tabs :is(button, input):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
+/* The board actions and camera dock share the same bottom edge on desktop.
+   Size them to the space left by the inspector, including when it closes. */
+@media (min-width: 1251px) {
+  .table-area:has(> .map-layer-dock[data-collapsed="true"]):has(.scene-canvas-tools) {
+    container: board-controls / inline-size;
+    --camera-space: min(58%, 30rem);
+  }
+  .table-area:has(> .map-layer-dock[data-collapsed="true"] .map-selection-status):has(.scene-canvas-tools) {
+    --camera-space: min(58%, 39rem);
+  }
+}
+@container board-controls (width > 0px) {
+  .table-area > .map-layer-dock[data-collapsed="true"] { max-width: var(--camera-space); }
+  .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
+    flex-wrap: wrap;
+    max-width: calc(100% - var(--camera-space) - 36px);
+  }
+  .table-area:has(.personal-hotbar):has(.scene-canvas-tools) > .map-layer-dock[data-collapsed="true"] { bottom: 63px; }
+}
+@container board-controls (width < 72rem) {
+  .scene-canvas-tools > .ghost-button { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+  .scene-canvas-tools > .ghost-button > span { display: none; }
+}
+@container board-controls (width < 49rem) {
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle :is(span, kbd) { display: none; }
+}
+@media (max-height: 685px), (any-pointer: coarse) and (max-height: 850px) {
+  @container board-controls (width > 0px) {
+    /* Leave a column clear for the tall drawing toolbar. */
+    .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
+      left: 116px;
+      max-width: calc(100% - var(--camera-space) - 140px);
+    }
+  }
+}
+@media (any-pointer: coarse) {
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle { min-width: 44px; min-height: 44px; }
+}
+
 .live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .live-table-actions > .party-roll-control { min-width: 0; }
 .live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button { min-width: 36px; min-height: 36px; padding-inline: 8px; }
@@ -79,6 +124,11 @@
   .rail-live + .workspace .workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
   .rail-live + .workspace .workspace-heading h1 { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .rail-live + .workspace .workspace-heading :is(.session-pulse, .scene-visibility-badge) { margin: 0; padding: 0; }
+  /* Leave 30px for the copy link, a 5px gap and 1px at the far edge for scroll rounding. */
+  .rail-live + .workspace .topbar .scene-tab-wrap { max-width: 100%; }
+  .rail-live + .workspace .topbar .scene-tab-wrap:has(+ .workspace-link) { min-width: calc(100% - 36px); }
+  .rail-live + .workspace .topbar .scene-tab { min-height: 44px; }
+  .rail-live + .workspace .topbar .scene-tab.active { max-width: none; }
   /* The second navigation row already names the current campaign. */
   .rail-live:has(> .campaign-switcher) + .workspace .workspace-heading .eyebrow {
     position: absolute;
@@ -160,12 +210,23 @@
 @media (min-width: 1200px) {
   .workspace .topbar .workspace-scene-tools:has(.scene-management-disclosure[open]) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) max-content;
     align-items: start;
     gap: 4px 8px;
   }
   .workspace .topbar .scene-management-disclosure[open] { display: contents; }
-  .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel { grid-column: 1 / -1; }
+  .workspace .topbar .scene-management-disclosure[open]::details-content {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel {
+    grid-column: 1 / -1;
+    flex: 1;
+    min-width: 0;
+    margin-top: 0;
+  }
 }
 
 .rail .workspace-mode-switcher .phone-panel-link { display: none; }
@@ -221,7 +282,8 @@
 }
 .chat-rail .rollable-tables:not([open]) > summary { display: list-item; }
 .chat-rail .chat-collections > button svg { color: var(--accent-strong); }
-.chat-rail .chat-collections :is(button, summary):hover { background: var(--accent-soft); }
+.chat-rail .chat-collections > button:hover,
+.chat-rail .chat-collections > .rollable-tables > summary:hover { background: var(--accent-soft); }
 .chat-rail :is(.chat-collections, .chat-presence-disclosure) :is(button, summary):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -243,6 +305,8 @@
 .grid-type-guide .grid-swatch { width: 80px; height: 44px; flex-shrink: 0; border-radius: 5px; color: var(--accent-strong); background: var(--surface-0); }
 
 .actor-offline-sheet { color: var(--muted); font-size: var(--type-control); line-height: 1.45; }
-.actor-offline-sheet summary { padding-block: 0.7rem; color: var(--teal); cursor: pointer; }
+.actor-offline-sheet summary { min-height: 44px; padding-block: 0.7rem; color: var(--teal); cursor: pointer; }
 .actor-offline-sheet summary svg { vertical-align: text-bottom; margin-inline: 0.125rem; }
 .actor-offline-sheet > div { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.5rem; }
+.actor-offline-sheet .ghost-button { min-height: 44px; }
+.actor-offline-sheet [role="alert"] { display: block; color: color-mix(in srgb, var(--red) 65%, var(--paper)); }

@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, 
 import { previewDoorWalls } from "../door-preview.js";
 import { LightPreview, MapBackdrop, SightPreview } from "./background.js";
 import { Drawing, Grips, Guide, type Grip } from "./drawing.js";
-import { draw, fitPortal, identify, remove, update, type Change, type Feature, type Geometry, type Selection, type Tool } from "./edit.js";
+import { draw, fitPortal, identify, remove, resizeLight, update, type Change, type Feature, type Geometry, type Selection, type Tool } from "./edit.js";
 import { endOf, gap, pickRadius, placePoint, roundPoint, startOf, translateWall, wallAt, type Point } from "./placement.js";
 
 export interface StageOptions { grid: boolean; join: boolean; chain: boolean; illuminate: boolean; width: number }
@@ -118,7 +118,7 @@ export function GeometryStage(props: Props) {
     }
     if (gesture.grip === "radius") {
       const radius = Math.min(10000, Math.max(1, Math.round(gap(item, p))));
-      return { ...item, radius, dimRadius: radius, brightRadius: item.brightRadius && Math.min(item.brightRadius, radius * .99) };
+      return resizeLight(item, radius);
     }
     return { ...item, ...pick(p, keys, item, item) };
   }

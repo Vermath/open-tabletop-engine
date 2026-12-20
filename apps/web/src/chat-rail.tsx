@@ -7,9 +7,9 @@ import type { TableOutbox } from "./table-outbox.js";
 import type { DeviceDraftStatus } from "./use-device-draft.js";
 import { useDevicePreference } from "./device-preference.js";
 import { EmptyState } from "./workspace-states.js";
-import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
-import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import type { CardDeck, ChatMessage, ChatSpeaker, DiceRoll, RollableTable } from "@open-tabletop/core";
+import { Check, ChevronDown, Dices, Drama, LockKeyhole, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
+import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
@@ -21,7 +21,11 @@ import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
-import type { ChatAudience } from "./chat-recipient.js";
+import { chatBodyError, chatBodyLimit, chatDraftLimit, parseChatCommand } from "./chat-command.js";
+import { useChatMessageEdit, type EditChatMessage } from "./use-chat-message-edit.js";
+import { canReceiveWhisper, chatMemberNames, whisperNames, type ChatAudience } from "./chat-recipient.js";
+import type { WhisperSettings } from "./chat-whisper-dialog.js";
+import { ChatSpeakerPicker, type ChatVoiceProps } from "./chat-speaker.js";
 import { inlineRollParts, type InlinePreview } from "./chat-inline-roll.js";
 import "./chat-inline-roll.css";
 import "./chat-reply.css";
@@ -29,7 +33,9 @@ import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
 import { invitedMacro, macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
 
-export type ChatRailProps = {
+const ChatWhisperDialog = lazy(() => import("./chat-whisper-dialog.js"));
+
+export type ChatRailProps = ChatVoiceProps & {
   localDemo?: boolean;
   outbox?: TableOutbox;
   docked?: boolean;
@@ -47,6 +53,8 @@ export type ChatRailProps = {
   command: string;
   chatDraftStatus?: DeviceDraftStatus;
   commandAudience?: ChatAudience;
+  whisperTo?: readonly string[];
+  onWhisperTo?(ids?: readonly string[]): void;
   setCommand(value: string): void;
   replyTarget?: ChatMessage;
   replyAudience?: ChatAudience;
@@ -71,7 +79,7 @@ export type ChatRailProps = {
   onClearReply(): void;
   currentUserId: string;
   onReplyToMessage(message: ChatMessage): void;
-  onEditMessage(message: ChatMessage, body: string): Promise<void>;
+  onEditMessage: EditChatMessage;
   onDeleteMessage(message: ChatMessage): Promise<void>;
   onModerateMessage(message: ChatMessage, status: "open" | "follow_up" | "reviewed"): Promise<void>;
   canModerate: boolean;
@@ -101,7 +109,7 @@ export function ChatRail(props: ChatRailProps) {
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
   "onPin", "onExportHistory", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
-  "onDamageRoll", "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
+  "onDamageRoll", "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d", "onSpeakAs", "onWhisperTo",
 ]);
 
 function CampaignChatRail(props: ChatRailProps) {
@@ -134,7 +142,9 @@ function CampaignChatRail(props: ChatRailProps) {
   const trayKey = !props.docked && controls ? controls + ":tray:" + (shortRail ? "short" : phone ? "phone" : "wide") : undefined;
   const [diceHidden, setDiceHidden, trayReset] = useDevicePreference<boolean | undefined>(trayKey, undefined,
     (value): value is boolean => typeof value === "boolean");
-  const composing = phone && (replying || Boolean(props.inlinePreview));
+  const [pickerUserId, setPickerUserId] = useState<string>();
+  const pickingSpeaker = pickerUserId === props.currentUserId && Boolean(props.canWrite && props.speakerOptions?.length);
+  const composing = phone && (replying || Boolean(props.inlinePreview) || pickingSpeaker || Boolean(props.speaker) || Boolean(props.whisperTo));
   const [revealDice, setRevealDice] = useState(false);
   // Opening odds or making room for a phone reply never rewrites a layout preference.
   useEffect(() => setRevealDice(false), [composing, trayKey, trayReset]);
@@ -142,37 +152,36 @@ function CampaignChatRail(props: ChatRailProps) {
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
-  const memberNames = new Map(props.members.map((member) => [member.user.id, member.user.displayName]));
+  const memberNames = useMemo(() => chatMemberNames(props.members, props.campaignId), [props.members, props.campaignId]);
+  const whisper = props.canWrite && !props.localDemo && props.onWhisperTo &&
+    (props.whisperTo || props.members.some((member) => canReceiveWhisper(member, props.campaignId, props.currentUserId)))
+    ? { campaignId: props.campaignId, members: props.members, selected: props.whisperTo, choose: props.onWhisperTo } : undefined;
   const visibleMessage = (message: ChatMessage) => !message.rollId || !props.concealedRollIds.has(message.rollId);
   const messageById = new Map(props.messages.filter(visibleMessage).map((message) => [message.id, message]));
-  const rollById = new Map(props.rolls.map((roll) => [roll.id, roll]));
+  const rollById = useMemo(() => new Map(props.rolls.map((roll) => [roll.id, roll])), [props.rolls]);
   const sceneNames = new Map(props.scenes.map((scene) => [scene.id, scene.name]));
   const macros = props.canRollDice ? props.macroTools : undefined;
-  function repeatRoll(message: ChatMessage) {
-    if (!macros || !message.rollId || message.campaignId !== props.campaignId) return;
-    const roll = rollById.get(message.rollId);
-    const source = roll && repeatableRoll(roll, message, props.currentUserId);
-    if (source) return () => macros.reviewFormula(source.formula, source.visibility);
-  }
 
-  useEffect(() => {
+  // Keep the new tail in the first painted frame, including when the oldest row
+  // drops out of a full window. Readers in history keep control of their scroll.
+  useLayoutEffect(() => {
     const stream = streamRef.current;
     const previousMessages = previousMessagesRef.current;
     const previousTail = previousMessages.at(-1);
-    const previousIds = new Set(previousMessages.map((message) => message.id));
-    const previousTailIndex = previousTail ? props.messages.findIndex((message) => message.id === previousTail.id) : -1;
-    const added = props.messages.filter((message, index) => !previousIds.has(message.id)
-      && (!previousTail || (previousTailIndex >= 0 ? index > previousTailIndex : message.createdAt > previousTail.createdAt))).length;
     const currentTail = props.messages.at(-1);
     // Older history and tail deletion must not move the known latest point back.
     if (!previousTail || (currentTail && currentTail.createdAt >= previousTail.createdAt)) previousMessagesRef.current = props.messages;
     if (!stream) return;
     if (followingLatest) {
       stream.scrollTo({ top: stream.scrollHeight });
-      setUnseenMessageCount(0);
-    } else if (added > 0) {
-      setUnseenMessageCount((count) => count + added);
+      return;
     }
+    if (previousMessages === props.messages) return;
+    const previousIds = new Set(previousMessages.map((message) => message.id));
+    const previousTailIndex = previousTail ? props.messages.findIndex((message) => message.id === previousTail.id) : -1;
+    const added = props.messages.filter((message, index) => !previousIds.has(message.id)
+      && (!previousTail || (previousTailIndex >= 0 ? index > previousTailIndex : message.createdAt > previousTail.createdAt))).length;
+    if (added > 0) setUnseenMessageCount((count) => count + added);
   }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, replying, Boolean(props.inlinePreview)]);
 
   const jumpToLatest = () => {
@@ -199,7 +208,7 @@ function CampaignChatRail(props: ChatRailProps) {
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         {props.localDemo ? <span>Local demo</span> : <>
           <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
-          {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
+          {props.outbox && <TableOutboxStatus outbox={props.outbox} memberNames={memberNames} />}
           <details className="chat-presence-disclosure" onKeyDown={(event) => {
             if (event.key !== "Escape" || !event.currentTarget.open) return;
             event.stopPropagation();
@@ -240,7 +249,8 @@ function CampaignChatRail(props: ChatRailProps) {
           {macros && <button type="button" className="card-deck-launcher" aria-haspopup="dialog" onClick={macros.open}>
             <Dices size={15} aria-hidden="true" /> Macros
           </button>}
-          {props.onExportHistory && <ChatLogLauncher key={props.currentUserId} campaignId={props.campaignId}
+          {props.onExportHistory && <ChatLogLauncher key={props.tableControlsKey ?? props.currentUserId} campaignId={props.campaignId}
+            currentUserId={props.currentUserId} canModerate={props.canModerate}
             messages={props.messages} memberNames={memberNames} concealedRollIds={props.concealedRollIds} onExport={props.onExportHistory}
             onJump={(messageId) => {
               const id = campaignSearchAnchorId("chat", messageId);
@@ -325,7 +335,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         {diceActionStatus && <p className="chat-action-status chat-dice-status" role="alert">{diceActionStatus}</p>}
       </form>
-      <div className="chat-rail-stream" aria-label="Chat messages" role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
+      <div key={"stream:" + props.currentUserId} className="chat-rail-stream" aria-label="Chat messages" role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
         const follows = chatStreamIsNearBottom(event.currentTarget);
         setFollowingLatest(follows);
         if (follows) setUnseenMessageCount(0);
@@ -334,11 +344,13 @@ function CampaignChatRail(props: ChatRailProps) {
           <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => streamRef.current?.closest(".chat-rail")?.querySelector<HTMLElement>('[aria-label="Chat message"]')?.focus() } : undefined} />
         ) : (
           props.messages.map((message) => (
-            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames} messageById={messageById}
+            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames}
+              replyMessage={message.replyToMessageId ? messageById.get(message.replyToMessageId) : undefined}
               roll={message.rollId ? rollById.get(message.rollId) : undefined}
               rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false}
-              macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll} onRepeat={repeatRoll(message)}
-              canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
+              macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll}
+              currentUserId={props.currentUserId} reviewFormula={message.rollId ? macros?.reviewFormula : undefined}
+              canEdit={props.canWrite !== false && message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
               canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage}
               onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
           ))
@@ -350,7 +362,9 @@ function CampaignChatRail(props: ChatRailProps) {
         </button>
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
-        inputId={messageInputId}
+        key={props.tableControlsKey ?? props.currentUserId} inputId={messageInputId} whisper={whisper}
+        speaker={props.speaker} speakerOptions={props.speakerOptions} onSpeakAs={props.canWrite ? props.onSpeakAs : undefined}
+        pickingSpeaker={pickingSpeaker} pickSpeaker={(open) => setPickerUserId(open ? props.currentUserId : undefined)}
         chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}
         inlinePreview={props.canRollDice && props.canWrite !== false ? props.inlinePreview : undefined}
         replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
@@ -360,31 +374,36 @@ function CampaignChatRail(props: ChatRailProps) {
 }
 
 
-export function ChatMessageItem(props: {
+// A new message changes the history index. Pass only the visible reply that
+// belongs to each row so appends and typing leave unrelated rows untouched.
+export const ChatMessageItem = memo(function ChatMessageItem(props: {
   campaignId: string; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean;
-  memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean;
+  memberNames: Map<string, string>; replyMessage?: ChatMessage; canEdit?: boolean; canModerate?: boolean;
   macroTools?: Pick<MacroControls, "entries" | "reviewInvitation">;
-  onDamageRoll?: ChatRailProps["onDamageRoll"]; onRepeat?(): void;
+  onDamageRoll?: ChatRailProps["onDamageRoll"]; currentUserId?: string; reviewFormula?: MacroControls["reviewFormula"];
   onReplyToMessage?: ChatRailProps["onReplyToMessage"]; onEditMessage?: ChatRailProps["onEditMessage"];
   onDeleteMessage?: ChatRailProps["onDeleteMessage"]; onModerateMessage?: ChatRailProps["onModerateMessage"];
 }) {
-  const [editing, setEditing] = useState(false);
-  const [editBody, setEditBody] = useState(props.message.body);
-  const [editStatus, setEditStatus] = useState("");
+  const edit = useChatMessageEdit(props.message, props.canEdit ? props.onEditMessage : undefined);
   const [deleteConfirmation, setDeleteConfirmation] = useState(false);
   const [moderationStatus, setModerationStatus] = useState("");
   const messageKind = props.roll || props.message.rollId || props.message.type === "roll" ? "roll" : props.message.type;
   const author = props.memberNames.get(props.message.userId) ?? props.message.userId;
   const invitation = props.macroTools?.reviewInvitation ? invitedMacro(props.campaignId, props.message, props.macroTools.entries) : undefined;
-  const replyMessage = props.message.replyToMessageId ? props.messageById.get(props.message.replyToMessageId) : undefined;
-  const recipientLabel = props.message.visibility === "whisper" ? props.message.recipientUserIds.map((recipientId) => props.memberNames.get(recipientId) ?? recipientId).join(", ") : "";
+  const { replyMessage, reviewFormula } = props;
+  const repeat = props.roll && props.currentUserId && reviewFormula && props.message.campaignId === props.campaignId
+    ? repeatableRoll(props.roll, props.message, props.currentUserId) : undefined;
+  const recipientLabel = props.message.visibility === "whisper" ? whisperNames(props.message.recipientUserIds, props.memberNames) : "";
 
   return (
     <article id={campaignSearchAnchorId("chat", props.message.id)} className={`chat-message chat-message-${messageKind}`}
       data-visibility={props.message.visibility} aria-label={`${titleCaseLabel(messageKind)} message`} tabIndex={-1}>
       <header className="chat-message-header">
         <div className="chat-byline">
-          <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>
+          {props.message.speakerName ? <span className="chat-author chat-character-message">
+            <bdi>{author}</bdi> <span>as <bdi>{props.message.speakerName}</bdi></span>
+            {messageKind === "emote" && " " + props.message.body}
+          </span> : <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>}
           <div className="chat-metadata">
             <span className="chat-time">{formatDateTime(props.message.createdAt)}</span>
             <span className={`chat-visibility chat-visibility-${props.message.visibility}`}>{chatVisibilityLabel(props.message.visibility)}</span>
@@ -394,8 +413,8 @@ export function ChatMessageItem(props: {
         </div>
         <span className="chat-message-actions">
           {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={15} /></button>}
-          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
-          {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
+          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !props.message.speakerName && !edit.draft && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={edit.open}><PencilLine size={15} /></button>}
+          {!edit.draft && props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
             <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
               {(close) => <>
                 {props.canModerate && props.onDeleteMessage && <button className="ghost-button small danger" type="button" role="menuitem" onClick={() => {
@@ -430,23 +449,28 @@ export function ChatMessageItem(props: {
           <span>{replyMessage.body.slice(0, 96)}</span>
         </div>
       )}
-      {editing ? (
+      {edit.draft ? (
         <form className="chat-edit-form" aria-label="Edit chat message" onSubmit={(event) => {
           event.preventDefault();
-          const body = editBody.trim();
-          if (!body || !props.onEditMessage) return;
-          setEditStatus("Saving");
-          props.onEditMessage(props.message, body).then(() => { setEditing(false); setEditStatus(""); }).catch((error) => setEditStatus(`Save failed: ${errorMessage(error)}`));
+          void edit.save();
         }}>
-          <textarea aria-label="Edited chat message" value={editBody} rows={3} onChange={(event) => setEditBody(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setEditing(false); setEditBody(props.message.body); } }} />
+          <textarea aria-label="Edited chat message" value={edit.draft.body} rows={3} onChange={(event) => edit.change(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); edit.cancel(); } }} />
+          {edit.stale && <div>
+            <p role="status">{edit.canReview ? "This message changed. Review the latest text before continuing." : "The audience changed. Copy your edit before closing."}</p>
+            <p className="chat-body">{props.message.body}</p>
+            {edit.canReview && <button className="ghost-button small" type="button" onClick={edit.keep}>Keep my text</button>}
+          </div>}
           <div className="button-row wrap">
-            <button className="ghost-button small" type="submit" disabled={!editBody.trim() || editBody.trim() === props.message.body}><Save size={12} /> Save</button>
-            <button className="ghost-button small" type="button" onClick={() => { setEditing(false); setEditBody(props.message.body); setEditStatus(""); }}><X size={12} /> Cancel</button>
-            {editStatus && <span role="status">{editStatus}</span>}
+            <button className="ghost-button small" type="submit" disabled={!edit.canSave}><Save size={12} /> Save</button>
+            <button className="ghost-button small" type="button" disabled={edit.draft.saving} onClick={edit.cancel}><X size={12} /> Cancel</button>
+            {!props.canEdit ? <span role="status">Editing is no longer allowed. Copy your text before closing.</span>
+              : !edit.stale && edit.draft.status && <span role="status">{edit.draft.status}</span>}
           </div>
         </form>
       ) : props.roll ? (
-        <RollMessageCard campaignId={props.campaignId} onDamageRoll={props.onDamageRoll} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} onRepeat={props.onRepeat} />
+        <RollMessageCard campaignId={props.campaignId} onDamageRoll={props.onDamageRoll} message={props.message} roll={props.roll} concealed={props.rollConcealed === true}
+          onRepeat={repeat && reviewFormula ? () => reviewFormula(repeat.formula, repeat.visibility) : undefined} />
       ) : props.rollConcealed ? (
         <p className="chat-body">Roll result pending</p>
       ) : props.message.rollableTableId ? (
@@ -468,8 +492,7 @@ export function ChatMessageItem(props: {
       {moderationStatus && <p className="chat-action-status" role="status">{moderationStatus}</p>}
     </article>
   );
-}
-
+});
 
 export function RollMessageCard(props: { campaignId: string; onDamageRoll?: ChatRailProps["onDamageRoll"]; message: ChatMessage; roll: DiceRoll; concealed?: boolean; onRepeat?(): void }) {
   const [verification, setVerification] = useState<DiceRollVerification | undefined>();
@@ -571,7 +594,10 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & ChatVoiceProps & {
+  pickingSpeaker?: boolean;
+  pickSpeaker?(open: boolean): void;
+  whisper?: WhisperSettings;
   inputId?: string;
   memberNames: ReadonlyMap<string, string>;
 };
@@ -579,27 +605,57 @@ type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "comman
 export function ChatComposer(props: ComposerProps) {
   const [submitStatus, setSubmitStatus] = useState("");
   const [confirmClear, setClearing] = useState(false);
+  const [choosingWhisper, setChoosingWhisper] = useState(false);
   const replyHint = useId();
+  const audienceHint = useId();
   const inlineHint = useId();
-  const { replyTarget, replyAudience, commandAudience, inlinePreview } = props;
+  const speakerHint = useId();
+  const commandHint = useId();
+  const lengthHint = useId();
+  const messageInput = useRef<HTMLTextAreaElement>(null);
+  const { speaker, speakerOptions, onSpeakAs } = props;
+  const canChoose = Boolean(onSpeakAs && speakerOptions?.length);
+  const picking = Boolean(canChoose && props.pickingSpeaker);
+  function chooseSpeaker(actor?: ChatSpeaker) {
+    onSpeakAs?.(actor);
+    props.pickSpeaker?.(false);
+    messageInput.current?.focus();
+  }
+  const { replyTarget, replyAudience, commandAudience, inlinePreview, whisper } = props;
+  const choosing = Boolean(choosingWhisper && whisper);
   const privateDraft = Boolean(replyAudience && props.command.trim());
   const clearing = privateDraft && confirmClear;
-  const blocked = Boolean((replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing;
+  const bodyProblem = useMemo(() => {
+    if (props.command.length <= chatBodyLimit) return;
+    const parsed = parseChatCommand(props.command);
+    return parsed?.kind === "chat" ? chatBodyError(parsed.body) : undefined;
+  }, [props.command]);
+  const tooLargeToSave = props.chatDraftStatus === "failed" && props.command.length > chatDraftLimit;
+  const lengthNotice = tooLargeToSave
+    ? `Over ${formatNumber(chatDraftLimit)} characters. Latest edits are only in this tab. ${bodyProblem ?? ""}` : bodyProblem;
+  const blocked = Boolean(bodyProblem || (replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing || picking || choosing || Boolean(speaker?.error);
   const audienceLabel = (audience: Exclude<ChatAudience, { error: string }>) => {
     if (audience.visibility === "public") return "Everyone";
-    if (audience.visibility === "whisper") return "Whisper to " + audience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
+    if (audience.visibility === "whisper") return "Whisper to " + whisperNames(audience.recipientUserIds, props.memberNames) + " · Moderators can read";
     return replyTarget?.visibility === "gm_only" && replyTarget.userId !== props.currentUserId
       ? "GM only · The original author may not see this" : "You and the GMs";
   };
   const notice = !replyAudience ? undefined
-    : clearing ? "Removing this audience could make your draft public."
+    : clearing ? whisper?.selected ? "Remove the reply and keep the chosen whisper recipients?" : "Removing this audience could make your draft public."
     : "error" in replyAudience ? replyAudience.error : audienceLabel(replyAudience);
   const preview = blocked ? undefined : inlinePreview;
   const draftHint = commandAudience ? "error" in commandAudience ? commandAudience.error : audienceLabel(commandAudience)
     : props.chatDraftStatus === "restored" ? "Public draft restored · Review before sending"
     : props.chatDraftStatus === "saved" ? "Public draft saved on this device"
     : props.chatDraftStatus === "failed" || props.chatDraftStatus === "conflict" ? "Draft only in this tab. Check before closing." : "";
-  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : ""].filter(Boolean).join(" ");
+  const voiceAudience = replyAudience ?? commandAudience;
+  const audienceVisible = (speaker && !speaker.error && !picking) || (preview && !("error" in preview));
+  const showAudience = commandAudience && ("error" in commandAudience || !audienceVisible);
+  const commandHelp = whisper?.selected
+    ? "Include [[1d20+2]] to preview a roll for these recipients. Ctrl+Enter rolls and sends."
+    : "Include [[1d20+2]] to preview a roll. Ctrl+Enter rolls and sends. Use /gm secret for the GMs or /w player message to whisper.";
+  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : "", speaker && !picking ? speakerHint : "",
+    showAudience ? audienceHint : "", lengthNotice ? lengthHint : "", props.command ? "" : commandHint].filter(Boolean).join(" ");
   const sending = submitStatus === "Sending...";
   const submit = async (mode?: "inline") => {
     if (blocked || sending || (mode && (!preview || "error" in preview))) return;
@@ -613,6 +669,10 @@ export function ChatComposer(props: ComposerProps) {
   };
   return (
     <form className="chat-composer-dock" aria-label="Chat composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      {whisper && choosing && <Suspense fallback={<span role="status">Opening recipients…</span>}>
+        <ChatWhisperDialog settings={whisper} userId={props.currentUserId} names={props.memberNames} reply={replyTarget}
+          hasText={Boolean(props.command.trim())} close={() => setChoosingWhisper(false)} />
+      </Suspense>}
       {(replyTarget || notice) && (
         <div className="chat-reply-draft" role="status" aria-label="Chat reply target" data-blocked={blocked || undefined}>
           <div id={replyHint}>
@@ -629,14 +689,40 @@ export function ChatComposer(props: ComposerProps) {
           </div>
         </div>
       )}
+      {picking ? <ChatSpeakerPicker options={speakerOptions!} disabled={sending} choose={chooseSpeaker} />
+        : speaker && <div className="chat-speaker-preview">
+          <div id={speakerHint} role={speaker.error ? "alert" : "status"}>
+            {speaker.error || <>
+              <strong>As <bdi>{speaker.name}</bdi></strong> · {voiceAudience ? "error" in voiceAudience ? "Check audience" : audienceLabel(voiceAudience) : "Everyone"}
+              <small>One message · Your account name stays visible.</small>
+            </>}
+          </div>
+          <button type="button" className="icon-button" disabled={sending} aria-label="Clear speaker" title="Clear speaker" onClick={() => chooseSpeaker()}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>}
       <div className="chat-composer-row">
-        <MessageSquare size={16} />
+        {canChoose || whisper ? <div className="chat-composer-tools">
+          {canChoose && <button type="button" className="icon-button chat-speaker-button" title="Speak as a character"
+            disabled={sending} aria-label="Speak as a character" aria-expanded={picking} onClick={() => props.pickSpeaker?.(!picking)}>
+            <Drama size={17} aria-hidden="true" />
+          </button>}
+          {whisper && <button type="button" className="icon-button" aria-haspopup="dialog" aria-pressed={Boolean(whisper.selected)}
+            title="Whisper recipients" aria-label="Whisper recipients" disabled={sending || picking}
+            onClick={() => { setClearing(false); setChoosingWhisper(true); }}>
+            <LockKeyhole size={16} aria-hidden="true" />
+          </button>}
+        </div> : <MessageSquare size={16} />}
+        <span hidden id={commandHint}>{commandHelp}</span>
         <textarea
+          ref={messageInput}
           id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
+          aria-invalid={bodyProblem ? true : undefined}
           value={props.command}
-          placeholder="Message, [[1d20+2]] to roll, /gm secret, /w player message"
+          placeholder={whisper?.selected ? "Whisper…" : "Message…"}
+          title={props.command ? undefined : commandHelp}
           rows={2}
           onChange={(event) => { setClearing(false); props.setCommand(event.target.value); }}
           onKeyDown={(event) => {
@@ -650,6 +736,8 @@ export function ChatComposer(props: ComposerProps) {
         </button>
       </div>
       {submitStatus && <p className="chat-action-status" role="alert">{submitStatus}</p>}
+      {lengthNotice && <p className="chat-draft-status" role="status" id={lengthHint}>{lengthNotice}</p>}
+      {showAudience && <p className="chat-draft-status" role="status" id={audienceHint}>{draftHint}</p>}
       {preview ? (
         <div className="chat-inline-preview">
           <div role="status" id={inlineHint}>
@@ -659,7 +747,8 @@ export function ChatComposer(props: ComposerProps) {
           {!("error" in preview) && <button type="button" className="ghost-button small" aria-keyshortcuts="Control+Enter"
             disabled={sending} onClick={() => void submit("inline")}><Dices size={14} aria-hidden="true" /> Roll and send</button>}
         </div>
-      ) : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
+      ) : speaker || picking || showAudience || tooLargeToSave ? null
+        : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
         : <p className="chat-command-reference">{draftHint || "/roll /r /gmroll /gm /w /me /ooc /macro"}</p>}
     </form>
   );

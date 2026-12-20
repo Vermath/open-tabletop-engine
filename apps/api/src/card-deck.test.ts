@@ -577,16 +577,33 @@ describe("card deck rules", () => {
       h = await harness(db);
       expect(db.state.cardDecks).toEqual(persisted);
       expect(await h.view(player)).toEqual(before);
+      const recover = () => h.app.inject({ method: "POST", url: collection, payload: standard,
+        headers: { ...headers(gm, "create-once"), "x-otte-replay-only": "1" } });
+      const live = (await h.view(gm))[0]!;
+      const receipt = await recover();
+      expect(receipt.headers["idempotency-replayed"]).toBe("true");
+      expect(receipt.json()).toEqual(live);
+      expect(receipt.body).not.toContain(drawn.hand[0]!.id);
       const retried = await draw();
       expect(retried.headers["idempotency-replayed"]).toBe("true");
       expect(retried.json()).toEqual(drawn);
       expect((await h.act(created, { type: "draw", count: 2 }, player, "draw-once")).statusCode).toBe(409);
       db.state.idempotencyRecords = [];
       expect((await draw()).statusCode).toBe(409);
-      expect((await h.create(standard, gm, "create-once")).headers["idempotency-replayed"]).toBe("true");
+      expect((await recover()).json()).toEqual(live);
       expect((await h.create(custom, gm, "create-once")).statusCode).toBe(409);
+      expect((await h.create(standard, gm, "create-once")).headers["idempotency-replayed"]).toBe("true");
+      expect(db.state.idempotencyRecords.some(({ key }) => key === "create-once")).toBe(true);
       expect(db.state.cardDecks).toEqual(persisted);
       expect(db.state.auditLogs.filter(({ action }) => action === "cardDeck.draw")).toHaveLength(2);
+      const deleted = await h.app.inject({ method: "DELETE", headers: headers(gm),
+        url: collection + "/" + created.id + "?expectedUpdatedAt=" + encodeURIComponent(live.updatedAt) });
+      expect(deleted.statusCode, deleted.body).toBe(200);
+      expect((await recover()).statusCode).toBe(409);
+      db.state.idempotencyRecords = [];
+      expect((await recover()).statusCode).toBe(409);
+      expect(db.state.cardDecks).toHaveLength(0);
+      expect(db.state.auditLogs.filter(({ action }) => action === "cardDeck.create")).toHaveLength(1);
     } finally {
       await h.app.close();
       db.close();

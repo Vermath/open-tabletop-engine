@@ -194,6 +194,77 @@ test("the canvas renderer draws the same board as the DOM renderer and keeps the
   await page.evaluate(() => window.localStorage.removeItem("otte:boardRenderer"));
 });
 
+test("a prepared map and the worker fallback keep the same colours and lights across zooms", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Compares Chromium's worker and main-thread canvas filters");
+  test.setTimeout(120_000);
+  await login(page);
+  const { scene } = await createMapScene(page);
+
+  // Install before either reload. The demo can also launch workers, so wait
+  // for the uploaded map's filtered bitmap before requesting its first redraw.
+  await page.addInitScript(({ width, height }) => {
+    window.Worker = new Proxy(window.Worker, {
+      construct(target, args) {
+        const mapColor = args[1]?.name === "map-color" || String(args[0]).includes("board-color.worker");
+        if (mapColor && sessionStorage.getItem("test:deny-map-color")) {
+          document.documentElement.dataset.mapColorProbe = "denied";
+          throw new DOMException("Map worker blocked for this test", "SecurityError");
+        }
+        const worker = Reflect.construct(target, args) as Worker;
+        if (mapColor) worker.addEventListener("message", ({ data }) => {
+          if (data?.filter && data.bitmap?.width === width && data.bitmap.height === height) {
+            document.documentElement.dataset.mapColorProbe = "ready";
+          }
+        });
+        return worker;
+      },
+    });
+  }, { width: scene.width, height: scene.height });
+
+  const capture = async (prepared: boolean) => {
+    const board = await openScene(page, scene);
+    const canvas = board.locator("canvas.board-map-canvas");
+    await expect(board).toHaveAttribute("data-map-renderer", "canvas");
+    await board.locator("img.scene-map").evaluate((image) => (image as HTMLImageElement).decode());
+    await expect(page.locator("html")).toHaveAttribute("data-map-color-probe", prepared ? "ready" : "denied", { timeout: 20_000 });
+    await expect(board.locator(".lighting-layer .light-polygon").first()).toBeVisible();
+    const reset = page.getByRole("button", { name: /^Reset battle map zoom from / });
+    await reset.click();
+    await expect(reset).toHaveAccessibleName("Reset battle map zoom from 100%");
+    const shots = new Map<number, Buffer>();
+    for (const zoom of [125, 150]) {
+      const before = (await canvasState(board))!;
+      await page.getByRole("button", { name: "Zoom battle map in", exact: true }).click();
+      await expect(reset).toHaveAccessibleName(`Reset battle map zoom from ${zoom}%`);
+      await page.mouse.move(0, 0);
+      const viewport = page.locator(".scene-viewport");
+      await viewport.evaluate((view) => view.scrollTo({
+        left: (view.scrollWidth - view.clientWidth) / 2, top: (view.scrollHeight - view.clientHeight) / 2, behavior: "instant",
+      }));
+      // A stretched copy of the previous frame is visible while zooming.
+      await expect.poll(async () => {
+        const state = (await canvasState(board))!;
+        return state.draws > before.draws && state.board.width > before.board.width &&
+          Math.abs(state.backingWidth - Math.round(state.width * state.ratio)) <= 1 &&
+          Math.abs(state.backingHeight - Math.round(state.height * state.ratio)) <= 1;
+      }, { message: `full-resolution redraw at ${zoom}%` }).toBe(true);
+      await expectCanvasCoversView(board);
+      await expect(canvas).toHaveAttribute("data-draws-lights");
+      if (prepared) await expect(canvas).toHaveAttribute("data-prepared-map");
+      else await expect(canvas).not.toHaveAttribute("data-prepared-map");
+      shots.set(zoom, await viewport.screenshot({ animations: "disabled" }));
+    }
+    return shots;
+  };
+
+  const prepared = await capture(true);
+  await page.evaluate(() => sessionStorage.setItem("test:deny-map-color", "1"));
+  const fallback = await capture(false);
+  for (const [zoom, shot] of prepared) {
+    expect(await meanPixelDifference(page, shot, fallback.get(zoom)!), `map and lights at ${zoom}%`).toBeLessThan(1);
+  }
+});
+
 test("lights blend against the board background on mapless and letterboxed boards", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);

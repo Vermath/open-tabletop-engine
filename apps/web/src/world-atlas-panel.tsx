@@ -1,10 +1,12 @@
 import { sceneWorldId, worldFilterMatchesScene, type WorldAtlasFilter, type LoreCollectionLoadState } from "./world-scene-filter.js";
 import type { Scene, World, WorldCreationReceipt, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import { Globe2, MapPin, Plus, Save, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Globe2, MapPin, Plus, Save, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
-import { errorMessage, formatNumber } from "./sheet-format.js";
-import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
+import { formatNumber } from "./sheet-format.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { loreMutationFeedback } from "./lore-mutation-feedback.js";
 import { sameWorldWorkspace, useWorldDraft, validWorldFields, type WorldWorkspace } from "./world-device-draft.js";
 import { WorldGraphPanel } from "./world-graph-panel.js";
 
@@ -22,9 +24,9 @@ export function filterWorldAtlas(worlds: WorldAtlasWorld[], query: string): Worl
   return worlds.filter((world) => [world.name, world.description].some((value) => value.toLocaleLowerCase().includes(normalized)));
 }
 
-export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }): Promise<WorldCreationReceipt> {
+export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }, onReplay?: () => void): Promise<WorldCreationReceipt> {
   return apiPost<WorldCreationReceipt>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
-    idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input)
+    idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input), onReplay
   });
 }
 
@@ -80,7 +82,7 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
   const latest = useRef(props);
   latest.current = props;
   const current = () => sameWorldWorkspace(props, latest.current);
-  const [deleteArmed, setDeleteArmed] = useState(false);
+  const deletion = useDeleteConfirmation(props.canDelete && !editing.stale ? selectedWorld : undefined);
   const filteredWorlds = useMemo(() => filterWorldAtlas(props.worlds, query), [props.worlds, query]);
   const visibleScenes = props.scenes.filter((scene) => worldFilterMatchesScene(scene, props.selectedWorldId));
   const worldsRef = useRef(props.worlds);
@@ -97,31 +99,25 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
     return newest;
   }
 
-  useEffect(() => setDeleteArmed(false), [selectedWorld?.id, selectedWorld?.updatedAt]);
-
-  async function handleMutationError(prefix: string, error: unknown) {
-    if (!current()) return;
-    if (isStaleWriteError(error)) {
-      await props.onRefreshSharedState();
-      props.onStatus(`${prefix}: ${staleDraftPreservedMessage}`);
-      return;
-    }
-    props.onStatus(`${prefix}: ${errorMessage(error)}`);
-  }
+  const { handleMutationError, refreshAfterSave } = loreMutationFeedback(props, current);
 
   async function createWorld() {
     const name = creating.fields.name.trim();
     if (!props.canCreate || !name || busy) return;
+    const attempt = creating.creation.begin(props.campaignUpdatedAt);
+    if (!attempt) return;
+    const canConfirm = () => current() && latest.current.canCreate;
+    const feedback = loreMutationFeedback(props, canConfirm);
     setBusy(true);
     try {
-      const { campaignUpdatedAt, ...world } = await createWorldAtlasWorld(props.campaignId, {
+      const { campaignUpdatedAt, ...world } = await attempt.send((expectedUpdatedAt, onReplay) => createWorldAtlasWorld(props.campaignId, {
         name,
         description: creating.fields.description.trim(),
-        expectedUpdatedAt: props.campaignUpdatedAt
-      });
-      if (!current() || !latest.current.canCreate || world.campaignId !== props.campaignId) return;
-      creating.reset();
-      if (campaignUpdatedAt && campaignUpdatedAt < latest.current.campaignUpdatedAt) {
+        expectedUpdatedAt,
+      }, onReplay));
+      if (!canConfirm() || world.campaignId !== props.campaignId) return;
+      attempt.confirm();
+      if (attempt.retry || (campaignUpdatedAt && campaignUpdatedAt < latest.current.campaignUpdatedAt)) {
         props.onStatus("World save confirmed. Check the current atlas.");
       } else {
         if (campaignUpdatedAt) props.onCampaignRevision?.(campaignUpdatedAt);
@@ -129,11 +125,9 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
         props.onSelectWorld(world.id);
         props.onStatus(`${world.name} added to the atlas`);
       }
-      void props.onRefreshSharedState().catch(() => {
-        if (current() && latest.current.canCreate) props.onStatus("World created. Refresh to update the atlas.");
-      });
+      void feedback.refreshAfterSave("World created. Refresh to update the atlas.");
     } catch (error) {
-      await handleMutationError("World creation failed", error);
+      await feedback.handleMutationError("World creation failed", error);
     } finally {
       setBusy(false);
     }
@@ -160,7 +154,7 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
   }
 
   async function deleteWorld() {
-    if (!selectedWorld || !props.canDelete || !deleteArmed || editing.stale || busy) return;
+    if (!selectedWorld || !deletion.armed || busy) return;
     setBusy(true);
     try {
       await deleteWorldAtlasWorld(selectedWorld.id, selectedWorld.updatedAt);
@@ -171,12 +165,12 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
       props.onWorldsChange(remaining);
       if (latest.current.selectedWorldId === selectedWorld.id) props.onSelectWorld("all");
       props.onStatus(`${selectedWorld.name} removed; its scenes are now unfiled`);
-      await props.onRefreshSharedState();
+      void refreshAfterSave("World removed. Refresh to update the atlas.");
     } catch (error) {
       await handleMutationError("World deletion failed", error);
     } finally {
       setBusy(false);
-      setDeleteArmed(false);
+      deletion.cancel();
     }
   }
 
@@ -268,11 +262,7 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
           <div className="button-row wrap">
             <button className="ghost-button" type="submit" disabled={!props.canUpdateWorld || busy || editing.stale || !worldDraft.name.trim()}><Save size={14} /> Save world</button>
             {!editing.stale && editing.discard}
-            {props.canDelete && !editing.stale && (deleteArmed ? (
-              <button className="danger-button" type="button" disabled={busy} onClick={() => void deleteWorld()}><Trash2 size={14} /> Confirm delete</button>
-            ) : (
-              <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>
-            ))}
+            {props.canDelete && !editing.stale && <DeleteAction confirmation={deletion} keep="Keep world" busy={busy} onConfirm={deleteWorld} />}
           </div>
         </form>
       )}
@@ -285,14 +275,16 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
             {creating.notice}
             <label>
               <span>Name</span>
-              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
+              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy || creating.creation.pending} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
             </label>
             <label>
               <span>Description</span>
-              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
+              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy || creating.creation.pending} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
             </label>
             <p className="account-summary">Everyone with atlas access will see this world.</p>
-            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}><Plus size={14} /> Create world</button>
+            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}>
+              <Plus size={14} /> {creating.creation.pending ? "Retry world save" : "Create world"}
+            </button>
             {creating.discard}
           </form>
         </details>

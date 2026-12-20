@@ -4,7 +4,37 @@ Choose and secure the deployment mode using the [deployment threat model](./thre
 
 For drag-and-drop local hosting without Docker or cloud game hosting, see [Desktop Hosting](./desktop-hosting.md). The desktop app uses local SQLite/assets and the managed relay instead of the Compose stack below.
 
-Run the full local stack:
+## Run a persistent local table
+
+With Node.js 26.15.1 and pnpm 10.28.0, open the repository root and run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm table
+```
+
+1. Open the `http://127.0.0.1` address printed by the command. It includes a port chosen for this profile. Keep that address. Create the owner and first campaign. Use a password you can recover privately. This launcher has no email service.
+2. To play both seats on this computer, open **Manage → People**, invite the player, and use the invitation in a separate browser profile. Send a public chat message from the player and look for it on the GM screen. Start a private draft under **Journal → My notes** and reload. The draft returns for that player alone.
+3. Stop with Ctrl+C. Run `pnpm table` again to resume. The server listens on this computer only. For remote players, use [Desktop Hosting](./desktop-hosting.md) with Internet Sharing or [a hosted deployment](./hosted-deployment-recipes.md).
+
+The default table folder is `.opentabletop/table` in your home directory. For a separate profile, choose an empty folder or one created by this command outside the application checkout. Use the same absolute path each time. The launcher rejects profiles inside `apps/web/.table-dist` and `apps/web/public` because a web build can erase or publish their contents.
+
+- On macOS or Linux, run `pnpm table --data-dir "$HOME/Games/My table"`.
+- In Windows PowerShell, run `pnpm table --data-dir "$HOME\Games\My table"`. PowerShell expands `$HOME` to include the drive letter. A path that starts with a single backslash changes meaning when you switch drives, so the launcher rejects it.
+
+Keep the table outside the web app’s generated folders and public assets. The launcher checks the selected folder before building. If you already stored a table under `apps/web/public`, `apps/web/dist`, `apps/web/.table-dist` or `apps/web/.sample-dist`, stop the host and move the entire table to a private folder before building again.
+
+Keep the table folder and your browser profile private. Use different browser profiles for simultaneous accounts and local servers. The same loopback HTTP cookie settings as local Compose allow WebKit to sign in. Cookies are scoped to the host and can cross ports. Keep this launch mode on your own computer. Use HTTPS and Secure cookies for hosted deployments.
+
+- **Shared records.** The host keeps SQLite in `data/opentabletop.sqlite`, uploaded files in `uploads` and local plugins in `plugins`. It requests a backup at startup under `data/backups`. Stop the host before copying the whole folder to a separate disk. Keep the `local-table` marker, `desktop-web-port`, database, `data/asset-url-signing.key` and media together. See [backup and restore](./backup-restore.md) for application snapshots.
+- **Private writing.** Browser storage needs the original address and browser profile. Use [My notes → Files](../api/device-storage.md) for personal backups, including a separate draft download. Copying the table folder alone cannot transfer those notes.
+- **Startup problems.** Close another copy of the table if the saved address is busy. Do not change the port to work around a conflict. A different port gives the browser a separate copy of site storage.
+- **Interrupted restores.** Leave all files in place and restart with the same command. The host uses the restore journal to recover the database. If the database is still missing or empty, startup stops. Keep the original folder intact and restore a complete copy from a backup.
+- **Settings.** The local command shares the desktop host’s production defaults. It uses local storage, disables demo sign-ins and public registration, and ignores inherited `OTTE_*` settings and the built client’s usual `VITE_API_URL`. Run `pnpm sample` separately for a disposable two-seat adventure. Its database starts fresh on each launch.
+
+To repeat the local browser test on a temporary table, run `pnpm exec playwright install chromium` and `pnpm table:check`.
+
+## Run the full local stack with Docker Compose
 
 ```bash
 pnpm install

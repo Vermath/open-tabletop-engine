@@ -7,9 +7,9 @@ const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "ut
 
 describe("condition mutation UI safety", () => {
   it("queues authoritative system mutations with actor revisions and stable retry keys", () => {
-    expect(sheetSource).toContain('const idempotencyKey = `condition:${latest.id}:${conditionId}:${removing ? "remove" : options?.overrideReason ? "override" : "apply"}:${latest.updatedAt}`');
+    expect(sheetSource).toContain('const idempotencyKey = opaqueMutationKey("condition", [latest.id, removing, payload])');
     expect(sheetSource).toContain("?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}");
-    expect(sheetSource).toContain("...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})");
+    expect(sheetSource).toContain("...(!removing && options?.overrideReason ? { overrideReason: options.overrideReason } : {})");
     expect(sheetSource).toContain("const updated = result.actor");
     expect(sheetSource).toContain("!reconcileStaleWriteConflict(error)");
   });

@@ -1,12 +1,14 @@
 import type { Campaign, PermissionName } from "@open-tabletop/core";
 import { Boxes, Check, Copy, RefreshCw, UserX } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
-import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { campaignSettingsKey, campaignTextDraft, editCampaignSettings, validCampaignText, type CampaignSettingsDraft, type CampaignSettingsEdits } from "./campaign-settings-draft.js";
+import { activeTableSeat } from "./table-seat.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import type { InspectorTab } from "./workspace-navigation.js";
-import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
 import { DemoCopyCard } from "./demo-copy-card.js";
 import { LibraryCopyControl } from "./library-copy-control.js";
-import { DeferredPanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyCampaignRulesProfilePanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
 import { errorMessage, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { WorkspaceMode } from "./workspace-types.js";
@@ -15,6 +17,7 @@ import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceReque
 
 interface CampaignSettingsOptions extends SnapshotUpdates {
   selectedCampaign?: Campaign;
+  seat?: CampaignMemberInfo;
   demoAssets?: ReadonlySet<string>;
   sceneId: string;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
@@ -40,10 +43,16 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     selectedCampaign, demoAssets, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
   } = options;
-  const [campaignEditName, setCampaignEditName] = useState("");
-  const [campaignEditDescription, setCampaignEditDescription] = useState("");
-  const [campaignEditSystemId, setCampaignEditSystemId] = useState("dnd-5e-srd");
-  const [campaignEditVisibility, setCampaignEditVisibility] = useState<Campaign["visibility"]>("private");
+  const draftKey = demoAssets ? undefined : campaignSettingsKey(selectedCampaign, options.seat);
+  const [draft, setDraft, device] = useDeviceDraft<CampaignSettingsDraft | undefined>(draftKey, undefined, validCampaignText, campaignTextDraft);
+  const activeEditor = useRef<typeof setDraft | undefined>(setDraft);
+  useLayoutEffect(() => {
+    activeEditor.current = setDraft;
+    return () => { activeEditor.current = undefined; };
+  }, [setDraft]);
+  useEffect(() => {
+    if (!demoAssets && !draftKey && draft) device.reset(undefined);
+  }, [demoAssets, draftKey, draft, device]);
   const [campaignDuplicateName, setCampaignDuplicateName] = useState("");
   const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
   const [campaignDuplicateError, setCampaignDuplicateError] = useState("");
@@ -51,40 +60,51 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
 
   useEffect(() => {
     if (!selectedCampaign) return;
-    setCampaignEditName(selectedCampaign.name);
-    setCampaignEditDescription(selectedCampaign.description);
-    setCampaignEditSystemId(selectedCampaign.defaultSystemId);
-    setCampaignEditVisibility(selectedCampaign.visibility);
     setCampaignDuplicateName(`${selectedCampaign.name} Copy`);
     setCampaignDuplicateError("");
     setCampaignDeleteConfirm("");
-  }, [selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
+  }, [draftKey, selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
 
   function latestCampaign(selectedCampaign: Campaign): Campaign {
     return snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
   }
 
+  function currentEditorCampaign() {
+    if (!selectedCampaign || activeEditor.current !== setDraft) return;
+    const snapshot = snapshotRef.current;
+    const target = snapshot.campaigns.find((row) => row.id === selectedCampaign.id);
+    const { campaignId, userId } = realtimeSelectionRef.current;
+    if (target && draftKey && target.id === campaignId &&
+        campaignSettingsKey(target, activeTableSeat(snapshot, campaignId, userId)) === draftKey) return target;
+  }
+
   async function saveCampaignSettings() {
     if (!selectedCampaign) return;
-    const targetCampaign = latestCampaign(selectedCampaign);
-    const payload = {
-      name: campaignEditName.trim() || targetCampaign.name,
-      description: campaignEditDescription.trim(),
-      defaultSystemId: campaignEditSystemId,
-      visibility: campaignEditVisibility,
-      expectedUpdatedAt: targetCampaign.updatedAt
-    };
+    const targetCampaign = demoAssets ? selectedCampaign : currentEditorCampaign();
+    if (!targetCampaign) return;
+    if (!draft) return setStatus("Campaign settings are up to date");
+    if (targetCampaign.updatedAt !== draft.revision || selectedCampaign.updatedAt !== draft.revision) {
+      return setStatus("Campaign settings changed. Review your draft before saving.");
+    }
+    const { revision, name, description, ...choices } = draft;
+    if (name !== undefined && !name.trim()) return;
     if (demoAssets) {
-      const updated = { ...targetCampaign, name: payload.name, description: payload.description, updatedAt: new Date().toISOString() };
+      const updated = { ...targetCampaign, name: name?.trim() ?? targetCampaign.name, description: description?.trim() ?? targetCampaign.description, updatedAt: new Date().toISOString() };
       setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((row) => row.id === updated.id ? updated : row) }));
-      setCampaignEditName(updated.name);
-      setCampaignEditDescription(updated.description);
+      device.reset(undefined);
       setStatus("Table updated in this tab");
       return;
     }
-    const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
+    const payload = {
+      ...choices, expectedUpdatedAt: revision,
+      ...(name !== undefined && { name: name.trim() }),
+      ...(description !== undefined && { description: description.trim() })
+    };
+    const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, revision, payload) }), targetCampaign.id, sceneId);
+    if (!currentEditorCampaign()) return;
+    device.reset(undefined);
     setStatus(`${campaign.name} updated`);
-    await refresh(campaign.id, sceneId);
+    await refresh(campaign.id, realtimeSelectionRef.current.sceneId);
   }
 
   async function archiveSelectedCampaign() {
@@ -149,18 +169,26 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
   }
 
   function renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError }: CampaignSettingsPanelData) {
-    if (!selectedCampaign || !hasPermission("campaign.update")) return null;
-    const dirty = campaignEditName !== selectedCampaign.name || campaignEditDescription !== selectedCampaign.description;
+    if (!selectedCampaign || !hasPermission("campaign.update") || (draftKey && options.seat?.userId !== currentUserId)) return null;
+    const editable = !!(draftKey || demoAssets);
+    const pending = editable ? draft : undefined;
+    const stale = !!pending && pending.revision !== selectedCampaign.updatedAt;
+    const text = campaignTextDraft(pending);
+    const campaignEditName = pending?.name ?? selectedCampaign.name;
+    const campaignEditSystemId = pending?.defaultSystemId ?? selectedCampaign.defaultSystemId;
+    const edit = (patch: CampaignSettingsEdits) => {
+      if (demoAssets || currentEditorCampaign()) setDraft((previous) => editCampaignSettings(selectedCampaign, patch, previous));
+    };
     const editor = (
       <>
         <label><span>Campaign name</span>
-          <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
+          <input aria-label="Edit campaign name" maxLength={160} disabled={!editable} value={campaignEditName} onChange={(event) => edit({ name: event.target.value })} />
         </label>
         <label><span>Description</span>
-          <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
+          <textarea aria-label="Edit campaign description" maxLength={20_000} disabled={!editable} value={pending?.description ?? selectedCampaign.description} placeholder="Description" onChange={(event) => edit({ description: event.target.value })} />
         </label>
         <label><span>Rules system</span>
-          <select aria-label="Edit campaign rules system" value={campaignEditSystemId} disabled={Boolean(demoAssets)} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
+          <select aria-label="Edit campaign rules system" value={campaignEditSystemId} disabled={!editable || !!demoAssets} onChange={(event) => edit({ defaultSystemId: event.target.value })}>
             {!snapshot.systems.some((system) => system.id === campaignEditSystemId) && (
               <option value={campaignEditSystemId}>{campaignEditSystemId === "dnd-5e-srd" ? "D&D 5.5e SRD" : titleCaseLabel(campaignEditSystemId)}</option>
             )}
@@ -168,13 +196,29 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           </select>
         </label>
         {!demoAssets && <label><span>Visibility</span>
-          <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
+          <select aria-label="Edit campaign visibility" value={pending?.visibility ?? selectedCampaign.visibility} disabled={!editable} onChange={(event) => edit({ visibility: event.target.value as Campaign["visibility"] })}>
             <option value="private">Private</option>
             <option value="invite_only">Invite only</option>
             <option value="public">Public</option>
           </select>
         </label>}
-        <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim() || Boolean(demoAssets && !dirty)}>
+        {draftKey && <DeviceDraftNotice status={device.status} />}
+        {stale && <>
+          <div role="alert" className="account-summary">
+            Campaign settings changed. Review the latest version before saving.
+            <p><strong>{selectedCampaign.name}</strong></p>
+            <p>{selectedCampaign.description || "No description"}</p>
+            <p>{titleCaseLabel(selectedCampaign.defaultSystemId)} · {titleCaseLabel(selectedCampaign.visibility)}</p>
+            {text && <p>Keeping your text loads the latest rules and visibility. Save separately to publish.</p>}
+          </div>
+          {text && <button className="ghost-button small" type="button" onClick={() => setDraft(editCampaignSettings(selectedCampaign, text))}>
+            Keep my text
+          </button>}
+        </>}
+        {pending && <button className="ghost-button small" type="button" onClick={() => device.reset(undefined)}>
+          {stale ? "Discard draft and load latest" : "Discard draft"}
+        </button>}
+        <button className="ghost-button wide" type="submit" disabled={!editable || stale || !campaignEditName.trim() || Boolean(demoAssets && !pending)}>
           <Check size={16} /> {demoAssets ? "Save in this tab" : "Save Campaign"}
         </button>
       </>
@@ -188,7 +232,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
         <div className="section-title">Local campaign</div>
         {editor}
       </form>
-      <DemoCopyCard snapshotRef={snapshotRef} snapshot={snapshot} blobs={demoAssets} dirty={dirty} />
+      <DemoCopyCard snapshotRef={snapshotRef} snapshot={snapshot} blobs={demoAssets} dirty={!!pending} />
     </>;
 
     const campaignDeleteImpact = {
@@ -253,14 +297,16 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             </button>
           </form>
         </details>
-        <CampaignRulesProfilePanel
-          campaign={selectedCampaign}
-          onSaved={(updated) => {
-            setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
-            setStatus("Campaign rules profile saved");
-          }}
-          onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-        />
+        <DeferredPanel label="campaign rules">
+          <LazyCampaignRulesProfilePanel
+            campaign={selectedCampaign}
+            onSaved={(updated) => {
+              setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
+              setStatus("Campaign rules profile saved");
+            }}
+            onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+          />
+        </DeferredPanel>
         <DeferredPanel label="campaign webhooks">
           <LazyCampaignWebhooksPanel
             key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}

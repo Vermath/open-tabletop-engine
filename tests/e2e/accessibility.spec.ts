@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -189,7 +189,7 @@ test("main tabletop controls expose accessible names and keyboard reachability",
   });
   expect(duplicateIds).toEqual([]);
 
-  const lowContrastSamples = await page.evaluate(() => {
+  const { lowContrastSamples, placeholders } = await page.evaluate(() => {
     function parseRgb(value: string): [number, number, number, number] | undefined {
       const match = value.match(/rgba?\(([^)]+)\)/);
       if (!match) return undefined;
@@ -213,6 +213,14 @@ test("main tabletop controls expose accessible names and keyboard reachability",
       return (lighter + 0.05) / (darker + 0.05);
     }
 
+    function blend([red, green, blue, alpha]: [number, number, number, number], background: [number, number, number]): [number, number, number] {
+      return [
+        red * alpha + background[0] * (1 - alpha),
+        green * alpha + background[1] * (1 - alpha),
+        blue * alpha + background[2] * (1 - alpha)
+      ];
+    }
+
     function effectiveBackground(element: Element): [number, number, number] {
       const layers: Array<[number, number, number, number]> = [];
       let current: Element | null = element;
@@ -226,12 +234,7 @@ test("main tabletop controls expose accessible names and keyboard reachability",
       }
       let composite: [number, number, number] = [255, 255, 255];
       for (let index = layers.length - 1; index >= 0; index -= 1) {
-        const layer = layers[index]!;
-        composite = [
-          layer[0] * layer[3] + composite[0] * (1 - layer[3]),
-          layer[1] * layer[3] + composite[1] * (1 - layer[3]),
-          layer[2] * layer[3] + composite[2] * (1 - layer[3])
-        ];
+        composite = blend(layers[index]!, composite);
       }
       return composite;
     }
@@ -243,7 +246,17 @@ test("main tabletop controls expose accessible names and keyboard reachability",
       return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
     }
 
-    return Array.from(document.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], .status-pill, .metric-card, .nav-item, .tab"))
+    const placeholders = Array.from(document.querySelectorAll("input:enabled:placeholder-shown, textarea:enabled:placeholder-shown"))
+      .filter(isVisible)
+      .map((element) => {
+        const style = window.getComputedStyle(element, "::placeholder");
+        const [red, green, blue, alpha] = parseRgb(style.color) ?? [0, 0, 0, 0];
+        const background = effectiveBackground(element);
+        const foreground = blend([red, green, blue, alpha * Number(style.opacity)], background);
+        const name = element.getAttribute("aria-label") ?? element.getAttribute("placeholder");
+        return { name, ratio: contrast(foreground, background) };
+      });
+    const lowContrastSamples = Array.from(document.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], .status-pill, .metric-card, .nav-item, .tab"))
       .filter(isVisible)
       .filter((element) => (element.textContent ?? element.getAttribute("aria-label") ?? element.getAttribute("title") ?? "").trim().length > 0)
       .map((element) => {
@@ -261,8 +274,11 @@ test("main tabletop controls expose accessible names and keyboard reachability",
       .filter((sample): sample is { tag: string; className: string; text: string; ratio: number } => Boolean(sample))
       .filter((sample) => sample.ratio < 4.5)
       .slice(0, 10);
+    return { lowContrastSamples, placeholders };
   });
   expect(lowContrastSamples).toEqual([]);
+  expect(placeholders.map(({ name }) => name)).toContain("Chat message");
+  expect(placeholders.filter(({ ratio }) => !(ratio >= 4.5))).toEqual([]);
 
   const addToken = page.getByRole("button", { name: "Add token" });
   for (let attempts = 0; attempts < 80; attempts += 1) {
@@ -520,3 +536,72 @@ test("destructive token dialog supports screen-reader and keyboard flow", async 
     await deleteTokenById(page, token.id).catch(() => undefined);
   }
 });
+
+for (const seat of ["gm", "player"] as const) {
+  test(`My notes keeps keyboard focus from quick entry through review for the ${seat}`, async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await tableSeat(page, seat);
+    const keys = page.keyboard;
+    await keys.press("Control+k");
+    await expect(page.getByRole("combobox", { name: "Command palette search" })).toBeFocused();
+    await keys.insertText("private notes");
+    await expect(page.getByRole("listbox", { name: "Command results" }).getByRole("option").first()).toContainText("My notes");
+    await keys.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "My notes" });
+    const note = dialog.getByRole("textbox", { name: "Personal note", exact: true });
+    const entries = dialog.getByRole("list", { name: "Personal notes" });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const launcher = page.getByRole("button", { name: "My notes", exact: true });
+    await expect(note).toBeFocused({ timeout: 15_000 });
+    await expect(note).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await keys.insertText("Ask about the north door");
+    if (process.env.OTTE_E2E_EVIDENCE === "true") {
+      await page.screenshot({ path: info.outputPath("keyboard-private-notes.png"), animations: "disabled" });
+    }
+    await keys.press("Control+Enter");
+    await expect(entries).toContainText("Ask about the north door");
+    await expect(note).toBeFocused();
+    await keys.press("Escape");
+    await expect(launcher).toBeFocused();
+    await keys.press("Enter");
+    await expect(note).toBeFocused();
+
+    if (seat === "gm") {
+      await keys.press("Shift+Tab");
+      await keys.press("Shift+Tab");
+      await expect(button("Files and storage")).toBeFocused();
+      await keys.press("Enter");
+      await tabUntilFocused(page, button("Use session only"), 3);
+      await keys.press("Enter");
+      await expect(button("Cancel")).toBeFocused();
+      await expect(button("Cancel")).toHaveAccessibleDescription(/Delete the browser copy/);
+      await keys.press("Escape");
+      await expect(button("Use session only")).toBeFocused();
+      await keys.press("Escape");
+      await expect(note).toBeFocused();
+    } else {
+      await tabUntilFocused(page, button("Edit note"), 10);
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await keys.press("Control+a");
+      await keys.insertText("The north door is locked");
+      await tabUntilFocused(page, button("Save edit"), 5);
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await expect(entries).toContainText("The north door is locked");
+      await tabUntilFocused(page, button("Delete note"), 10);
+      await keys.press("Enter");
+      await expect(button("Keep")).toBeFocused();
+      await keys.press("Escape");
+      await expect(button("Delete note")).toBeFocused();
+      await keys.press("Enter");
+      await keys.press("Tab");
+      await expect(button("Delete")).toBeFocused();
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await expect(entries.getByRole("listitem")).toHaveCount(0);
+    }
+    await keys.press("Escape");
+    await expect(launcher).toBeFocused();
+  });
+}

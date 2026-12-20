@@ -2,10 +2,12 @@ import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import type { CatchUpNavigation } from "./live-table-actions.js";
 import { partialRecapHistory, recapChat, recapRolls, recapRollText } from "./session-recap-sources.js";
-import { tableStorageKey } from "./table-path.js";
+import { handoutAudience } from "./handout-library-state.js";
+import { catchUpKey } from "./table-catch-up-position.js";
+export { loadPosition, savePosition } from "./table-catch-up-position.js";
 
 type CatchUpSnapshot = Pick<Snapshot, "membershipScope" | "session" | "members" | "chat" | "rolls" | "history"
-  | "journals" | "scenes" | "combats" | "actors">;
+  | "journals" | "handouts" | "scenes" | "combats" | "actors">;
 
 export interface CatchUpContext extends CatchUpNavigation {
   snapshot: CatchUpSnapshot;
@@ -30,7 +32,7 @@ export function catchUpProjection(snapshot: CatchUpSnapshot, member: CampaignMem
   if (scope?.campaignId !== campaignId || scope.userId !== userId || scope.sessionEpoch !== epoch
     || snapshot.session?.user.id !== userId || member.user.id !== userId || !member.active || !permissions.includes("campaign.read")) return;
 
-  const key = tableStorageKey("otte:catch-up:1:" + JSON.stringify([campaignId, userId, member.id, member.createdAt, member.role]));
+  const key = catchUpKey(member);
   const timeline: CatchUpItem[] = [];
   const canReadChat = permissions.includes("chat.read");
   if (canReadChat) {
@@ -78,6 +80,17 @@ export function catchUpProjection(snapshot: CatchUpSnapshot, member: CampaignMem
 
 export type CatchUpProjection = NonNullable<ReturnType<typeof catchUpProjection>>;
 
+/** The waiting list is shown only in this player's live view and never persisted. */
+export function pendingHandouts({ snapshot, member, epoch }: CatchUpContext) {
+  const scope = snapshot.membershipScope;
+  if (member.role !== "player" || scope?.campaignId !== member.campaignId || scope.userId !== member.userId
+    || scope.sessionEpoch !== epoch || snapshot.session?.user.id !== member.userId) return [];
+  return (snapshot.handouts ?? []).filter((item) => !item.readByUserIds.includes(member.userId)
+    && handoutAudience(item, [member], snapshot.actors).count > 0)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map(({ id, title }) => ({ id, title }));
+}
+
 export function pendingChecks({ requests, member, snapshot }: CatchUpContext) {
   if (member.role !== "player" || !member.active || !member.permissions.includes("dice.roll") || !member.permissions.includes("actor.read")) return [];
   return requests.flatMap((request) => {
@@ -124,24 +137,4 @@ export function changesSince(view: CatchUpProjection, mark: BoardPosition) {
     : !!mark.combat;
   const items = view.timeline.filter((item) => item.at > mark.through);
   return { scene, combat, items, count: Number(scene) + Number(combat) + items.length };
-}
-
-export function loadPosition(key: string): BoardPosition | undefined {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw || raw.length > 4096) return;
-    const value = JSON.parse(raw);
-    if (Number.isSafeInteger(value?.through) && value.through > 0 && value.through <= 8_640_000_000_000_000
-      && Number.isSafeInteger(value.round) && value.round >= 0 && typeof value.scene === "string"
-      && typeof value.combat === "string" && typeof value.turn === "string") return value;
-  } catch { /* The live tab still works with blocked storage or a damaged checkpoint. */ }
-}
-
-export function savePosition(key: string, position: BoardPosition): boolean {
-  try {
-    localStorage.setItem(key, JSON.stringify(position));
-    return true;
-  } catch {
-    return false;
-  }
 }

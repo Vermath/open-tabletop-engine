@@ -40,6 +40,28 @@ describe("table-specific browser addresses", () => {
     expect(recordShareUrl(local, link, { ...current, publicUrl: publicUrl + "?extra=secret" })).toBe(publicUrl + link);
   });
 
+  it("explains a stopped share without losing status, response details or server advice", async () => {
+    vi.stubGlobal("location", new URL(publicUrl + link));
+    vi.resetModules();
+    const { assertApiCompatibility, loadInvitePreview, loginPasswordSession, registerSession } = await import("./api.js");
+    const offline = { error: "host_offline" };
+    const text = JSON.stringify(offline);
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(text, { status: 503 }))
+      .mockResolvedValueOnce(new Response(text, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ error: "table_expired" }, { status: 410 }))
+      .mockResolvedValueOnce(Response.json({ error: "rate_limited", message: "Try again in 20 seconds." }, { status: 429 }));
+    vi.stubGlobal("fetch", request);
+    await expect(assertApiCompatibility()).rejects.toThrow("The host is offline");
+    const user = { email: "player@example.test", password: "fixture", displayName: "Player" };
+    await expect(registerSession(user)).rejects.toMatchObject({
+      name: "ApiError", status: 503, body: offline, responseText: text, message: expect.stringContaining("The host is offline")
+    });
+    await expect(loadInvitePreview("test")).rejects.toThrow("Ask the host for a fresh invite");
+    await expect(loginPasswordSession(user)).rejects.toThrow("Try again in 20 seconds.");
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
   it("binds links, drafts, selection, authentication and assets to one publication", async () => {
     vi.stubGlobal("location", new URL(publicUrl + link));
     const data = new Map<string, string>([

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
-import type { Token } from "../../packages/core/src/types.js";
-import { openTable, test } from "./active-scene-fixture.js";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { openTable, placeSceneToken as place, test } from "./active-scene-fixture.js";
 import { tableApi } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
@@ -12,17 +11,6 @@ const tokenButton = (root: Locator, id: string) => root.locator('[data-token-id=
 
 async function capture(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
-}
-
-async function place(request: APIRequestContext, sceneId: string, value: Partial<Token>): Promise<Token> {
-  const base = tableApi + "/scenes/" + sceneId;
-  const scene = await request.get(base, { headers: gm });
-  expect(scene.ok()).toBe(true);
-  const placed = await request.post(base + "/tokens", { headers: mutation(), data: {
-    x: 350, y: 250, width: 50, height: 50, ...value, expectedUpdatedAt: (await scene.json()).updatedAt,
-  } });
-  expect(placed.ok(), await placed.text()).toBe(true);
-  return placed.json();
 }
 
 test("a GM marks a token, measures an aura and targets only visible neighbors as the source moves", async ({ page, request, browser, baseURL, activeTestScene }, info) => {

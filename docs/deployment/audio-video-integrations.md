@@ -35,6 +35,8 @@ The app displays configured service hostnames before join. It issues temporary c
 
 ### Privacy and operation
 
+- This browser remembers push-to-talk mode for your campaign seat and saves volume and silence settings for each speaker you adjust. These choices follow a speaker into a private conversation. Clear them under [On this device](../api/device-storage.md) → **Audio cues and listening settings**. Rejoin to apply the reset. If browser storage is unavailable, check your settings after reconnecting.
+- Joining never starts a microphone, camera or screen share. The app does not save input identifiers, capture consent, room membership, invitations or media to your device.
 - The table service processes the participant’s identity, current audience, mic and video flags, peer descriptions and connectivity candidates in memory. It does not record media or write negotiation messages to chat, archives or replay. People on a call can still record what they see or hear with their own devices.
 - The lobby displays the number of seats at the main table. Private room media and the participant list are available to that room. Each invitee sees who invited them and the names of any other invited guests. Switching rooms generates a new connection identity. Share only the tab or window intended for those participants.
 - Use the same WebSocket origin as the campaign. In a separate reverse proxy, allow camera, microphone and display capture for `self` only when enabled, plus a trusted embed origin if also configured. Keep secrets off the web server. The project’s Node web server and nginx template set the appropriate headers.

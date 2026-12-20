@@ -4,7 +4,7 @@ Put two sentries around a corner. Give a player a bullseye lantern, ask which wa
 
 ## Hand someone the light
 
-1. In scene settings choose **Dynamic visibility**. Give the player control of a token, enable its vision and set a useful range. With ordinary fog, lights add color while fog and token vision govern sight.
+1. In scene settings choose **Player visibility → Dynamic lighting**. Give the player control of a token, enable its vision and set a useful range. With **Authored fog**, lights add color while fog and token vision govern sight.
 2. Right-click the token or focus it and press **Shift+F10**. Choose **Carried light**. You can also open the token inspector and select **Attach light**.
 3. Choose **Torch**, **Lantern**, **Bullseye** or **Wisp**. The preview shows the shape and direction. The map adds shadows from walls and doors.
 4. Leave **Allow owners to switch and aim this light** checked to let players operate it. Choose **Attach light**. Uncheck the option to reserve control for editors.
@@ -32,6 +32,6 @@ Open [Sight & senses](token-sight.md) to try a character’s own field of view a
 
 The lamp provides illumination. A character still needs their own sight line and range. Walls and closed doors stop both sight and light. Hide fog, a roof that remains closed for that player or magical darkness can conceal the carrier. When the carrier is out of view, that player receives no beam or glow from the lamp. A hidden token, a token on the GM layer or a map object emits no light.
 
-[Map memory](map-memory.md) records visible ground at the start and end of confirmed movement. A stationary sweep can reveal a guard in the moment. To remember the ground there, face the beam that way when moving. Shared discovery never grants sight of the guard to another seat.
+[Map memory](map-memory.md) records visible ground at the start and end of confirmed movement. [Plan move](movement-planner.md) also samples the beam along the route. A stationary sweep can reveal a guard in the moment. To remember the ground there, face the beam that way when moving. Shared discovery never grants sight of the guard to another seat.
 
 Lamp settings travel with tokens in campaign archives. Each gridded preset converts to map pixels when attached, so check its reach on floors with different scales.

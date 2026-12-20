@@ -1,5 +1,5 @@
 import type { PermissionName } from "@open-tabletop/core";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { useCampaignPeople } from "./use-campaign-people.js";
@@ -53,8 +53,10 @@ function CampaignPanels({ permissions, organizationAdmin = false, empty = false 
 }
 
 describe("campaign management hooks", () => {
-  it("starts a fresh organization on the first setup step and hides controls for missing campaigns", () => {
-    const html = renderToStaticMarkup(<CampaignPanels empty permissions={["campaign.update", "campaign.delete"]} />);
+  it("starts a fresh organization on the first setup step and hides controls for missing campaigns", async () => {
+    const stream = await renderToReadableStream(<CampaignPanels empty permissions={["campaign.update", "campaign.delete"]} />);
+    await stream.allReady;
+    const html = await new Response(stream).text();
     expect(html).toMatch(/<details[^>]+campaign-create[^>]+open=""/);
     expect(html).toContain("Name the campaign");
     expect(html).not.toContain('aria-label="Edit campaign name"');

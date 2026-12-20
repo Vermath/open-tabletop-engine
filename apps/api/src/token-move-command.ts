@@ -171,10 +171,10 @@ export function prepareTokenMoveBatchCommand(input: {
 /** Commits one previously preflighted batch as a single in-memory mutation. */
 export function commitPreparedTokenMoveBatchCommand(
   prepared: PreparedTokenMoveBatchCommand,
-  remember?: (scene: Scene, travellers: Token[]) => void,
+  remember?: (scene: Scene, travellers: Token[], checked?: PreparedTokenMoveBatchCommand["checkedPlan"]) => void,
 ): { result: TokenMoveBatchResult; eventPayload: TokenMoveBatchEventPayload } {
   const travellers = prepared.changes.filter(({ token, x, y }) => token.x !== x || token.y !== y).map(({ token }) => token);
-  if (travellers.length) remember?.(prepared.scene, travellers);
+  if (travellers.length) remember?.(prepared.scene, travellers, prepared.checkedPlan);
   for (const change of prepared.changes) {
     Object.assign(change.token, {
       x: change.x,

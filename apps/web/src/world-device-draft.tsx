@@ -1,6 +1,7 @@
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 
 export interface WorldWorkspace {
   campaignId: string;
@@ -53,30 +54,33 @@ export function useWorldDraft<T extends object>(options: Options<T>) {
     && (editor === "world" || seat.permissions.includes("world.update")) ? seat : undefined;
   const target = creating ? options.worldId ?? "unfiled" : source?.id ?? "";
   const key = localDraftKeyForSeat(editor, owner, creating ? "new" : "edit", target);
-  const [stored, setStored, device] = useDeviceDraft<Stored<T> | undefined>(key, undefined, (value): value is Stored<T> => {
-    if (!value || typeof value !== "object") return false;
-    const row = value as Stored<T>;
+  type Copy = RecoverableCreate<Stored<T>>;
+  const [stored, setStored, device] = useDeviceDraft<Copy | undefined>(key, undefined, (value): value is Copy => {
+    if (!validCreateRevision(value)) return false;
+    const row = value as Copy;
     return row.target === target && valid(row.fields) &&
       (creating ? row.revision === null : typeof row.revision === "string" && !!row.revision && row.revision.length <= 64);
   });
   const local = editable && stored?.target === target ? stored : undefined;
   const revision = local ? local.revision : source?.updatedAt ?? null;
   const stale = !!source && source.updatedAt !== revision;
+  const creation = loreCreateAttempt<Stored<T>>(local, { fields: initial, target, revision }, setStored, editable && !!creating, busy);
   const reset = () => device.reset(undefined);
   return {
     fields: local?.fields ?? initial,
+    creation,
     revision,
     touched: !!local,
     stale,
     update(patch: Partial<T>) {
-      if (!editable || busy) return;
+      if (!editable || busy || creation.pending) return;
       setStored((previous) => {
         const current = previous?.target === target ? previous : { fields: initial, target, revision };
         return { ...current, fields: { ...current.fields, ...patch } };
       });
     },
     reset,
-    notice: editable && <DeviceDraftNotice status={device.status} />,
+    notice: editable && <><DeviceDraftNotice status={device.status} />{creation.notice}</>,
     discard: local && <button type="button" className="ghost-button small" disabled={busy} onClick={reset}>
       {stale ? "Discard draft and load latest" : "Discard draft"}
     </button>,

@@ -98,7 +98,6 @@
   font: 400 var(--type-control)/1.35 var(--font-sans);
   resize: vertical;
 }
-.rule-editor textarea::placeholder { color: var(--muted); }
 .rule-workspace label.rule-check {
   display: flex;
   gap: 9px;

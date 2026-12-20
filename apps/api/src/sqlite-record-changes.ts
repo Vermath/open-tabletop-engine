@@ -1,95 +1,62 @@
-interface TrackedAccessor {
-  readonly get: () => unknown;
-  readonly set?: (value: unknown) => void;
+interface ObjectSnapshot {
+  source: object;
+  keys: string[];
+  values: unknown[];
+  length?: number;
 }
 
-interface ObjectChanges {
-  changedAt: number;
-  arrayLength?: number;
-  readonly accessors: Map<string, TrackedAccessor>;
+export type RecordSnapshot = ObjectSnapshot[];
+
+function plainObject(source: object) {
+  if ("toJSON" in source) return false;
+  const prototype = Object.getPrototypeOf(source);
+  return prototype === Object.prototype || prototype === null || prototype === Array.prototype;
 }
 
-/**
- * A shared child can outlive many shallow replacements of an engine record.
- * Track changes on the child itself. Each live record sees the same generation
- * when traversing its current children, without a list of former owners.
- *
- * Advance the generation only after a commit (or loading a durable baseline).
- * Shape changes discovered on a failed flush must still be dirty on retry.
- */
-export class SqliteRecordChanges {
-  private generation = 1;
-  private readonly objects = new WeakMap<object, ObjectChanges>();
-
-  committed(): void {
-    this.generation += 1;
+/** Store one flat list of objects reachable from this row at commit. An object
+ * shared between rows belongs to every owner's snapshot. Each can detect an
+ * edit independently, without changing the other snapshots on a failed save. */
+export function snapshotRecord(record: object): RecordSnapshot | undefined {
+  const nodes: RecordSnapshot = [];
+  const seen = new Set<object>();
+  seen.add(record);
+  // Set iteration visits newly discovered children and stops at cycles.
+  for (const source of seen) {
+    if (!plainObject(source)) return;
+    const keys = Object.keys(source);
+    const length = Array.isArray(source) ? source.length : undefined;
+    // Array JSON includes every index, even inherited or non-enumerable ones.
+    // Only dense arrays can safely reuse data from their enumerable keys.
+    if (length !== undefined && length !== keys.length) return;
+    const values = new Array<unknown>(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (length !== undefined && key !== String(i)) return;
+      // A getter could yield a different value when JSON.stringify reads it.
+      // Let serialization be the only read and never cache that owning row.
+      const property = Object.getOwnPropertyDescriptor(source, key);
+      if (!property || !("value" in property)) return;
+      const field: unknown = property.value;
+      values[i] = field;
+      if (field !== null && typeof field === "object") seen.add(field);
+    }
+    nodes.push({ source, keys, values, length });
   }
+  return nodes;
+}
 
-  changed(record: object): boolean {
-    return this.inspect(record, new WeakSet());
+/** No mutation of the accepted snapshot until the enclosing SQLite commit. */
+export function recordUnchanged(record: object, snapshot?: RecordSnapshot): boolean {
+  if (!snapshot || snapshot[0]?.source !== record) return false;
+  for (const node of snapshot) {
+    const source = node.source as Record<string, unknown>;
+    if (!plainObject(source) || (node.length !== undefined && node.length !== source.length)) return false;
+    const keys = Object.keys(source);
+    if (keys.length !== node.keys.length) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (node.keys[i] !== key || !Object.is(node.values[i], source[key])) return false;
+    }
   }
-
-  private inspect(value: unknown, visited: WeakSet<object>): boolean {
-    if (!value || typeof value !== "object" || visited.has(value)) return false;
-    visited.add(value);
-    const prototype = Object.getPrototypeOf(value);
-    if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
-      // A custom serializer may depend on internal state outside enumerable fields.
-      return true;
-    }
-
-    let changes = this.objects.get(value);
-    if (!changes) {
-      changes = { changedAt: this.generation, accessors: new Map() };
-      this.objects.set(value, changes);
-    }
-    if (Array.isArray(value) && changes.arrayLength !== value.length) {
-      changes.arrayLength = value.length;
-      changes.changedAt = this.generation;
-    }
-
-    // Inspect every child, even on a new or already dirty record. Assignments
-    // can replace a whole subtree, and array truncation bypasses setters.
-    let nestedChanged = false;
-    let unmatched = changes.accessors.size;
-    for (const key of Object.keys(value)) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor) continue;
-      const prior = changes.accessors.get(key);
-      if (prior) unmatched -= 1;
-      if (!prior || prior.get !== descriptor.get || prior.set !== descriptor.set) {
-        changes.changedAt = this.generation;
-        if (prior) changes.accessors.delete(key);
-        // Preserve application getters and non-configurable properties. Read
-        // their current values on every save as changes may bypass our setter.
-        if (descriptor.configurable && "value" in descriptor) {
-          const accessor = this.accessor(descriptor, changes);
-          Object.defineProperty(value, key, { configurable: true, enumerable: true, ...accessor });
-          changes.accessors.set(key, accessor);
-        }
-      }
-      const child = descriptor.get ? descriptor.get.call(value) : descriptor.value;
-      if (this.inspect(child, visited)) nestedChanged = true;
-    }
-    if (unmatched > 0) {
-      changes.changedAt = this.generation;
-      for (const key of changes.accessors.keys()) {
-        if (!Object.prototype.propertyIsEnumerable.call(value, key)) changes.accessors.delete(key);
-      }
-    }
-    return nestedChanged || changes.changedAt === this.generation;
-  }
-
-  // Ordinary accessors preserve structuredClone support for server snapshots.
-  private accessor(descriptor: PropertyDescriptor, changes: ObjectChanges): TrackedAccessor {
-    let current = descriptor.value;
-    const get = (): unknown => current;
-    if (!descriptor.writable) return { get };
-    const set = (next: unknown): void => {
-      if (Object.is(current, next)) return;
-      current = next;
-      changes.changedAt = this.generation;
-    };
-    return { get, set };
-  }
+  return true;
 }

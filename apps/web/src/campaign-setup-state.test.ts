@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignSetupDraftLifetimeMs, campaignSetupDraftStorageKey, clearCampaignSetupDraft, defaultCampaignSetupDraft, loadCampaignSetupDraft, moveCampaignSetupRoute, saveCampaignSetupDraft, type CampaignSetupDraftScope } from "./campaign-setup-state.js";
+import { campaignSetupDraftLifetimeMs, campaignSetupDraftStorageKey, defaultCampaignSetupDraft, moveCampaignSetupRoute, openCampaignSetupDraft, type CampaignSetupDraftScope } from "./campaign-setup-state.js";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -17,24 +17,87 @@ describe("campaign setup draft persistence", () => {
   it("round-trips safe input and route state within the exact campaign and user scope", () => {
     const storage = memoryStorage();
     const draft = { ...defaultCampaignSetupDraft(), name: "Resumable table", inviteEmail: "player@example.test", route: { step: "scene" as const, skipped: ["invitation" as const] } };
-    saveCampaignSetupDraft(storage, scope, { ...draft, inviteToken: "must-not-persist" } as typeof draft, 1_000);
+    openCampaignSetupDraft(scope, storage).save({ ...draft, inviteToken: "must-not-persist" } as typeof draft, 1_000);
 
-    expect(loadCampaignSetupDraft(storage, scope, 2_000)).toMatchObject({ status: "ready", draft });
+    expect(openCampaignSetupDraft(scope, storage, 2_000).initial).toMatchObject({ status: "ready", draft });
     expect(storage.raw.get(campaignSetupDraftStorageKey(scope))).not.toContain("must-not-persist");
-    expect(loadCampaignSetupDraft(storage, { ...scope, userId: "user-two" }, 2_000)).toEqual({ status: "missing" });
-    expect(loadCampaignSetupDraft(storage, { ...scope, campaignId: "campaign-two" }, 2_000)).toEqual({ status: "missing" });
+    expect(openCampaignSetupDraft({ ...scope, userId: "user-two" }, storage, 2_000).initial).toEqual({ status: "missing" });
+    expect(openCampaignSetupDraft({ ...scope, campaignId: "campaign-two" }, storage, 2_000).initial).toEqual({ status: "missing" });
   });
 
   it("explains expired and incompatible drafts without silently applying them", () => {
     const storage = memoryStorage();
-    saveCampaignSetupDraft(storage, scope, defaultCampaignSetupDraft(), 1_000);
-    expect(loadCampaignSetupDraft(storage, scope, 1_000 + campaignSetupDraftLifetimeMs)).toMatchObject({ status: "expired" });
+    openCampaignSetupDraft(scope, storage).save(defaultCampaignSetupDraft(), 1_000);
+    expect(openCampaignSetupDraft(scope, storage, 1_000 + campaignSetupDraftLifetimeMs).initial).toMatchObject({ status: "expired" });
 
     const key = campaignSetupDraftStorageKey(scope);
     storage.setItem(key, JSON.stringify({ version: 99, scope, savedAt: 1_000, expiresAt: 9_999, draft: defaultCampaignSetupDraft() }));
-    expect(loadCampaignSetupDraft(storage, scope, 2_000)).toMatchObject({ status: "incompatible" });
-    clearCampaignSetupDraft(storage, scope);
-    expect(loadCampaignSetupDraft(storage, scope, 2_000)).toEqual({ status: "missing" });
+    expect(openCampaignSetupDraft(scope, storage, 2_000).initial).toMatchObject({ status: "incompatible" });
+    openCampaignSetupDraft(scope, storage).clear();
+    expect(openCampaignSetupDraft(scope, storage, 2_000).initial).toEqual({ status: "missing" });
+  });
+
+  it("preserves newer edits and removals from a second tab", () => {
+    const storage = memoryStorage();
+    const first = openCampaignSetupDraft(scope, storage);
+    const second = openCampaignSetupDraft(scope, storage);
+    expect(first.save(defaultCampaignSetupDraft())).toBe("saved");
+    expect(second.save({ ...defaultCampaignSetupDraft(), name: "Late edit" })).toBe("conflict");
+    expect(second.clear()).toBe("conflict");
+    const resumed = openCampaignSetupDraft(scope, storage);
+    expect(first.clear()).toBe("idle");
+    expect(resumed.save(defaultCampaignSetupDraft())).toBe("conflict");
+    expect(storage.raw.size).toBe(0);
+  });
+
+  it("keeps unreadable data until Start fresh and notices silent write failures", () => {
+    const storage = memoryStorage();
+    const key = campaignSetupDraftStorageKey(scope);
+    storage.setItem(key, "unreadable");
+    const current = openCampaignSetupDraft(scope, storage);
+    expect(current.initial.status).toBe("corrupt");
+    expect(current.save(defaultCampaignSetupDraft())).toBe("conflict");
+    expect(storage.getItem(key)).toBe("unreadable");
+    expect(current.clear()).toBe("idle");
+    expect(current.save(defaultCampaignSetupDraft())).toBe("saved");
+    const ignored = openCampaignSetupDraft(scope, { ...storage, setItem() {}, removeItem() {} });
+    expect(ignored.save({ ...defaultCampaignSetupDraft(), name: "New" })).toBe("failed");
+    expect(ignored.clear()).toBe("failed");
+    const denied = openCampaignSetupDraft(scope, { ...storage, getItem() { throw new Error("Storage blocked"); } });
+    expect(denied.initial.status).toBe("unavailable");
+    expect(denied.save(defaultCampaignSetupDraft())).toBe("failed");
+    expect(denied.clear()).toBe("failed");
+  });
+
+  const target = { ...scope, campaignId: "campaign-two" };
+  const pending = {
+    ...defaultCampaignSetupDraft(),
+    progress: { campaignId: target.campaignId, sourceCampaignId: scope.campaignId, onboardingCreated: false },
+    idempotencyKeys: { campaign: "key", draftKey: "draft", invite: "invite", scene: "scene", journal: "journal" },
+  };
+
+  it("resumes from either workspace and clears both matching copies after setup", () => {
+    const storage = memoryStorage();
+    const first = openCampaignSetupDraft(scope, storage);
+    expect(first.save(pending)).toBe("saved");
+    expect(storage.raw.size).toBe(2);
+    const resumed = openCampaignSetupDraft(target, storage);
+    expect(resumed.initial).toMatchObject({ status: "ready", draft: pending });
+    expect(resumed.save({ ...pending, name: "Updated" })).toBe("saved");
+    expect(openCampaignSetupDraft(scope, storage).initial).toMatchObject({ draft: { name: "Updated" } });
+    expect(first.clear()).toBe("conflict");
+    expect(resumed.clear()).toBe("idle");
+    expect(storage.raw.size).toBe(0);
+  });
+
+  it("never overwrites or clears an unrelated draft in the destination", () => {
+    const storage = memoryStorage();
+    const other = { ...defaultCampaignSetupDraft(), name: "Different adventure" };
+    openCampaignSetupDraft(target, storage).save(other);
+    const first = openCampaignSetupDraft(scope, storage);
+    expect(first.save(pending)).toBe("saved");
+    expect(openCampaignSetupDraft(scope, storage).clear()).toBe("idle");
+    expect(openCampaignSetupDraft(target, storage).initial).toMatchObject({ draft: other });
   });
 
   it("restores forward, back, skip, and direct revisit routes", () => {

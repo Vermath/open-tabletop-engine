@@ -88,6 +88,24 @@ describe("abortable API requests", () => {
     for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get("idempotency-key")).toMatch(/^setup-step-/);
   });
 
+  it("checks an uncertain creation by its original key without changing the request body", async () => {
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = { name: "Cedar" };
+    const path = "/api/v1/campaigns/example/card-decks";
+    const options = { idempotencyKey: "known-request" };
+    await apiPost(path, input, options);
+    await apiPost(path, input, { ...options, replayOnly: true });
+    await expect(apiPost(path, input, { replayOnly: true })).rejects.toThrow("original request key");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const calls = fetchMock.mock.calls.map(([, init]) => init!);
+    expect(calls.map((init) => new Headers(init.headers).get("x-otte-replay-only"))).toEqual([null, "1"]);
+    for (const call of calls) {
+      expect(new Headers(call.headers).get("idempotency-key")).toBe(options.idempotencyKey);
+      expect(call.body).toBe(JSON.stringify(input));
+    }
+  });
+
   it("submits ownership transfer revision and retry identity separately", async () => {
     const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       campaign: { id: "camp_1" },
@@ -332,6 +350,24 @@ describe("acceptInviteSession", () => {
     });
   });
 
+  it("submits the displayed invite revision once and reports a stale invite without retrying", async () => {
+    const expectedUpdatedAt = "2026-07-13T00:00:00.000Z";
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response(
+      JSON.stringify({ message: "Invitation has changed" }), { status: 409, headers: { "content-type": "application/json" } }
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(acceptInviteSession(
+      { token: "oti_test", email: "player@example.test", password: "password1" },
+      { idempotencyKey: "invite-accept-stale", expectedUpdatedAt }
+    )).rejects.toMatchObject({ status: 409 });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [path, init] = fetchMock.mock.calls[0]!;
+    expect(path).toBe("/api/v1/invites/accept");
+    expect(JSON.parse(String(init?.body)).expectedUpdatedAt).toBe(expectedUpdatedAt);
+  });
+
   it("sends an MFA code while keeping display name optional for existing users", async () => {
     const fetchMock = vi.fn(async (path: RequestInfo | URL, _init?: RequestInit) => String(path).includes("/invites/preview")
       ? jsonResponse({ expectedUpdatedAt: "2026-07-13T00:00:00.000Z" })
@@ -439,6 +475,44 @@ describe("legacy session migration", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
+  });
+
+  it("retains the current seat when storage access disappears during play", async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    vi.resetModules();
+    const api = await import("./api.js");
+    api.storeSession({ user: { id: "player" } } as Parameters<typeof api.storeSession>[0]);
+    expect(values.get("otte:userId")).toBe("player");
+    vi.stubGlobal("localStorage", undefined);
+    expect(api.getSessionUserId()).toBe("player");
+    expect(api.getSessionToken()).toBe("otte-cookie-session");
+    api.clearSession();
+    expect(api.getSessionToken()).toBe("");
+    expect(api.getSessionUserId()).not.toBe("player");
+  });
+
+  it.each(["denied", "full", "ignored"])("keeps the active identity in memory when storage is %s", async (mode) => {
+    const stored = new Map([["otte:userId", "previous"], ["otte:sessionTransport", "cookie"]]);
+    const blocked = () => { throw new DOMException("Private browsing", "SecurityError"); };
+    vi.stubGlobal("localStorage", {
+      getItem: mode === "denied" ? blocked : (key: string) => stored.get(key) ?? null,
+      setItem: mode === "ignored" ? vi.fn() : blocked,
+      removeItem: mode === "denied" ? blocked : vi.fn(),
+    });
+    vi.resetModules();
+    const api = await import("./api.js");
+    if (mode === "denied") expect(api.getSessionToken()).toBe("");
+    api.storeSession({ user: { id: "player" } } as Parameters<typeof api.storeSession>[0]);
+    expect(api.getSessionUserId()).toBe("player");
+    expect(api.getSessionToken()).toBe("otte-cookie-session");
+    expect(() => api.clearSession()).not.toThrow();
+    expect(api.getSessionToken()).toBe("");
+    expect(api.getSessionUserId()).not.toBe("player");
   });
 
   it("binds both upgrade phases to the expected user and removes the raw bearer only after cookie authentication", async () => {
@@ -640,6 +714,21 @@ describe("loadSnapshot", () => {
     );
   });
 
+  it("uses authorized handouts from the snapshot and requests a legacy collection only when missing", async () => {
+    const permissions = ["campaign.read", "handout.read"];
+    const bundled = bundledSnapshotResources();
+    const path = "/api/v1/campaigns/camp_demo/handouts";
+    const current = mockLoadSnapshotFetch({ bundled, permissions, handouts: [{ id: "current" }] });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([{ id: "current" }]);
+    expect(current.requests).not.toContain(path);
+    const legacy = mockLoadSnapshotFetch({ bundled, permissions });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([{ id: "legacy" }]);
+    expect(legacy.requests.filter((url) => url === path)).toHaveLength(1);
+    const denied = mockLoadSnapshotFetch({ bundled, permissions: ["campaign.read"] });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([]);
+    expect(denied.requests).not.toContain(path);
+  });
+
   it("does not request character templates from a data-only external system", async () => {
     const { requests } = mockLoadSnapshotFetch({
       bundled: undefined,
@@ -653,7 +742,65 @@ describe("loadSnapshot", () => {
     expect(requests).not.toContain("/api/v1/campaigns/camp_demo/systems/data-driven-test/character-templates");
   });
 
-  it("uses bundled side resources from the campaign snapshot without fan-out", async () => {
+  it("opens a workspace and a campaign in two authenticated reads", async () => {
+    const organization = { id: "org_demo", name: "Active workspace" };
+    const organizationMembers = [{ id: "member_1" }];
+    const organizationInvites = [{ id: "inv_1", status: "pending" }];
+    const session = { ...sessionFixture(), organization };
+    const { requests } = mockLoadSnapshotFetch({
+      session: { ...session, workspaceResources: { campaigns: [campaignFixture()], organizationMembers, organizationInvites } },
+      bundled: bundledSnapshotResources()
+    });
+
+    const snapshot = await loadSnapshot("camp_demo");
+
+    expect(snapshot.session).toEqual(session);
+    expect(snapshot.workspaceDefaults).toEqual(organization);
+    expect(snapshot.organizationMembers).toEqual(organizationMembers);
+    expect(snapshot.organizationInvites).toEqual(organizationInvites);
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace", "/api/v1/campaigns/camp_demo/snapshot"]);
+  });
+
+  it.each(["owner", "admin", "server admin", "member"])("limits legacy invitation reads to managers of the current workspace (%s)", async (role) => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: {
+        ...sessionFixture(),
+        serverAdmin: role === "server admin",
+        organizations: [{ id: "other", role: "owner" }, { id: "org_demo", role: role === "server admin" ? "member" : role }]
+      },
+      bundled: bundledSnapshotResources()
+    });
+    await loadSnapshot("camp_demo");
+    expect(requests.includes("/api/v1/organization/invites")).toBe(role !== "member");
+  });
+
+  it("keeps invitation data out of a member's workspace even if supplied", async () => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: {
+        ...sessionFixture(),
+        organizations: [{ id: "org_demo", role: "member" }],
+        workspaceResources: { campaigns: [], organizationMembers: [], organizationInvites: [{ id: "unavailable" }] }
+      }
+    });
+    const snapshot = await loadSnapshot();
+    expect(snapshot.organizationInvites).toEqual([]);
+    expect(snapshot.session).not.toHaveProperty("workspaceResources");
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+  });
+
+  it("respects an empty workspace and intentionally omitted invitations", async () => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: { ...sessionFixture(), workspaceResources: { campaigns: [], organizationMembers: [] } }
+    });
+
+    const snapshot = await loadSnapshot("former_campaign");
+
+    expect(snapshot.campaigns).toEqual([]);
+    expect(snapshot.organizationInvites).toEqual([]);
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+  });
+
+  it("keeps separate workspace reads for older hosts with a bundled campaign snapshot", async () => {
     const bundled = bundledSnapshotResources();
     const { requests } = mockLoadSnapshotFetch({ bundled });
 
@@ -670,7 +817,7 @@ describe("loadSnapshot", () => {
     expect(snapshot.combatAudit).toEqual(bundled.combatAudit);
     expect(snapshot.characterTemplates).toEqual(bundled.characterTemplates);
     expect(requests).toEqual([
-      "/api/v1/auth/session",
+      "/api/v1/auth/session?include=workspace",
       "/api/v1/campaigns",
       "/api/v1/organization/workspace-defaults",
       "/api/v1/organization/members",
@@ -789,15 +936,16 @@ function stubSessionStorage(): void {
 }
 type BundledSnapshotResources = ReturnType<typeof bundledSnapshotResources>;
 
-function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
+function mockLoadSnapshotFetch(input: { session?: unknown; handouts?: unknown[]; bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
   const requests: string[] = [];
   const routes = new Map<string, unknown>([
-    ["/api/v1/auth/session", sessionFixture()],
+    ["/api/v1/auth/session?include=workspace", input.session ?? sessionFixture()],
     ["/api/v1/campaigns", [campaignFixture()]],
     ["/api/v1/organization/workspace-defaults", { id: "org_demo", name: "Demo Workspace" }],
     ["/api/v1/organization/members", []],
     ["/api/v1/organization/invites", []],
-    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [] }],
+    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [], handouts: input.handouts }],
+    ["/api/v1/campaigns/camp_demo/handouts", [{ id: "legacy" }]],
     ["/api/v1/campaigns/camp_demo/assets/storage", { campaignId: "camp_demo", assetCount: 1 }],
     ["/api/v1/campaigns/camp_demo/audio", [{ id: "aud_1", campaignId: "camp_demo", name: "Fallback Audio" }]],
     ["/api/v1/campaigns/camp_demo/content-imports", [{ id: "imp_1", campaignId: "camp_demo" }]],

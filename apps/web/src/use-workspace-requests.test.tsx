@@ -65,6 +65,19 @@ describe("workspace requests", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("keeps long resource paths local and retries independently across scopes", () => {
+    const { requests } = requestFixture();
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const scope = "rollable-table:draw:/api/v1/campaigns/party/rollable-tables/" + "table-id".repeat(32) + "/draw";
+    const intent = { count: 3, visibility: "public" };
+    const first = requests.beginAppendMutation(scope, intent);
+    const second = requests.beginAppendMutation(scope + "-other", intent);
+    expect(first.idempotencyKey).toMatch(/^append:[a-f0-9-]{36}$/);
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(requests.beginAppendMutation(scope, intent)).toBe(first);
+    expect(requests.beginAppendMutation(scope + "-other", intent)).toBe(second);
+  });
+
   it("cannot clear a newer append attempt when an older one finishes", () => {
     const { requests } = requestFixture();
     vi.stubGlobal("window", { crypto: globalThis.crypto });

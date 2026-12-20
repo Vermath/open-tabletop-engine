@@ -51,6 +51,7 @@ import type {
   CampaignWebhookEventType,
   CalculationOverride,
   ChatMessage,
+  ChatSpeaker,
   Combat,
   CombatAction,
   CombatEnvironmentMechanic,
@@ -154,6 +155,7 @@ import type {
   SceneLevelResult,
   SceneMemoryCommand,
   SceneAnnotation,
+  SceneAnnotationGroupRequest,
   SceneAnnotationKind,
   SceneDuplicationRequest,
   SceneDuplicationResult,
@@ -167,15 +169,14 @@ import type {
   LibraryCopyRequest,
   LibraryCopyReceipt,
   ScenePathMeasurement,
+  SessionWorkspaceResources,
   SystemCapability,
   SystemManifestData,
   SystemManifestIdentity,
   TableDisplayResponse,
   Token,
-  TokenLamp,
-  TokenLampControl,
   TokenFace,
-  TokenFaceCommand,
+  TokenPatchInput,
   TokenFaceSet,
   BoardArtInput,
   BoardArtResult,
@@ -196,7 +197,8 @@ import type {
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
-export type { SceneCreationReceipt };
+export type { SceneAnnotationGroupRequest, SceneCreationReceipt };
+export type { SessionWorkspaceResources };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { WorldCreationReceipt };
 export type { PageClipInput, PageClipResult };
@@ -305,7 +307,9 @@ export interface OpenTabletopRealtimeOptions {
   protocols?: string | string[];
 }
 
+export type RealtimeMessageData = string | ArrayBuffer;
 export const openTabletopRealtimePath = "/api/v1/realtime";
+let realtimeDecoder: TextDecoder | undefined;
 
 export interface CampaignInviteInfo {
   id: string;
@@ -496,46 +500,7 @@ export interface SceneVisionOptions {
   previewUserId?: string;
 }
 
-export type TokenPatchInput = Partial<
-  Pick<
-    Token,
-    | "actorId"
-    | "name"
-    | "x"
-    | "y"
-    | "width"
-    | "height"
-    | "rotation"
-    | "elevation"
-    | "layer"
-    | "hidden"
-    | "locked"
-    | "visionEnabled"
-    | "visionRadius"
-    | "senses"
-    | "disposition"
-    | "imageAssetId"
-    | "ownerUserIds"
-    | "notes"
-    | "conditions"
-    | "auras"
-    | "targetedByUserIds"
-    | "metadata"
-  >
-> & {
-  /** Null restores the runtime-derived bright radius. */
-  brightVisionRadius?: number | null;
-  /** Null restores the runtime-derived dim radius. */
-  dimVisionRadius?: number | null;
-  /** Null restores full-circle vision. */
-  visionCone?: Token["visionCone"] | null;
-  /** Configure or detach a carried light as a standalone token patch. */
-  lamp?: TokenLamp | null;
-  /** An authorized owner may switch or aim their existing light. */
-  lampControl?: TokenLampControl;
-  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
-  faceChange?: TokenFaceCommand;
-};
+export type { TokenPatchInput } from "@open-tabletop/api-contracts";
 
 export interface CampaignSnapshotMember extends CampaignMember {
   user: Pick<User, "id" | "displayName" | "email">;
@@ -1102,13 +1067,17 @@ export interface SystemActivationResult {
 
 export interface PublicSession extends Pick<
   UserSession,
-  "id" | "userId" | "expiresAt" | "lastSeenAt" | "createdAt" | "updatedAt"
+  "id" | "userId" | "activeOrganizationId" | "expiresAt" | "lastSeenAt" | "createdAt" | "updatedAt"
 > {}
 
 export interface SessionInfo {
   user: Omit<User, "passwordHash" | "mfa" | "scim">;
   session?: PublicSession;
   memberships: CampaignMember[];
+  organization?: OrganizationWorkspace;
+  organizations?: OrganizationWorkspaceInfo[];
+  /** Older hosts can omit these resources even when requested. */
+  workspaceResources?: SessionWorkspaceResources;
   serverAdmin?: boolean;
   serverAdmins?: {
     configured: boolean;
@@ -2542,8 +2511,8 @@ export class OpenTabletopClient {
     return this.post(routes.logout, {});
   }
 
-  async session(): Promise<SessionInfo> {
-    return this.get(routes.session);
+  async session(options?: { include?: "workspace" }): Promise<SessionInfo> {
+    return this.get(options?.include === "workspace" ? `${routes.session}?include=workspace` : routes.session);
   }
 
   async upgradeSessionCookie(expectedUserId: string): Promise<SessionCookieUpgradeInfo> {
@@ -2672,6 +2641,7 @@ export class OpenTabletopClient {
     return url.toString();
   }
 
+  /** Request ArrayBuffers for relays that forward JSON as binary frames. */
   connectRealtime(
     campaignId: string,
     options: OpenTabletopRealtimeOptions = {},
@@ -2681,20 +2651,38 @@ export class OpenTabletopClient {
       throw new Error(
         "WebSocket is not available; pass a WebSocket constructor in OpenTabletopRealtimeOptions.",
       );
-    return new WebSocketCtor(
+    const socket = new WebSocketCtor(
       this.realtimeUrl(campaignId, options),
       realtimeProtocols(
         options.protocols,
         options.token ?? (this.cookieSessionConfirmed ? undefined : this.options.token),
       ),
     );
+    if ("binaryType" in socket) {
+      try {
+        socket.binaryType = "arraybuffer";
+      } catch {
+        // Injected text-only transports can expose a read-only binaryType.
+      }
+    }
+    return socket;
   }
 
+  /** Decode each text or UTF-8 frame synchronously, preserving delivery order.
+   * Set binaryType to "arraybuffer" on externally constructed browser sockets.
+   * Invalid UTF-8 and malformed JSON throw. */
   parseRealtimeMessage<TEvent extends EngineEvent = EngineEvent>(
-    message: string | MessageEvent<string>,
+    message: RealtimeMessageData | MessageEvent<RealtimeMessageData>,
   ): TEvent {
-    const data = typeof message === "string" ? message : message.data;
-    return JSON.parse(data) as TEvent;
+    const data = typeof message === "object" && message !== null && "data" in message ? message.data : message;
+    const text = typeof data === "string"
+      ? data
+      : (realtimeDecoder ??= new TextDecoder("utf-8", { fatal: true })).decode(data);
+    const event: unknown = JSON.parse(text);
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
+      throw new TypeError("Expected a realtime JSON object.");
+    }
+    return event as TEvent;
   }
 
   async organizations(): Promise<OrganizationWorkspaceInfo[]> {
@@ -3514,6 +3502,16 @@ export class OpenTabletopClient {
     });
   }
 
+  async editSceneAnnotationGroup(
+    sceneId: string,
+    input: SceneAnnotationGroupRequest,
+    idempotencyKey: string,
+  ): Promise<Scene> {
+    return this.patch(routes.sceneAnnotations(sceneId), input, {
+      "Idempotency-Key": idempotencyKey,
+    });
+  }
+
   async updateSceneAnnotation(
     sceneId: string,
     annotationId: string,
@@ -4082,7 +4080,7 @@ export class OpenTabletopClient {
 
   async createHandout(
     campaignId: string,
-    input: Partial<Handout> & { expectedUpdatedAt: string },
+    input: Omit<Partial<Handout>, "readByUserIds"> & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Handout> {
     return this.post(routes.handouts(campaignId), input, {
@@ -4096,7 +4094,7 @@ export class OpenTabletopClient {
 
   async updateHandout(
     handoutId: string,
-    input: Omit<Partial<Handout>, "worldId"> & {
+    input: Omit<Partial<Handout>, "worldId" | "readByUserIds"> & {
       worldId?: string | null;
       expectedUpdatedAt: string;
     },
@@ -4107,8 +4105,8 @@ export class OpenTabletopClient {
     });
   }
 
-  async markHandoutRead(handoutId: string): Promise<Handout> {
-    return this.post(routes.handoutRead(handoutId), {});
+  async markHandoutRead(handoutId: string, expectedUpdatedAt?: string): Promise<Handout> {
+    return this.post(routes.handoutRead(handoutId), { expectedUpdatedAt });
   }
 
   async deleteHandout(
@@ -4133,11 +4131,13 @@ export class OpenTabletopClient {
     input: {
       campaignId: string;
       expectedUserId?: string;
+      expectedSeat?: Pick<CampaignMember, "id" | "role" | "createdAt">;
       body: string;
       type?: ChatMessage["type"];
       visibility?: ChatMessage["visibility"];
       recipientUserIds?: string[];
       inlineRoll?: boolean;
+      speakAs?: ChatSpeaker;
       macroInvite?: ChatMessage["macroInvite"];
       replyToMessageId?: string;
     },
@@ -4212,6 +4212,7 @@ export class OpenTabletopClient {
     input: {
       campaignId: string;
       expectedUserId?: string;
+      expectedSeat?: Pick<CampaignMember, "id" | "role" | "createdAt">;
       formula: string;
       visibility?: DiceRoll["visibility"];
       label?: string;

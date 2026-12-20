@@ -19,7 +19,8 @@ function prepWorkspace() {
     data: {}, permissions: {}, createdAt, updatedAt
   }));
   const snapshotRef = { current: snapshot };
-  const realtimeSelectionRef = { current: { campaignId, sceneId, userId: "gm" } };
+  const userId = snapshot.members[0]!.userId;
+  const realtimeSelectionRef = { current: { campaignId, sceneId, userId } };
   const setStatus = vi.fn();
   const invalidateInFlightRefreshes = vi.fn();
   const refresh = vi.fn(async () => snapshotRef.current);
@@ -29,12 +30,13 @@ function prepWorkspace() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
     journal = useJournalActions({
       snapshot, snapshotRef, handouts: [], requests, invalidateInFlightRefreshes, setStatus,
+      onRefreshSharedState: async () => { await refresh(); },
       setSnapshot: (update) => {
         snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
       }
     });
     soundboard = useSoundboard({
-      seat: { store: createVisionReconciliation(), userId: "gm", sceneId }, canManage: true, mapScene: snapshot.scenes[0],
+      seat: { store: createVisionReconciliation(), userId, sceneId }, canManage: true, mapScene: snapshot.scenes[0],
       campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
@@ -52,6 +54,76 @@ afterEach(() => {
 });
 
 describe("journal actions", () => {
+  function writingPlayer() {
+    const work = prepWorkspace();
+    const seat = work.snapshotRef.current.members[0]!;
+    seat.role = "player";
+    seat.permissions = ["campaign.read", "actor.read", "journal.read", "journal.create", "journal.update"];
+    const entry: JournalEntry = {
+      id: "private-letter", campaignId: work.campaignId, title: "Letter to the GM", body: "Meet me by the gate.",
+      visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [], tags: [],
+      createdBy: seat.userId, updatedBy: seat.userId, createdAt, updatedAt,
+    };
+    const draft = { ...entry, kind: "entry" as const, tags: "", links: [], idempotencyKey: "send-once" };
+    return { ...work, entry, draft, seat };
+  }
+
+  it("confirms a player's GM-only save without adding the writer or showing the returned private record", async () => {
+    const { journal, snapshotRef, entry, draft, setStatus } = writingPlayer();
+    const send = vi.spyOn(api, "apiPost").mockResolvedValue(entry);
+    const notify = vi.fn();
+    await journal.createJournal(draft, notify);
+    expect(send.mock.calls[0]![1]).toMatchObject({ visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [] });
+    expect(snapshotRef.current.journals).toEqual([]);
+    expect(notify).toHaveBeenCalledWith("Saved for GMs. This record won’t appear in your journal.");
+    expect(setStatus).toHaveBeenCalledWith(notify.mock.calls[0]![0]);
+  });
+
+  it("removes a newly restricted edit and keeps a later readable version if the old response arrives last", async () => {
+    const { journal, snapshotRef, entry, draft, seat } = writingPlayer();
+    const before = { ...entry, visibility: "public" as const, updatedAt: createdAt };
+    const after = { ...entry, visibility: "specific_players" as const, visibleToUserIds: ["friend"] };
+    const edit = { ...draft, visibility: after.visibility, visibleToUserIds: after.visibleToUserIds, expectedUpdatedAt: createdAt };
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(after);
+    const notify = vi.fn();
+    const reference = { ...before, id: "index", title: "Index", body: "", links: [
+      { id: "private-link", targetType: "journal" as const, targetId: entry.id, label: "Old title" },
+      { id: "other-link", targetType: "scene" as const, targetId: entry.id },
+    ] };
+    snapshotRef.current.journals = [before, reference];
+    await journal.updateJournal(before, edit, notify);
+    expect(patch.mock.calls[0]![1]).toMatchObject({ visibleToUserIds: ["friend"] });
+    expect(snapshotRef.current.journals).toEqual([{ ...reference, links: [reference.links[1]] }]);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Saved for the selected players"));
+
+    const newer = { ...after, visibleToUserIds: [seat.userId], updatedAt: "2026-07-17T12:02:00.000Z" };
+    snapshotRef.current.journals = [before];
+    const pending = journal.updateJournal(before, edit, notify);
+    snapshotRef.current = { ...snapshotRef.current, journals: [newer] };
+    await pending;
+    expect(snapshotRef.current.journals).toEqual([newer]);
+    expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Check the current journal"));
+  });
+
+  it("checks character ownership when the response arrives and preserves direct player grants", async () => {
+    const { journal, snapshotRef, entry, draft, seat } = writingPlayer();
+    const audience = { visibility: "specific_characters" as const, visibleToActorIds: ["scout"] };
+    const send = vi.spyOn(api, "apiPost").mockResolvedValue({ ...entry, ...audience });
+    const notify = vi.fn();
+    const scout = snapshotRef.current.actors[0]!;
+    scout.ownerUserId = seat.userId;
+    const pending = journal.createJournal({ ...draft, ...audience }, notify);
+    snapshotRef.current = { ...snapshotRef.current, actors: [{ ...scout, ownerUserId: "friend" }] };
+    await pending;
+    expect(snapshotRef.current.journals).toEqual([]);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("selected characters’ owners"));
+
+    const direct = { ...entry, visibility: "specific_players" as const, visibleToUserIds: [seat.userId] };
+    send.mockResolvedValueOnce(direct);
+    await journal.createJournal({ ...draft, visibility: direct.visibility, visibleToUserIds: direct.visibleToUserIds, idempotencyKey: "direct" });
+    expect(snapshotRef.current.journals).toEqual([direct]);
+  });
+
   it("sends only selected characters so access can follow ownership and never grant a user separately", async () => {
     const { campaignId, journal, snapshotRef } = prepWorkspace();
     const entry: JournalEntry = {
@@ -68,8 +140,28 @@ describe("journal actions", () => {
     expect(post).toHaveBeenCalledExactlyOnceWith("/api/v1/campaigns/" + campaignId + "/journal", expect.objectContaining({
       title: entry.title, body: entry.body, tags: entry.tags,
       visibleToUserIds: entry.visibleToUserIds, visibleToActorIds: entry.visibleToActorIds
-    }), { idempotencyKey: "create-once" });
+    }), { idempotencyKey: "create-once", onReplay: expect.any(Function) });
     expect(snapshotRef.current.journals).toEqual([entry]);
+  });
+
+  it("refreshes on replay without reviving removed journal entries, even when refresh fails", async () => {
+    const { campaignId, journal, snapshotRef, refresh, setStatus } = prepWorkspace();
+    const previous = { id: "removed", title: "Removed private title", campaignId, updatedAt } as JournalEntry;
+    vi.spyOn(api, "apiPost").mockImplementation(async (_path, _body, options) => {
+      options?.onReplay?.();
+      return previous;
+    });
+    await journal.createJournal({
+      kind: "entry", title: previous.title, body: "Old edition", visibility: "gm_only",
+      visibleToActorIds: [], visibleToUserIds: [], tags: "", links: [], idempotencyKey: "create-once"
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    refresh.mockRejectedValueOnce(new Error("Offline"));
+    await journal.reviewJournalCanon(previous, "canonical", "", "review-once");
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(snapshotRef.current.journals).toEqual([]);
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Refresh the campaign"));
+    expect(setStatus.mock.calls.flat().join(" ")).not.toContain(previous.title);
   });
 
   it("does not insert an old account's journal result into a shared campaign", async () => {

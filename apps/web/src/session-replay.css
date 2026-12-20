@@ -71,7 +71,6 @@
   font: 400 var(--type-control)/1.35 var(--font-sans);
 }
 .session-replay textarea { resize: vertical; }
-.session-replay textarea::placeholder { color: var(--muted); }
 .replay-tools { flex-wrap: wrap; }
 .replay-tools button:last-child { margin-left: auto; }
 .replay-history { padding: 9px; border-radius: var(--radius-s); color: var(--accent-strong); background: var(--accent-soft); font-size: var(--type-body); }

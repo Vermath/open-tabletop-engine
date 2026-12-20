@@ -1,7 +1,7 @@
 import {
   levelPartyMember, linkedFloors, pairedLink, type Scene, type SceneLevelCommand, type SceneLevelLink, type Token,
 } from "@open-tabletop/core";
-import { ArrowRight, ArrowUpDown, Check, Layers, Lock, Orbit, Pencil, Plus, Trash2, Undo2, Users, X } from "lucide-react";
+import { ArrowRight, ArrowUpDown, Check, DoorStairwell, Lock, Orbit, Pencil, Plus, Trash2, Undo2, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AreaRecovery, canResumePassage, editableArea, isPassageDraft, storedArea, type PassageDraft } from "./scene-area-draft.js";
 import { foregroundFrameValid } from "./scene-foreground-geometry.js";
@@ -77,7 +77,7 @@ export default function SceneLevelEditor(props: EditorProps) {
   return <dialog className="level-editor" aria-label="Levels" ref={dialog}
     onKeyDown={(event) => event.stopPropagation()} onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
     <header>
-      <Layers size={20} aria-hidden="true" />
+      <DoorStairwell size={20} aria-hidden="true" />
       <h2>{view.kind === "home" ? "Levels" : view.kind === "edit" ? view.link ? "Edit passage" : "Add passage" : "Move party"}</h2>
       <button type="button" className="ghost-button" aria-label="Close levels" disabled={busy} onClick={onClose}><X size={17} /></button>
     </header>

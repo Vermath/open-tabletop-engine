@@ -1,8 +1,23 @@
 import { useLayoutEffect, useRef } from "react";
-import { diceBoxContainerId } from "./dice-box-stage.js";
+import { clearPhysicsDice, diceBoxContainerId, fitPhysicsDice } from "./dice-box-stage.js";
 import type { DiceCastPlan } from "./dice-3d.js";
 import { DiceCastOverlay } from "./tabletop-overlays.js";
 import "./dice-table-stage.css";
+
+// The optional renderer binds its canvas and resize handler to a single DOM
+// node. Reuse just that node across table mounts, never the previous workspace.
+let surface: HTMLDivElement | undefined;
+function mountDiceSurface(slot: HTMLDivElement | null) {
+  if (!slot) return;
+  const container = surface ??= document.createElement("div");
+  container.className = "dice-box-stage";
+  container.id = diceBoxContainerId;
+  slot.append(container);
+  return () => {
+    clearPhysicsDice();
+    container.remove();
+  };
+}
 
 export function DiceTableStage({ casts, boardId }: { casts: DiceCastPlan[]; boardId?: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -20,6 +35,7 @@ export function DiceTableStage({ casts, boardId }: { casts: DiceCastPlan[]; boar
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
     update();
+    fitPhysicsDice();
     const resize = new ResizeObserver(schedule);
     resize.observe(target);
     if (target !== workspace) resize.observe(workspace);
@@ -34,7 +50,7 @@ export function DiceTableStage({ casts, boardId }: { casts: DiceCastPlan[]; boar
   }, [boardId]);
   return (
     <div className="dice-table-stage" ref={stageRef} aria-hidden="true">
-      <div className="dice-box-stage" id={diceBoxContainerId} />
+      <div ref={mountDiceSurface} />
       {casts.length > 0 && <DiceCastOverlay casts={casts} />}
     </div>
   );

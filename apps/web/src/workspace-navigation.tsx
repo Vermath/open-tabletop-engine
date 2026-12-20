@@ -3,7 +3,9 @@ import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MapThumbnail } from "./animated-map.js";
+import { useBoardDisclosure } from "./board-actions.js";
 import { isMapBackground } from "./map-media.js";
+import { memoWithEventProps } from "./memo-with-event-props.js";
 import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
 import { ActionMenu } from "./action-menu.js";
@@ -41,14 +43,16 @@ interface WorkspaceCampaignSwitcherProps {
 
 export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampaign }: WorkspaceCampaignSwitcherProps) {
   const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
+  const switcher = useBoardDisclosure<HTMLDetailsElement>();
   const campaignNavigation = (
     <nav className="campaign-list" aria-label="Campaigns">
       {campaigns.map((campaign) => (
         <button
           className={campaign.id === campaignId ? "nav-item active" : "nav-item"}
           key={campaign.id}
+          type="button"
           aria-pressed={campaign.id === campaignId}
-          onClick={() => onSelectCampaign(campaign)}
+          onClick={() => { switcher.close(true); onSelectCampaign(campaign); }}
         >
           <Shield size={16} />
           <span>{campaign.name}</span>
@@ -58,8 +62,9 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
   );
   return (
     campaigns.length > 1 ? (
-      <details className="campaign-switcher">
-        <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`}>
+      <details className="campaign-switcher" ref={switcher.ref} open={switcher.open}
+        onToggle={(event) => switcher.setOpen(event.currentTarget.open)}>
+        <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`} title={selectedCampaign?.name}>
           <Shield size={16} aria-hidden="true" />
           <span><small>Campaign</small><strong>{selectedCampaign?.name ?? "Choose campaign"}</strong></span>
           <ChevronDown size={15} aria-hidden="true" />
@@ -100,7 +105,7 @@ function focusAdjacentScene(event: KeyboardEvent<HTMLButtonElement>) {
   buttons[destination]?.focus();
 }
 
-export function WorkspaceSceneTabs({
+function SceneTabs({
   visibleScenes, assets, sceneId, selectedPrepSceneIds, accessibleSceneCount,
   canSelectPrepScenes, canQuickCreateScene, canQuickDeleteScenes,
   onSelectScene, onToggleSceneSelection, onCreateScene, onDeleteScene
@@ -112,18 +117,31 @@ export function WorkspaceSceneTabs({
   const activeButton = useRef<HTMLButtonElement>(null);
   const activeIndex = visibleScenes.findIndex((scene) => scene.id === sceneId);
   useLayoutEffect(() => {
+    // Back and Forward change the scene without clicking a tab. Follow that
+    // selection only if the user was already working in the scene strip.
+    const button = activeButton.current;
+    if (button?.closest(".scene-tabs")?.contains(button.ownerDocument.activeElement)) {
+      button.focus({ preventScroll: true });
+    }
+  }, [sceneId]);
+  useLayoutEffect(() => {
     const button = activeButton.current;
     const strip = button?.closest<HTMLElement>(".scene-tabs");
     if (!button || !strip) return;
     // Only scroll this strip. A deep link must not move the board or the page.
     const reveal = () => {
       if (!strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+      // Keyboard navigation moves focus without changing scenes. A late
+      // measurement must keep that control in view until focus leaves the strip.
+      const focused = strip.ownerDocument.activeElement;
+      const target = focused && strip.contains(focused) ? focused : button;
       const viewport = strip.getBoundingClientRect();
-      const selected = button.getBoundingClientRect();
-      const link = strip.querySelector(".workspace-link")?.getBoundingClientRect();
+      const selected = target.getBoundingClientRect();
+      const link = target === button ? strip.querySelector(".workspace-link")?.getBoundingClientRect() : undefined;
       const end = link && link.right - selected.left <= viewport.width ? link.right : selected.right;
-      if (selected.left < viewport.left) strip.scrollLeft += selected.left - viewport.left;
-      else if (end > viewport.right) strip.scrollLeft += end - viewport.right;
+      // Scroll offsets are rounded to device pixels. Round outward so a fractional edge isn't left clipped.
+      if (selected.left < viewport.left) strip.scrollLeft += Math.floor(selected.left - viewport.left);
+      else if (end > viewport.right) strip.scrollLeft += Math.ceil(end - viewport.right);
     };
     reveal();
     if (typeof ResizeObserver === "undefined") return;
@@ -185,6 +203,10 @@ export function WorkspaceSceneTabs({
     </div>
   );
 }
+
+export const WorkspaceSceneTabs = memoWithEventProps(SceneTabs, [
+  "onSelectScene", "onToggleSceneSelection", "onCreateScene", "onDeleteScene"
+]);
 
 interface WorkspaceViewControlsProps {
   shortPhone: boolean;

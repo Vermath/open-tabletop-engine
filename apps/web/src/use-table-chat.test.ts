@@ -2,8 +2,10 @@ import type { CardDeck, CardDeckInput, ChatMessage } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { blankCanvasChatMessage, blankCanvasTableRoll, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { newCreationKey } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import type { TableOutbox } from "./table-outbox.js";
+import { useChatMessageEdit } from "./use-chat-message-edit.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -52,7 +54,7 @@ function table(local = false, device = false) {
     const { campaignId, userId, sceneId } = selection.current;
     requests = useWorkspaceRequests(selection, snapshotRef, async () => snapshotRef.current);
     return useTableChat({
-      campaignId, currentUserId: userId, messages: snapshotRef.current.chat, snapshotRef, requests,
+      campaignId, currentUserId: userId, messages: snapshotRef.current.chat, actors: snapshotRef.current.actors, snapshotRef, requests,
       deviceSeat: device ? self : undefined,
       setSnapshot(update) { snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update; },
       demo: local ? { sceneId, nextId: (prefix) => prefix + (++id) } : undefined,
@@ -66,8 +68,12 @@ function table(local = false, device = false) {
     if (reply) rail.onReplyToMessage(reply);
     return render().rail;
   }
+  function edit() {
+    const { rail } = render();
+    return useChatMessageEdit(snapshotRef.current.chat[0]!, rail.onEditMessage);
+  }
   return {
-    campaignId, userId, first, second, selection, render, draft, refreshTable, post, status, reveal, invalidate, macroDesk,
+    campaignId, userId, first, second, selection, render, draft, edit, refreshTable, post, status, reveal, invalidate, macroDesk,
     snapshot: () => snapshotRef.current, abort: () => requests.abortWorkspaceRequests()
   };
 }
@@ -80,6 +86,204 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("uses live chat and roll confirmations without reloading the campaign or signing all of its assets", async () => {
+    const t = table(false, true);
+    const line = { ...t.first, id: "new", body: "I enter the tower" };
+    const roll = blankCanvasTableRoll({ userId: t.userId, campaignId: t.campaignId, id: "cast" }, "1d20", "public", "Table roll");
+    const rolled = { ...line, id: "rolled", rollId: roll.id, type: "roll" as const };
+    t.post.mockImplementationOnce(async () => {
+      t.snapshot().chat.push(line);
+      return line;
+    }).mockImplementationOnce(async () => {
+      t.snapshot().rolls.push(roll);
+      setTimeout(() => t.snapshot().chat.push(rolled), 0);
+      return roll;
+    });
+    await t.draft(line.body).onSubmitCommand();
+    expect(t.status).toHaveBeenCalledWith("Synced");
+    await t.draft("/r 1d20").onSubmitCommand();
+    expect(t.reveal).toHaveBeenCalledWith(roll, "Rolled " + roll.total);
+    expect(t.refreshTable).not.toHaveBeenCalled();
+    expect(t.snapshot().chat.filter(message => message.id === line.id)).toHaveLength(1);
+  });
+
+  it("reconciles missing and incomplete live posts without putting stale receipts into chat", async () => {
+    const t = table(false, true);
+    const line = { ...t.first, id: "missing" };
+    const cast = blankCanvasTableRoll({ userId: t.userId, campaignId: t.campaignId, id: "cast" }, "1d20", "public", "Table roll");
+    t.post.mockResolvedValueOnce(line).mockResolvedValueOnce(cast);
+    await t.draft("Missed message").onSubmitCommand();
+    t.snapshot().rolls.push(cast);
+    await t.draft("/r 1d20").onSubmitCommand();
+    expect(t.refreshTable.mock.calls).toEqual([[true], [false]]);
+    expect(t.snapshot().chat).not.toContain(line);
+  });
+
+  it("cancels a delayed fallback when the sender leaves the campaign", async () => {
+    const t = table(false, true);
+    t.post.mockImplementationOnce(async () => {
+      setTimeout(t.abort, 0);
+      return { ...t.first, id: "missing" };
+    });
+    await t.draft("Before leaving").onSubmitCommand();
+    expect(t.refreshTable).not.toHaveBeenCalled();
+  });
+
+  it("keeps a selected group in this tab across sends without restoring it or its text", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const group = { visibility: "whisper", recipientUserIds: ["bird", "owl"] };
+    t.draft("A saved public idea").onWhisperTo!(["bird", "owl", "owl"]);
+    expect(memory.size).toBe(0);
+    const privateText = t.draft("A private signal [[1d4]]");
+    expect(privateText.commandAudience).toEqual(group);
+    expect(privateText.inlinePreview).toEqual({ audience: group, formula: "1d4" });
+    expect(memory.size).toBe(0);
+    await privateText.onSubmitCommand("inline");
+    expect(t.post.mock.calls[0]![0]).toMatchObject({ kind: "chat", data: {
+      ...group, body: "A private signal [[1d4]]", type: "whisper", inlineRoll: true,
+    } });
+    expect(t.render().rail).toMatchObject({ command: "", commandAudience: group });
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("");
+    const pending = t.draft("/me lights the lantern").onSubmitCommand();
+    t.draft("Another secret");
+    await pending;
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ ...group, body: "lights the lantern", type: "emote" });
+    expect(t.render().rail).toMatchObject({ command: "Another secret", commandAudience: group });
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(t.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects conflicting commands, a lost recipient and private reply expansion without leaking the draft", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const recipients = ["owl", "bird"];
+    t.render().rail.onWhisperTo!(recipients);
+    for (const command of ["/gm Hidden", "/w owl Secret", "/roll 1d20", "/gr 1d6", "/macro Secret", "/unknown"]) {
+      const rail = t.draft(command);
+      expect(rail.commandAudience).toHaveProperty("error");
+      await rail.onSubmitCommand();
+      expect(t.render().rail.command).toBe(command);
+    }
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const expanded = t.draft("A reply", t.first);
+    expect(expanded.replyAudience).toHaveProperty("error");
+    await expanded.onSubmitCommand();
+    expanded.onClearReply();
+    const staged = t.draft("Before losing chat [[1d6]]");
+    t.snapshot().members.find((member) => member.userId === "bird")!.permissions = [];
+    await staged.onSubmitCommand("inline");
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining("chat access"));
+    expect(t.render().rail.whisperTo).toEqual(recipients);
+    expect(t.render().rail.commandAudience).toHaveProperty("error");
+    t.render().rail.onWhisperTo!([]);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    t.render().rail.onWhisperTo!(["owl"]);
+    await t.draft("A narrower reply", t.first).onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["owl"], replyToMessageId: t.first.id });
+    t.draft("Do not publish").onWhisperTo!();
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(memory.size).toBe(0);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("never carries a selected audience to another seat or lets an old send clear a changed group", async () => {
+    deviceStorage();
+    const t = table(false, true);
+    t.render().rail.onWhisperTo!(["owl"]);
+    const pending = t.draft("A private note").onSubmitCommand();
+    t.render().rail.onWhisperTo!(["bird"]);
+    await pending;
+    expect(t.render().rail).toMatchObject({ command: "A private note", whisperTo: ["bird"] });
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(t.render().rail.onWhisperTo).toBeUndefined();
+    t.selection.current.userId = t.userId;
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    t.snapshot().members[0]!.permissions = ["chat.read"];
+    expect(t.render().rail.onWhisperTo).toBeUndefined();
+  });
+
+  it("sends the speaker revision once, leaves no character draft on disk and retains a private reply typed in flight", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    t.snapshot().members[0]!.permissions.push("actor.read", "actor.update");
+    const time = "2026-10-20T00:00:00.000Z";
+    const actor = {
+      id: "hero", name: "Eli", campaignId: t.campaignId, systemId: "basic", type: "character", data: {}, permissions: {},
+      createdAt: time, updatedAt: time,
+    };
+    t.snapshot().actors.push(actor);
+    const speakAs = { actorId: actor.id, expectedActorUpdatedAt: time };
+    const normal = t.draft("My tale");
+    expect(memory.size).toBe(1);
+    expect(normal.speakerOptions).toMatchObject([{ name: "Eli", actor: speakAs }]);
+    normal.onSpeakAs(speakAs);
+    expect(memory.size).toBe(0);
+    expect(t.render().rail.speaker).toEqual({ name: "Eli" });
+    for (const text of ["/roll d20", "/ooc Stop", "/macro secret", "/w"]) {
+      const invalid = t.draft(text);
+      expect(invalid.speaker?.error).toBeTruthy();
+      await invalid.onSubmitCommand();
+    }
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const send = t.draft("/me lights [[1d6]] candles", t.first).onSubmitCommand("inline");
+    t.draft("Another secret");
+    await send;
+    expect(t.post.mock.calls[0]![0]).toEqual({ kind: "chat", data: {
+      campaignId: t.campaignId, body: "lights [[1d6]] candles", type: "emote", visibility: "whisper", recipientUserIds: ["owl"],
+      inlineRoll: true, replyToMessageId: t.first.id, speakAs,
+    } });
+    const next = t.render().rail;
+    expect(next.speaker).toBeUndefined();
+    expect(next).toMatchObject({ command: "Another secret", replyTarget: t.first, replyAudience: { visibility: "whisper" } });
+    expect(memory.size).toBe(0);
+    next.onSpeakAs(speakAs);
+    actor.updatedAt = "2027-01-01T00:00:00.000Z";
+    const changed = t.render().rail;
+    expect(changed.speaker?.error).toContain("changed");
+    expect(changed.speaker?.name).toBeUndefined();
+    await changed.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+    changed.onSpeakAs(undefined);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post.mock.calls[1]![0].data).not.toHaveProperty("speakAs");
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["owl"] });
+  });
+
+  it("keeps a newly chosen speaker on a late unrelated receipt and drops it on lost control", async () => {
+    deviceStorage();
+    const t = table(false, true);
+    t.snapshot().members[0]!.permissions.push("actor.read", "actor.update");
+    t.snapshot().actors.push({
+      id: "hero", campaignId: t.campaignId, systemId: "basic", type: "npc", name: "Eli", data: {}, permissions: {},
+      createdAt: "2026-10-20T00:00:00.000Z", updatedAt: "2026-10-20T00:00:00.000Z",
+    });
+    const text = t.draft("A story");
+    const pending = text.onSubmitCommand();
+    text.onSpeakAs(text.speakerOptions[0]!.actor);
+    await pending;
+    expect(t.render().rail).toMatchObject({ command: "A story", speaker: { name: "Eli" } });
+    t.snapshot().actors[0]!.ownerUserId = "owl";
+    expect(t.render().rail.speakerOptions).toEqual([]);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: "", speaker: undefined });
+  });
+
   it("remembers only confirmed public numeric table rolls, independently of legacy presets and private actions", async () => {
     const memory = deviceStorage();
     memory.set("otte:savedDiceFormulas", JSON.stringify(["9d4+30", "/gmroll 2d8", "d20+@ask.secret"]));
@@ -142,6 +346,49 @@ describe("table chat actions", () => {
     await t.render().rail.onSubmitCommand();
     expect(memory.size).toBe(0);
     expect(t.render().rail.command).toBe("");
+  });
+
+  it("restores an oversized paste verbatim and validates the parsed body before handing it to the outbox", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const body = "x".repeat(4096);
+    const pasted = body + "y";
+    expect(t.draft(pasted).chatDraftStatus).toBe("saved");
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: pasted, chatDraftStatus: "restored" });
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenCalledWith(expect.stringContaining("4096"));
+    expect(t.render().rail.command).toBe(pasted);
+    t.draft(body + "\n");
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe(body + "\n");
+    await t.render().rail.onSubmitCommand();
+    expect(t.post.mock.calls[0]?.[0].data).toMatchObject({ body });
+    expect(memory.size).toBe(0);
+    await t.draft("/me " + body).onSubmitCommand();
+    expect(t.post.mock.calls[1]?.[0].data).toMatchObject({ body, type: "emote" });
+    await t.draft("/gm " + pasted).onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(2);
+    expect(memory.size).toBe(0);
+  });
+
+  it("keeps edits over the device limit in memory, resumes saving and still clears the copy on a private command", () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const text = "p".repeat(20_001);
+    t.draft("Earlier draft");
+    const previous = [...memory.values()];
+    expect(t.draft(text)).toMatchObject({ command: text, chatDraftStatus: "failed" });
+    expect([...memory.values()]).toEqual(previous);
+    expect(t.draft(text.slice(1)).chatDraftStatus).toBe("saved");
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe(text.slice(1));
+    t.draft(text);
+    t.draft("/gm " + text);
+    expect(memory.size).toBe(0);
+    t.draft("Sensitive");
+    expect(memory.size).toBe(0);
   });
 
   it("never stores private text or restores replies as public after a reload", () => {
@@ -258,7 +505,7 @@ describe("table chat actions", () => {
     expect(t.render().rail.replyTarget).toBe(t.first);
     await t.render().rail.onSubmitCommand();
     const attempt = t.post.mock.calls[0]![1].idempotencyKey;
-    expect(attempt).toMatch(/^append:dice-roll:chat-command:/);
+    expect(attempt).toMatch(/^append:[a-f0-9-]{36}$/);
     expect(t.post).toHaveBeenLastCalledWith({
       kind: "roll", data: { campaignId: t.campaignId, visibility: "public", label: "Table roll", formula: "1d20" }
     }, { signal: expect.any(AbortSignal), idempotencyKey: attempt });
@@ -272,7 +519,8 @@ describe("table chat actions", () => {
     await t.render().rollDice("  2d6  ", "Local label only");
     expect(t.post).toHaveBeenLastCalledWith({
       kind: "roll", data: { campaignId: t.campaignId, visibility: "gm_only", formula: "2d6", label: "Table roll" }
-    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:dice-roll:table:/) }));
+    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:[a-f0-9-]{36}$/) }));
+    expect(t.post.mock.calls.at(-1)![1].idempotencyKey).not.toBe(attempt);
     expect(t.render().rail).toMatchObject({ command: "Keep my text", replyTarget: t.second });
     expect(t.refreshTable).toHaveBeenCalledOnce();
   });
@@ -289,7 +537,7 @@ describe("table chat actions", () => {
     expect(t.post).toHaveBeenCalledExactlyOnceWith({
       kind: "chat", data: { campaignId: t.campaignId, type: "whisper", visibility: "whisper", body: "secret",
         recipientUserIds: ["owl"], replyToMessageId: t.first.id }
-    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:chat:create:/) }));
+    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:[a-f0-9-]{36}$/) }));
     expect(t.render().rail).toMatchObject({ command: "New subject", replyTarget: t.second });
     expect(t.status).toHaveBeenLastCalledWith("Message queued for reconnection");
     t.post.mockResolvedValueOnce(t.first);
@@ -429,7 +677,63 @@ describe("table chat actions", () => {
     expect(t.post).toHaveBeenCalledOnce();
   });
 
-  it("guards edits, deletions and moderation with the newest revision and separate stable retry keys", async () => {
+  it("keeps typing during a delayed whisper edit separate from the composer and off this device", async () => {
+    const storage = deviceStorage();
+    const t = table(false, true);
+    t.first.visibility = "whisper";
+    t.first.recipientUserIds = ["owl"];
+    t.draft("unfinished public draft");
+    const before = [...storage];
+    const saved = { ...t.first, body: "hidden door", updatedAt: new Date(Date.parse(t.first.updatedAt) + 1).toISOString() };
+    const final = { ...saved, body: "hidden door upstairs", updatedAt: new Date(Date.parse(saved.updatedAt) + 1).toISOString() };
+    let release!: (message: ChatMessage) => void;
+    const patch = vi.spyOn(api, "apiPatch").mockImplementationOnce(() => new Promise<ChatMessage>((resolve) => { release = resolve; }))
+      .mockResolvedValueOnce(final);
+    t.edit().open();
+    t.edit().change(saved.body);
+    const pending = t.edit().save();
+    t.edit().change(final.body);
+    t.edit().cancel();
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ saving: true, body: final.body });
+    release(saved);
+    await pending;
+    expect(t.edit().draft).toMatchObject({ original: saved, body: final.body, status: expect.stringContaining("unsaved") });
+    expect(patch).toHaveBeenCalledOnce();
+    await t.edit().save();
+    expect(patch.mock.calls[1]![1]).toEqual({ body: final.body, expectedUpdatedAt: saved.updatedAt });
+    expect(t.edit().draft).toBeUndefined();
+    expect(t.render().rail.command).toBe("unfinished public draft");
+    expect([...storage]).toEqual(before);
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit review after a stale edit and preserves text if a retry fails or cannot be verified", async () => {
+    const t = table();
+    const newer = { ...t.first, body: "another tab", updatedAt: new Date(Date.parse(t.first.updatedAt) + 1).toISOString() };
+    const patch = vi.spyOn(api, "apiPatch").mockImplementationOnce(async () => {
+      t.snapshot().chat[0] = newer;
+      throw new api.ApiError("conflict", 409, { code: "stale_write" }, "");
+    }).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({ ...newer, body: "different" });
+    t.edit().open();
+    t.edit().change("my notes");
+    await t.edit().save();
+    expect(t.edit()).toMatchObject({ stale: true, canSave: false, draft: { original: t.first, body: "my notes" } });
+    await t.edit().save();
+    t.edit().keep();
+    expect(patch).toHaveBeenCalledOnce();
+    expect(t.edit()).toMatchObject({ canSave: true, draft: { original: newer, body: "my notes" } });
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ body: "my notes", status: expect.stringContaining("Offline") });
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ body: "my notes", status: expect.stringContaining("confirm") });
+    expect(t.snapshot().chat[0]).toBe(newer);
+    t.snapshot().chat[0] = { ...newer, visibility: "gm_only" };
+    t.edit().keep();
+    expect(t.edit()).toMatchObject({ stale: true, canReview: false, canSave: false, draft: { body: "my notes" } });
+  });
+
+  it("pins edits to the reviewed revision and uses separate stable keys for deletion and moderation", async () => {
     const t = table();
     const { rail } = t.render();
     const latest = { ...t.first, updatedAt: "2026-12-20T00:00:00.000Z" };
@@ -438,8 +742,10 @@ describe("table chat actions", () => {
     const patch = vi.spyOn(api, "apiPatch").mockRejectedValueOnce(new Error("late")).mockResolvedValue(edited);
     const remove = vi.spyOn(api, "apiDelete").mockResolvedValue(edited);
     await expect(rail.onEditMessage({ ...t.first, userId: "other" }, "edited")).rejects.toThrow("your own");
-    await expect(rail.onEditMessage(t.first, "edited")).rejects.toThrow("late");
-    await rail.onEditMessage(t.first, "edited");
+    await expect(rail.onEditMessage(t.first, "edited")).rejects.toThrow("changed");
+    expect(patch).not.toHaveBeenCalled();
+    await expect(rail.onEditMessage(latest, "edited")).rejects.toThrow("late");
+    await rail.onEditMessage(latest, "edited");
     expect(t.snapshot().chat[0]).toBe(edited);
     const key = patch.mock.calls[0]![2]!.idempotencyKey;
     expect(key).toMatch(/^shared:chat:edit:one:/);
@@ -452,6 +758,35 @@ describe("table chat actions", () => {
     expect(remove).toHaveBeenLastCalledWith("/api/v1/chat/messages/one?expectedUpdatedAt=" + encodeURIComponent(edited.updatedAt),
       expect.objectContaining({ idempotencyKey: expect.stringMatching(/^shared:chat:delete:one:/) }));
     expect(t.refreshTable.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("binds collection drafts to the reviewed seat before sending and before clearing on success", async () => {
+    const t = table(false, true);
+    const { rail } = t.render();
+    const applied = vi.fn();
+    const seat = t.snapshot().members[0]!;
+    const post = vi.spyOn(api, "apiPost");
+    const creation = { idempotencyKey: newCreationKey(), draftKey: rail.deckDraftKey!, replayOnly: false };
+    const deck: CardDeckInput = { name: "Test", back: "jade", contents: { kind: "standard", jokers: false }, visibility: "public", allowPlayerDraw: true };
+    const create = () => rail.onCardDeckMutation({ kind: "create", input: deck, creation }, applied);
+    t.snapshot().membershipScope = { userId: t.userId, campaignId: t.campaignId, sessionEpoch: api.getSessionTransportEpoch() + 1 };
+    await expect(create()).rejects.toThrow("seat changed");
+    t.snapshot().membershipScope!.sessionEpoch = api.getSessionTransportEpoch();
+    const original = seat.id;
+    seat.id = "reissued";
+    await expect(create()).rejects.toThrow("seat changed");
+    seat.id = original;
+    expect(post).not.toHaveBeenCalled();
+    const input = { name: "Gifts", category: "loot" as const, entries: [{ text: "Ruby", weight: 1 }], visibility: "public" as const };
+    post.mockImplementationOnce(async () => {
+      seat.permissions = ["chat.read"];
+      return { ...input, campaignId: t.campaignId, id: "saved", updatedAt: "1" };
+    });
+    await expect(rail.onTableMutation({ kind: "create", input, creation: { ...creation, draftKey: rail.tableDraftKey! } }, applied))
+      .rejects.toThrow("seat changed");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(applied).not.toHaveBeenCalled();
+    expect(t.invalidate).not.toHaveBeenCalled();
   });
 
   it("uses the existing seat-checked responses for table draws and private card decks", async () => {

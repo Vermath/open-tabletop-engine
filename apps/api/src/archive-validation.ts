@@ -10,9 +10,9 @@ import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
-import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene, Token } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
-import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
+import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, validSpeakerName, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
 import { assertDeclarativeArchiveSystemRequirements, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 
@@ -213,6 +213,60 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   fogPresets: [id("campaignId"), name("name"), array("regions"), object("metadata")]
 };
 
+/** Each campaign has one shared player map. Occupied linked floors use
+ * arrivals instead. Evaluate only the scenes this operation will write. */
+export function archiveActivationIssue(incoming: readonly Scene[], current: readonly Scene[] = []) {
+  const activating = new Set<string>();
+  for (const scene of incoming) {
+    if (!scene.active) continue;
+    if (activating.has(scene.campaignId)) {
+      return "The source has multiple active scenes. In Manage → Scenes, select the active map to keep and choose Save. Export or duplicate the campaign again.";
+    }
+    activating.add(scene.campaignId);
+  }
+  if (!activating.size || !current.length) return;
+  const replacing = new Set(incoming.map((scene) => scene.id));
+  if (current.some((scene) => scene.active && activating.has(scene.campaignId) && !replacing.has(scene.id))) {
+    return "This import would leave multiple active scenes. In Manage → Scenes, activate the map from the archive first, or choose Save if it is already active. For a full archive you can also choose New independent campaign.";
+  }
+}
+
+/** Check the archive on its own, then the effective upsert after scoping and
+ * conflict filtering. A retained floor can point at a replaced floor or token. */
+export function archiveLevelIssue(
+  incoming: Pick<EngineState, "scenes" | "tokens">,
+  host?: { state: EngineState; canManage(campaignId: string): boolean },
+) {
+  if (!incoming.scenes.length && !incoming.tokens.length) return;
+  const hasLevels = (scene: Scene): scene is Scene & Required<Pick<Scene, "levels">> => !!scene.levels;
+  const linked = incoming.scenes.filter(hasLevels);
+  const existing = host?.state.scenes.filter(hasLevels) ?? [];
+  if (!linked.length && !existing.length) return;
+  const scenes = new Map(incoming.scenes.map((scene) => [scene.id, scene]));
+  const tokens = new Map(incoming.tokens.map((token) => [token.id, token.sceneId]));
+  if (host) {
+    const edited = new Set(linked.map((scene) => scene.campaignId));
+    for (const scene of existing) {
+      if (scenes.has(scene.id)) edited.add(scene.campaignId);
+      else if (scene.levels.links.some((link) => scenes.has(link.destinationSceneId)) ||
+        scene.levels.arrivals?.some((id) => tokens.has(id))) linked.push(scene);
+    }
+    if (host.state.campaigns.some(({ id }) => edited.has(id) && !host.canManage(id))) return "forbidden";
+    if (!linked.length) return;
+    for (const scene of existing) if (!scenes.has(scene.id)) scenes.set(scene.id, scene);
+    if (linked.some((scene) => scene.levels.arrivals?.length)) {
+      for (const token of host.state.tokens) if (!tokens.has(token.id)) tokens.set(token.id, token.sceneId);
+    }
+  }
+  for (const scene of linked) {
+    for (const link of scene.levels.links) {
+      const other = scenes.get(link.destinationSceneId);
+      if (!other || !pairedLink(scene, link, other)) return "Each passage must join two floors in the same campaign with matching endpoints";
+    }
+    if (scene.levels.arrivals?.some((id) => tokens.get(id) !== scene.id)) return "Each traveller must be on the floor it entered";
+  }
+}
+
 /**
  * Campaign archives are JSON objects and are intentionally extensible, but
  * records that enter EngineState must satisfy the required runtime shape. This
@@ -309,6 +363,11 @@ export function validateCampaignArchiveShape(
   if (records.chat?.some((message) => message.macroInvite !== undefined && !validMacroInvitation(message))) {
     return { ok: false, error: "A macro invitation must be a plain public prompt with only its macro ID and revision" };
   }
+  if (records.chat?.some((message) => "speakAs" in message || (message.speakerName !== undefined &&
+      (!validSpeakerName(message.speakerName) || !["plain", "emote", "gm", "whisper"].includes(message.type) ||
+        message.cardDeckId || message.rollableTableId || (message.rollId && message.inlineRollAt === undefined))))) {
+    return { ok: false, error: "Character chat may include only a single-line speaker name beside the original sender" };
+  }
   if (records.chat?.some((message) => message.inlineRollAt !== undefined)) {
     const rolls = new Map(records.rolls?.map((roll) => [roll.id, roll]));
     for (const message of records.chat) {
@@ -348,16 +407,11 @@ export function validateCampaignArchiveShape(
     }
   }
   if (sceneRecords.some((scene) => scene.levels)) {
-    const scenes = new Map((sceneRecords as unknown as Scene[]).map((scene) => [scene.id, scene]));
-    const tokens = new Map((Array.isArray(data.tokens) ? data.tokens.filter(isRecord) : []).map((token) => [token.id, token.sceneId]));
-    for (const scene of scenes.values()) {
-      if (!scene.levels) continue;
-      for (const link of scene.levels.links) {
-        const other = scenes.get(link.destinationSceneId);
-        if (!other || !pairedLink(scene, link, other)) return { ok: false, error: "Each passage must join two floors in the same campaign with matching endpoints" };
-      }
-      if (scene.levels.arrivals?.some((id) => tokens.get(id) !== scene.id)) return { ok: false, error: "Each traveller must be on the floor it entered" };
-    }
+    const issue = archiveLevelIssue({
+      scenes: sceneRecords as unknown as Scene[],
+      tokens: Array.isArray(data.tokens) ? data.tokens as Token[] : [],
+    });
+    if (issue) return { ok: false, error: issue };
   }
   for (const scene of sceneRecords) {
     for (const tile of sceneStates(scene).flatMap((state) => Array.isArray(state.foregroundTiles) ? state.foregroundTiles : [])) {
@@ -459,6 +513,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     return "Unknown token face set field";
   }
   if (collection === "cardDecks" && !validArchivedCardDeck(record)) return "Expected a valid deck definition without live hands, piles or draw order";
+  if (collection === "rolls" && record.requiresChatModeration !== undefined && record.requiresChatModeration !== true) {
+    return "requiresChatModeration must be true when present";
+  }
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
   if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";

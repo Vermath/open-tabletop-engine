@@ -18,6 +18,8 @@ Tap a destination in the highlighted range. On touch screens and at overview sca
 
 On a keyboard, focus the map destination and use the arrow keys. Page Up and Page Down move along the third axis of a hex grid. Space adds a waypoint and Enter confirms a selected destination. Tab reaches the budget, Dash, waypoint, reaction and confirmation controls. Press Escape to cancel.
 
+With [map memory](map-memory.md) on, confirming a route can record ground seen along the way. Passages, area cues and sounds still use the final positions. A preview leaves no discovery behind.
+
 ## Resume an interrupted plan
 
 If you reload the table before confirming, open **Plan move** on the same leader in the same browser. Choose **Resume plan** to recover your waypoints, destination, budget, Dash, reaction setting and marching order. The planner checks the map and your control of every member again. A changed map or a missing, locked or moved piece can make an older plan unavailable. Review the new route and any reactions before confirming.
@@ -43,7 +45,9 @@ During combat, a red exclamation mark on a planned route shows the first step th
 
 Choose **Avoid reactions** to look for the cheapest route that skips those exits. For example, a scout's straight 25-foot run past a guard might become a 29.14-foot detour. It's still possible to approach the guard, stay nearby or finish next to them. If there's no affordable route, try a different destination, use Dash if allowed or turn avoidance off and review the original risks. In a group, every piece must have an affordable route.
 
-Reach here means within one and a half grid units of the other piece's centre, including diagonal neighbors on a square grid. The check compares friendly and hostile pieces on the player layer that you can see. Gridless maps and neutral pieces skip it. Longer weapons, cover, special abilities and whether an opponent can actually react are table decisions. A saved ruler checks only the move from the piece to its final position. Use **Plan move** to review each step.
+Reach here means within one and a half grid units of the other piece's centre on the map, including diagonal neighbors on a square grid, and at most 7.5 feet apart vertically. A raven flying 20 feet above a guard skips that warning. Elevation stays constant along the route. It leaves terrain costs and wall checks unchanged.
+
+The check compares friendly and hostile pieces on the player layer that you can see. Gridless maps and neutral pieces skip it. Longer weapons, cover, special abilities and whether an opponent can actually react are table decisions. A saved ruler checks only the move from the piece to its final position. Use **Plan move** to review each step.
 
 ## Reading the cost
 

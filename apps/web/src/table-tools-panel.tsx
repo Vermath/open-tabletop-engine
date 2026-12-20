@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, 
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { watchTableVisibility } from "./page-visibility.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
 import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";
 import { useTableCatchUp } from "./use-table-catch-up.js";
@@ -38,9 +39,10 @@ const tabs = {
 };
 const allTabs = Object.keys(tabs) as TableToolsTab[];
 
-function useCountdown(tools: ReceivedTableTools) {
+function useCountdown(tools: ReceivedTableTools, visible: boolean) {
   const [, tick] = useReducer((count) => count + 1, 0);
   useEffect(() => {
+    if (!visible) return;
     const dates = tools.schedules.flatMap((plan) => plan.times.map((time) => Date.parse(time)));
     if (!tools.timer?.endsAt && !dates.length) return;
     let timeout: number;
@@ -52,17 +54,12 @@ function useCountdown(tools: ReceivedTableTools) {
       if (Number.isFinite(delay)) timeout = window.setTimeout(refresh, Math.min(delay, 86_400_000) + 5);
     }
     function refresh() {
-      window.clearTimeout(timeout);
       tick();
       schedule();
     }
     schedule();
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearTimeout(timeout);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [tools]);
+    return () => window.clearTimeout(timeout);
+  }, [tools, visible]);
   return Math.ceil(countdownMs(tools) / 1000);
 }
 
@@ -72,7 +69,9 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const [open, setOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const dateSelection = useState("");
-  const review = useTableCatchUp(catchUp, tools.serverNow);
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
+  useEffect(() => watchTableVisibility(setVisible), []);
+  const review = useTableCatchUp(catchUp, tools.serverNow, visible);
   const reviewing = showReview && !!review;
   const hasUpdates = review?.context.connected && (review.pending || review.bookmarked);
   const [selectedTab, setTab] = useState<TableToolsTab>("ready");
@@ -83,7 +82,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const operation = useTableAction(tools.campaignId, onUpdate);
   // A stalled clock edit or poll request must never disable the pause signal.
   const safety = useTableAction(tools.campaignId, onUpdate);
-  const seconds = useCountdown(tools);
+  const seconds = useCountdown(tools, visible);
   const players = members.filter((member) => member.campaignId === tools.campaignId && member.role === "player"
     && member.active && member.permissions.includes("chat.write")).map(({ user }) => ({ id: user.id, name: user.displayName }));
   const playerId = players.find((player) => player.id === currentUserId)?.id;

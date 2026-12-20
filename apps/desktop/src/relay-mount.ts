@@ -1,4 +1,4 @@
-import type { TunnelHeaders } from "@open-tabletop/tunnel-protocol";
+import { isTableDocumentPath, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 
 export interface RelayMount {
   path: string;
@@ -71,7 +71,7 @@ export function mountedResponseHeaders(mount: RelayMount, response: Response): T
 }
 
 export function isRelayAppShell(path: string, response: Response) {
-  return /^\/(?:index\.html|join|reset-password)?(?:\?|$)/.test(path)
+  return isTableDocumentPath(path)
     && /^text\/html(?:;|$)/i.test(response.headers.get("content-type") ?? "");
 }
 

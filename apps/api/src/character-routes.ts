@@ -1,6 +1,7 @@
 import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
 import { UnsupportedSystemCapabilityError, characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
 import { actorItems, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { creationIdentity } from "./creation-identity.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
@@ -82,6 +83,10 @@ function saveCharacter(
   migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
   store.save();
   broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor }));
+  return characterForCreator(store, userId, actor, items);
+}
+
+function characterForCreator(store: AuthenticatedCampaignRoutes["store"], userId: string, actor: Actor, items: Item[]) {
   const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
 
   return {
@@ -133,12 +138,26 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
   }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
     if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character creation requires an Idempotency-Key header");
+    const key = opaqueHeaderText(request.headers["idempotency-key"]);
+    if (!key) return badRequest(reply, "Character creation requires an Idempotency-Key header");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
     if (!template) return notFound(reply, "Character template not found");
-    const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body.ownerUserId, userId);
+    const { campaignId, systemId } = request.params;
+    const { prefix, id } = creationIdentity("act", campaignId, userId, key, [systemId, request.body]);
+    const previous = store.state.actors.find((actor) => actor.campaignId === campaignId && actor.id.startsWith(prefix));
+    if (previous) {
+      const readable = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+      if (readable !== true) return readable;
+      if (previous.id !== id || previous.systemId !== systemId) return conflict(reply, "That request key belongs to a different character.");
+      const { character } = characterForCreator(store, userId, previous, actorItems(store, previous));
+      return reply.header("Idempotency-Replayed", "true").send({ template, ...character });
+    }
+    if (request.headers["x-otte-replay-only"] === "1") {
+      return conflict(reply, "No matching character is available. Check your party before creating another.");
+    }
+    const ownerUserId = campaignActorOwnerUserId(store, campaignId, request.body.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
     const originOptions = characterOriginOptions(request.body);
     if (request.body.abilityScoreMethod !== undefined && request.body.abilityScoreMethod !== "standard-array") {
@@ -215,7 +234,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       };
     }
     const actor = createTimestamped("act", {
-      campaignId: request.params.campaignId,
+      id, campaignId,
       systemId: template.systemId,
       ownerUserId: ownerUserId.value,
       type: template.actorType,

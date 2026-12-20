@@ -6,7 +6,8 @@ import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
 import { maxCards, validCard } from "./card-deck-preset.js";
 import { storyCards } from "./card-deck-stories.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { CreateRecovery, useCollectionDraft } from "./collection-create-draft.js";
+import { DeviceDraftNotice } from "./use-device-draft.js";
 
 const backNames: Record<CardBack, string> = { indigo: "Indigo", crimson: "Crimson", jade: "Jade", slate: "Slate" };
 const emptyCard: CustomCard = { name: "", symbol: "star", copies: 1 };
@@ -82,7 +83,7 @@ function initialDeck(source?: CardDeck): CardDeckInput {
 export function validDeckDraft(value: unknown): value is CardDeckInput {
   const deck = value as CardDeckInput;
   if (typeof deck?.name !== "string" || deck.name.length > 80 || Object.keys(deck).length !== 5 ||
-    !Object.hasOwn(backNames, deck.back) || typeof deck.allowPlayerDraw !== "boolean" ||
+    typeof deck.back !== "string" || !Object.hasOwn(backNames, deck.back) || typeof deck.allowPlayerDraw !== "boolean" ||
     (deck.visibility !== "public" && deck.visibility !== "gm_only")) return false;
   const { contents } = deck;
   if (!contents || Object.keys(contents).length !== 2) return false;
@@ -102,7 +103,8 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   cancel(): void;
   submit(mutation: CardDeckMutation): Promise<boolean>;
 }) {
-  const [draft, setDraft, device] = useDeviceDraft(source ? undefined : draftKey, () => initialDeck(source), validDeckDraft);
+  const device = useCollectionDraft(source ? undefined : draftKey, () => initialDeck(source), validDeckDraft);
+  const { draft, pending } = device;
   const { name, visibility, allowPlayerDraw, back, contents } = draft;
   const { kind } = contents;
   const cards = contents.kind === "custom" ? contents.cards : [];
@@ -110,7 +112,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   const alternate = useRef({ cards: [emptyCard], jokers: true });
   const [deleting, confirmDelete] = useState(false);
   function update(patch: Partial<CardDeckInput>) {
-    setDraft((current) => ({ ...current, ...patch }));
+    device.setDraft({ ...draft, ...patch });
   }
   function switchDesign(next: CardDeck["kind"]) {
     if (next === kind) return;
@@ -124,20 +126,22 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   const total = kind === "custom" ? cards.reduce((sum, item) => sum + item.copies, 0) : jokers ? 54 : 52;
   const locked = source && (source.drawCount < source.size || !!source.scores?.length);
   const stale = source && source.updatedAt !== latest?.updatedAt;
-  const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
+  const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard))) ||
+    (!source && (!draftKey || device.status === "conflict"));
   async function save() {
     if (busy || stale || invalid) return;
     const input = { ...draft, name: name.trim() };
-    const saved = await submit(source ? { kind: "action", deckId: source.id, expectedUpdatedAt: source.updatedAt, action: { type: "edit", input } } : { kind: "create", input });
-    if (saved && !source) device.reset(initialDeck());
+    if (source) return submit({ kind: "action", deckId: source.id, expectedUpdatedAt: source.updatedAt, action: { type: "edit", input } });
+    const attempt = device.prepare();
+    if (attempt && await submit({ kind: "create", input, creation: attempt.creation })) attempt.confirm();
   }
   return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); if (!deleting) void save(); }}>
     <div className="deck-editor-fields">
-      <fieldset className="deck-flow" disabled={busy || deleting}>
+      <fieldset className="deck-flow" disabled={busy || deleting || pending}>
         <label>Deck name<input type="text" value={name} onChange={(event) => update({ name: event.target.value })} maxLength={80} required /></label>
         {device.status !== "idle" && <div className="deck-line">
           <DeviceDraftNotice status={device.status} />
-          <button className="ghost-button" type="button" onClick={() => { device.reset(initialDeck()); cancel(); }}>Discard draft</button>
+          {!pending && <button className="ghost-button" type="button" onClick={() => { device.discard(); cancel(); }}>Discard draft</button>}
         </div>}
         <div>
           <div className="deck-label">Card back</div>
@@ -158,7 +162,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
         <p>Campaign archives save the deck design. Import starts a freshly shuffled deck with empty hands.</p>
         {kind === "custom" && <CardPresetExport name={name} cards={cards} disabled={invalid} />}
       </fieldset>
-      <fieldset className="deck-flow deck-design" disabled={busy || locked || deleting}>
+      <fieldset className="deck-flow deck-design" disabled={busy || locked || deleting || pending}>
         <div className="deck-options" role="group" aria-label="Deck type">
           <button type="button" aria-pressed={kind === "standard"} onClick={() => switchDesign("standard")}>Playing cards</button>
           <button type="button" aria-pressed={kind === "custom"} onClick={() => switchDesign("custom")}>Custom deck</button>
@@ -179,6 +183,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
       </fieldset>
     </div>
     <footer className="deck-footer">
+      {pending && !busy && <CreateRecovery conflict={device.status === "conflict"} editAsNew={device.editAsNew} />}
       {stale && <p role="alert">This deck changed while you were editing. Reopen the editor to review it before saving.</p>}
       {deleting && source ? <>
         <p role="alert">Delete “{source.name}” and every card in play? Past chat messages stay in the campaign.</p>
@@ -187,7 +192,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
       </> : <>
         {source && <button type="button" className="ghost-button danger" disabled={busy || stale} onClick={() => confirmDelete(true)}><Trash2 size={15} /> Delete deck</button>}
         <button type="button" className="ghost-button" disabled={busy} onClick={cancel}>Cancel</button>
-        <button type="submit" className="primary-button" disabled={busy || stale || invalid}><Check size={16} /> {source ? "Save deck" : "Create deck"}</button>
+        <button type="submit" className="primary-button" disabled={busy || stale || invalid}><Check size={16} /> {source ? "Save deck" : pending ? "Retry save" : "Create deck"}</button>
       </>}
     </footer>
   </form>;

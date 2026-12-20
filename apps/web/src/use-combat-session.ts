@@ -1,6 +1,6 @@
-import type { Actor, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
+import type { Actor, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ApiError, apiDelete, apiPatch, apiPost } from "./api.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import { campaignParty } from "./actor-rails.js";
 import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
@@ -88,12 +88,18 @@ export function useCombatSession(options: CombatSessionOptions) {
   async function startCombat(input: CombatSetupSubmission) {
     const request = currentWorkspaceRequestIdentity();
     const requestSceneId = realtimeSelectionRef.current.sceneId;
-    const latest = await refresh(request.campaignId, requestSceneId, { syncStatus: false });
-    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) {
+    const stillHere = () => workspaceIdentityIsCurrent(request) && realtimeSelectionRef.current.sceneId === requestSceneId;
+    // Refresh the two inputs required by the start command without reloading
+    // the entire campaign, map and all media during initiative review.
+    const [campaign, tokens] = await Promise.all([
+      apiGet<Campaign>(`/api/v1/campaigns/${encodeURIComponent(request.campaignId)}`),
+      apiGet<Token[]>(`/api/v1/scenes/${encodeURIComponent(requestSceneId)}/tokens`)
+    ]);
+    if (!stillHere()) {
       throw new Error("The active scene changed. Review combatants again.");
     }
     const requestedTokenIds = new Set(input.tokenIds);
-    const participantTokens = latest.tokens.filter((token) => token.sceneId === requestSceneId && token.layer !== "map" && requestedTokenIds.has(token.id));
+    const participantTokens = tokens.filter((token) => token.sceneId === requestSceneId && token.layer !== "map" && requestedTokenIds.has(token.id));
     if (participantTokens.length !== requestedTokenIds.size) {
       throw new Error("One or more selected tokens changed. Review combatants again.");
     }
@@ -105,8 +111,7 @@ export function useCombatSession(options: CombatSessionOptions) {
       if (!input.rollNpcInitiative) throw new Error(`Initiative is required for ${tokenById.get(tokenId)?.name ?? tokenId}.`);
       return { tokenId, initiativeMode: "server" as const, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
     });
-    const campaign = latest.campaigns.find((candidate) => candidate.id === request.campaignId);
-    if (!campaign) throw new Error("Campaign changed while combat setup was open. Review and retry.");
+    if (campaign.id !== request.campaignId) throw new Error("Campaign changed while combat setup was open. Review and retry.");
     const combatPayload = {
       sceneId: requestSceneId,
       ...(combatSetupEncounterRef.current ? { encounterId: combatSetupEncounterRef.current } : {}),
@@ -115,18 +120,19 @@ export function useCombatSession(options: CombatSessionOptions) {
       expectedUpdatedAt: campaign.updatedAt
     };
     const result = await apiPost<{ combat: Combat; rolls: DiceRoll[]; chatMessages: ChatMessage[] }>(`/api/v1/campaigns/${request.campaignId}/combats/start`, combatPayload, { idempotencyKey: input.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
+    if (!stillHere()) return;
     const startedCombat = result.combat;
+    applyCombatToSnapshot(startedCombat);
     setCombatSetupOpen(false);
     showCombatTracker();
     try {
       await refresh(request.campaignId, requestSceneId, { syncStatus: false });
     } catch (error) {
-      if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
+      if (!stillHere()) return;
       setStatus(`Combat started; refresh failed: ${errorMessage(error)}`);
       return;
     }
-    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) return;
+    if (!stillHere()) return;
     setStatus(`Combat started with ${formatNumber(startedCombat.combatants.length)} confirmed combatants`);
     selectCombatantToken(startedCombat.combatants[startedCombat.turnIndex] ?? startedCombat.combatants[0]);
   }

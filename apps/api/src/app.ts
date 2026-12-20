@@ -1,7 +1,7 @@
 import { dnd5eSrdAdvancementPath, dnd5eSrdNumber, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
-import { actorReviewReplayDenial, dndUndoPayloadForUser } from "./actor-review-access.js";
+import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
 import {
   appendCombatantConditions,
   normalizeCombatantConditionList,
@@ -57,6 +57,7 @@ import { registerDndLootRoutes } from "./dnd-loot-routes.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
 import { canStageEncounter, validateEncounterStaging } from "./encounter-staging.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
+import { dndRulesMutationUndoDescriptor, rememberAdvancement, rememberIdempotencyRecord, rememberRulesMutation } from "./recent-history.js";
 import {
   DEFAULT_SYSTEM_ID,
   UnsupportedSystemCapabilityError,
@@ -82,7 +83,7 @@ import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { countBy, topCountEntries } from "./collection-counts.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
-import { registerChatRoutes } from "./chat-routes.js";
+import { registerChatRoutes, removeChatMessages } from "./chat-routes.js";
 import { registerJournalRoutes } from "./journal-routes.js";
 import { registerHandoutRoutes } from "./handout-routes.js";
 import {
@@ -108,14 +109,21 @@ import {
   canReadEncounter,
   encounterPayloadForUser,
   canReadHandout,
+  handoutPayloadForUser,
   canReadJournalEntry,
   characterAudienceChange,
   journalLinkTargetVisibleToUser,
   journalPayloadForUser,
   canManageSceneSecrets,
   canReadChatMessage,
-  canReadDiceRoll
+  canReadDiceRoll,
+  canReadStoredChatMessage,
+  canReadStoredDiceRoll,
+  inconsistentRollLinks,
+  linkedRollMessages,
+  visibleChatHistory
 } from "./campaign-record-access.js";
+import { reviewedTablePost } from "./campaign-seat.js";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { registerAudioRoutes } from "./audio-routes.js";
 import { validSceneMix } from "@open-tabletop/api-contracts/audio-cue";
@@ -126,6 +134,7 @@ import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
+import { supportsCreationCheck } from "./creation-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { matchesCampaignRevisions, ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
@@ -151,10 +160,13 @@ import {
   computeFogRevealPolygon,
   fogPresetFitsScene,
   MAX_SCENE_FOG_REGIONS,
+  canonicalSceneLight,
   computeSceneLightPolygons,
+  lightZonesOrdered,
   computeTokenVisionPolygons,
   createEvent,
   createId,
+  campaignSurpriseEnabled,
   createTimestamped,
   emptyState,
   hasPermission,
@@ -258,7 +270,6 @@ import {
   type SceneEditableState,
   type Token,
   type TokenFace,
-  type TokenFaceCommand,
   type TokenMoveBatchRequest,
   type TokenLayer,
   type User,
@@ -355,7 +366,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
-import { terrainSurfaces } from "@open-tabletop/api-contracts";
+import { terrainSurfaces, type TokenPatchInput } from "@open-tabletop/api-contracts";
 import { inspectMapVideo } from "./map-video.js";
 import { starterRenditions } from "./starter-renditions.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
@@ -363,7 +374,7 @@ import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchi
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { checkArchiveReview } from "./archive-review.js";
-import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
+import { archiveActivationIssue, archiveLevelIssue, campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
 import { PluginPackageError, loadPluginRegistry, pluginPackageIdentityChecksum, type LoadedPlugin, type PluginBridgeRequest, type PluginChatCommandResult, type PluginCommandTokenContext, type PluginInventoryWarning, type PluginRuntimeRegistry } from "./plugin-runtime.js";
@@ -409,7 +420,7 @@ import { calculationOverrideReplayAllowed, registerCalculationOverrideRoutes } f
 import { applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdActionKind, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
-import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
+import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, contentImportAliases, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
 import { CampaignArchiveImportRecoveryError, createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation, rollbackCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { registerPlayerPreviewRoutes } from "./player-preview-routes.js";
@@ -490,14 +501,14 @@ import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
 import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { projectSecretDoors } from "./secret-doors.js";
-import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
+import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps } from "./token-lamp.js";
 import { applyTokenFaceChange, canManageTokenFaces, canRestoreTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import {
-  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, ensureSceneAnnotations,
+  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, canEditAnnotationGroup, ensureSceneAnnotations,
   normalizeSceneAnnotationInput, normalizeSceneAnnotationKind, normalizeSceneAnnotationPatch, refreshTemplateTargets,
-  sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
+  prepareAnnotationGroup, sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
 } from "./scene-annotations.js";
 import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
@@ -656,7 +667,7 @@ interface CampaignOwnershipTransferBody {
   reason?: unknown;
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { faceChange?: TokenFaceCommand; visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
@@ -780,7 +791,6 @@ const RENDERING_TOTAL_POLYGON_VERTEX_BUDGET = 512;
 const PLUGIN_REGISTRY_STALE_SECONDS = 7 * 24 * 60 * 60;
 const IDEMPOTENCY_MAX_KEY_LENGTH = 160;
 const IDEMPOTENCY_MAX_RESPONSE_BYTES = 512 * 1024;
-const IDEMPOTENCY_MAX_RECORDS = 1000;
 const PLUGIN_EVENT_QUEUE_MAX_PENDING = 256;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 600;
@@ -1386,7 +1396,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const activeAiThreadIds = new Set<string>();
   const aiToolRuntime: AiToolRuntime = { imageAssetGenerator, assetStorage, maxAssetBytes, requestBoardCapture, broadcast };
   const pluginRegistry = options.pluginRegistry ?? loadPluginRegistry({ pluginRoot: options.pluginRoot });
-  const app = Fastify({ logger: createRequestLoggerOptions(options.requestLogStream) });
+  const app = Fastify({
+    logger: createRequestLoggerOptions(options.requestLogStream),
+    // Legacy content imports can exceed the router's 100-character default.
+    routerOptions: { maxParamLength: 512 }
+  });
   registerOpenApiRuntimeValidation(app);
   app.addHook("preValidation", async (request, reply) => {
     if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
@@ -1453,12 +1467,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     return payload;
   });
-  app.addHook("preSerialization", async (request, _reply, payload) => {
+  // A read may cross the response projection hook synchronously inside
+  // reply.send. Never retain its visibility decisions across an await, a
+  // different payload or an idempotent replay.
+  const sceneReads = new WeakMap<FastifyReply, { payload: object; cache: TokenVisibilityCache }>();
+  function sendSceneRead(reply: FastifyReply, userId: string, campaignId: string, read: (cache: TokenVisibilityCache) => object) {
+    const cache = createSceneReadCache(userId, campaignId);
+    const payload = read(cache);
+    sceneReads.set(reply, { payload, cache });
+    try { return reply.send(payload); }
+    finally { sceneReads.delete(reply); }
+  }
+  app.addHook("preSerialization", async (request, reply, payload) => {
     const userId = currentUserIdWithoutSessionTouch(store, request.headers);
     if (!userId) return payload;
     // Child scene mutations and revision conflicts can return a whole scene.
     // Apply the same projection as reads before those responses are cached.
-    return projectSceneResponseForUser(store, userId, payload);
+    const read = sceneReads.get(reply);
+    const cache = read && read.payload === payload && read.cache.snapshot?.userId === userId ? read.cache : undefined;
+    return projectSceneResponseForUser(store, userId, payload, undefined, cache);
   });
   app.addHook("onResponse", async (request, reply) => {
     const startedAt = Reflect.get(request, operationsRequestStartedAtSymbol);
@@ -1517,6 +1544,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const browserAllowedOrigins = configuredBrowserOrigins();
   await app.register(cors, {
     credentials: true,
+    // Reuse a successful browser preflight between turns. Actual requests
+    // still go through origin, authentication and campaign access checks.
+    maxAge: 60,
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"],
     exposedHeaders: ["x-otte-session-transport", "idempotency-replayed"],
     origin(origin, callback) {
@@ -2400,13 +2430,34 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { ok: true };
   });
 
-  app.get("/api/v1/auth/session", async (request, reply) => {
+  app.get<{ Querystring: { include?: "workspace" } }>("/api/v1/auth/session", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const session = sessionFromRequest(store, undefined, request.headers);
     const user = store.state.users.find((item) => item.id === userId);
     if (!user) return unauthorized(reply, "Unknown user session");
-    return { user: publicUser(user), session: session ? publicSession(session) : undefined, memberships: store.state.members.filter((member) => member.userId === userId).map(publicCampaignMember), serverAdmin: isServerAdminUser(store, userId), serverAdmins: serverAdminRuntimePosture(store), organization: organizationWorkspaceForRequest(store, userId, request.headers), organizations: organizationWorkspaceInfos(store, userId) };
+    const organization = organizationWorkspaceForRequest(store, userId, request.headers);
+    const campaigns = request.query.include === "workspace" ? organizationCampaigns(store, organization.id, userId) : undefined;
+    const current = {
+      user: publicUser(user),
+      session: session ? publicSession(session) : undefined,
+      memberships: store.state.members.filter((member) => member.userId === userId).map(publicCampaignMember),
+      serverAdmin: isServerAdminUser(store, userId),
+      serverAdmins: serverAdminRuntimePosture(store),
+      organization,
+      organizations: organizationWorkspaceInfos(store, userId, campaigns && { id: organization.id, campaignCount: campaigns.length }),
+    };
+    if (!campaigns) return current;
+    const organizationInvites = organizationInviteInfos(store, organization.id, userId);
+    return {
+      ...current,
+      workspaceResources: {
+        campaigns,
+        organizationMembers: organizationMemberInfos(store, organization.id),
+        ...(organizationInvites && { organizationInvites }),
+      },
+    };
   });
 
   app.get("/api/v1/auth/profile", async (request, reply) => {
@@ -2505,8 +2556,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-    if (!canManageOrganization(store, workspace.id, userId)) return forbidden(reply, "Organization admin permission is required");
-    return organizationInviteInfos(store, workspace.id);
+    return organizationInviteInfos(store, workspace.id, userId) ?? forbidden(reply, "Organization admin permission is required");
   });
 
   app.post<{ Body: OrganizationInviteCreateBody }>("/api/v1/organization/invites", async (request, reply) => {
@@ -2681,7 +2731,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-    return store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id && canCampaign(store, userId, campaign.id, "campaign.read"));
+    return organizationCampaigns(store, workspace.id, userId);
   });
 
   app.post<{ Body: CampaignCreateBody }>("/api/v1/campaigns", async (request, reply) => {
@@ -2751,7 +2801,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    return { ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId: request.query.sceneId, assetStorage, pluginRegistry }), request.query.historyLimit), presences: campaignPresence(campaign.id, userId) };
+    return sendSceneRead(reply, userId, campaign.id, (visibilityCache) => ({
+      ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, {
+        sceneId: request.query.sceneId, assetStorage, pluginRegistry, visibilityCache,
+      }), request.query.historyLimit),
+      presences: campaignPresence(campaign.id, userId),
+    }));
   });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/members", async (request, reply) => {
@@ -3100,6 +3155,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     try {
       const original = makeArchive(store.state, source.id);
       if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
+      const activationIssue = archiveActivationIssue(original.data.scenes);
+      if (activationIssue) return badRequest(reply, activationIssue);
       archive = await withArchivedAssetFiles(original, assetStorage);
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
@@ -3202,7 +3259,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, request.params.campaignId);
     if (activeOrganization !== true) return activeOrganization;
     if (!canCampaign(store, userId, request.params.campaignId, "campaign.read")) return forbidden(reply, "Missing permission: campaign.read");
-    return readableScenesForUser(store, userId, request.params.campaignId).sort(compareScenesForDisplay).map((scene) => scenePayloadForUser(store, userId, scene));
+    return sendSceneRead(reply, userId, request.params.campaignId, (cache) =>
+      readableScenesForUser(store, userId, request.params.campaignId).sort(compareScenesForDisplay)
+        .map((scene) => scenePayloadForUser(store, userId, scene, cache)));
   });
 
   app.post<{ Params: { campaignId: string }; Body: Partial<Scene> }>("/api/v1/campaigns/:campaignId/scenes", async (request, reply) => {
@@ -3662,7 +3721,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, campaignId);
     if (activeOrganization !== true) return activeOrganization;
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
-    return scenePayloadForUser(store, userId, scene);
+    return sendSceneRead(reply, userId, campaignId, (cache) => scenePayloadForUser(store, userId, scene, cache));
   });
 
   app.post<{ Params: { sceneId: string }; Body: SceneLevelCommand }>("/api/v1/scenes/:sceneId/levels", async (request, reply) => {
@@ -3847,8 +3906,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!request.query.includeTokens) return view();
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
-    const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
-    const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, sceneTokens, cache);
+    const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, { sceneId: scene.id }, cache);
     const imageIds = new Set(visibleTokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []));
     const foregroundImages = new Set(scene.foregroundTiles?.flatMap((tile) => tile.kind === "image" && tile.imageAssetId && (tile.audience === "players" || canManageForeground(store, viewerId, campaignId)) ? [tile.imageAssetId] : []));
     return {
@@ -4297,10 +4355,36 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (requiredPermission === "scene.update") captureSceneEditSnapshot(scene, userId, "scene.annotation.create");
     scene.annotations = annotations;
     appendSceneAnnotationHistory(scene, userId, "create", normalized.annotation);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     appendServerAuditLog(store, userId, { campaignId, action: `scene.annotation.${kind}`, targetType: "sceneAnnotation", targetId: normalized.annotation.id, after: sceneAnnotationAuditSummary(normalized.annotation) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+    return scenePayloadForUser(store, userId, scene);
+  });
+
+  app.patch<{ Params: { sceneId: string } }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const scene = store.state.scenes.find((item) => item.id === request.params.sceneId);
+    if (!scene || !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
+    const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
+    if (allowed !== true) return allowed;
+    if (!canEditAnnotationGroup(store, userId, scene)) return forbidden(reply, "Active campaign membership required");
+    const plan = prepareAnnotationGroup(store, userId, scene, request.body);
+    if ("error" in plan) {
+      if (plan.error === "invalid") return badRequest(reply, "Choose 1–100 unique annotation IDs and a move, recolor or delete action");
+      if (plan.error === "edge") return conflict(reply, "The group cannot move farther in this direction");
+      return notFound(reply, "Annotation group unavailable. Review the current map.");
+    }
+    captureSceneEditSnapshot(scene, userId, "scene.annotation.group." + plan.action);
+    scene.annotations = plan.annotations;
+    scene.updatedAt = plan.updatedAt;
+    for (const mark of plan.edited) appendSceneAnnotationHistory(scene, userId, plan.action === "delete" ? "delete" : "update", mark);
+    const { campaignId } = scene;
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.group." + plan.action,
+      targetType: "scene", targetId: scene.id, after: { count: plan.edited.length } });
+    store.save();
+    broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scenePayloadForUser(store, userId, scene);
   });
 
@@ -4320,10 +4404,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ("error" in normalized) return badRequest(reply, normalized.error);
     const before = { ...annotation, points: annotation.points.map((point) => ({ ...point })) };
     captureSceneEditSnapshot(scene, userId, "scene.annotation.update");
-    Object.assign(annotation, normalized.patch, { updatedAt: nowIso() });
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+    Object.assign(annotation, normalized.patch, { updatedAt: scene.updatedAt });
     refreshTemplateTargets(store, scene, annotation);
     appendSceneAnnotationHistory(scene, userId, "update", annotation);
-    scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.update", targetType: "sceneAnnotation", targetId: annotation.id, before: sceneAnnotationAuditSummary(before), after: sceneAnnotationAuditSummary(annotation) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -4344,7 +4428,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     captureSceneEditSnapshot(scene, userId, "scene.annotation.delete");
     const deleted = annotations.splice(index, 1)[0]!;
     appendSceneAnnotationHistory(scene, userId, "delete", deleted);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.delete", targetType: "sceneAnnotation", targetId: deleted.id, before: sceneAnnotationAuditSummary(deleted) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -4669,20 +4753,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    const light = scene.lights.find((item) => item.id === request.params.lightId);
-    if (!light) return notFound(reply, "Light source not found");
+    const index = scene.lights.findIndex((item) => item.id === request.params.lightId);
+    const before = scene.lights[index];
+    if (!before) return notFound(reply, "Light source not found");
+    const light = canonicalSceneLight(before);
     const normalized = normalizeLightSourcePatch(request.body ?? {}, light);
     if ("error" in normalized) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.light.update", targetType: "light", targetId: light.id, reason: "invalid_light_update", message: normalized.error });
       store.save();
       return badRequest(reply, normalized.error);
     }
-    const before = { ...light };
-    if (exceedsSceneVisionBudget(scene.walls, scene.lights.map((item) => item === light ? { ...item, ...normalized.patch } : item), store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
+    const updated = { ...light, ...normalized.patch };
+    if (exceedsSceneVisionBudget(scene.walls, scene.lights.map((item) => item === before ? updated : item), store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.light.update");
-    Object.assign(light, normalized.patch);
+    scene.lights[index] = updated;
     scene.updatedAt = nowIso();
-    appendServerAuditLog(store, userId, { campaignId, action: "scene.light.update", targetType: "light", targetId: light.id, before: { sceneId: scene.id, light: before }, after: { sceneId: scene.id, light: { ...light } } });
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.light.update", targetType: "light", targetId: light.id, before: { sceneId: scene.id, light: before }, after: { sceneId: scene.id, light: { ...updated } } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4721,9 +4807,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const replacementScene = deleted.active ? store.state.scenes.filter((scene) => scene.campaignId === deleted.campaignId && scene.id !== deleted.id).sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt))[0] : undefined;
     if (replacementScene) activateSceneForCampaignSession(store, replacementScene, userId, nowIso());
     removeSceneRecords(store, deleted.id);
+    const refreshFor = removeChatMessages(store, campaignId, (message) => message.sceneId === deleted.id);
     appendServerAuditLog(store, userId, { campaignId: deleted.campaignId, action: "scene.delete", targetType: "scene", targetId: deleted.id, before: auditSummary, after: replacementScene ? { deleted: true, activatedSceneId: replacementScene.id } : { deleted: true } });
     store.save();
-    broadcast(createEvent({ campaignId: deleted.campaignId, type: "scene.deleted", targetId: deleted.id, payload: deleted }));
+    broadcast(createEvent({ campaignId: deleted.campaignId, type: "scene.deleted", targetId: deleted.id, payload: deleted }), { refreshFor });
     if (replacementScene) {
       broadcast(createEvent({ campaignId: replacementScene.campaignId, type: "scene.activated", actorUserId: userId, targetId: replacementScene.id, payload: replacementScene }));
     }
@@ -4738,12 +4825,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = currentUserId(store, request.headers)!;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
-    return visibleTokensForUser(
-      store,
-      userId,
-      campaignId,
-      store.state.tokens.filter((item) => item.sceneId === request.params.sceneId),
-    );
+    return visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id });
   });
 
   app.post<{ Params: { sceneId: string }; Body: Partial<Token> & { tokenFaces?: TokenFace[] } }>("/api/v1/scenes/:sceneId/tokens", async (request, reply) => {
@@ -4812,7 +4894,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedVision = normalizeTokenVisionPatch(token, {});
     if ("error" in normalizedVision) return badRequest(reply, normalizedVision.error);
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
-    if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
+    if ("error" in normalizedTabletop) return rejectTokenTabletopPatch(reply, normalizedTabletop);
     Object.assign(token, normalizedVision.patch, normalizedLayer.patch, normalizedTabletop.patch);
     if ((token.visionEnabled || token.lamp?.lit) && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.tokens.push(token);
@@ -4851,7 +4933,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
-    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers) => rememberSceneSight(store, floor, travellers));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
     appendServerAuditLog(store, userId, {
       campaignId,
       action: "token.move.batch",
@@ -4953,18 +5035,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
     if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, token.locked ? "Token is locked by the GM" : "Missing token ownership");
-    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
-    if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
-      const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
+    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId ?? undefined)) return badRequest(reply, "Choose an image for token art");
+    if (request.body.actorId != null) {
       const linkedActor = store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId);
-      const approvalConflict = linkedActor ? dndCharacterApprovalConflict(campaign, linkedActor, actorItems(store, linkedActor), "linked to a token") : undefined;
-      if (approvalConflict) return reply.code(409).send(approvalConflict);
+      if (!linkedActor) return badRequest(reply, "Choose an actor in this campaign");
+      if (linkedActor.id !== token.actorId) {
+        const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
+        const approvalConflict = dndCharacterApprovalConflict(campaign, linkedActor, actorItems(store, linkedActor), "linked to a token");
+        if (approvalConflict) return reply.code(409).send(approvalConflict);
+      }
     }
     const scene = readableScene;
     const normalizedVision = normalizeTokenVisionPatch(request.body, token);
     if ("error" in normalizedVision) return badRequest(reply, normalizedVision.error);
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
-    if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
+    if ("error" in normalizedTabletop) return rejectTokenTabletopPatch(reply, normalizedTabletop);
     const normalizedLayer = normalizeTokenLayerPatch(request.body);
     if ("error" in normalizedLayer) return badRequest(reply, normalizedLayer.error);
     const normalizedMove = normalizeTokenMovePatch(request.body);
@@ -4976,13 +5061,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const visionChanged = moved || request.body.width !== undefined || request.body.height !== undefined || Object.keys(normalizedVision.patch).length > 0;
     if ((candidate.visionEnabled || candidate.lamp?.lit) && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
     const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
+    const linksChanged = candidate.actorId !== token.actorId || candidate.imageAssetId !== token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);
-    Object.assign(token, patch, { updatedAt: nowIso() });
+    Object.assign(token, patch, { updatedAt: nextRevisionTimestamp(token.updatedAt) });
+    if (request.body.actorId === null) delete token.actorId;
+    if (request.body.imageAssetId === null) delete token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);
     store.save();
     if (scene) {
       const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
-      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
+      // Recheck the old owner's sight and retire any previously shared artwork.
+      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id,
+        payload: linksChanged ? { ...token, refreshRequired: true } : token }));
     }
     return token;
   });
@@ -5158,11 +5248,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "actor.read");
     if (allowed !== true) return allowed;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "actor.update");
-    return store.state.characterTransfers
-      .filter((transfer) => transfer.campaignId === request.params.campaignId)
-      .filter((transfer) => canManage || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId)
-      .sort(sortTimestampsDesc);
+    return characterTransfersForReader(store, userId, request.params.campaignId);
   });
 
   app.post<{ Params: { campaignId: string; actorId: string }; Body: CharacterTransferCreateBody }>("/api/v1/campaigns/:campaignId/actors/:actorId/transfers", async (request, reply) => {
@@ -5366,9 +5452,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     if (combatRoot) combatRoot.afterRevision = affectedCombats[0]!.combat.updatedAt;
-    const mutationCreatedAt = nowIso();
-    const mutation: DndRulesMutation = { id: createId("drmut"), campaignId: actor.campaignId, kind: "concentration", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], ...(combatRoot ? { combat: combatRoot } : {}) }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, mutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const mutation = rememberRulesMutation(store.state, {
+      campaignId: actor.campaignId, kind: "concentration", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], ...(combatRoot ? { combat: combatRoot } : {}) },
+    });
     appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.concentrationEnded", targetType: "actor", targetId: actor.id, before: { actorUpdatedAt, combatUpdatedAt }, after: { reason, updatedActorCount: lifecycle.actorUpdates.length, removedEffectCount: lifecycle.changes.reduce((total, change) => total + change.removedEffectIds.length, 0), removedConditionCount: lifecycle.changes.reduce((total, change) => total + change.removedConditionIds.length, 0), preparedPreviewKey, rulesMutationId: mutation.id } });
     appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.rulesMutationCommitted", targetType: "actor", targetId: actor.id, after: { rulesMutationId: mutation.id, preparedPreviewKey, kind: mutation.kind } });
     store.save();
@@ -5978,9 +6065,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ("error" in applied) return applied.conflict ? conflict(reply, applied.error) : badRequest(reply, applied.error);
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
-    const mutationCreatedAt = nowIso();
-    const mutation: DndRulesMutation = { id: createId("drmut"), campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, mutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const mutation = rememberRulesMutation(store.state, {
+      campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+    });
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
@@ -6050,7 +6138,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     const manualTurnOrder = body.manualTurnOrder === true;
-    const surpriseInitiativeEnabled = campaignSurpriseInitiativeEnabled(campaign);
+    const surpriseInitiativeEnabled = campaignSurpriseEnabled(campaign);
     const seenTokenIds = new Set<string>();
     const combatants: Combat["combatants"] = [];
     const rolls: DiceRoll[] = [];
@@ -6470,14 +6558,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     combat.effectScheduleEvents = [...(combat.effectScheduleEvents ?? []), ...evaluation.events.map((event) => ({ ...event, createdAt: changedAt, updatedAt: changedAt }))].slice(-100);
     combat.updatedAt = changedAt;
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
-    const rulesMutationId = createId("drmut");
-    const mutationCreatedAt = nowIso();
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, { id: rulesMutationId, campaignId: combat.campaignId, kind: "effect_schedule", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt } satisfies DndRulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const rulesMutation = rememberRulesMutation(store.state, {
+      campaignId: combat.campaignId, kind: "effect_schedule", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+    });
+    const rulesMutationId = rulesMutation.id;
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.effectScheduleAdvanced", targetType: "combat", targetId: combat.id, after: { phase: evaluation.phase, eventCount: evaluation.events.length, updatedActorIds: evaluation.actorUpdates.map((update) => update.actorId), statuses: countBy(evaluation.events, (event) => event.status), preparedPreviewKey, rulesMutationId } });
     store.save();
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
-    return { combat: combatPayloadForUser(store, userId, combat), evaluation: effectScheduleEvaluationPayload(evaluation, changedAt), rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!) };
+    return { combat: combatPayloadForUser(store, userId, combat), evaluation: effectScheduleEvaluationPayload(evaluation, changedAt), rulesMutationId, undo: dndRulesMutationUndoDescriptor(rulesMutation) };
   });
 
   app.post<{ Params: { campaignId: string; systemId: string }; Body: Dnd5eSpellHelperPreviewBody }>("/api/v1/campaigns/:campaignId/systems/:systemId/spell-helper/preview", async (request, reply) => {
@@ -6515,7 +6605,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
-    const surpriseInitiativeEnabled = campaignSurpriseInitiativeEnabled(campaign);
+    const surpriseInitiativeEnabled = campaignSurpriseEnabled(campaign);
     const before = combatAuditSummary(combat);
     const rolls: DiceRoll[] = [];
     const chatMessages: ChatMessage[] = [];
@@ -6622,22 +6712,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     combat.updatedAt = updatedAt;
     let rulesMutation: DndRulesMutation | undefined;
     if (actorToSync?.systemId === DND_5E_SRD_SYSTEM_ID && actorBefore) {
-      rulesMutation = {
-        id: createId("drmut"),
+      rulesMutation = rememberRulesMutation(store.state, {
         campaignId: combat.campaignId,
         kind: "combatant_sync",
         preparedPreviewKey: idempotencyKey,
         committedByUserId: userId,
-        status: "applied",
         roots: {
           actors: [{ actorId: actorToSync.id, before: { data: actorBefore.data, revision: actorBefore.updatedAt }, afterRevision: actorToSync.updatedAt }],
           items: [],
           combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt },
         },
-        createdAt: updatedAt,
-        updatedAt,
-      };
-      store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+      }, updatedAt);
     }
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.combatantUpdated", targetType: "combatant", targetId: current.id, before, after: { ...combatAuditSummary(combat), ...(rulesMutation ? { rulesMutationId: rulesMutation.id } : {}) } });
     store.save();
@@ -7077,7 +7162,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const prepared = prepareFoundryWorld(store.state, campaign, userId, batch.source, selected);
         appliedRecords.push(...prepared.commit());
       } else {
-        for (const entity of selected) appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId));
+        const aliases = contentImportAliases(campaign.id, selected);
+        for (const entity of selected) appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId, aliases));
       }
     } catch (error) {
       for (const record of appliedRecords) removeAppliedContentImportRecord(store.state, record);
@@ -8829,9 +8915,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const preview = previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
         const durableIncompleteChoice = preview.status === "blocked" && preview.blockers.length > 0 && preview.blockers.every((blocker) => blocker.code === "rules.choice_required");
         const previous = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
-        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: nowIso() } : undefined;
+        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: previous ? nextRevisionTimestamp(previous.updatedAt) : nowIso() } : undefined;
         if (pendingAdvancement) {
-          store.state.pendingAdvancements = [...store.state.pendingAdvancements.filter((candidate) => candidate.actorId !== actor.id), pendingAdvancement].sort(sortTimestampsDesc).slice(0, 500);
+          rememberAdvancement(store.state, pendingAdvancement);
           appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: preview.status === "ready" ? "actor.advancementPrepared" : "actor.advancementDrafted", targetType: "actor", targetId: actor.id, before: previous ? { pendingAdvancementId: previous.id, preparedPreviewKey: previous.preparedPreviewKey } : undefined, after: { pendingAdvancementId: pendingAdvancement.id, status: pendingAdvancement.status, preparedPreviewKey: pendingAdvancement.preparedPreviewKey, actorUpdatedAt: actor.updatedAt } });
           store.save();
         }
@@ -8984,22 +9070,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const combatChanged = activeCombat ? syncCombatDefeatedFromActorIds(activeCombat, store.state.actors, [actor.id]) : false;
     if (activeCombat && combatChanged) activeCombat.updatedAt = committedAt;
 
-    const rulesMutation: DndRulesMutation = {
-      id: createId("drmut"),
+    const rulesMutation = rememberRulesMutation(store.state, {
       campaignId: actor.campaignId,
       kind: "vitals",
       preparedPreviewKey: idempotencyKey,
       committedByUserId: userId,
-      status: "applied",
       roots: {
         actors: [{ actorId: actor.id, before: { data: actorBefore.data, revision: actorBefore.updatedAt }, afterRevision: actor.updatedAt }],
         items: [],
         ...(activeCombat && combatBefore && combatChanged ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}),
       },
-      createdAt: committedAt,
-      updatedAt: committedAt,
-    };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    }, committedAt);
     const { data: _data, ...adjustment } = applied;
     const combatantBefore = combatBefore?.combatants.find((combatant) => combatant.actorId === actor.id);
     const combatantAfter = activeCombat?.combatants.find((combatant) => combatant.actorId === actor.id);
@@ -9110,10 +9191,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       activeCombat.combatants = activeCombat.combatants.map((combatant) => structuredClone(replacements.get(combatant.id) ?? combatant));
       activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
     }
-    const mutationId = createId("drmut");
-    const mutationCreatedAt = nowIso();
-    const rulesMutation: DndRulesMutation = { id: mutationId, campaignId: actor.campaignId, kind: "typed_damage", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], ...(activeCombat && combatBefore ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}) }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const rulesMutation = rememberRulesMutation(store.state, {
+      campaignId: actor.campaignId, kind: "typed_damage", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], ...(activeCombat && combatBefore ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}) },
+    });
+    const mutationId = rulesMutation.id;
     appendServerAuditLog(store, userId, {
       campaignId: actor.campaignId,
       action: "system.actor.typedDamageApplied",
@@ -9299,8 +9381,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const originalIndex = store.state.rolls.findIndex((candidate) => candidate.id === originalRollId && candidate.campaignId === actor.campaignId);
     const original = originalIndex >= 0 ? store.state.rolls[originalIndex] : undefined;
     if (!original || original.actorId !== actor.id) return notFound(reply, "Eligible actor roll not found");
-    const originalMessage = store.state.chat.find((message) => message.campaignId === actor.campaignId && message.rollId === original.id);
-    if (!canReadDiceRoll(store, userId, original, originalMessage)) return notFound(reply, "Eligible actor roll not found");
+    const links = linkedRollMessages(store, original);
+    const originalMessage = links[0];
+    // A reroll repeats the original result in chat. Never copy an ambiguous
+    // or conflicting imported audience onto a fresh message.
+    if (inconsistentRollLinks(original, links) || !canReadDiceRoll(store, userId, original, originalMessage)) {
+      return notFound(reply, "Eligible actor roll not found");
+    }
     if (original.heroicInspiration) return conflict(reply, "This roll is already part of a Heroic Inspiration reroll");
     if (store.state.rolls.slice(originalIndex + 1).some((candidate) => candidate.campaignId === actor.campaignId && candidate.actorId === actor.id)) {
       return conflict(reply, "Heroic Inspiration must be used immediately after the roll, before another action roll");
@@ -9447,7 +9534,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const dc = actionBody.tacticalMindCheck.dc;
       if (!failedCheckRollId) return badRequest(reply, "tacticalMindCheck.failedCheckRollId must be a non-empty string");
       if (typeof dc !== "number" || !Number.isInteger(dc) || dc < 1) return badRequest(reply, "tacticalMindCheck.dc must be a positive integer");
-      const failedCheckRoll = store.state.rolls.find((roll) => roll.id === failedCheckRollId && roll.campaignId === actor.campaignId && roll.actorId === actor.id);
+      const failedCheckRoll = readableActorRoll(store, userId, actor.campaignId, actor.id, failedCheckRollId);
       if (!failedCheckRoll) return badRequest(reply, "Tactical Mind failed ability check was not found for this actor");
       const checkLabels = quickRolls.filter((roll) => /^(?:ability|skill|tool)-/.test(roll.id)).map((roll) => roll.label);
       const isActorAbilityCheck = (roll: DiceRoll) => typeof roll.label === "string" && checkLabels.some((label) => roll.label === label || roll.label!.startsWith(`${label} [`));
@@ -9583,13 +9670,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         activeCombat.actions = [...(activeCombat.actions ?? []), action];
         activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
         action.expectedCombatUpdatedAt = activeCombat.updatedAt;
-        const rulesMutationId = createId("drmut");
-        const mutationCreatedAt = nowIso();
-        store.state.dndRulesMutations = [...store.state.dndRulesMutations, { id: rulesMutationId, campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId, status: "applied", roots: { actors: [], items: [], combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt } satisfies DndRulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+        const rulesMutation = rememberRulesMutation(store.state, {
+          campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId,
+          roots: { actors: [], items: [], combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } },
+        });
+        const rulesMutationId = rulesMutation.id;
         appendServerAuditLog(store, userId, { campaignId: activeCombat.campaignId, action: "combat.actionPending", targetType: "combat", targetId: activeCombat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, blockedByPermission: unauthorizedActorUpdate.id, preparedPreviewKey: preparedAction?.preparedPreviewKey, rulesMutationId, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
         store.save();
         broadcast(createEvent({ campaignId: activeCombat.campaignId, type: "combat.turnChanged", targetId: activeCombat.id, payload: activeCombat }));
-        return { combatAction: combatActionPayloadForUser(store, userId, activeCombat.campaignId, action), rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!), resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
+        return { combatAction: combatActionPayloadForUser(store, userId, activeCombat.campaignId, action), rulesMutationId, undo: dndRulesMutationUndoDescriptor(rulesMutation), resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
       }
       for (const actorUpdate of resolution.actorUpdates) {
         const updateActor = store.state.actors.find((item) => item.id === actorUpdate.actorId && item.campaignId === request.params.campaignId);
@@ -9661,15 +9750,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       store.state.rolls.push(...rolls);
       store.state.chat.push(...chatMessages);
       if (combatUpdated && activeCombat) activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
-      let rulesMutationId: string | undefined;
+      let rulesMutation: DndRulesMutation | undefined;
       if (undoActorRoots.length > 0 || undoItemRoots.length > 0 || (combatUpdated && activeCombat && undoCombatBefore)) {
-        rulesMutationId = createId("drmut");
         for (const root of undoActorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
         for (const root of undoItemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
-        const createdAt = nowIso();
-        const rulesMutation: DndRulesMutation = { id: rulesMutationId, campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId, status: "applied", roots: { actors: undoActorRoots, items: undoItemRoots, ...(combatUpdated && activeCombat && undoCombatBefore ? { combat: { combatId: activeCombat.id, before: undoCombatBefore, afterRevision: activeCombat.updatedAt } } : {}) }, createdAt, updatedAt: createdAt };
-        store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+        rulesMutation = rememberRulesMutation(store.state, {
+          campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId,
+          roots: { actors: undoActorRoots, items: undoItemRoots, ...(combatUpdated && activeCombat && undoCombatBefore ? { combat: { combatId: activeCombat.id, before: undoCombatBefore, afterRevision: activeCombat.updatedAt } } : {}) },
+        });
       }
+      const rulesMutationId = rulesMutation?.id;
       const calculationOverrideAudit = resolution.auditEvents.find((event) => event.code === "calculation.override.applied");
       const resolutionContinuationId = normalizeNonEmptyString(resolution.action.metadata.continuationId);
       const resolutionCriticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes);
@@ -9689,7 +9779,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const responseActor = store.state.actors.find((item) => item.id === actor.id && item.campaignId === request.params.campaignId) ?? actor;
       const responseResolution = rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution);
       const responseEffects = responseResolution?.effects ?? [];
-      return { roll: rolls[0], rolls, chat: chatMessages[0], chatMessages, quickRoll: { ...rollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, usage: resolution.usage, effect: responseEffects[0], effects: responseEffects, resolution: responseResolution, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), ...(rulesMutationId ? { rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!) } : {}), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
+      return { roll: rolls[0], rolls, chat: chatMessages[0], chatMessages, quickRoll: { ...rollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, usage: resolution.usage, effect: responseEffects[0], effects: responseEffects, resolution: responseResolution, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), ...(rulesMutation ? { rulesMutationId: rulesMutation.id, undo: dndRulesMutationUndoDescriptor(rulesMutation) } : {}), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
     }
     const resolvedFormula = baseResolvedFormula;
     let usage: SystemActionUseResult | undefined;
@@ -10004,11 +10094,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     const skippedConflicts = mode === "skip_conflicts" ? conflicts : [];
-    const archiveToMerge = mode === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
+    const archiveToMerge = (reviewed.review?.mode ?? mode) === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
     const archiveToRestore = mode === "dry_run" ? scopedArchive : archiveToMerge;
-    const mixIssue = reviewSceneMixImport(store, userId, archiveToRestore);
-    if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
-    if (mixIssue) return badRequest(reply, mixSourceError);
+    const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
+    if (scenesAllowed !== true) return scenesAllowed;
     const operationId = createId("arcimp");
     const stateBeforeImport = store.state;
     preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
@@ -10153,11 +10242,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
 
       const skippedConflicts = mode === "skip_conflicts" ? conflicts : [];
-      const archiveToMerge = mode === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
+      const archiveToMerge = (reviewed.review?.mode ?? mode) === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
       const archiveToRestore = mode === "dry_run" ? scopedArchive : archiveToMerge;
-      const mixIssue = reviewSceneMixImport(store, userId, archiveToRestore);
-      if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
-      if (mixIssue) return badRequest(reply, mixSourceError);
+      const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
+      if (scenesAllowed !== true) return scenesAllowed;
       const operationId = createId("arcimp");
       const stateBeforeImport = store.state;
       preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
@@ -15610,9 +15698,8 @@ function normalizeLightSourcePatch(body: Partial<Pick<LightSource, "x" | "y" | "
     if (!Number.isFinite(body.dimRadius) || body.dimRadius <= 0) return { error: "Light dimRadius must be greater than zero" };
     patch.dimRadius = body.dimRadius;
   }
-  const nextBrightRadius = patch.brightRadius ?? current?.brightRadius;
-  const nextDimRadius = patch.dimRadius ?? current?.dimRadius ?? patch.radius ?? current?.radius;
-  if (nextBrightRadius !== undefined && nextDimRadius !== undefined && nextBrightRadius >= nextDimRadius) return { error: "Light brightRadius must be less than dimRadius" };
+  const radius = patch.radius ?? current?.radius;
+  if (radius !== undefined && !lightZonesOrdered({ ...current, ...patch, radius })) return { error: "Light brightRadius must be less than dimRadius or fit inside the total radius for a single zone" };
   if (body.color !== undefined) {
     if (!/^#[0-9a-fA-F]{6}$/.test(body.color)) return { error: "Light color must be a six-digit hex color" };
     patch.color = body.color;
@@ -15919,16 +16006,20 @@ function normalizeCoverOverrideInput(store: StateStore, scene: Scene, body: { so
   return { ok: true, value: { sourceTokenId, targetTokenId, level: level as CoverLevel, ...(note ? { note } : {}) } };
 }
 
+function editsTokenLinks(body: unknown) {
+  return isRecord(body) && (body.actorId !== undefined || body.imageAssetId !== undefined);
+}
+
 function tokenPatchFromBody(body: TokenPatchBody): Partial<Token> {
   const patch: Partial<Token> = {};
-  if (body.actorId !== undefined) patch.actorId = body.actorId;
+  if (body.actorId !== undefined) patch.actorId = body.actorId ?? undefined;
   if (body.name !== undefined) patch.name = body.name;
   if (body.width !== undefined) patch.width = body.width;
   if (body.height !== undefined) patch.height = body.height;
   if (body.hidden !== undefined) patch.hidden = body.hidden;
   if (body.locked !== undefined) patch.locked = body.locked;
   if (body.disposition !== undefined) patch.disposition = body.disposition;
-  if (body.imageAssetId !== undefined) patch.imageAssetId = body.imageAssetId;
+  if (body.imageAssetId !== undefined) patch.imageAssetId = body.imageAssetId ?? undefined;
   if (body.metadata !== undefined) patch.metadata = body.metadata;
   return patch;
 }
@@ -16224,7 +16315,13 @@ function normalizeTokenMovePatch(body: Partial<Pick<Token, "x" | "y">>): { patch
   return { patch };
 }
 
-function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds">>, campaignUserIds: Set<string>): { patch: Partial<Token> } | { error: string } {
+type TokenTabletopError = { error: string; code?: "invalid_request" };
+
+function rejectTokenTabletopPatch(reply: FastifyReply, { error, code }: TokenTabletopError) {
+  return code ? reply.code(400).send({ error: code, message: error }) : badRequest(reply, error);
+}
+
+function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds">>, campaignUserIds: Set<string>): { patch: Partial<Token> } | TokenTabletopError {
   const patch: Partial<Token> = {};
   if (body.ownerUserIds !== undefined) {
     if (!Array.isArray(body.ownerUserIds)) return { error: "Token owners must be an array" };
@@ -16234,7 +16331,9 @@ function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | 
   }
   if (body.notes !== undefined) {
     if (typeof body.notes !== "string") return { error: "Token notes must be a string" };
-    patch.notes = body.notes.trim().slice(0, 2000);
+    const notes = body.notes.trim();
+    if (notes.length > 2000) return { code: "invalid_request", error: "Token notes must be at most 2000 characters after trimming whitespace." };
+    patch.notes = notes;
   }
   if (body.conditions !== undefined) {
     if (!Array.isArray(body.conditions)) return { error: "Token conditions must be an array" };
@@ -16522,6 +16621,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   if (world) return campaignPermission(world.campaignId, method === "DELETE" ? "world.delete" : "world.update");
   const scene = store.state.scenes.find((candidate) => candidate.id === record.id);
   if (scene) {
+    if (method === "PATCH" && pathname.endsWith("/annotations")) return canEditAnnotationGroup(store, userId, scene);
     if (scene.levels && !canReadSceneRecord(store, userId, scene)) return false;
     if (/\/compendium-monster-placements(?:\/[^/]+\/history)?$/.test(pathname)) {
       const undo = pathname.endsWith("/history") && isRecord(body) && body.direction === "undo";
@@ -16541,7 +16641,8 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   const token = store.state.tokens.find((candidate) => candidate.id === record.id);
   if (token) {
     const floor = store.state.scenes.find((candidate) => candidate.id === token.sceneId);
-    if (floor?.levels && (!canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
+    if ((floor?.levels || (method === "PATCH" && editsTokenLinks(body))) &&
+        (!floor || !canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
     const campaignId = floor?.campaignId;
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
@@ -17160,7 +17261,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const replayBody = record.userId ? cardDeckReplayBody(store, request, record.userId, record.responseBody) : record.responseBody;
     if (replayBody === false) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
-    const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId);
+    const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId, record.responseBody);
     if (reviewDenial) {
       forbidden(reply, reviewDenial);
       return true;
@@ -17172,7 +17273,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // A seat's permissions may be unchanged while a GM has since hidden
     // a token, template or other map feature referenced by the receipt.
     const sceneData = record.contentType?.includes("json") &&
-      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|walls|foregroundTiles|soundZones|sceneMix|levels)"\s*:/.test(record.responseBody);
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|activationHistory|walls|foregroundTiles|soundZones|sceneMix|levels)"\s*:/.test(record.responseBody);
     const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
@@ -17195,6 +17296,16 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
   };
 
   app.addHook("preHandler", async (request, reply) => {
+    if (request.headers["x-otte-replay-only"] !== undefined) {
+      // A receipt check must authorize against live state, never return a cached
+      // deleted record or repopulate the normal replay ledger with a lookup.
+      if (request.headers["x-otte-replay-only"] !== "1" || !supportsCreationCheck(request.method, request.routeOptions.url)) {
+        return badRequest(reply, "This endpoint does not support creation checks.");
+      }
+      const key = opaqueHeaderText(request.headers["idempotency-key"]);
+      if (!key || key.length > IDEMPOTENCY_MAX_KEY_LENGTH) return badRequest(reply, "Provide the original Idempotency-Key.");
+      return;
+    }
     if (!isIdempotentReplayCandidate(request.method)) return;
     const routePath = request.url.split("?")[0] ?? request.url;
     if (!idempotencyPathIsEligible(routePath)) return;
@@ -17214,10 +17325,14 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     };
     const reservationKey = flightKey(context);
     while (true) {
+      const legacy = reviewedTablePost(store.state, identity.userId, request.routeOptions.url, body);
+      if (legacy === false) return forbidden(reply, "The campaign seat changed. Reopen the table and review this action.");
       const existing = store.state.idempotencyRecords.find((record) => record.key === context.key && record.method === context.method && record.userId === context.userId);
       if (existing) {
-        if (existing.path !== context.path || !matchesStoredBody(existing.requestHash, context.requestHash, body)) return conflict(reply, "Idempotency-Key was already used for a different request");
+        if (existing.path !== context.path || (!matchesStoredBody(existing.requestHash, context.requestHash, body)
+          && (!legacy || existing.requestHash !== requestBodyHash(legacy)))) return conflict(reply, "Idempotency-Key was already used for a different request");
         if (replayRecord(request, reply, existing)) return reply;
+        if (legacy) return conflict(reply, "This action has a receipt from an earlier session. Check the chat log before sending again.");
       }
       const activeFlight = inFlight.get(reservationKey);
       if (activeFlight) {
@@ -17225,6 +17340,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
           return conflict(reply, "Idempotency-Key is already in use for a different request");
         }
         const completed = await activeFlight.completion;
+        if (legacy) continue;
         if (completed && replayRecord(request, reply, completed)) return reply;
         continue;
       }
@@ -17259,7 +17375,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const record: IdempotencyRecord = { ...context, authorizationHash, statusCode: reply.statusCode, contentType: reply.getHeader("content-type")?.toString(), responseBody, createdAt: now, updatedAt: now };
     const pluginRevision = pluginReceiptRevision(store, request);
     if (pluginRevision) record.pluginInstallationRevision = pluginRevision;
-    store.state.idempotencyRecords = [...store.state.idempotencyRecords.filter((record) => !(record.key === context.key && record.method === context.method && record.userId === context.userId)), record].sort(sortTimestampsDesc).slice(0, IDEMPOTENCY_MAX_RECORDS);
+    rememberIdempotencyRecord(store.state, record);
     Reflect.set(request, idempotencyPreparedRecordSymbol, record);
     const saveScope = Reflect.get(request, idempotencySaveScopeSymbol) as IdempotencySaveScope | undefined;
     if (saveScope) saveScope.saveRequested = true;
@@ -17415,16 +17531,7 @@ function idempotencyAuthorizationHashForUser(store: StateStore, userId: string, 
 }
 
 function activeOrganizationIdForUser(store: StateStore, userId: string, requestedOrganizationId?: string): string | undefined {
-  if (requestedOrganizationId && canAccessOrganization(store, requestedOrganizationId, userId)) return requestedOrganizationId;
-  const owned = store.state.organizations.find((organization) => organization.ownerUserId === userId);
-  if (owned) return owned.id;
-  const membership = store.state.organizationMembers.find((member) => member.userId === userId);
-  const memberOrganization = membership ? store.state.organizations.find((organization) => organization.id === membership.organizationId) : undefined;
-  if (memberOrganization) return memberOrganization.id;
-  return store.state.members
-    .filter((member) => member.userId === userId)
-    .map((member) => store.state.campaigns.find((campaign) => campaign.id === member.campaignId)?.organizationId)
-    .find((organizationId): organizationId is string => Boolean(organizationId));
+  return selectedOrganization(store, userId, requestedOrganizationId)?.id;
 }
 
 function permissionsForUser(store: StateStore, userId: string, campaignId: string): PermissionName[] {
@@ -17434,11 +17541,14 @@ function permissionsForUser(store: StateStore, userId: string, campaignId: strin
 interface TokenVisibilityCache {
   scenes: Map<string, CachedSceneVisibility | { key: string; overBudget: true }>;
   levelAccess?: Map<string, Set<string>>;
+  /** Limited to the synchronous scene or campaign read that created the cache. */
+  snapshot?: { userId: string; campaignId: string; visible: WeakMap<Token, boolean> };
 }
 
 interface CachedSceneVisibility {
   key: string;
   sightScene: Scene;
+  projectedTokens?: Token[];
   memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
@@ -17457,13 +17567,34 @@ function createTokenVisibilityCache(): TokenVisibilityCache {
   return { scenes: new Map() };
 }
 
-function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, tokens: Token[], cache?: TokenVisibilityCache): Token[] {
-  if (canReadHiddenTokens(store, userId, campaignId) && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
-  const visibilityCache = cache ?? createTokenVisibilityCache();
-  return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
+function createSceneReadCache(userId: string, campaignId: string): TokenVisibilityCache {
+  return { ...createTokenVisibilityCache(), snapshot: { userId, campaignId, visible: new WeakMap() } };
 }
 
-function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]) {
+// Only a full scene read may share the store's sight polygons. Ad hoc sets
+// (copies, previews and tools) must still cast from their own supplied pieces.
+type TokenSource = Token[] | { sceneId: string } | { sceneIds: ReadonlySet<string> };
+
+function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, source: TokenSource, cache?: TokenVisibilityCache): Token[] {
+  const tokens = Array.isArray(source) ? source : "sceneId" in source
+    ? store.state.tokens.filter((token) => token.sceneId === source.sceneId)
+    : store.state.tokens.filter((token) => source.sceneIds.has(token.sceneId));
+  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+  if (canReveal && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
+  const visibilityCache = cache ?? createTokenVisibilityCache();
+  const provided = Array.isArray(source) ? source : undefined;
+  const snapshot = !provided && visibilityCache.snapshot;
+  const decisions = snapshot && snapshot.userId === userId && snapshot.campaignId === campaignId ? snapshot.visible : undefined;
+  return tokens.filter((token) => {
+    const previous = decisions?.get(token);
+    if (previous !== undefined) return previous;
+    const visible = isTokenVisibleToUser(store, userId, campaignId, token, provided, visibilityCache, canReveal);
+    decisions?.set(token, visible);
+    return visible;
+  });
+}
+
+function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[], checked?: PreparedTokenMoveBatchCommand["checkedPlan"]) {
   if (!store.state.sceneMemories.length) return;
   const present = scene.active ? travellers : travellers.filter((token) => scene.levels?.arrivals?.includes(token.id));
   if (!present.length) return;
@@ -17471,12 +17602,21 @@ function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]
   rememberSight(store.state, scene, present,
     (userId) => !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(boardPlayerSeat(store, userId, scene)),
     (userId, token) => isTokenOwnedByUser(store, userId, token),
-    (userId, tokens) => {
-      const visibility = sceneVisibilityForCache(store, scene, cache);
-      if ("overBudget" in visibility) return;
-      const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
-      return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
-    });
+    (projectedTokens) => {
+      const base = sceneVisibilityForCache(store, scene, cache);
+      if ("overBudget" in base) return;
+      // Reuse static walls, lights and fog. Source-dependent caches must
+      // never refer back to a different point in the journey.
+      const visibility: CachedSceneVisibility = projectedTokens ? {
+        ...base, projectedTokens, carried: lampFrames(base.sightScene, projectedTokens),
+        lightsByUser: undefined, foregroundByUser: undefined,
+        ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap(),
+      } : base;
+      return (userId, tokens) => {
+        const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+        return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
+      };
+    }, checked);
 }
 
 function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
@@ -17485,7 +17625,7 @@ function movementContextForUser(store: StateStore, userId: string, scene: Scene)
   const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
   return {
     vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
-    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id), cache) : undefined,
+    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache) : undefined,
   };
 }
 
@@ -17501,8 +17641,8 @@ function canMoveToken(store: StateStore, userId: string, campaignId: string, tok
   return canCampaign(store, userId, campaignId, "token.move") && isTokenOwnedByUser(store, userId, token);
 }
 
-function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache): boolean {
-  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache,
+  canReveal = canReadHiddenTokens(store, userId, campaignId)): boolean {
   if (!canReveal && (tokenLayer(token) === "gm" || token.hidden)) return false;
   const scene = store.state.scenes.find((item) => item.id === token.sceneId);
   if (!scene) return false;
@@ -17576,8 +17716,8 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
     ? store.state.members.filter((member) => member.campaignId === scene.campaignId && member.role === "player").map((member) => member.userId)
     : canCampaign(store, userId, scene.campaignId, "token.move") ? [userId] : []);
   const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === scene.campaignId && actor.ownerUserId && seats.has(actor.ownerUserId)).map((actor) => actor.id));
-  // Work from all committed tokens, never the subset in a move batch.
-  const result = resolveForeground(scene, store.state.tokens, gm,
+  // Work from a complete scene frame, never just the pieces that moved.
+  const result = resolveForeground(scene, visibility.projectedTokens ?? store.state.tokens, gm,
     (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
     (point, covered) => isPointVisibleInSceneVision(point, liveSight(store, userId, scene, visibility, covered)));
   resolved.set(userId, result);
@@ -17652,13 +17792,13 @@ function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Sc
   const userCache = sceneTokens ? providedTokenVisionCache(visibility, sceneTokens) : visibility.ownedVisionByStoreTokens;
   const cached = userCache.get(userId);
   if (cached) return cached;
-  const polygons = computeOwnedVisionPolygonsForUser(store, userId, visibility.sightScene, sceneTokens);
+  const polygons = computeOwnedVisionPolygonsForUser(store, userId, visibility.sightScene, sceneTokens ?? visibility.projectedTokens);
   userCache.set(userId, polygons);
   return polygons;
 }
 
 function computeOwnedVisionPolygonsForUser(store: StateStore, userId: string, scene: Scene, sceneTokens?: Token[]): VisionPolygon[] {
-  const tokens = sceneTokens ?? store.state.tokens.filter((item) => item.sceneId === scene.id);
+  const tokens = sceneTokens ?? store.state.tokens;
   return tokens.filter((item) => item.sceneId === scene.id && !item.hidden && tokenLayer(item) === "player" && item.visionEnabled && tokenVisionOuterRadius(item) > 0 && isTokenOwnedByUser(store, userId, item)).flatMap((token) => computeTokenVisionPolygons(scene, token));
 }
 
@@ -18178,7 +18318,8 @@ function sceneRenderingDiagnosticIssues(scene: Scene, sceneTokens: Token[]): Arr
       seenWallSegments.set(segmentKey, wall);
     }
   }
-  for (const light of scene.lights) {
+  for (const source of scene.lights) {
+    const light = canonicalSceneLight(source);
     if (light.radius <= 0) {
       issues.push(sceneRenderingIssue("invalid_light_radius", "error", "light", light.id, "Light radius must be greater than zero"));
     }
@@ -18197,8 +18338,8 @@ function sceneRenderingDiagnosticIssues(scene: Scene, sceneTokens: Token[]): Arr
     if (light.dimRadius !== undefined && (!Number.isFinite(light.dimRadius) || light.dimRadius <= 0)) {
       issues.push(sceneRenderingIssue("invalid_light_dim_radius", "warning", "light", light.id, "Light dim radius should be greater than zero"));
     }
-    if (light.brightRadius !== undefined && (light.dimRadius ?? light.radius) <= light.brightRadius) {
-      issues.push(sceneRenderingIssue("invalid_light_zone_radii", "warning", "light", light.id, "Light bright radius should be less than the dim or outer radius"));
+    if (!lightZonesOrdered(light)) {
+      issues.push(sceneRenderingIssue("invalid_light_zone_radii", "warning", "light", light.id, "Bright light must fit inside the total radius and leave room for any dim zone"));
     }
   }
   for (const token of sceneTokens) {
@@ -18293,20 +18434,6 @@ function createOrganizationMember(organizationId: string, userId: string, role: 
   return createTimestamped("orgmem", { organizationId, userId, role }) satisfies OrganizationMember;
 }
 
-function ensureOrganizationWorkspace(store: StateStore, ownerUserId: string): OrganizationWorkspace {
-  const state = store.state as EngineState & { organizations?: OrganizationWorkspace[] };
-  state.organizations ??= [];
-  const existing = state.organizations.find((workspace) => workspace.ownerUserId === ownerUserId);
-  if (existing) {
-    ensureOrganizationOwnerMember(store, existing);
-    return existing;
-  }
-  const workspace = createOrganizationWorkspace(ownerUserId);
-  state.organizations.push(workspace);
-  ensureOrganizationOwnerMember(store, workspace);
-  return workspace;
-}
-
 function ensureOrganizationOwnerMember(store: StateStore, workspace: OrganizationWorkspace): void {
   const state = store.state as EngineState & { organizationMembers?: OrganizationMember[] };
   state.organizationMembers ??= [];
@@ -18327,33 +18454,47 @@ function organizationWorkspaceRecordForRequest(store: StateStore, userId: string
   return organizationWorkspaceRecordForUser(store, userId, session?.activeOrganizationId);
 }
 
-function organizationWorkspaceRecordForUser(store: StateStore, userId: string, activeOrganizationId?: string): OrganizationWorkspace {
-  const state = store.state as EngineState & { organizations?: OrganizationWorkspace[]; organizationMembers?: OrganizationMember[] };
-  state.organizations ??= [];
-  state.organizationMembers ??= [];
-  const active = activeOrganizationId ? state.organizations.find((workspace) => workspace.id === activeOrganizationId) : undefined;
-  if (active && canAccessOrganization(store, active.id, userId)) {
-    ensureOrganizationOwnerMember(store, active);
-    return active;
+// Older SQLite stores loaded each collection in ID order. Keep that default
+// for unpinned sessions without sorting records or changing history order.
+function firstWorkspaceByRecordId<T extends { id: string }>(rows: readonly T[], resolveWorkspace: (row: T) => OrganizationWorkspace | undefined) {
+  let firstId: string | undefined;
+  let selected: OrganizationWorkspace | undefined;
+  for (const row of rows) {
+    if (firstId !== undefined && row.id >= firstId) continue;
+    const workspace = resolveWorkspace(row);
+    if (!workspace) continue;
+    firstId = row.id;
+    selected = workspace;
   }
-  const owned = state.organizations.find((workspace) => workspace.ownerUserId === userId);
-  if (owned) {
-    ensureOrganizationOwnerMember(store, owned);
-    return owned;
-  }
-  const membership = state.organizationMembers.find((member) => member.userId === userId);
-  const memberWorkspace = membership ? state.organizations.find((workspace) => workspace.id === membership.organizationId) : undefined;
-  if (memberWorkspace) return memberWorkspace;
-  const campaignMemberWorkspace = state.members
-    .filter((member) => member.userId === userId)
-    .map((member) => store.state.campaigns.find((campaign) => campaign.id === member.campaignId))
-    .map((campaign) => (campaign?.organizationId ? state.organizations.find((workspace) => workspace.id === campaign.organizationId) : undefined))
-    .find((workspace): workspace is OrganizationWorkspace => Boolean(workspace));
-  if (campaignMemberWorkspace) return campaignMemberWorkspace;
-  return ensureOrganizationWorkspace(store, userId);
+  return selected;
 }
 
-function organizationWorkspaceInfos(store: StateStore, userId: string): Array<OrganizationWorkspace & { role: OrganizationMemberRole; memberCount: number; campaignCount: number }> {
+function selectedOrganization(store: StateStore, userId: string, requestedId?: string): OrganizationWorkspace | undefined {
+  const { organizations = [], organizationMembers = [], members, campaigns } = store.state;
+  const workspace = (id?: string) => id ? organizations.find((row) => row.id === id) : undefined;
+  const requested = workspace(requestedId);
+  if (requested && canAccessOrganization(store, requested.id, userId)) return requested;
+  return firstWorkspaceByRecordId(organizations, (row) => row.ownerUserId === userId ? row : undefined)
+    ?? firstWorkspaceByRecordId(organizationMembers, (row) => row.userId === userId ? workspace(row.organizationId) : undefined)
+    ?? firstWorkspaceByRecordId(members, (row) => {
+      if (row.userId !== userId) return;
+      return workspace(campaigns.find((campaign) => campaign.id === row.campaignId)?.organizationId);
+    });
+}
+
+function organizationWorkspaceRecordForUser(store: StateStore, userId: string, activeOrganizationId?: string): OrganizationWorkspace {
+  const selected = selectedOrganization(store, userId, activeOrganizationId);
+  const workspace = selected ?? createOrganizationWorkspace(userId);
+  if (!selected) (store.state.organizations ??= []).push(workspace);
+  if (workspace.ownerUserId === userId || workspace.id === activeOrganizationId) ensureOrganizationOwnerMember(store, workspace);
+  return workspace;
+}
+
+function organizationCampaigns(store: StateStore, organizationId: string, userId: string): Campaign[] {
+  return store.state.campaigns.filter((campaign) => campaign.organizationId === organizationId && canCampaign(store, userId, campaign.id, "campaign.read"));
+}
+
+function organizationWorkspaceInfos(store: StateStore, userId: string, active?: { id: string; campaignCount: number }): Array<OrganizationWorkspace & { role: OrganizationMemberRole; memberCount: number; campaignCount: number }> {
   const state = store.state as EngineState & { organizations?: OrganizationWorkspace[]; organizationMembers?: OrganizationMember[] };
   state.organizations ??= [];
   state.organizationMembers ??= [];
@@ -18362,7 +18503,8 @@ function organizationWorkspaceInfos(store: StateStore, userId: string): Array<Or
     .flatMap((workspace) => {
       const member = state.organizationMembers?.find((item) => item.organizationId === workspace.id && item.userId === userId);
       if (!member) return [];
-      return [{ ...publicOrganizationWorkspace(workspace), role: member.role, memberCount: state.organizationMembers?.filter((item) => item.organizationId === workspace.id).length ?? 0, campaignCount: store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id && canCampaign(store, userId, campaign.id, "campaign.read")).length }];
+      const campaignCount = active?.id === workspace.id ? active.campaignCount : organizationCampaigns(store, workspace.id, userId).length;
+      return [{ ...publicOrganizationWorkspace(workspace), role: member.role, memberCount: state.organizationMembers?.filter((item) => item.organizationId === workspace.id).length ?? 0, campaignCount }];
     })
     .sort((left, right) => roleSortValue(left.role) - roleSortValue(right.role) || left.name.localeCompare(right.name));
 }
@@ -18384,7 +18526,8 @@ function organizationMemberInfos(store: StateStore, organizationId: string): Arr
     .sort((left, right) => roleSortValue(left.role) - roleSortValue(right.role) || left.user.displayName.localeCompare(right.user.displayName));
 }
 
-function organizationInviteInfos(store: StateStore, organizationId: string): Array<ReturnType<typeof publicInvite> & { campaign: Pick<Campaign, "id" | "name"> }> {
+function organizationInviteInfos(store: StateStore, organizationId: string, userId: string): Array<ReturnType<typeof publicInvite> & { campaign: Pick<Campaign, "id" | "name"> }> | undefined {
+  if (!canManageOrganization(store, organizationId, userId)) return;
   const campaignById = new Map(store.state.campaigns.filter((campaign) => campaign.organizationId === organizationId).map((campaign) => [campaign.id, campaign]));
   return store.state.invites
     .flatMap((invite) => {
@@ -18593,7 +18736,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("handout.")) {
     const payload = isRecord(event.payload) ? (event.payload as unknown as Handout) : undefined;
     const handout = store.state.handouts.find((item) => item.id === event.targetId && item.campaignId === event.campaignId) ?? payload;
-    return handout && canReadHandout(store, userId, handout) ? redactedRealtimeEvent(event, normalizeHandout(handout)) : undefined;
+    return handout && canReadHandout(store, userId, handout) ? redactedRealtimeEvent(event, handoutPayloadForUser(store, userId, handout)) : undefined;
   }
   if (event.type.startsWith("asset.")) {
     const asset = assetFromRealtimeEvent(store, event);
@@ -18626,8 +18769,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type === "dice.roll.created") {
     const roll = diceRollFromRealtimeEvent(store, event);
     if (!roll || !canCampaign(store, userId, roll.campaignId, "chat.read")) return undefined;
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    return canReadDiceRoll(store, userId, roll, linkedMessage) ? event : undefined;
+    return canReadStoredDiceRoll(store, userId, roll) ? event : undefined;
   }
   if (event.type.startsWith("ai.thread.") || event.type.startsWith("ai.evaluation.") || event.type.startsWith("ai.message.") || event.type.startsWith("ai.reasoning.") || event.type.startsWith("ai.activity.") || event.type.startsWith("ai.tool.")) {
     const payload = isRecord(event.payload) ? event.payload : {};
@@ -18643,7 +18785,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const payload = isRecord(event.payload) ? (event.payload as unknown as CharacterTransfer) : undefined;
     const transfer = store.state.characterTransfers.find((candidate) => candidate.id === event.targetId && candidate.campaignId === event.campaignId) ?? payload;
     if (!transfer || transfer.campaignId !== event.campaignId || !canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
-    const visible = canCampaign(store, userId, event.campaignId, "actor.update") || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId;
+    const visible = canCampaign(store, userId, event.campaignId, "actor.update") || characterTransferInvolves(transfer, userId);
     return visible ? redactedRealtimeEvent(event, transfer) : undefined;
   }
   if (event.type.startsWith("actor.")) {
@@ -18678,7 +18820,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const campaignId = message?.campaignId ?? event.campaignId;
     if (!canCampaign(store, userId, campaignId, "chat.read")) return undefined;
     if (!message?.id || !message.userId || !message.type || typeof message.body !== "string" || !message.visibility || !Array.isArray(message.recipientUserIds)) return undefined;
-    return canReadChatMessage(store, userId, message as ChatMessage) ? event : undefined;
+    return canReadStoredChatMessage(store, userId, message as ChatMessage) ? event : undefined;
   }
   if (event.type.startsWith("scene.")) {
     const scene = event.payload as Partial<Scene> | undefined;
@@ -18688,7 +18830,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
       return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
     }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.coverOverrides) || Array.isArray(scene.foregroundTiles) || scene.levels || scene.sceneMix !== undefined || scene.soundZones !== undefined || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.activationHistory) || Array.isArray(scene.annotations) || Array.isArray(scene.coverOverrides) || Array.isArray(scene.foregroundTiles) || scene.levels || scene.sceneMix !== undefined || scene.soundZones !== undefined || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene, visibilityCache));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -19527,6 +19669,18 @@ function normalizeExportLimit(value: string | number | undefined, fallback: numb
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
 }
 
+function characterTransferInvolves(transfer: CharacterTransfer, userId: string): boolean {
+  return transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId;
+}
+
+/** Callers require actor.read. Only actor managers can see transfers between other people. */
+function characterTransfersForReader(store: StateStore, userId: string, campaignId: string): CharacterTransfer[] {
+  const canManageActors = canCampaign(store, userId, campaignId, "actor.update");
+  return store.state.characterTransfers
+    .filter((transfer) => transfer.campaignId === campaignId && (canManageActors || characterTransferInvolves(transfer, userId)))
+    .sort(sortTimestampsDesc);
+}
+
 async function resolveCharacterTransferRequest(store: StateStore, broadcast: CampaignRouteDependencies["broadcast"], request: FastifyRequest<{ Params: { campaignId: string; transferId: string }; Body: CharacterTransferResolutionBody }>, reply: FastifyReply, resolution: "accepted" | "declined" | "cancelled"): Promise<unknown> {
   const userId = requireUser(store, reply, request.headers);
   if (typeof userId !== "string") return userId;
@@ -19681,7 +19835,9 @@ interface CampaignSnapshotBundled {
  * per-collection fan-out into one payload while reusing the exact filters each list
  * route applies, so a caller never sees state a dedicated endpoint would withhold.
  */
-function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Campaign, options: { sceneId?: string; assetStorage?: AssetStorage; pluginRegistry: PluginRuntimeRegistry }): CampaignSnapshotResult {
+function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Campaign, options: {
+  sceneId?: string; assetStorage?: AssetStorage; pluginRegistry: PluginRuntimeRegistry; visibilityCache?: TokenVisibilityCache;
+}): CampaignSnapshotResult {
   const campaignId = campaign.id;
   const permissions = permissionsForUser(store, userId, campaignId);
   const canReadCampaign = canCampaign(store, userId, campaignId, "campaign.read");
@@ -19703,30 +19859,18 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
   const activeScene = scenes.find((scene) => scene.active);
   const selectedScene = (options.sceneId ? scenes.find((scene) => scene.id === options.sceneId) : undefined) ?? activeScene ?? scenes[0];
   const campaignSceneIds = new Set(scenes.map((scene) => scene.id));
-  const visibilityCache = createTokenVisibilityCache();
+  const visibilityCache = options.visibilityCache ?? createSceneReadCache(userId, campaignId);
   const tokens = canScene
-    ? visibleTokensForUser(
-        store,
-        userId,
-        campaignId,
-        store.state.tokens.filter((token) => campaignSceneIds.has(token.sceneId)),
-        visibilityCache,
-      )
+    ? visibleTokensForUser(store, userId, campaignId, { sceneIds: campaignSceneIds }, visibilityCache)
     : [];
   const vision = canScene && selectedScene ? visionSnapshotForUser(store, userId, campaignId, selectedScene, visibilityCache) : undefined;
-  const readableAssetIds = canScene ? readableAssetIdsForUser(store, userId, campaignId) : new Set<string>();
+  const readableAssetIds = canScene ? readableAssetIdsForUser(store, userId, campaignId, visibilityCache) : new Set<string>();
   const readableAssets = canScene ? store.state.assets.filter((asset) => asset.campaignId === campaignId && readableAssetIds.has(asset.id)) : [];
   const readableWorldRecords = canWorld ? store.state.worldRecords.filter((record) => record.campaignId === campaignId && (canManage || record.visibility === "public")) : [];
   const readableWorldRecordIds = new Set(readableWorldRecords.map((record) => record.id));
   const readableWorldRelations = canWorld ? store.state.worldRelations.filter((relation) => relation.campaignId === campaignId && (canManage || relation.visibility === "public") && readableWorldRecordIds.has(relation.sourceRecordId) && readableWorldRecordIds.has(relation.targetRecordId)) : [];
 
-  const linkedMessagesByRollId = new Map<string, ChatMessage>();
-  if (canChat) {
-    for (const message of store.state.chat) {
-      if (message.campaignId !== campaignId || !message.rollId || linkedMessagesByRollId.has(message.rollId)) continue;
-      linkedMessagesByRollId.set(message.rollId, message);
-    }
-  }
+  const history = canChat ? visibleChatHistory(store, userId, campaignId) : undefined;
 
   const systems = registeredSystemDetails(store, campaign);
   const activeSystemId = systems.find((system) => system.active)?.id ?? systems[0]?.id;
@@ -19771,7 +19915,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
     worldRecords: readableWorldRecords,
     worldRelations: readableWorldRelations,
-    scenes: scenes.map((scene) => scenePayloadForUser(store, userId, scene)),
+    scenes: scenes.map((scene) => scenePayloadForUser(store, userId, scene, visibilityCache)),
     ...(selectedScene ? { selectedSceneId: selectedScene.id } : {}),
     ...(activeScene ? { activeSceneId: activeScene.id } : {}),
     ...(vision ? { vision } : {}),
@@ -19786,17 +19930,12 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
           return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
         })
       : [],
-    characterTransfers: canActor
-      ? store.state.characterTransfers
-          .filter((transfer) => transfer.campaignId === campaignId)
-          .filter((transfer) => canManage || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId)
-          .sort(sortTimestampsDesc)
-      : [],
+    characterTransfers: canActor ? characterTransfersForReader(store, userId, campaignId) : [],
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],
     journals: canJournal ? store.state.journals.filter((entry) => entry.campaignId === campaignId && canReadJournalEntry(store, userId, entry)).map((entry) => journalPayloadForUser(store, userId, entry)) : [],
-    handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => normalizeHandout(handout)) : [],
-    chat: canChat ? store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message)) : [],
-    rolls: canChat ? store.state.rolls.filter((roll) => roll.campaignId === campaignId && canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) : [],
+    handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
+    chat: history?.chat ?? [],
+    rolls: history?.rolls ?? [],
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
     cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
@@ -19914,6 +20053,18 @@ function canManageLevels(store: StateStore, userId: string, campaignId: string):
   return canManageForeground(store, userId, campaignId) && canCampaign(store, userId, campaignId, "scene.update");
 }
 
+function reviewArchiveScenes(store: StateStore, reply: FastifyReply, userId: string, archive: CampaignArchive): true | FastifyReply {
+  const levelIssue = archiveLevelIssue(archive.data, { state: store.state, canManage: (id) => canManageLevels(store, userId, id) });
+  if (levelIssue === "forbidden") return forbidden(reply, "Ask a GM to restore linked floors.");
+  if (levelIssue) return badRequest(reply, levelIssue + ". Restore the connected floors and travellers together or import a separate copy.");
+  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes);
+  if (activationIssue) return badRequest(reply, activationIssue);
+  const mixIssue = reviewSceneMixImport(store, userId, archive);
+  if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
+  if (mixIssue) return badRequest(reply, mixSourceError);
+  return true;
+}
+
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
   if (!canManageSceneMix(store, userId, campaignId) && archiveHasSceneMix(archive)) return false;
@@ -19952,7 +20103,7 @@ function canReadMapPinTarget(store: StateStore, userId: string, campaignId: stri
   return journalLinkTargetVisibleToUser(store, userId, campaignId, pin.targetType, pin.targetId);
 }
 
-function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): Scene {
+function scenePayloadForUser(store: StateStore, userId: string, scene: Scene, visibilityCache?: TokenVisibilityCache): Scene {
   const stripped = withoutSceneEditHistory(scene);
   let result = stripped;
   const reveal = canCampaign(store, userId, scene.campaignId, "token.reveal");
@@ -19970,6 +20121,10 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     const { levels: _levels, activationHistory: _activations, ...visible } = result;
     const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
     result = occupied ? { ...visible, occupiedLevel: true } : visible;
+  } else if (result.activationHistory && !canAccessPreparedScenes(store, userId, scene.campaignId)) {
+    // Even an unlinked map can name inaccessible floors in its activation log.
+    const { activationHistory: _activations, ...visible } = result;
+    result = visible;
   }
   if (protectSetup && result.soundZones !== undefined) {
     const { soundZones: _zones, ...visible } = result;
@@ -20007,7 +20162,7 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   const publicAnnotations = (scene.annotations ?? []).filter((mark) => sceneAnnotationIsPublic(mark) && allowed(mark.id));
   const history = scene.annotationHistory?.filter((entry) => sceneAnnotationIsPublic(entry) && allowed(entry.annotationId));
   const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((mark) => mark.affectedTokenIds?.length) || history?.some((entry) => entry.affectedTokenIds?.length)
-    ? new Set(visibleTokensForUser(store, userId, scene.campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id)).map((token) => token.id))
+    ? new Set(visibleTokensForUser(store, userId, scene.campaignId, { sceneId: scene.id }, visibilityCache).map((token) => token.id))
     : new Set<string>();
   return {
     ...playerScene,
@@ -20023,8 +20178,8 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   };
 }
 
-function projectSceneResponseForUser(store: StateStore, userId: string, payload: unknown, campaignId?: string): unknown {
-  if (Array.isArray(payload)) return payload.map((entry) => projectSceneResponseForUser(store, userId, entry, campaignId));
+function projectSceneResponseForUser(store: StateStore, userId: string, payload: unknown, campaignId?: string, readCache?: TokenVisibilityCache): unknown {
+  if (Array.isArray(payload)) return payload.map((entry) => projectSceneResponseForUser(store, userId, entry, campaignId, readCache));
   if (!isRecord(payload)) return payload;
   const payloadCampaignId = typeof payload.campaignId === "string" ? payload.campaignId : campaignId;
   if (payload.entity === "scene" && isRecord(payload.data)) {
@@ -20047,20 +20202,20 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["walls", "levels", "soundZones", "sceneMix", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["walls", "levels", "soundZones", "sceneMix", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory", "activationHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.activationHistory) || Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
   for (const key of ["scene", "current", "scenes", "proposal", "proposals", "changesJson", "inverseChangesJson", "revertGuardsJson", "expected"]) {
     if (payload[key] === undefined) continue;
-    const projected = projectSceneResponseForUser(store, userId, payload[key], payloadCampaignId);
+    const projected = projectSceneResponseForUser(store, userId, payload[key], payloadCampaignId, readCache);
     if (projected !== payload[key]) result = { ...result, [key]: projected };
   }
   return result;
@@ -20300,6 +20455,7 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
   if (route.startsWith("/api/v1/scenes/:sceneId") && route !== "/api/v1/scenes/:sceneId/levels") {
     const { sceneId } = request.params;
     const scene = store.state.scenes.find((floor) => floor.id === sceneId);
+    if (request.method === "PATCH" && route.endsWith("/annotations")) return !!scene && canEditAnnotationGroup(store, userId, scene);
     if (isRecord(request.body) && request.body.sceneMix !== undefined) return !!scene &&
       canManageSceneMix(store, userId, scene.campaignId) && canReadSceneRecord(store, userId, scene);
     if (route.endsWith("/tokens/art")) return !!scene && canReadSceneRecord(store, userId, scene) &&
@@ -20317,7 +20473,9 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
     if (isLampPatch(request.body)) return Boolean(scene && token && canReadSceneRecord(store, userId, scene) &&
       isTokenVisibleToUser(store, userId, scene.campaignId, token) &&
       canUseLamp(store, userId, scene.campaignId, token, request.body, isTokenOwnedByUser(store, userId, token)));
-    if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
+    if (scene?.levels || (request.method === "PATCH" && editsTokenLinks(request.body))) {
+      return !!scene && !!token && canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token);
+    }
   }
   return true;
 }
@@ -20330,7 +20488,7 @@ function requireScenePermission(store: StateStore, reply: FastifyReply, headers:
   return canScenePermission(store, userId, scene, permission) ? true : forbidden(reply, `Missing permission: ${permission}`);
 }
 
-function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: string): Set<string> {
+function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: string, visibilityCache?: TokenVisibilityCache): Set<string> {
   if (canAccessPreparedScenes(store, userId, campaignId)) {
     return new Set(store.state.assets.filter((asset) => asset.campaignId === campaignId).map((asset) => asset.id));
   }
@@ -20344,12 +20502,7 @@ function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: 
       if (tile.audience === "players" && tile.kind === "image" && tile.imageAssetId) ids.add(tile.imageAssetId);
     }
   }
-  const visibleTokens = visibleTokensForUser(
-    store,
-    userId,
-    campaignId,
-    store.state.tokens.filter((token) => sceneIds.has(token.sceneId)),
-  );
+  const visibleTokens = visibleTokensForUser(store, userId, campaignId, { sceneIds }, visibilityCache);
   for (const token of visibleTokens) {
     if (token.imageAssetId) ids.add(token.imageAssetId);
     if (token.actorId) {
@@ -20558,17 +20711,18 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
       add({ type: "memory", id: memory.id, title: memory.subject || memory.type?.replaceAll("_", " ") || "Campaign memory", searchable: `${memory.type ?? ""} ${memory.subject ?? ""} ${memory.text} ${memory.sourceIds.join(" ")}`, snippetSource: memory.text, updatedAt: memory.updatedAt, worldId: memory.worldId, visibility: memory.visibility });
     }
   }
-  if (types.has("chat") && !worldId && canCampaign(store, userId, campaignId, "chat.read")) {
-    for (const message of store.state.chat) {
-      if (message.campaignId !== campaignId || !canReadChatMessage(store, userId, message)) continue;
+  const history = !worldId && (types.has("chat") || types.has("roll")) && canCampaign(store, userId, campaignId, "chat.read")
+    ? visibleChatHistory(store, userId, campaignId)
+    : undefined;
+  if (history && types.has("chat")) {
+    for (const message of history.chat) {
       const author = store.state.users.find((candidate) => candidate.id === message.userId)?.displayName ?? message.userId;
-      add({ type: "chat", id: message.id, title: `${author} - ${message.type}`, searchable: message.body, snippetSource: message.body, updatedAt: message.updatedAt, visibility: message.visibility });
+      const byline = message.speakerName ? `${author} as ${message.speakerName}` : author;
+      add({ type: "chat", id: message.id, title: `${byline} - ${message.type}`, searchable: message.body, snippetSource: message.body, updatedAt: message.updatedAt, visibility: message.visibility });
     }
   }
-  if (types.has("roll") && !worldId && canCampaign(store, userId, campaignId, "chat.read")) {
-    const linkedMessagesByRollId = new Map(store.state.chat.filter((message) => message.campaignId === campaignId && message.rollId).map((message) => [message.rollId!, message] as const));
-    for (const roll of store.state.rolls) {
-      if (roll.campaignId !== campaignId || !canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) continue;
+  if (history && types.has("roll")) {
+    for (const roll of history.rolls) {
       const title = roll.label?.trim() || roll.formula;
       const summary = `${roll.formula} = ${roll.total}`;
       add({ type: "roll", id: roll.id, title, searchable: `${roll.label ?? ""} ${summary}`, snippetSource: summary, updatedAt: roll.updatedAt, visibility: roll.visibility });
@@ -21230,7 +21384,6 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
-  store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   // A named preset owns its regions even when its source is later removed.
   for (const preset of store.state.fogPresets) {
     if (preset.sourceSceneId !== sceneId) continue;
@@ -21294,21 +21447,18 @@ function pluginEventVisibleToGrant(store: StateStore, event: EngineEvent, permis
     const item = itemFromPluginEvent(store, event);
     return Boolean(item && (!item.actorId || has("actor.readPrivate")));
   }
-  if (event.type.startsWith("chat.message.")) {
-    const message = chatMessageFromPluginEvent(store, event);
-    if (!message) return false;
-    if (message.visibility === "public") return true;
-    if (message.visibility === "whisper") return has("chat.moderate");
-    return has("chat.moderate") || has("journal.readSecret") || has("ai.readGmMemory");
-  }
-  if (event.type === "dice.roll.created") {
-    const roll = diceRollFromRealtimeEvent(store, event);
-    if (!roll) return false;
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    if (linkedMessage?.visibility === "whisper" && !has("chat.moderate")) return false;
-    if (roll.visibility === "public") return true;
-    if (roll.visibility === "whisper") return has("chat.moderate");
-    return has("chat.moderate") || has("journal.readSecret") || has("ai.readGmMemory");
+  if (event.type.startsWith("chat.message.") || event.type === "dice.roll.created") {
+    const allowed = (entry: ChatMessage | DiceRoll) => entry.visibility === "public" || has("chat.moderate") ||
+      (entry.visibility !== "whisper" && (has("journal.readSecret") || has("ai.readGmMemory")));
+    let roll: DiceRoll | undefined;
+    if (event.type === "dice.roll.created") roll = diceRollFromRealtimeEvent(store, event);
+    else {
+      const message = chatMessageFromPluginEvent(store, event);
+      if (!message || !allowed(message)) return false;
+      if (!message.rollId) return true;
+      roll = store.state.rolls.find((row) => row.campaignId === message.campaignId && row.id === message.rollId);
+    }
+    return Boolean(roll && (!roll.requiresChatModeration || has("chat.moderate")) && allowed(roll) && linkedRollMessages(store, roll).every(allowed));
   }
   if (event.type.startsWith("audio.")) {
     const track = audioTrackFromPluginEvent(store, event);
@@ -21625,7 +21775,7 @@ function pluginTokenMoveBridgeFailure(failure: TokenMoveBatchCommandFailure): Pl
 
 function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plugin: LoadedPlugin, tokenMoves: PreparedPluginBridgeTokenMove[], trigger: PluginBridgeTrigger): EngineEvent[] {
   return tokenMoves.map(({ requestId, prepared }) => {
-    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers) => rememberSceneSight(store, floor, travellers));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
     store.state.auditLogs.push(createTimestamped("audit", {
       campaignId,
       actorUserId: plugin.id,
@@ -22646,10 +22796,6 @@ function recordFromUnknown(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
-function dndRulesMutationUndoDescriptor(mutation: DndRulesMutation): { mutationId: string; expectedActorUpdatedAt: Record<string, string>; expectedItemUpdatedAt: Record<string, string>; expectedCombatUpdatedAt?: string } {
-  return { mutationId: mutation.id, expectedActorUpdatedAt: Object.fromEntries(mutation.roots.actors.map((root) => [root.actorId, root.afterRevision])), expectedItemUpdatedAt: Object.fromEntries(mutation.roots.items.map((root) => [root.itemId, root.afterRevision])), ...(mutation.roots.combat ? { expectedCombatUpdatedAt: mutation.roots.combat.afterRevision } : {}) };
-}
-
 function combatDndActors(store: StateStore, combat: Combat): Actor[] {
   const actorIds = new Set(combat.combatants.map((combatant) => combatant.actorId).filter((actorId): actorId is string => Boolean(actorId)));
   return store.state.actors.filter((actor) => actor.campaignId === combat.campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID && actorIds.has(actor.id));
@@ -22662,15 +22808,11 @@ interface DndCombatTurnProgression {
   results: Dnd5eSrdCombatRulesProgressionResult[];
 }
 
-function campaignSurpriseInitiativeEnabled(campaign: Pick<Campaign, "rulesProfile">): boolean {
-  return campaign.rulesProfile?.toggles["initiative.surprise"] !== false;
-}
-
 function validateCombatantSurpriseInputs(campaign: Pick<Campaign, "rulesProfile">, combatants: readonly unknown[]): string | undefined {
   for (const rawCombatant of combatants) {
     if (!isRecord(rawCombatant)) return "Each combatant must be an object";
     if (rawCombatant.surprised !== undefined && typeof rawCombatant.surprised !== "boolean") return "combatant surprised must be a boolean";
-    if (rawCombatant.surprised === true && !campaignSurpriseInitiativeEnabled(campaign)) {
+    if (rawCombatant.surprised === true && !campaignSurpriseEnabled(campaign)) {
       return "Surprise initiative is disabled by this campaign's rules profile";
     }
   }

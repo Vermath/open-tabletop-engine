@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +10,22 @@ import { describe, expect, it } from "vitest";
  */
 const script = fileURLToPath(new URL("../../../infra/docker/render-web-nginx-config.sh", import.meta.url));
 const hasShell = process.platform !== "win32" && spawnSync("sh", ["-c", "exit 0"]).status === 0;
+
+it("revalidates the SPA and offline entries without routing missing chunks to HTML", () => {
+  const config = readFileSync(new URL("../../../infra/docker/nginx.conf", import.meta.url), "utf8");
+  const entries = config.match(/location ~ (\S+) \{\s*expires -1;\s*try_files \$uri =404;\s*\}/);
+  expect(entries).toBeTruthy();
+  const pattern = new RegExp(entries![1]!);
+  for (const path of ["/index.html", "/offline.html", "/table-worker.js", "/tabletop.webmanifest", "/tabletop-192.png", "/tabletop-512.png", "/favicon.svg"]) {
+    expect(path).toMatch(pattern);
+  }
+  for (const path of ["/api/v1/auth/session", "/join", "/assets/index-77777777.js", "/api/index.html"]) {
+    expect(path).not.toMatch(pattern);
+  }
+  expect(config).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;\s*\}/);
+  expect(config).toMatch(/types \{ text\/javascript mjs; \}\s*try_files \$uri =404;/);
+  expect(config).toContain("try_files $uri $uri/ /index.html;");
+});
 
 function render(env: Record<string, string>) {
   const result = spawnSync("sh", [script, "--print"], { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });

@@ -12,8 +12,8 @@ export function characterTransferError(failure: unknown): string {
   return errorMessage(failure);
 }
 
-export function loadCharacterTransfers(campaignId: string): Promise<CharacterTransfer[]> {
-  return apiGet<CharacterTransfer[]>(`/api/v1/campaigns/${campaignId}/character-transfers`);
+export function loadCharacterTransfers(campaignId: string, signal?: AbortSignal): Promise<CharacterTransfer[]> {
+  return apiGet<CharacterTransfer[]>(`/api/v1/campaigns/${campaignId}/character-transfers`, { signal });
 }
 
 export function requestCharacterTransfer(input: { campaignId: string; actor: Actor; toUserId: string; idempotencyKey: string }): Promise<{ transfer: CharacterTransfer }> {
@@ -58,6 +58,7 @@ export function CharacterTransferPanel(props: {
 }) {
   const [transfers, setTransfers] = useState<CharacterTransfer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [inboxError, setInboxError] = useState("");
   const [busyKey, setBusyKey] = useState("");
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
@@ -69,6 +70,7 @@ export function CharacterTransferPanel(props: {
   const [shareUserId, setShareUserId] = useState("");
   const actionAttemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | undefined>(undefined);
   const retryRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  const inboxRead = useRef<AbortController | undefined>(undefined);
 
   const actors = useMemo(() => props.actors.filter((actor) => actor.campaignId === props.campaignId && actor.type === "character"), [props.actors, props.campaignId]);
   const transferableActors = props.canShareCharacters ? actors : actors.filter((actor) => actor.ownerUserId === props.currentUserId);
@@ -89,24 +91,33 @@ export function CharacterTransferPanel(props: {
   };
 
   async function reload(options: { quiet?: boolean } = {}) {
+    inboxRead.current?.abort();
+    const controller = new AbortController();
+    inboxRead.current = controller;
     if (!options.quiet) setLoading(true);
-    setFailure("");
+    setInboxError("");
     try {
-      const next = await loadCharacterTransfers(props.campaignId);
+      const next = await loadCharacterTransfers(props.campaignId, controller.signal);
+      if (controller.signal.aborted) return;
       setTransfers(next);
-      props.onPendingCount?.(next.filter((transfer) => transfer.toUserId === props.currentUserId && transfer.status === "pending").length);
-      retryRef.current = undefined;
     } catch (error) {
-      setFailure(characterTransferError(error));
-      retryRef.current = () => reload();
+      if (controller.signal.aborted) return;
+      setTransfers([]);
+      setInboxError(errorMessage(error));
     } finally {
-      if (!options.quiet) setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
   useEffect(() => {
     void reload();
+    return () => inboxRead.current?.abort();
   }, [props.campaignId, props.currentUserId, props.refreshSignal]);
+
+  useEffect(() => {
+    props.onPendingCount?.(incoming.length);
+    return () => props.onPendingCount?.(0);
+  }, [incoming.length, props.onPendingCount]);
 
   useEffect(() => {
     const onFocus = () => void reload({ quiet: true });
@@ -160,7 +171,6 @@ export function CharacterTransferPanel(props: {
       if (result.actor) props.onActorUpdated(result.actor);
       setReviewResolution(undefined);
       setNotice(resolution === "accept" ? "Character ownership accepted. The updated sheet is ready." : resolution === "decline" ? "Character transfer declined; ownership did not change." : "Character transfer cancelled.");
-      props.onPendingCount?.(incoming.filter((candidate) => candidate.id !== transfer.id).length);
     });
   }
 
@@ -246,11 +256,12 @@ export function CharacterTransferPanel(props: {
         </>
       )}
 
-      <details className="character-transfer-history">
+      {!inboxError && !loading && <details className="character-transfer-history">
         <summary><ShieldCheck size={14} /> Transfer history ({relevantHistory.length})</summary>
         {relevantHistory.length === 0 ? <p className="account-summary">No resolved transfers visible to this account.</p> : relevantHistory.map((transfer) => <div className="operator-row" key={transfer.id}><span>{actorById.get(transfer.actorId)?.name ?? transfer.actorId} to {memberById.get(transfer.toUserId)?.user.displayName ?? transfer.toUserId}</span><strong>{titleCaseLabel(transfer.status)}</strong></div>)}
-      </details>
+      </details>}
       {loading && <p className="panel-status-line" role="status"><RefreshCw className="spin" size={13} /> Loading transfer inbox...</p>}
+      {inboxError && <p className="inline-error" role="alert">Transfer inbox unavailable. {inboxError}</p>}
       {failure && <div className="inline-error" role="alert"><strong>Character transfer action failed.</strong><span>{failure}</span>{retryRef.current && <button className="ghost-button small" type="button" disabled={Boolean(busyKey)} onClick={() => void runAction("retry", retryRef.current!)}><RefreshCw size={13} /> Retry safely</button>}<button className="ghost-button small" type="button" onClick={() => setFailure("")}>Dismiss</button></div>}
       {notice && <p className="panel-success" role="status">{notice}</p>}
       <button className="ghost-button small" type="button" disabled={loading || Boolean(busyKey)} onClick={() => void reload()}><RefreshCw size={13} /> Refresh transfer inbox</button>

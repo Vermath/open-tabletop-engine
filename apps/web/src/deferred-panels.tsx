@@ -1,5 +1,7 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import type { CampaignMemberInfo } from "./api.js";
+import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
 
 /**
@@ -7,9 +9,16 @@ import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./d
  * pulling every operator tool into the initial tabletop bundle.
  */
 export const deferredPanelImporters = {
+  soundboard: () => import("./audio-soundboard.js"),
+  campaignSetup: () => import("./campaign-setup-steps.js"),
+  campaignRules: () => import("./campaign-rules-profile.js"),
+  campaignPeople: () => import("./campaign-people-panels.js"),
+  sceneDelegation: () => import("./scene-delegation-panel.js"),
+  combatSetup: () => import("./combat-setup-dialog.js"),
   encounters: () => import("./encounter-builder.js"),
   combat: () => import("./combat-panel.js"),
   journal: () => import("./journal-panel.js"),
+  notebook: () => import("./personal-notebook-panel.js"),
   worlds: () => import("./world-atlas-panel.js"),
   handouts: () => import("./handout-library-panel.js"),
   sessions: () => import("./session-desk-panel.js"),
@@ -17,6 +26,7 @@ export const deferredPanelImporters = {
   transfers: () => import("./character-transfer-panel.js"),
   archives: () => import("./archive-wizards.js"),
   partyRolls: () => import("./party-roll-panel.js"),
+  tableDisplay: () => import("./table-display-panel.js"),
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
   mapMemory: () => import("./scene-memory-dialog.js"),
@@ -34,7 +44,7 @@ export const deferredPanelImporters = {
   campaignWebhooks: () => import("./campaign-webhooks-panel.js"),
   compendium: () => import("./compendium-panel.js"),
   compatibility: () => import("./compatibility-panel.js"),
-  contentImport: () => import("./content-import-panel.js"),
+  contentImport: () => import("./content-import-workspace.js"),
   universalVttImport: () => import("./universal-vtt-import-panel.js"),
   controlledCreatures: () => import("./controlled-creatures-panel.js"),
   characterImport: () => import("./character-import-dialog.js"),
@@ -49,6 +59,38 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+/** Load just the code while the host is reachable. Opening a journal or
+ * downloading a draft in this tab must still work after sharing stops.
+ * Don't inspect device writing or opt anyone into an offline shortcut. */
+export function useNotebookAccess(seat?: CampaignMemberInfo) {
+  const enabled = Boolean(seat && canUseNotebook(seat));
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    function prepare() {
+      void Promise.all([deferredPanelImporters.journal(), deferredPanelImporters.notebook()]).catch(() => {
+        if (!disposed) window.addEventListener("online", prepare, { once: true });
+      });
+    }
+    prepare();
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", prepare);
+    };
+  }, [enabled]);
+  return enabled;
+}
+
+export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);
+export const LazyAudioSoundboard = lazy(async () => ({ default: (await deferredPanelImporters.soundboard()).AudioSoundboard }));
+export const LazyCampaignSetupSteps = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).CampaignSetupSteps }));
+export const LazyFirstSessionSetupChecklist = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).FirstSessionSetupChecklist }));
+export const LazyCampaignRulesProfilePanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignRules()).CampaignRulesProfilePanel }));
+export const LazyCampaignMembersPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignMembersPanel }));
+export const LazyCampaignOwnershipTransfer = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignOwnershipTransfer }));
+export const LazyOrganizationInviteRoster = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).OrganizationInviteRoster }));
+export const LazySceneDelegationPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneDelegation()).SceneDelegationPanel }));
+export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
 export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
@@ -62,6 +104,7 @@ export const LazyMovementPlanner = lazy(deferredPanelImporters.movement);
 export const LazyArchiveImportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveImportWizard }));
 export const LazyArchiveExportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveExportWizard }));
 export const LazyPartyRollPanel = lazy(async () => ({ default: (await deferredPanelImporters.partyRolls()).PartyRollPanel }));
+export const LazyTableDisplayPanel = lazy(async () => ({ default: (await deferredPanelImporters.tableDisplay()).DisplayPanel }));
 export const LazyTableToolsPanel = lazy(async () => ({ default: (await deferredPanelImporters.tableTools()).TableToolsPanel }));
 export const LazyTableSchedulePlanner = lazy(async () => ({ default: (await deferredPanelImporters.tableSchedule()).TableSchedulePlanner }));
 export const LazySessionReplayEditor = lazy(async () => ({ default: (await deferredPanelImporters.sessionReplay()).SessionReplayEditor }));
@@ -75,7 +118,7 @@ export const LazyCampaignMemoryPanel = lazy(async () => ({ default: (await defer
 export const LazyCampaignWebhooksPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignWebhooks()).CampaignWebhooksPanel }));
 export const LazyCompendiumPanel = lazy(async () => ({ default: (await deferredPanelImporters.compendium()).CompendiumPanel }));
 export const LazyCompatibilityPanel = lazy(async () => ({ default: (await deferredPanelImporters.compatibility()).CompatibilityPanel }));
-export const LazyContentImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.contentImport()).ContentImportPanel }));
+export const LazyContentImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.contentImport()).ContentImportWorkspace }));
 export const LazyUniversalVttImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.universalVttImport()).UniversalVttImportPanel }));
 export const LazyControlledCreaturesPanel = lazy(async () => ({ default: (await deferredPanelImporters.controlledCreatures()).ControlledCreaturesPanel }));
 export const LazyCharacterImportDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterImport()).CharacterImportDialog }));

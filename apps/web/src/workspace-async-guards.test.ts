@@ -157,12 +157,22 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain('key={`memory:${campaignId}:${currentUserId}`}');
     expect(appSource).toContain("const loreRequest = { campaignId, userId: currentUserId };");
     expect(appSource).toContain("workspaceRequestIsCurrent(loreRequest.campaignId, loreRequest.userId)");
-    expect(appSource).toContain("if (workspaceRequestIsCurrent(campaignId, currentUserId)) setWorlds(nextWorlds);");
-    expect(appSource).toContain("if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update);");
+    expect(appSource).toContain("const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);");
+    expect(appSource).toContain("if (loreIsCurrent()) setWorlds(nextWorlds);");
+    expect(appSource).toContain("if (loreIsCurrent()) setHandouts(update);");
+    expect(appSource).toContain("if (loreIsCurrent()) selectHandout(id);");
+    for (const panel of ["SessionDeskPanel", "WorldAtlasPanel", "HandoutLibraryPanel"]) {
+      const start = appSource.indexOf(`<${panel} `);
+      expect(start, panel).toBeGreaterThanOrEqual(0);
+      expect(appSource.slice(start, appSource.indexOf("/>", start)), panel).toContain("{...loreCallbacks}");
+    }
   });
 
-  it("coalesces realtime world and handout events into a side-collection reload", () => {
-    expect(appSource).toContain('event.type.startsWith("world.") || event.type.startsWith("handout.")');
+  it("coalesces world updates and applies revision-aware handout changes to the active seat", () => {
+    expect(appSource).toContain('event.type.startsWith("world.")');
+    expect(appSource).toContain('handoutEventUpdate(handouts, event.type, payload)');
+    expect(appSource).toContain('updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update)');
+    expect(appSource).not.toContain('apiGet<HandoutLibraryItem[]>');
     expect(appSource).toContain("if (loreRealtimeRefreshPendingRef.current)");
     expect(appSource).toContain("setLoreReloadVersion((version) => version + 1);");
   });
@@ -215,6 +225,15 @@ describe("workspace-bound async operations", () => {
     const body = sessionEntrySource.slice(sessionEntrySource.indexOf("async function acceptInvite()"), sessionEntrySource.indexOf("function renderSessionEntry"));
     expect(body.indexOf("await commitDeferredCredential(result")).toBeGreaterThanOrEqual(0);
     expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" })'));
+  });
+
+  it("mounts account reads only in Manage and dispatches transfer notices from the scoped campaign receiver", () => {
+    expect(appSource).toContain('accountOpen: snapshotReady && workspaceMode === "manage" && manageCategory === "account"');
+    expect(appSource).toContain('characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read")');
+    const receiver = appSource.slice(appSource.indexOf("const applyRealtimeEvent ="), appSource.indexOf("const { inviteToken, showSetupInvite"));
+    expect(receiver).toContain('event.campaignId !== campaignId) return "ignored"');
+    expect(receiver.indexOf("characterTransferNotice(event, currentUserId)")).toBeGreaterThan(receiver.indexOf("event.campaignId !== campaignId"));
+    expect(receiver).toContain("setCharacterTransferRevision(");
   });
 
   it("clears account secrets and scopes MFA completions to the active session", () => {

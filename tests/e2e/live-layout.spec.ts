@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
+
+async function expectEmptyComposerFits(composer: Locator) {
+  await expect(composer).toBeInViewport();
+  await expect(composer).toHaveValue("");
+  await expect(composer).toHaveAttribute("placeholder", "Message…");
+  await expect(composer).toHaveAccessibleDescription(/\[\[1d20\+2\]\].*\/gm secret.*\/w player message/);
+  const overflow = await composer.evaluate(field => Math.max(
+    field.scrollHeight - field.clientHeight, field.scrollWidth - field.clientWidth,
+  ));
+  expect(overflow, "the empty message hint fits without scrolling").toBeLessThanOrEqual(1);
+}
 
 test("pinning keeps a draft and a live second seat's chat beside actor controls", async ({ page, browser, baseURL }) => {
   test.setTimeout(90_000);
@@ -28,8 +39,11 @@ test("pinning keeps a draft and a live second seat's chat beside actor controls"
     await player.getByRole("button", { name: "Send chat command" }).click();
     await expect(dock.getByText(msg, { exact: true })).toBeInViewport();
     await page.reload();
+    await expectEmberTable(page);
     await expect(splitter).toHaveAttribute("aria-valuenow", "47");
     await expect(dock.getByText(msg, { exact: true })).toBeVisible();
+    await composer.fill("");
+    await expectEmptyComposerFits(composer);
     await dock.getByRole("button", { name: "Unpin chat" }).click();
     await expect(page.getByRole("tab", { name: "Chat", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(splitter).toHaveCount(0);
@@ -61,7 +75,11 @@ test("a phone player can use the full sheet, chat, split view and map", async ({
   }
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("phone-sheet.png") });
   await page.getByRole("button", { name: "Chat · full screen" }).click();
-  await expect(page.getByRole("textbox", { name: "Chat message" })).toBeInViewport();
+  const composer = page.getByRole("textbox", { name: "Chat message" });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectEmptyComposerFits(composer);
+  }
   await expect(page.getByRole("button", { name: "Pin chat" })).toHaveCount(0);
   const tray = page.getByRole("form", { name: "Dice roller" });
   const messages = page.getByRole("region", { name: "Chat messages" });
@@ -75,7 +93,7 @@ test("a phone player can use the full sheet, chat, split view and map", async ({
   await expect(page.getByRole("button", { name: "Show dice", exact: true })).toBeVisible();
   await expect(tray).toBeHidden();
   expect(await messages.evaluate((node) => node.clientHeight)).toBeGreaterThan(80);
-  await expect(page.getByRole("textbox", { name: "Chat message" })).toBeInViewport();
+  await expectEmptyComposerFits(composer);
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("phone-split-chat.png") });
   await page.getByRole("button", { name: "Show dice", exact: true }).click();
   await expect(tray.getByLabel("Dice formula", { exact: true })).toBeEditable();

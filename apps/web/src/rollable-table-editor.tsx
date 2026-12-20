@@ -2,19 +2,21 @@ import { rollableTableLimits as limits } from "@open-tabletop/api-contracts/roll
 import type { RollableTable, RollableTableEntry, RollableTableInput } from "@open-tabletop/core";
 import { Anchor, BookOpen, Download, Gem, MessageCircle, Plus, Sprout, Swords, Upload, Wind, X } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CreateRecovery, useCollectionDraft } from "./collection-create-draft.js";
+import type { CollectionCreation } from "./creation-receipt.js";
 import { validTableEntry } from "./rollable-table-odds.js";
 import { exportTablePreset, parseTablePreset, type TableFormat } from "./rollable-table-preset.js";
 import { TablePreview } from "./rollable-table-preview.js";
 import { tableStarters } from "./rollable-table-starters.js";
 import { errorMessage } from "./sheet-format.js";
 import { downloadPreset, maxPresetBytes, readPresetFile } from "./tabular-preset.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { DeviceDraftNotice } from "./use-device-draft.js";
 import "./rollable-table-editor.css";
 
 interface EditorProps {
   active: boolean; readOnly: boolean; source?: RollableTable; busy: boolean; error: string; changed: boolean;
   draftKey?: string;
-  loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => void): void;
+  loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => void, creation?: CollectionCreation): void;
 }
 
 type Starter = typeof tableStarters[number]["tables"][number];
@@ -82,7 +84,8 @@ export function validTableDraft(value: unknown): value is RollableTableInput {
 export default function TableEditor({ active, readOnly, draftKey, source, busy, error, changed, loadLatest, close, save }: EditorProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [draft, setDraft, device] = useDeviceDraft(source || readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft);
+  const device = useCollectionDraft(source || readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft);
+  const { draft, setDraft, pending } = device;
   const [undo, setUndo] = useState<RollableTableInput>();
   const [tab, setTab] = useState<typeof tabs[number]>("Results");
   const [starter, choose] = useState(tableStarters[0]!.tables[0]!);
@@ -100,7 +103,8 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
   const incoming = preset ? starter.entries : imported.entries;
   const retained = draft.entries.length === 1 && !draft.entries[0]!.text.trim() ? [] : draft.entries;
   const invalid = draft.entries.some((entry) => !validTableEntry(entry));
-  const canSave = results && !invalid && draft.name.trim() && !changed && !busy && !readOnly;
+  const canSave = results && !invalid && draft.name.trim() && !changed && !busy && !readOnly &&
+    Boolean(source || (draftKey && device.status !== "conflict"));
   const tooMany = retained.length + incoming.length > limits.rows;
   const title = readOnly ? source?.name ?? "Table unavailable" : source ? "Edit rollable table" : "New rollable table";
 
@@ -132,7 +136,10 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
   }
 
   function submit() {
-    if (canSave) save(draft, () => device.reset(initialDraft(source)));
+    if (!canSave) return;
+    if (source) return save(draft, device.discard);
+    const attempt = device.prepare();
+    if (attempt) save(draft, attempt.confirm, attempt.creation);
   }
 
   function apply(replace: boolean) {
@@ -160,7 +167,7 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
       {source ? <TablePreview heading={source.visibility === "public" ? "Public table" : "GM only"} entries={source.entries} />
         : <p>This table is no longer available.</p>}
     </div> : <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || pending}>
         <div className="rollable-meta">
           <label>Table name<input required maxLength={100} value={draft.name} onChange={(event) => update({ name: event.target.value })} placeholder="Name this table" /></label>
           <label>Category<select value={draft.category} onChange={(event) => update({ category: event.target.value as RollableTable["category"] })}>
@@ -178,7 +185,7 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
             {results ? <>
               {device.status !== "idle" && <div className="rollable-hint">
                 <DeviceDraftNotice status={device.status} />
-                <button type="button" className="ghost-button" onClick={() => { device.reset(initialDraft()); close(); }}>Discard draft</button>
+                {!pending && <button type="button" className="ghost-button" onClick={() => { device.discard(); close(); }}>Discard draft</button>}
               </div>}
               {undo && <div className="rollable-hint" role="status">Draft updated<button type="button" className="ghost-button" onClick={() => {
                 setDraft(undo); setUndo(undefined);
@@ -225,12 +232,13 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
       {/* Keep draft actions separate from Save. Reusing a clicked import button
           as a submit button could let its native click submit the new draft. */}
       <footer key={tab}>
+        {pending && !busy ? <CreateRecovery conflict={device.status === "conflict"} editAsNew={device.editAsNew} /> :
         <p role="status">{results ? draft.visibility === "public" ? "Players can see every result." : "Only campaign managers can see this table."
           : !incoming.length ? "Preview a list before adding it." : tooMany ? "Replace results to stay within 100 rows." :
-          `${incoming.length} incoming · ${retained.length} in draft`}</p>
+          `${incoming.length} incoming · ${retained.length} in draft`}</p>}
         {results ? <>
           <button type="button" className="ghost-button" disabled={busy} onClick={close}>Cancel</button>
-          <button type="submit" className="primary-button" disabled={!canSave}>{busy ? "Saving…" : "Save table"}</button>
+          <button type="submit" className="primary-button" disabled={!canSave}>{busy ? "Saving…" : pending ? "Retry save" : "Save table"}</button>
         </> : <>
           {retained.length > 0 && <button type="button" className="ghost-button" disabled={reading || !incoming.length} onClick={() => apply(true)}>Replace results</button>}
           <button type="button" className="primary-button" disabled={reading || !incoming.length || tooMany} onClick={() => apply(false)}>Add to draft</button>

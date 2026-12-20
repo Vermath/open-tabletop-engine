@@ -1,5 +1,8 @@
 import type { SceneAnnotation } from "@open-tabletop/core";
 
+/** The immediate local ping and the server annotation use the same lifetime. */
+export const pingAnnotationTtlSeconds = 5;
+
 type ExpiringAnnotation = Pick<SceneAnnotation, "expiresAt">;
 
 export function annotationIsExpired(annotation: ExpiringAnnotation, nowMs = Date.now()): boolean {

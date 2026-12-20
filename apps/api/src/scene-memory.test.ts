@@ -1,12 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  isPointVisibleInSceneVision, makeArchive, seedState, type SceneMemoryCommand, type SceneMemoryView, type VisionSnapshot,
+  isPointVisibleInSceneVision, makeArchive, movementRange, seedState,
+  type SceneMemoryCommand, type SceneMemoryView, type TableRules, type VisionPoint, type VisionSnapshot,
 } from "@open-tabletop/core";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { SqliteStateStore } from "./sqlite-store.js";
@@ -51,6 +54,16 @@ const change = async (mapMemory: SceneMemoryCommand) => {
 };
 const movement = (x: number) => ({ expectedSceneUpdatedAt: scene().updatedAt,
   changes: [{ tokenId: hero, x, y: 75, expectedUpdatedAt: piece().updatedAt }] });
+function planned(destination: VisionPoint = { x: 375, y: 125 }, via: VisionPoint[] = []) {
+  const settings = { budget: 60, dash: false, via };
+  const path = movementRange(scene(), piece(), settings).routeTo(destination)!;
+  const last = path.points.at(-1)!;
+  return {
+    expectedSceneUpdatedAt: scene().updatedAt,
+    changes: [{ tokenId: hero, x: last.x - piece().width / 2, y: last.y - piece().height / 2, expectedUpdatedAt: piece().updatedAt }],
+    movementPlan: { ...settings, route: path.points, cost: path.cost },
+  };
+}
 const move = async (x: number) => {
   const response = await command("POST", map + "/tokens/move", movement(x), player);
   expect(response.statusCode, response.body).toBe(200);
@@ -92,7 +105,7 @@ describe("map discovery at the live table", () => {
     expect((await view()).mapMemory?.mask).toBeUndefined();
   });
 
-  it("discovers both committed endpoints only for their owner and keeps live tokens and actions gated by current vision", async () => {
+  it("discovers only the two endpoints of a direct drag and keeps live tokens and actions gated by current vision", async () => {
     await change({ mode: "individual" });
     expect((await view()).visibleTokens?.some((token) => token.id === "gatekeeper")).toBe(true);
     const stale = movement(640);
@@ -122,6 +135,116 @@ describe("map discovery at the live table", () => {
     expect(discovered((await view()).mapMemory, 350)).toBe(true);
     store.state.members.find((row) => row.userId === player)!.id = "mem_rejoined";
     expect((await view()).mapMemory?.mask).toBeUndefined();
+  });
+
+  it("records a player's checked steps without entering a pressure plate, starting audio or disclosing the private route", async () => {
+    Object.assign(piece(), { x: 50, y: 100, visionRadius: 39 });
+    scene().fog = [{ id: "trail", x: 225, y: 125, radius: 190, hidden: false, mode: "reveal" }];
+    scene().soundZones = [{ sound: "cave", x: 225, y: 125, radius: 40, volume: 1, walls: "ignore" }];
+    scene().foregroundTiles = [{ id: "plate", kind: "cue", x: 200, y: 100, width: 50, height: 50,
+      label: "Plate", audience: "players", shape: "rectangle", entryText: "Hold still" }];
+    await change({ mode: "individual" });
+    const rules = campaign + "/table-rules";
+    const act = async (action: object) => {
+      const response = await command("POST", rules, {
+        expectedUpdatedAt: store.state.tableRules[0]?.updatedAt ?? null, expectedUserId: gm, ...action,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<TableRules>();
+    };
+    const created = await act({ action: "create", rule: {
+      name: "Alarm", mode: "review", repeat: false, trigger: { kind: "area", sceneId, tileId: "plate" },
+      effects: { sound: "bell", notice: "Pressure plate triggered" },
+    } });
+    const { id, preview } = created.rules[0]!;
+    const armed = await act({ action: "arm", id, previewKey: preview.key });
+    const request = planned();
+    const walk = () => command("POST", map + "/tokens/move", request, player, "checked-memory-walk");
+    const socket = new Socket();
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, wsUpgradeContext(socket));
+    const events: string[] = [];
+    ws.on("message", (message: unknown) => {
+      const event = JSON.parse(String(message));
+      if (event.type === "token.moved.batch" || event.type.startsWith("audio.")) events.push(String(message));
+    });
+    const result = await walk().then(async (response) => {
+      expect(response.statusCode, response.body).toBe(200);
+      await expect.poll(() => events.length).toBe(1);
+      expect(JSON.parse(events[0]!).payload.tokens).toMatchObject([{ id: hero, x: 350, y: 100 }]);
+      expect(events[0]).not.toMatch(/mapMemory|route|cave|Hold still|plate|movementPlan/);
+      return response;
+    }).finally(() => { ws.terminate(); socket.destroy(); });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.body).not.toMatch(/route|mapMemory|sceneMemories|movementPlan|Hold still|cave/);
+    const after = await view();
+    expect([75, 125, 175, 225, 275, 325, 375].map((x) => discovered(after.mapMemory, x, 125))).toEqual(Array(7).fill(true));
+    expect(after.foreground?.entries ?? []).toEqual([]);
+    expect(after.mapAmbience).toBeUndefined();
+    expect((await get(rules, gm)).json()).toEqual(armed);
+    expect((await view(scout)).mapMemory?.mask).toBeUndefined();
+    const recorded = structuredClone(store.state.sceneMemories);
+    expect((await walk()).headers["idempotency-replayed"]).toBe("true");
+    expect(store.state.sceneMemories).toEqual(recorded);
+    await change({ reset: true });
+    expect((await command("POST", map + "/tokens/move", result.json().undo, player)).statusCode).toBe(409);
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+    const rejoined = store.state.members.find((seat) => seat.userId === player)!;
+    rejoined.id = "new-membership";
+    expect((await walk()).headers["idempotency-replayed"]).toBe("true");
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+  });
+
+  it("lets a moving lamp discover a turn without lighting a closed side door, darkness, covered ground or hidden fog", async () => {
+    scene().visibilityMode = "dynamic";
+    Object.assign(piece(), { x: 50, y: 100, visionRadius: 80, lamp: { lit: true, brightRadius: 51, dimRadius: 76,
+      ownerControl: false, angle: 360, facing: 0, animation: "none", color: "#ffa95c" } });
+    scene().walls = [{ id: "door", kind: "door", x1: 20, y1: 165, x2: 185, y2: 165,
+      blocksMovement: true, blocksVision: true, open: false }];
+    scene().lights = [{ id: "darkness", x: 275, y: 225, radius: 19, color: "#000000",
+      intensity: 1, kind: "darkness", magical: true }];
+    scene().fog = [{ id: "fog", x: 225, y: 75, radius: 16, hidden: false, mode: "hide" }];
+    scene().foregroundTiles = [{ id: "hut", kind: "canopy", x: 245, y: 160, width: 40, height: 40,
+      label: "Hut", audience: "players", shape: "rectangle" }];
+    await change({ mode: "party" });
+    const walk = await command("POST", map + "/tokens/move", planned({ x: 225, y: 325 }, [{ x: 225, y: 125 }]));
+    expect(walk.statusCode, walk.body).toBe(200);
+    const shared = await view(scout);
+    expect(discovered(shared.mapMemory, 225, 125)).toBe(true);
+    expect(discovered(shared.mapMemory, 225, 225)).toBe(true);
+    expect(isPointVisibleInSceneVision({ x: 225, y: 125 }, shared)).toBe(false);
+    expect(shared.visibleTokens?.map((row) => row.id)).toEqual(["scout"]);
+    // Remove all occluders to inspect what actually entered the durable mask.
+    scene().fog = []; scene().lights = []; scene().foregroundTiles = []; scene().walls = [];
+    const memory = (await view()).mapMemory;
+    for (const [x, y] of [[125, 183], [275, 225], [225, 75], [265, 180], [125, 225]] as const) {
+      expect(discovered(memory, x, y), "hidden " + x + "," + y).toBe(false);
+    }
+  });
+
+  it("ignores failed, tampered, occluded and unauthorized traversal", async () => {
+    Object.assign(piece(), { x: 50, y: 100, visionRadius: 39 });
+    await change({ mode: "individual" });
+    const payload = planned();
+    const rejected = async (body: object, userId = gm) => {
+      const result = await command("POST", map + "/tokens/move", body, userId);
+      expect(result.statusCode, result.body).toBeGreaterThanOrEqual(400);
+      expect(store.state.sceneMemories[0]!.masks).toEqual([]);
+      expect(piece().x).toBe(50);
+    };
+    await rejected(payload, player);
+    await rejected(payload, scout);
+    const forged = structuredClone(payload);
+    forged.movementPlan.route[2]!.y = 444;
+    await rejected(forged);
+    scene().walls = [{ id: "closed", kind: "door", x1: 250, y1: 0, x2: 250, y2: 500,
+      blocksVision: true, blocksMovement: true, open: false }];
+    store.save(); store.flush?.();
+    await rejected(payload);
+    scene().walls = [];
+    store.state.organizationMembers = store.state.organizationMembers.filter((seat) => seat.userId !== player);
+    const result = await command("POST", map + "/tokens/move", planned());
+    expect(result.statusCode, result.body).toBe(200);
+    expect(store.state.sceneMemories[0]!.masks).toEqual([]);
   });
 
   it("shares just the party map and starts blank after any mode change, reset, resizing or undoing that resize", async () => {
@@ -303,10 +426,13 @@ describe("host upgrades and restart", () => {
       await launch(open());
       expect(store.state.sceneMemories).toEqual([]);
       expect((await view()).mapMemory).toBeUndefined();
+      Object.assign(piece(), { x: 50, y: 100, visionRadius: 39 });
       await change({ mode: "individual" });
-      await move(325);
+      const journey = await command("POST", map + "/tokens/move", planned());
+      expect(journey.statusCode, journey.body).toBe(200);
       const remembered = (await view()).mapMemory;
       expect(remembered?.mask).toBeDefined();
+      expect(discovered(remembered, 225, 125)).toBe(true);
       await stop();
       await launch(open());
       expect((await view()).mapMemory).toEqual(remembered);

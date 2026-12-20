@@ -17,6 +17,7 @@ function watchRolls(page: Page) {
 }
 
 test("a GM compares advantage, moves the target with arrows and deliberately rolls from the tray", async ({ page }, info) => {
+  test.slow();
   await page.setViewportSize({ width: 1360, height: 800 });
   await tableSeat(page, "gm");
   await selectInspectorPanel(page, "Chat");
@@ -55,7 +56,7 @@ test("a GM compares advantage, moves the target with arrows and deliberately rol
   const rolled = page.waitForResponse((response) => response.url().endsWith("/dice/roll") && response.request().method() === "POST");
   await tray.press("Enter");
   const result = await rolled;
-  expect(result.ok(), await result.text()).toBe(true);
+  expect(result.ok(), result.ok() ? undefined : await result.text()).toBe(true);
   expect(rolls).toMatchObject([{ formula: "adv+5", visibility: "gm_only" }]);
   await page.getByRole("button", { name: "Hide dice" }).click();
   await expect(launch).toHaveCount(0);

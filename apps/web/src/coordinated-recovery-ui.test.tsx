@@ -5,7 +5,7 @@ import type { AdminSnapshot } from "./api.js";
 
 const noop = async () => {};
 
-function renderAdmin(admin: AdminSnapshot, workspaceKey: string): string {
+function renderAdmin(admin: AdminSnapshot | undefined, workspaceKey: string, status = "ready"): string {
   return renderToStaticMarkup(
     <AdminPanel
       admin={admin}
@@ -14,7 +14,7 @@ function renderAdmin(admin: AdminSnapshot, workspaceKey: string): string {
       organizationMembers={[]}
       currentUserId="usr_admin"
       workspaceKey={workspaceKey}
-      status="ready"
+      status={status}
       onRefresh={noop}
       onDisableUser={noop}
       onEnableUser={noop}
@@ -47,6 +47,32 @@ function renderAdmin(admin: AdminSnapshot, workspaceKey: string): string {
 }
 
 describe("coordinated recovery admin surface", () => {
+  it("never presents missing results as zero checks or available operations", () => {
+    const pending = renderAdmin(undefined, "first-load", "Admin idle");
+    expect(pending).toContain("Loading admin operations");
+    expect(pending).toContain('aria-busy="true"');
+    expect(pending).not.toContain("Production Readiness");
+    expect(pending).not.toContain("Save workspace defaults");
+    const failure = renderAdmin(undefined, "first-load", "Admin refresh failed. Access changed.");
+    expect(failure).toContain('role="alert"');
+    expect(failure).toContain("Access changed.");
+    expect(failure).toContain("Retry admin operations");
+    expect(failure).not.toContain("Production Readiness");
+  });
+
+  it("keeps diagnostics read-only and hides readiness while reconciling or recovering from failure", () => {
+    const report = adminSnapshot();
+    const pending = renderAdmin(report, "checking", "Loading admin operations");
+    const stale = renderAdmin(report, "checking", "Admin refresh failed. Server unavailable.");
+    for (const html of [pending, stale]) {
+      expect(html).not.toContain("Production Readiness");
+      expect(html).toMatch(/<fieldset class="admin-results" disabled=""[^>]*>[\s\S]*?Restore Backup[\s\S]*?<\/fieldset>/);
+    }
+    expect(stale).toContain("Retry admin operations");
+    expect(stale).toContain("Review previous results (out of date)");
+    expect(stale).toContain('role="alert"');
+  });
+
   it("shows exact app-managed snapshot pairing and keeps unpaired legacy backups unrestorable", () => {
     const paired = adminSnapshot();
     paired.storageOperations!.actionRequired = false;

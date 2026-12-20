@@ -8,6 +8,8 @@ Use a sleeping statue and an awake sentinel on the same piece, or upload six dif
 4. In **Token settings**, choose any image, use **Next face** to cycle or **Roll face** for an equal chance at each image. A roll can land on the same face twice. It changes the picture without adding a roll to chat.
 5. Board undo restores the previous image or list. Redo repeats the confirmed result. **Edit token faces → Remove list** keeps the current image and releases the other references.
 
+When you edit a list, the current picture stays on the board unless you select a different face. This also applies to the default marker and artwork outside an existing list. On first setup with a default marker, the first image is preselected.
+
 The token keeps its actor, HP, conditions, owners, position, permissions, vision and carried light. Pasting as a GM or copying a scene creates an independent list using the same campaign images. Remove an image from all face lists before archiving, deleting or expiring it.
 
 ## What a player sees

@@ -63,7 +63,8 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
         else if (mutation.kind === "create") select({ id: deckId, visibility: mutation.input.visibility });
         else if (mutation.action.type === "edit") select({ id: deckId, visibility: mutation.action.input.visibility });
         edit(undefined);
-        setStatus(mutation.kind === "create" ? "Deck shuffled and ready" : mutation.kind === "delete" ? "Deck deleted" : messages[mutation.action.type]);
+        setStatus(mutation.kind === "create" ? mutation.creation?.replayOnly ? "Deck save confirmed" : "Deck shuffled and ready"
+          : mutation.kind === "delete" ? "Deck deleted" : messages[mutation.action.type]);
       });
     } catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }

@@ -9,6 +9,18 @@ export function tableRoute(endpoint: string) {
   return (candidate: string | URL) => String(candidate) === endpoint || String(candidate) === proxy.href;
 }
 
+/** Install before joining the table so the first realtime socket is included. */
+export function watchForSentText(page: Page, marker: string) {
+  const sent: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes(marker) || request.postData()?.includes(marker)) sent.push(request.method());
+  });
+  page.on("websocket", socket => socket.on("framesent", frame => {
+    if (frame.payload.includes(marker)) sent.push("WebSocket");
+  }));
+  return sent;
+}
+
 /** Each seat needs a separate BrowserContext. Use the project's disposable API fixture. */
 export async function prepareTableSeat(page: Page, seat: "gm" | "player") {
   const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });

@@ -7,6 +7,7 @@ import { nextTokenLayer, tokenLayer, tokenLayerLabel } from "./scene-canvas.js";
 import { applySightPatch, type TokenVisionPatch } from "./token-sight.js";
 import { errorMessage } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { applyDemoInspectorEdit, checkInspectorEdit, type InspectorPatch } from "./token-inspector-state.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -108,14 +109,14 @@ export function useTokenMutations(options: TokenMutationOptions) {
     }
   }
 
-  async function updateSelectedToken(patch: Partial<Token>) {
+  async function updateSelectedToken(patch: InspectorPatch) {
     if (!selectedToken) return false;
     const targetToken = selectedToken;
     const statusLabel = "Token updated";
     if (blankCanvasDemoOpen) {
       setSnapshot((current) => ({
         ...current,
-        tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...patch, id: token.id, sceneId: token.sceneId, updatedAt: new Date().toISOString() } : token))
+        tokens: current.tokens.map((token) => (token.id === selectedToken.id ? applyDemoInspectorEdit(token, patch) : token))
       }));
       setStatus(`${statusLabel} for this demo tab`);
       return true;
@@ -124,19 +125,19 @@ export function useTokenMutations(options: TokenMutationOptions) {
     await queueTokenEdit(targetToken.id, "Token update failed", async () => {
       await runWorkspaceBoundAction(
         (request) => {
-          const latest = latestAuthoritativeToken(targetToken.id, targetToken)!;
-          // A move can be rebased safely. Replacing a list after another edit
-          // would overwrite markers the caller never saw.
-          for (const field of ["conditions", "auras"] as const) {
-            if (patch[field] && JSON.stringify(targetToken[field] ?? []) !== JSON.stringify(latest[field] ?? [])) {
-              throw new Error("Markers changed. Review this token and try again.");
-            }
-          }
+          const latest = checkInspectorEdit(targetToken, latestAuthoritativeToken(targetToken.id), patch);
           const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
           return apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:update:${targetToken.id}`, latest.updatedAt, payload) });
         },
         (updated) => {
+          if (updated.id !== targetToken.id || updated.sceneId !== targetToken.sceneId || updated.createdAt !== targetToken.createdAt) return;
           applyTokensToSnapshot([updated]);
+          // Preserve the local draft if the reply is incomplete or a newer
+          // note reached this tab before the HTTP acknowledgement.
+          if (patch.notes !== undefined &&
+              (updated.notes !== patch.notes || latestAuthoritativeToken(targetToken.id)?.notes !== patch.notes)) {
+            throw new Error("Could not confirm the token notes. Review the latest version.");
+          }
           setQuietStatus(statusLabel);
           applied = true;
         }

@@ -215,6 +215,17 @@ export interface CampaignInvite extends Timestamps {
   revokedAt?: string;
 }
 
+/** Opt-in startup data scoped to the active workspace and the current user's permissions. */
+export interface SessionWorkspaceResources {
+  campaigns: Campaign[];
+  organizationMembers: Array<OrganizationMember & { user: Pick<User, "id" | "displayName" | "email"> }>;
+  /** Only present for workspace managers. Never includes invite secrets. */
+  organizationInvites?: Array<Omit<CampaignInvite, "tokenHash"> & {
+    status: "pending" | "accepted" | "expired" | "revoked";
+    campaign: Pick<Campaign, "id" | "name">;
+  }>;
+}
+
 export interface World extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -730,6 +741,16 @@ export type SceneAnnotationKind = "ping" | "ruler" | "template" | "drawing";
 export type SceneAnnotationLayer = "measurement" | "effects" | "drawings" | "notes";
 export type SceneTemplateShape = "circle" | "line" | "cone";
 
+/** Review every active member of a single group and audience on one scene revision. */
+export type SceneAnnotationGroupRequest = {
+  expectedUpdatedAt: string;
+  annotationIds: ID[];
+} & (
+  | { action: "move"; delta: VisionPoint }
+  | { action: "recolor"; color: string }
+  | { action: "delete" }
+);
+
 export interface SceneAnnotation extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -1060,6 +1081,30 @@ export interface Token extends Timestamps {
   targetedByUserIds?: ID[];
   metadata: Record<string, unknown>;
 }
+
+/** Fields for a token update. The request also requires the inspected token's expectedUpdatedAt. */
+export type TokenPatchInput = Partial<Pick<Token,
+  | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked"
+  | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "ownerUserIds" | "notes" | "conditions"
+  | "auras" | "targetedByUserIds" | "metadata"
+>> & {
+  /** Null detaches the actor. Omission keeps the current link. */
+  actorId?: ID | null;
+  /** Null clears the token's image. Omission keeps the current art. */
+  imageAssetId?: ID | null;
+  /** Null restores the runtime-derived bright radius. */
+  brightVisionRadius?: number | null;
+  /** Null restores the runtime-derived dim radius. */
+  dimVisionRadius?: number | null;
+  /** Null restores full-circle vision. */
+  visionCone?: Token["visionCone"] | null;
+  /** Configure or detach a carried light as a standalone token patch. */
+  lamp?: TokenLamp | null;
+  /** An authorized owner may switch or aim their existing light. */
+  lampControl?: TokenLampControl;
+  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
+  faceChange?: TokenFaceCommand;
+};
 
 /** One image, placed in a single operation with no actor, sight or lighting. */
 export interface BoardArtInput {
@@ -2079,6 +2124,12 @@ export interface Handout extends Timestamps {
   updatedBy?: ID;
 }
 
+/** A one-message request to publish this actor revision's display name. */
+export interface ChatSpeaker {
+  actorId: ID;
+  expectedActorUpdatedAt: string;
+}
+
 export interface ChatMessage extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -2088,6 +2139,8 @@ export interface ChatMessage extends Timestamps {
   body: string;
   visibility: "public" | "gm_only" | "whisper";
   recipientUserIds: ID[];
+  /** The agreed name at send time. userId remains the account that sent it. */
+  speakerName?: string;
   rollId?: ID;
   /** UTF-16 offset of the server-rendered total in body for an inline roll. */
   inlineRollAt?: number;
@@ -2171,6 +2224,8 @@ export interface DiceRoll extends Timestamps {
   total: number;
   fairness?: DiceRollFairness;
   heroicInspiration?: DiceRollHeroicInspirationLink;
+  /** A deleted, conflicting private chat link leaves the result and any remaining linked text visible only to chat moderators. */
+  requiresChatModeration?: true;
 }
 
 export type DiceRollHeroicInspirationLink =

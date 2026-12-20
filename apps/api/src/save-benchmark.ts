@@ -1,246 +1,220 @@
-// Run from the repository root:
-// pnpm --filter @open-tabletop/api exec tsx src/save-benchmark.ts
+// From the repository root, after building the workspace packages:
+// pnpm --filter @open-tabletop/api exec node --import tsx src/save-benchmark.ts
+// Append --quick to check both backends with a smaller workload.
+import assert from "node:assert/strict";
 import { scryptSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "./app.js";
+import { LocalAssetStorage } from "./asset-storage.js";
 import { SqliteStateStore } from "./sqlite-store.js";
-import { FileStateStore, type StateStore } from "./store.js";
+import { FileStateStore } from "./store.js";
 
 const demoPassword = "demo-password-123";
-const iterations = {
-  tokenMoves: 200,
-  actorHpChanges: 100,
-};
-
+const defaultWorkload = { warmups: 20, tokenMoves: 200, actorHpChanges: 100 };
+const quickWorkload = { warmups: 2, tokenMoves: 8, actorHpChanges: 4 };
 type StoreKind = "sqlite" | "file";
-type FlushableStore = StateStore & { flush?: () => void; close?: () => void };
-type SaveStats = { calls: number; durations: number[] };
-type RouteResult = {
-  route: string;
-  count: number;
-  total: Percentiles;
-  save: Percentiles;
-  everythingElse: Percentiles;
-};
+type Store = SqliteStateStore | FileStateStore;
 type Percentiles = { p50: number; p95: number; max: number };
-type BenchmarkRequest = {
-  url: string;
-  headers: Record<string, string>;
-  payload: object;
-};
 
-async function main() {
-  for (const kind of ["sqlite", "file"] as const satisfies StoreKind[]) {
-    await runForStore(kind);
-  }
+function openStore(kind: StoreKind, directory: string, seedDemo: boolean): Store {
+  return kind === "sqlite"
+    ? new SqliteStateStore(join(directory, "state.sqlite"), { seedDemo })
+    : new FileStateStore(join(directory, "state.json"), { seedDemo });
 }
 
-async function runForStore(kind: StoreKind) {
-  const directory = mkdtempSync(join(tmpdir(), `otte-save-benchmark-${kind}-`));
-  const store =
-    kind === "sqlite"
-      ? new SqliteStateStore(join(directory, "state.sqlite"))
-      : new FileStateStore(join(directory, "state.json"));
-  const saveStats = wrapSave(store);
-  let app: FastifyInstance | undefined;
-  try {
-    seedDemoPassword(store);
-    app = await buildApp({ store });
-    const headers = await loginDemoUser(app);
-    const token = store.state.tokens.find((item) => item.sceneId && item.layer !== "gm");
-    const actor = store.state.actors.find((item) => item.id === token?.actorId) ?? store.state.actors[0];
-    if (!token) throw new Error("No benchmark token found in seeded state");
-    if (!actor) throw new Error("No benchmark actor found in seeded state");
-
-    await warmUp(app, token.id, actor.id, headers);
-    resetSaveStats(saveStats);
-
-    const tokenRoute = await measureRoute({
-      app,
-      saveStats,
-      count: iterations.tokenMoves,
-      route: `PATCH /api/v1/tokens/${token.id}`,
-      buildRequest: (index) => ({
-        url: `/api/v1/tokens/${token.id}`,
-        headers,
-        payload: { x: token.x + (index % 20), y: token.y + Math.floor(index / 20) },
-      }),
-    });
-
-    const actorRoute = await measureRoute({
-      app,
-      saveStats,
-      count: iterations.actorHpChanges,
-      route: `PATCH /api/v1/actors/${actor.id}`,
-      buildRequest: (index) => ({
-        url: `/api/v1/actors/${actor.id}`,
-        headers,
-        payload: { data: { ...actor.data, hp: { current: 1 + (index % 10), max: 20 } } },
-      }),
-    });
-
-    const directSave = measureDirectSave(store, saveStats);
-    const flush = measureOptionalFlush(store);
-
-    printResult(kind, tokenRoute, actorRoute, directSave, flush);
-  } finally {
-    await app?.close();
-    store.close?.();
-    rmSync(directory, { recursive: true, force: true });
-  }
+function token(store: Store) {
+  const row = store.state.tokens.find((item) => item.id === "tok_valen");
+  assert(row, "Expected the demo token");
+  return row;
 }
 
-function wrapSave(store: StateStore): SaveStats {
-  const stats: SaveStats = { calls: 0, durations: [] };
-  const originalSave = store.save.bind(store);
-  store.save = () => {
-    const start = performance.now();
-    try {
-      return originalSave();
-    } finally {
-      stats.calls += 1;
-      stats.durations.push(performance.now() - start);
-    }
-  };
-  return stats;
+function actor(store: Store) {
+  const row = store.state.actors.find((item) => item.id === "act_valen");
+  assert(row, "Expected the demo actor");
+  return row;
 }
 
-function resetSaveStats(stats: SaveStats): void {
-  stats.calls = 0;
-  stats.durations = [];
-}
-
-async function warmUp(app: FastifyInstance, tokenId: string, actorId: string, headers: Record<string, string>) {
-  for (let index = 0; index < 20; index += 1) {
-    await app.inject({
-      method: "PATCH",
-      url: `/api/v1/tokens/${tokenId}`,
-      headers,
-      payload: { x: index, y: index },
-    });
-    await app.inject({
-      method: "PATCH",
-      url: `/api/v1/actors/${actorId}`,
-      headers,
-      payload: { data: { hp: { current: 10, max: 20 } } },
-    });
-  }
-}
-
-async function measureRoute(options: {
-  app: FastifyInstance;
-  saveStats: SaveStats;
-  count: number;
-  route: string;
-  buildRequest(index: number): BenchmarkRequest;
-}): Promise<RouteResult> {
-  const totals: number[] = [];
-  const saveDurations: number[] = [];
-  for (let index = 0; index < options.count; index += 1) {
-    const saveStartIndex = options.saveStats.durations.length;
-    const start = performance.now();
-    const request = options.buildRequest(index);
-    const response = await options.app.inject().patch(request.url).headers(request.headers).payload(request.payload);
-    totals.push(performance.now() - start);
-    if (response.statusCode >= 400) {
-      throw new Error(`${options.route} returned ${response.statusCode}: ${response.body}`);
-    }
-    const routeSaveDurations = options.saveStats.durations.slice(saveStartIndex);
-    saveDurations.push(routeSaveDurations.reduce((total, duration) => total + duration, 0));
-  }
-  return {
-    route: options.route,
-    count: options.count,
-    total: percentiles(totals),
-    save: percentiles(saveDurations),
-    everythingElse: percentiles(totals.map((total, index) => Math.max(0, total - (saveDurations[index] ?? 0)))),
-  };
-}
-
-function measureDirectSave(store: StateStore, saveStats: SaveStats): Percentiles {
-  const durations: number[] = [];
-  resetSaveStats(saveStats);
-  for (let index = 0; index < 50; index += 1) {
-    const start = performance.now();
-    store.save();
-    durations.push(performance.now() - start);
-  }
-  return percentiles(durations);
-}
-
-function measureOptionalFlush(store: FlushableStore): Percentiles | undefined {
-  if (typeof store.flush !== "function") return undefined;
-  const durations: number[] = [];
-  for (let index = 0; index < 20; index += 1) {
-    store.save();
-    const start = performance.now();
-    store.flush();
-    durations.push(performance.now() - start);
-  }
-  return percentiles(durations);
-}
-
-function printResult(kind: StoreKind, tokenRoute: RouteResult, actorRoute: RouteResult, directSave: Percentiles, flush: Percentiles | undefined): void {
-  console.log(`\n${kind.toUpperCase()} store`);
-  printRoute(tokenRoute);
-  printRoute(actorRoute);
-  console.log(`direct store.save(): ${format(directSave)}`);
-  if (flush) console.log(`dirty store.flush(): ${format(flush)}`);
-}
-
-function printRoute(result: RouteResult): void {
-  console.log(`${result.route} (${result.count} sequential)`);
-  console.log(`  total:          ${format(result.total)}`);
-  console.log(`  save:           ${format(result.save)}`);
-  console.log(`  everythingElse: ${format(result.everythingElse)}`);
-}
-
-function percentiles(values: number[]): Percentiles {
-  const sorted = [...values].sort((left, right) => left - right);
-  return {
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
-    max: sorted[sorted.length - 1] ?? 0,
-  };
-}
-
-function percentile(sortedValues: number[], quantile: number): number {
-  if (sortedValues.length === 0) return 0;
-  const index = Math.min(sortedValues.length - 1, Math.floor(sortedValues.length * quantile));
-  return sortedValues[index] ?? 0;
-}
-
-function format(value: Percentiles): string {
-  return `p50=${value.p50.toFixed(2)}ms p95=${value.p95.toFixed(2)}ms max=${value.max.toFixed(2)}ms`;
-}
-
-function seedDemoPassword(store: StateStore): void {
+async function login(app: FastifyInstance, store: Store): Promise<string> {
   const user = store.state.users.find((item) => item.id === "usr_demo_gm");
-  if (!user?.email) throw new Error("Demo GM user is missing from seeded state");
+  assert(user?.email, "Expected the demo GM");
   const salt = "test-password-salt";
   user.passwordHash = `scrypt:${salt}:${scryptSync(demoPassword, salt, 32).toString("base64url")}`;
   user.passwordResetRequired = false;
   user.mfa = undefined;
-}
-
-async function loginDemoUser(app: FastifyInstance): Promise<Record<string, string>> {
   const response = await app.inject({
     method: "POST",
     url: "/api/v1/auth/login",
-    payload: { email: "gm@example.test", password: demoPassword },
+    payload: { email: user.email, password: demoPassword },
   });
-  if (response.statusCode >= 400) {
-    throw new Error(`Demo login returned ${response.statusCode}: ${response.body}`);
-  }
-  const body = response.json() as { token?: string };
-  if (!body.token) throw new Error("Demo login did not return a session token");
-  return { authorization: `Bearer ${body.token}` };
+  assert.equal(response.statusCode, 200, `Demo login returned ${response.statusCode}`);
+  const { token } = response.json<{ token?: string }>();
+  assert(token, "Demo login did not return a session token");
+  return `Bearer ${token}`;
 }
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+
+function percentiles(values: number[]): Percentiles {
+  const sorted = values.sort((left, right) => left - right);
+  const percentile = (fraction: number) => sorted[Math.ceil(sorted.length * fraction) - 1] ?? 0;
+  return { p50: percentile(0.5), p95: percentile(0.95), max: percentile(1) };
+}
+
+// Measure both stages. save() schedules the work and the durable response
+// finalizer forces flush() before returning a successful mutation.
+function measureStore(store: Store) {
+  const totals = { save: 0, flush: 0 };
+  for (const method of ["save", "flush"] as const) {
+    const original = store[method].bind(store);
+    store[method] = () => {
+      const start = performance.now();
+      try {
+        original();
+      } finally {
+        totals[method] += performance.now() - start;
+      }
+    };
+  }
+  return totals;
+}
+
+const position = (index: number) => ({ x: 300 + index % 20, y: 350 + Math.floor(index / 20) });
+
+async function exerciseRoutes(
+  app: FastifyInstance,
+  store: Store,
+  timings: ReturnType<typeof measureStore>,
+  workload: typeof defaultWorkload,
+) {
+  const authorization = await login(app, store);
+  const measureRoute = async (
+    method: "PATCH" | "POST",
+    url: string,
+    count: number,
+    body: (index: number) => object,
+  ) => {
+    const total: number[] = [];
+    const save: number[] = [];
+    const flush: number[] = [];
+    const other: number[] = [];
+    for (let index = 1; index <= workload.warmups + count; index++) {
+      const headers = { authorization, "idempotency-key": `benchmark-${method}-${index}` };
+      const payload = body(index);
+      const before = { ...timings };
+      const start = performance.now();
+      const response = await app.inject({ method, url, headers, payload });
+      const elapsed = performance.now() - start;
+      assert.equal(response.statusCode, 200, `${method} ${url} returned ${response.statusCode}: ${response.body.slice(0, 250)}`);
+      assert.equal(response.headers["idempotency-replayed"], undefined);
+      if (index <= workload.warmups) continue;
+      const scheduled = timings.save - before.save;
+      const committed = timings.flush - before.flush;
+      total.push(elapsed);
+      save.push(scheduled);
+      flush.push(committed);
+      other.push(Math.max(0, elapsed - scheduled - committed));
+    }
+    return { route: `${method} ${url}`, count, total: percentiles(total), save: percentiles(save), flush: percentiles(flush), other: percentiles(other) };
+  };
+  const movement = await measureRoute("PATCH", `/api/v1/tokens/${token(store).id}`, workload.tokenMoves, (index) => ({
+    ...position(index), expectedUpdatedAt: token(store).updatedAt,
+  }));
+  const target = actor(store);
+  const hp = await measureRoute(
+    "POST",
+    `/api/v1/campaigns/${target.campaignId}/systems/${target.systemId}/actors/${target.id}/combat-vitals`,
+    workload.actorHpChanges,
+    (index) => ({
+      kind: "temporaryHitPoints", amount: index, expectedActorUpdatedAt: actor(store).updatedAt,
+    }),
+  );
+  return { movement, hp };
+}
+
+function directCalls(store: Store) {
+  const directSave = percentiles(Array.from({ length: 50 }, () => {
+    const start = performance.now();
+    store.save();
+    return performance.now() - start;
+  }));
+  const unchangedFlush = percentiles(Array.from({ length: 20 }, () => {
+    store.save();
+    const start = performance.now();
+    store.flush();
+    return performance.now() - start;
+  }));
+  return { directSave, unchangedFlush };
+}
+
+export async function runSaveBenchmark(kind: StoreKind, workload = defaultWorkload) {
+  const directory = mkdtempSync(join(tmpdir(), `otte-save-benchmark-${kind}-`));
+  const uploadDir = join(directory, "uploads");
+  let store: Store | undefined;
+  let app: FastifyInstance | undefined;
+  try {
+    store = openStore(kind, directory, true);
+    const timings = measureStore(store);
+    app = await buildApp({
+      store,
+      uploadDir,
+      assetStorage: new LocalAssetStorage(uploadDir),
+      requestLogStream: { write() {} },
+      rateLimit: { maxRequests: 1 + 2 * workload.warmups + workload.tokenMoves + workload.actorHpChanges },
+    });
+    const routes = await exerciseRoutes(app, store, timings, workload);
+    // Verify through a new reader before any direct save, explicit flush or
+    // close could mask a missing commit in the mutation response path.
+    const reader = openStore(kind, directory, false);
+    try {
+      const { x, y, updatedAt } = token(reader);
+      assert.deepEqual({ x, y }, position(workload.warmups + workload.tokenMoves));
+      assert.equal(updatedAt, token(store).updatedAt);
+      assert.equal(actor(reader).data.temporaryHitPoints, workload.warmups + workload.actorHpChanges);
+      assert.equal(actor(reader).updatedAt, actor(store).updatedAt);
+      for (const key of [`benchmark-PATCH-${workload.warmups + workload.tokenMoves}`, `benchmark-POST-${workload.warmups + workload.actorHpChanges}`]) {
+        assert(reader.state.idempotencyRecords.some((row) => row.key === key), `Missing durable receipt: ${key}`);
+      }
+    } finally {
+      reader.close();
+    }
+    return { kind, ...routes, ...directCalls(store) };
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        store?.close();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  }
+}
+
+function format({ p50, p95, max }: Percentiles): string {
+  return `p50=${p50.toFixed(3)}ms p95=${p95.toFixed(3)}ms max=${max.toFixed(3)}ms`;
+}
+
+async function main() {
+  const workload = process.argv.includes("--quick") ? quickWorkload : defaultWorkload;
+  for (const kind of ["sqlite", "file"] as const) {
+    const result = await runSaveBenchmark(kind, workload);
+    console.log(`\n${kind.toUpperCase()} store (reopened and verified)`);
+    for (const route of [result.movement, result.hp]) {
+      console.log(`${route.route} (${route.count} sequential)`);
+      for (const part of ["total", "save", "flush", "other"] as const) console.log(`  ${part.padEnd(8)} ${format(route[part])}`);
+    }
+    console.log(`direct store.save()     ${format(result.directSave)}`);
+    console.log(`unchanged store.flush() ${format(result.unchangedFlush)}`);
+  }
+}
+
+if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? "")) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

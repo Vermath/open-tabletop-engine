@@ -2,8 +2,10 @@ import type { Actor, ContentImportBatch, DiceRoll, FogHistoryEntry, VisionPoint,
 import { probabilityRange, scoreKeptDice } from "@open-tabletop/dice-engine";
 import type { AdminJob } from "./api.js";
 
+import { downloadBlob } from "./browser-output.js";
+export { downloadBlob, errorMessage, formatDateTime } from "./browser-output.js";
+
 const numberFormatter = new Intl.NumberFormat();
-const dateTimeFormatter = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 
 export function slugId(value: string): string {
@@ -166,12 +168,6 @@ export function safeProbabilityRange(formula: string): { min: number; max: numbe
   }
 }
 
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-
 export function formatNumber(value?: number): string {
   return typeof value === "number" && Number.isFinite(value) ? numberFormatter.format(value) : "0";
 }
@@ -243,15 +239,6 @@ export function formatTime(value?: string): string {
   return time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-
-export function formatDateTime(value?: string): string {
-  if (!value) return "";
-  const time = new Date(value);
-  if (Number.isNaN(time.getTime())) return value;
-  return dateTimeFormatter.format(time);
-}
-
-
 export function prettyOriginId(value: string): string {
   return value.split("-").map((word) => (word ? word[0]!.toUpperCase() + word.slice(1) : word)).join(" ");
 }
@@ -271,13 +258,4 @@ export function registryHostLabel(registryUrl: string): string {
 
 export function downloadJson(fileName: string, payload: unknown): void {
   downloadBlob(fileName, new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-}
-
-export function downloadBlob(fileName: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
 }

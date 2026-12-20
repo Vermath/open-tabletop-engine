@@ -131,6 +131,7 @@ describe("web bundle boundaries", () => {
 
   it("keeps expensive vendor runtimes out of the application entry", () => {
     expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/mail.mjs")).toBe("entry-icons");
+    expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/notebook-pen.mjs")).toBe("notebook-icons");
     expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/sword.js")).toBe("table-icons");
     expect(webManualChunk("D:/repo/node_modules/react-dom/client.js")).toBe("react-vendor");
     expect(webManualChunk("D:/repo/node_modules/html-to-image/es/index.js")).toBe("image-export");
@@ -168,10 +169,12 @@ describe("multi-seat development server", () => {
       vi.stubEnv("OTTE_E2E_STATIC_DEV", "true");
       const testServer = await browserConfig({ command: "serve", mode: "development" });
       expect(testServer.server?.watch).toBeNull();
-      const build = await browserConfig({ command: "build", mode: "production" });
-      expect(build.experimental?.bundledDev).toBe(false);
-      expect(build.server?.watch).toBeUndefined();
-      expect(build.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+      for (const mode of ["production", "table-local", "table-sample"]) {
+        const build = await browserConfig({ command: "build", mode });
+        expect(build.experimental?.bundledDev).toBe(false);
+        expect(build.server?.watch).toBeUndefined();
+        expect(build.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+      }
       vi.stubEnv("OTTE_BUNDLED_DEV", "false");
       const ordinary = await browserConfig({ command: "serve", mode: "development" });
       expect(ordinary.experimental?.bundledDev).toBe(false);
@@ -184,6 +187,16 @@ describe("multi-seat development server", () => {
 });
 
 describe("local API proxy identity", () => {
+  it("keeps both local launchers on the web origin even with a configured remote API", async () => {
+    vi.stubEnv("VITE_API_URL", "https://other.example");
+    vi.stubEnv("OTTE_DEV_API_URL", "invalid configuration for a dev server");
+    try {
+      for (const mode of ["table-local", "table-sample", "production"]) {
+        const config = await browserConfig({ mode, command: "build" });
+        expect(config.define?.["import.meta.env.VITE_API_URL"]).toBe(mode === "production" ? undefined : JSON.stringify(""));
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("restarts for compatibility-fingerprint inputs but ignores generated API data", () => {
     const root = join(tmpdir(), "otte-api-source-fixture");
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/api/src/app.ts"), root)).toBe(true);

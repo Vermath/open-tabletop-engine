@@ -60,12 +60,15 @@ function ballotKey(poll: StoredPoll, memberId: string, userId: string): string {
   return poll.concealed ? createHash("sha256").update(JSON.stringify([poll.id, userId])).digest("hex") : memberId;
 }
 
-function countVotes(poll: StoredPoll, players: Map<string, string>): number[] {
-  const counts = poll.choices.map(() => 0);
-  for (const vote of poll.votes) {
-    // Removing a seat must not let a GM subtract its ballot from a concealed tally.
-    if (poll.concealed || players.has(vote.seatKey)) counts[vote.choice]! += 1;
-  }
+/** A player returning after close must not add an answer to a finished activity. */
+function namedAnswersAtClose<T extends { seatKey: string }>(state: EngineState, campaignId: string, answers: T[]) {
+  const players = seatedPlayers(state, campaignId);
+  return answers.filter(({ seatKey }) => players.has(seatKey));
+}
+
+function countVotes(choices: string[], votes: Array<{ choice: number }>): number[] {
+  const counts = choices.map(() => 0);
+  for (const vote of votes) counts[vote.choice]! += 1;
   return counts;
 }
 
@@ -74,17 +77,18 @@ function visiblePoll(poll: StoredPoll, players: Map<string, string>, userId: str
   const seat = Array.from(players).find(([, playerId]) => playerId === userId);
   const key = seat && ballotKey(poll, seat[0], userId);
   const mine = key && poll.votes.find((vote) => vote.seatKey === key);
-  const counts = poll.finalCounts ?? (concealed ? undefined : countVotes(poll, players));
+  const votes = concealed ? undefined : poll.votes.flatMap(({ seatKey, choice }) => {
+    const voter = players.get(seatKey);
+    return voter ? [{ userId: voter, choice }] : [];
+  });
+  const counts = poll.finalCounts ?? (votes && countVotes(choices, votes));
   return {
     id, createdAt, updatedAt, question, choices, concealed,
     totalVotes: counts ? counts.reduce((total, n) => total + n, 0) : poll.votes.length,
     ...(closedAt && { closedAt }),
     ...(mine && { myVote: { choice: mine.choice, updatedAt: mine.updatedAt } }),
     ...(counts && { counts }),
-    ...(!concealed && { votes: poll.votes.flatMap(({ seatKey, choice }) => {
-      const voter = players.get(seatKey);
-      return voter ? [{ userId: voter, choice }] : [];
-    }) }),
+    ...(votes && { votes }),
   };
 }
 
@@ -169,8 +173,10 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
       break;
     case "ready.close": case "ready.dismiss": {
       const check = current(readyCheck, command);
-      if (command.action === "ready.close" && !check.closedAt) check.closedAt = check.updatedAt = updatedAt;
-      else if (command.action === "ready.dismiss" && check.closedAt) delete entry.readyCheck;
+      if (command.action === "ready.close" && !check.closedAt) {
+        check.responses = namedAnswersAtClose(state, campaignId, check.responses);
+        check.closedAt = check.updatedAt = updatedAt;
+      } else if (command.action === "ready.dismiss" && check.closedAt) delete entry.readyCheck;
       else conflict();
       break;
     }
@@ -188,9 +194,11 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
     case "poll.close": {
       const active = current(poll, command);
       if (active.closedAt) conflict();
-      active.finalCounts = countVotes(active, seatedPlayers(state, campaignId));
+      // Removing a seat must not let a GM subtract its ballot from a concealed tally.
+      const ballots = active.concealed ? active.votes : namedAnswersAtClose(state, campaignId, active.votes);
+      active.finalCounts = countVotes(active.choices, ballots);
       active.closedAt = active.updatedAt = updatedAt;
-      if (active.concealed) active.votes = [];
+      active.votes = active.concealed ? [] : ballots;
       break;
     }
     case "poll.dismiss": {

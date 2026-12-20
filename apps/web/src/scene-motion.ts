@@ -2,6 +2,7 @@ import { tableStorageKey } from "./table-path.js";
 import { isSceneWeather, type MapAsset, type Scene, type VisionPolygon } from "@open-tabletop/core";
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { interfaceMotionReduced } from "./interface-presence.js";
+import { watchTableVisibility } from "./page-visibility.js";
 import { isVideoMap } from "./map-media.js";
 
 export function hasAnimatedLights(scene: Pick<Scene, "lights">) {
@@ -50,13 +51,13 @@ function subscribe(listener: () => void) {
   const preferences = new MutationObserver(listener);
   preferences.observe(document.documentElement, { attributes: true, attributeFilter: ["data-reduced-motion"] });
   media.addEventListener("change", listener);
-  document.addEventListener("visibilitychange", listener);
+  const unwatch = watchTableVisibility(listener);
   window.addEventListener(motionChange, listener);
   window.addEventListener("storage", listener);
   return () => {
     preferences.disconnect();
     media.removeEventListener("change", listener);
-    document.removeEventListener("visibilitychange", listener);
+    unwatch();
     window.removeEventListener(motionChange, listener);
     window.removeEventListener("storage", listener);
   };

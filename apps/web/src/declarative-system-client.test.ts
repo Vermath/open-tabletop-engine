@@ -146,6 +146,23 @@ describe("declarative actor scalar edits", () => {
 });
 
 describe("declarative quick-roll requests", () => {
+  it("keeps an imported actor's full ID in the route while bounding the retry key", () => {
+    const { sheet } = fixture();
+    const actorId = "act_imp_camp_abcdefghijklmnop_" + "a".repeat(64);
+    const attempt = "8a9ba0a7-5d0e-4337-9900-1dda3cdcb33c";
+    const roll = (id = actorId, nonce = attempt, updatedAt = revision) => prepareDeclarativeRoll(
+      "camp_abcdefghijklmnop", { ...sheet, actorId: id, actorUpdatedAt: updatedAt }, "might-check", nonce
+    );
+    const first = roll();
+    expect(first.path).toContain(`/actors/${actorId}/roll`);
+    expect(first.idempotencyKey.length).toBeLessThanOrEqual(160);
+    expect(first.idempotencyKey).not.toContain(actorId);
+    expect(roll().idempotencyKey).toBe(first.idempotencyKey);
+    expect(roll(actorId + "b").idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(roll(actorId, attempt.slice(0, -1) + "d").idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(roll(actorId, attempt, laterRevision).idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
   it("retains captured campaign, actor, system identity, revision, and attempt on an uncertain retry", async () => {
     const { sheet } = fixture();
     const expectedSystem = { ...sheet.system };

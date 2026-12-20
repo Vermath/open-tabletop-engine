@@ -28,13 +28,23 @@ export function startInvitePreviewLoad(
   return () => controller.abort();
 }
 
-export function InvitePreview({ token }: { token: string }) {
-  const normalizedToken = token.trim();
+export function useInvitePreview(value: string) {
+  const token = value.trim();
   const [state, setState] = useState<InvitePreviewState>();
-  useEffect(() => startInvitePreviewLoad(normalizedToken, setState), [normalizedToken]);
-  if (!normalizedToken) return null;
-  // Hide the old token's result during render, before the effect cleanup runs.
-  const current = state?.token === normalizedToken ? state : undefined;
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!token) {
+      setState(undefined);
+      return;
+    }
+    return startInvitePreviewLoad(token, setState);
+  }, [token, revision]);
+  // Never show or submit another token's revision, even before effect cleanup.
+  const current = token && state?.token === token ? state : undefined;
+  return { current, refresh: () => setRevision((previous) => previous + 1) };
+}
+
+export function InvitePreview({ current }: { current?: InvitePreviewState }) {
   return (
     <section className="account-summary" aria-label="Invitation details" aria-live="polite" aria-busy={!current?.preview && !current?.error}>
       {current?.preview ? (

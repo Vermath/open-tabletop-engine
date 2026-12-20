@@ -8,9 +8,11 @@ import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { SceneToolOptions } from "./use-scene-tools.js";
 import "./fog-presets.css";
 
-type Props = Pick<SceneToolOptions, "requests" | "refresh" | "realtimeSelectionRef" | "setStatus" | "applySceneToSnapshot"> & {
+type Props = Pick<SceneToolOptions, "requests" | "refresh" | "realtimeSelectionRef" | "setStatus"> & {
   scene: Scene;
   presets: FogPreset[];
+  applySceneToSnapshot(scene: Scene): boolean;
+  isCurrent(): boolean;
   close(): void;
 };
 
@@ -41,7 +43,7 @@ function FogPreview({ scene, regions }: { scene: Scene; regions: FogPresetRegion
   </figure>;
 }
 
-export default function FogPresets({ scene, presets, requests, refresh, realtimeSelectionRef, applySceneToSnapshot, setStatus, close }: Props) {
+export default function FogPresets({ scene, presets, requests, refresh, realtimeSelectionRef, applySceneToSnapshot, setStatus, isCurrent, close }: Props) {
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, beginAppendMutation, completeAppendMutation, runSharedMutation } = requests;
   const dialog = useRef<HTMLDialogElement>(null);
   const [reviewed, setReviewed] = useState(scene.updatedAt);
@@ -86,9 +88,10 @@ export default function FogPresets({ scene, presets, requests, refresh, realtime
       idempotencyKey: attempt.idempotencyKey
     }));
     completeAppendMutation(scope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
+    if (!workspaceIdentityIsCurrent(request) || !isCurrent()) return;
     setFogPresetName((current) => current === submittedName ? "" : current);
     await refresh(scene.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+    if (!isCurrent()) return;
     select(saved);
     setNotice(`Saved “${name}” to this campaign.`);
   }
@@ -100,8 +103,8 @@ export default function FogPresets({ scene, presets, requests, refresh, realtime
     const result = await runSharedMutation(() => apiPost<Scene>(`/api/v1/scenes/${scene.id}/fog/apply-preset`, payload, {
       idempotencyKey: sharedMutationIdempotencyKey("scene:fog:preset:" + scene.id, reviewed, payload)
     }));
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applySceneToSnapshot(result);
+    if (!workspaceIdentityIsCurrent(request) || !isCurrent()) return;
+    if (!applySceneToSnapshot(result)) return;
     setStatus(`Applied “${preset.name}” to ${scene.name}. Use Undo scene edit to restore the previous fog.`);
     close();
     void refresh(scene.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
@@ -113,14 +116,14 @@ export default function FogPresets({ scene, presets, requests, refresh, realtime
     await runSharedMutation(() => apiDelete(`/api/v1/campaigns/${scene.campaignId}/fog-presets/${preset.id}?expectedUpdatedAt=${encodeURIComponent(preset.updatedAt)}`, {
       idempotencyKey: sharedMutationIdempotencyKey("fog-preset:delete:" + preset.id, preset.updatedAt, {})
     }));
-    if (!workspaceIdentityIsCurrent(request)) return;
+    if (!workspaceIdentityIsCurrent(request) || !isCurrent()) return;
     select();
     setNotice(`Deleted “${preset.name}”. Maps already using it are unchanged.`);
     await refresh(scene.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   async function run(action: () => Promise<void>) {
-    if (busy || changed) return;
+    if (busy || changed || !isCurrent()) return;
     setBusy(true);
     setError("");
     setNotice("");

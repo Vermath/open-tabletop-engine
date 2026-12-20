@@ -6,6 +6,7 @@ import { hotbarPagePrefix, hotbarPages, hotbarSize, hotbarStoragePrefix } from "
 import { notebookKey, offlineNotebookPointer, sessionOnlyMarker } from "./offline-notebook.js";
 import { tableStorageKey } from "./table-path.js";
 import { seatStorageScope } from "./table-seat.js";
+import { catchUpKey } from "./table-catch-up-position.js";
 
 export const deviceCategories = {
   notebook: "My notes",
@@ -26,6 +27,7 @@ function categories(seat: CampaignMemberInfo, apiBase: string) {
   const { userId, campaignId } = seat;
   const keys = new Map<string, DeviceCategory>();
   keys.set(notebookKey(seat), "notebook");
+  keys.set(catchUpKey(seat), "settings");
   keys.set(personalMacroKey(apiBase, campaignId, userId), "macros");
   keys.set(tableStorageKey(palettePinKey(campaignId, userId)), "shortcuts");
   const hotbar = hotbarStoragePrefix(apiBase, userId, campaignId);
@@ -54,6 +56,7 @@ function categories(seat: CampaignMemberInfo, apiBase: string) {
       if ((kind === "journal-edit" || kind === "handout") && identity.startsWith(legacy + ":") && identity.split(":").length === 3) return "drafts";
     }
     if (identity !== scope && !identity?.startsWith(scope + ":")) return;
+    if (family === "preference" && (kind === "call-push" || kind === "call-mix")) return "audio";
     if (family === "preference" || kind === "dice") return "settings";
     return "drafts";
   };
@@ -82,8 +85,19 @@ export function readDeviceGroups(seat: CampaignMemberInfo, apiBase: string, stor
   });
 }
 
+/** Newly created copies matter too: do not claim the whole category was
+ * removed if another tab added a draft while the confirmation was open. */
+export function reviewedDeviceGroup(groups: DeviceGroup[], reviewed: DeviceGroup) {
+  const current = groups.find(group => group.category === reviewed.category);
+  const saved = new Map(current?.copies.map(copy => [copy.key, copy.content]));
+  if (!current || saved.size !== reviewed.copies.length || reviewed.copies.some(copy => saved.get(copy.key) !== copy.content)) {
+    throw new Error("The saved data changed. Review the current copy before clearing it.");
+  }
+  return current;
+}
+
 /** Check every key before the first delete. A stale review must not erase another editor's new work. */
-export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = localStorage) {
+export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = localStorage, removed?: (key: string) => void) {
   function verify(row: DeviceCopy) {
     if (storage.getItem(row.key) !== row.content) throw new Error("The saved data changed. Review the current copy before clearing it.");
   }
@@ -92,8 +106,10 @@ export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = lo
     verify(row);
     if (group.category === "notebook" && storage.getItem(offlineNotebookPointer) === row.key) {
       storage.removeItem(offlineNotebookPointer);
+      if (storage.getItem(offlineNotebookPointer) === row.key) throw new Error("The browser did not clear the offline shortcut.");
     }
     storage.removeItem(row.key);
     if (storage.getItem(row.key) !== null) throw new Error("The browser did not clear all of the reviewed data.");
+    removed?.(row.key);
   }
 }

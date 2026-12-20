@@ -59,7 +59,7 @@ describe("public macro invitations", () => {
   it("only offers an explicit review when available and keeps chat free of resolved values", () => {
     const reviewInvitation = vi.fn();
     const chat = (entries: MacroEntry[], allowed = true) => renderToStaticMarkup(
-      <ChatMessageItem campaignId="campaign" message={message} canEdit memberNames={new Map()} messageById={new Map()}
+      <ChatMessageItem campaignId="campaign" message={message} canEdit memberNames={new Map()}
         macroTools={{ entries, reviewInvitation: allowed ? reviewInvitation : undefined }} />,
     );
     const ready = chat([entry]);

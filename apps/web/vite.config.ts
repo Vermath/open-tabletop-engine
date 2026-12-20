@@ -203,11 +203,16 @@ function enforceEntryChunkBudget(): Plugin {
 // out of the sign-in and offline clients.
 const entryIcons = new Set(["check", "chevron-left", "chevron-right", "dices", "key-round", "lock-keyhole", "mail", "map", "send", "shield", "user-plus", "users", "refresh-cw"]);
 
+const notebookIcons = new Set(["arrow-left", "arrow-up-right", "download", "hard-drive", "notebook-pen", "pencil-line", "pin", "search", "trash", "upload", "x"]);
+
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
   const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.m?js$/.exec(normalized);
-  if (icon) return entryIcons.has(icon[1]!) ? "entry-icons" : "table-icons";
+  if (icon) {
+    if (entryIcons.has(icon[1]!)) return "entry-icons";
+    return notebookIcons.has(icon[1]!) ? "notebook-icons" : "table-icons";
+  }
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
   return undefined;
@@ -354,8 +359,6 @@ export function guardCompatibleDevApi(target: string): Plugin {
   };
 }
 
-const apiProxyTarget = devApiProxyTarget();
-
 export function bundledClientReadiness(): Plugin {
   return {
     name: "bundled-client-readiness",
@@ -370,6 +373,7 @@ export function bundledClientReadiness(): Plugin {
 }
 
 export default defineConfig(({ mode, command }) => {
+  const apiProxyTarget = command === "serve" ? devApiProxyTarget() : defaultDevApiProxyTarget;
   const bundledDev = command === "serve" && process.env.OTTE_BUNDLED_DEV === "true";
   return {
     plugins: [
@@ -385,8 +389,8 @@ export default defineConfig(({ mode, command }) => {
       renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
     },
     define: {
-      // A local sample must never inherit a development or hosted campaign endpoint.
-      ...(mode === "table-sample" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
+      // Local builds must always use the host that served this client.
+      ...(mode === "table-sample" || mode === "table-local" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
       "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
     },
     build: {

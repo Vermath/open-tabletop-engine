@@ -234,6 +234,16 @@ export function encounterPayloadForUser(store: StateStore, userId: string, encou
 
 type Audience = Pick<JournalEntry, "campaignId" | "visibility" | "visibleToUserIds" | "visibleToActorIds">;
 
+/** Older imports can carry IDs from a previous audience. Keep those out of
+ * current views without rewriting the source record or its history. */
+function activeAudience<T extends Audience>(record: T): T {
+  return {
+    ...record,
+    visibleToUserIds: record.visibility === "specific_players" ? record.visibleToUserIds : [],
+    visibleToActorIds: record.visibility === "specific_characters" ? record.visibleToActorIds : [],
+  };
+}
+
 /** Calculate before changing ownership or detaching references. Both seats
  * need a fresh projection, including the one that can no longer read it. */
 export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
@@ -259,6 +269,17 @@ export function canReadHandout(store: StateStore, userId: string, rawHandout: Ha
   const handout = normalizeHandout(rawHandout);
   return canCampaign(store, userId, handout.campaignId, "handout.read") &&
     (sharedWithReader(store, userId, handout) || canCampaign(store, userId, handout.campaignId, "handout.readSecret"));
+}
+
+/** Other seats' opens are private to handout managers. Use after the audience check. */
+export function handoutPayloadForUser(store: StateStore, userId: string, entry: Handout) {
+  const handout = activeAudience(normalizeHandout(entry));
+  if (handout.readByUserIds.length) {
+    const report = canCampaign(store, userId, entry.campaignId, "handout.update");
+    handout.readByUserIds = handout.readByUserIds.filter((reader) =>
+      reader === userId || (report && canReadHandout(store, reader, handout)));
+  }
+  return handout;
 }
 
 export function canReadJournalEntry(store: StateStore, userId: string, journal: JournalEntry): boolean {
@@ -292,32 +313,103 @@ export function journalLinkTargetVisibleToUser(store: StateStore, userId: string
 }
 
 export function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {
-  const journal = normalizeJournalEntry(rawJournal);
+  const journal = activeAudience(normalizeJournalEntry(rawJournal));
   const parentVisible = !journal.parentId || store.state.journals.some((parent) => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent));
   const canReviewCanon = canCampaign(store, userId, journal.campaignId, "campaign.update");
   return { ...journal, parentId: parentVisible ? journal.parentId : undefined, links: (journal.links ?? []).filter((link) => journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId)), revisions: undefined, canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined, canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined, canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined };
 }
 
-export function canReadChatMessage(store: StateStore, userId: string, message: ChatMessage): boolean {
-  if (message.visibility === "public") return true;
-  if (message.visibility === "whisper") {
-    return message.userId === userId || message.recipientUserIds.includes(userId) || canCampaign(store, userId, message.campaignId, "chat.moderate");
+// Keep the permission checks local to one synchronous read. A long session
+// can contain thousands of messages with the same three campaign grants.
+function chatAccess(store: StateStore, userId: string, campaignId: string) {
+  let moderator: boolean | undefined;
+  let gmReader: boolean | undefined;
+  const canModerate = () => moderator ??= canCampaign(store, userId, campaignId, "chat.moderate");
+  const canReadGm = () => gmReader ??= canModerate() || canCampaign(store, userId, campaignId, "journal.readSecret") || canCampaign(store, userId, campaignId, "ai.readGmMemory");
+
+  function message(entry: ChatMessage): boolean {
+    if (entry.visibility === "public" || entry.userId === userId) return true;
+    return entry.visibility === "whisper" ? entry.recipientUserIds.includes(userId) || canModerate() : canReadGm();
   }
-  return message.userId === userId || canCampaign(store, userId, message.campaignId, "chat.moderate") || canCampaign(store, userId, message.campaignId, "journal.readSecret") || canCampaign(store, userId, message.campaignId, "ai.readGmMemory");
+
+  function roll(entry: DiceRoll, linked?: ChatMessage): boolean {
+    if (entry.requiresChatModeration && !canModerate()) return false;
+    if (linked && (linked.campaignId !== campaignId || !message(linked))) return false;
+    if (entry.visibility === "public") return true;
+    if (entry.visibility === "whisper") {
+      return entry.userId === userId || canModerate() || Boolean(linked?.visibility === "whisper" && linked.recipientUserIds.includes(userId));
+    }
+    // The author can replay the inline total already shown in their GM note.
+    return Boolean(linked && entry.userId === userId && matchesInlineRoll(linked, entry)) || canReadGm();
+  }
+
+  // Live commands allow only one link. Older imports can have several. Every
+  // linked message must allow this viewer, independent of the stored order.
+  function storedRoll(entry: DiceRoll, links: ChatMessage[] | undefined): boolean {
+    return links?.length ? links.every((link) => roll(entry, link)) : roll(entry);
+  }
+  return { message, roll, storedRoll };
+}
+
+export function canReadChatMessage(store: StateStore, userId: string, message: ChatMessage): boolean {
+  return chatAccess(store, userId, message.campaignId).message(message);
 }
 
 export function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRoll, linkedMessage?: ChatMessage): boolean {
-  const canModerate = canCampaign(store, userId, roll.campaignId, "chat.moderate");
-  const linkedMessageVisible = linkedMessage ? canReadChatMessage(store, userId, linkedMessage) : true;
-  if (!linkedMessageVisible) return false;
-  if (roll.visibility === "public") return true;
-  if (roll.visibility === "whisper") {
-    return roll.userId === userId || canModerate || Boolean(linkedMessage && linkedMessage.visibility === "whisper" && linkedMessage.recipientUserIds.includes(userId));
+  return chatAccess(store, userId, roll.campaignId).roll(roll, linkedMessage);
+}
+
+export function linkedRollMessages(store: StateStore, roll: DiceRoll): ChatMessage[] {
+  return store.state.chat.filter((message) => message.campaignId === roll.campaignId && message.rollId === roll.id);
+}
+
+export function canReadStoredDiceRoll(store: StateStore, userId: string, roll: DiceRoll): boolean {
+  return chatAccess(store, userId, roll.campaignId).storedRoll(roll, linkedRollMessages(store, roll));
+}
+
+export function inconsistentRollLinks(roll: DiceRoll, links: ChatMessage[]): boolean {
+  return Boolean(roll.requiresChatModeration || links.length > 1 || links.some((link) =>
+    link.visibility !== roll.visibility ||
+    (link.visibility === "whisper" && link.userId !== roll.userId && !link.recipientUserIds.includes(roll.userId))));
+}
+
+export function canReadStoredChatMessage(store: StateStore, userId: string, message: ChatMessage): boolean {
+  const access = chatAccess(store, userId, message.campaignId);
+  if (!access.message(message)) return false;
+  if (!message.rollId) return true;
+  const roll = store.state.rolls.find((row) => row.id === message.rollId && row.campaignId === message.campaignId);
+  if (!roll) return true;
+  const links = linkedRollMessages(store, roll);
+  return !inconsistentRollLinks(roll, links) || access.storedRoll(roll, links);
+}
+
+/** Scope to authorized campaigns first. Preserve chronological source order across workspaces. */
+export function visibleChatHistory(store: StateStore, userId: string, campaignIds: string | ReadonlySet<string>) {
+  const readers = new Map<string, { access: ReturnType<typeof chatAccess>; links: Map<string, ChatMessage[]> }>();
+  for (const id of typeof campaignIds === "string" ? [campaignIds] : campaignIds) {
+    readers.set(id, { access: chatAccess(store, userId, id), links: new Map() });
   }
-  // A GM note includes the inline total in the author's own chat text.
-  // Let them replay that exact record without opening other GM rolls.
-  if (linkedMessage && roll.userId === userId && matchesInlineRoll(linkedMessage, roll)) return true;
-  return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
+  const chat: ChatMessage[] = [];
+  for (const message of store.state.chat) {
+    const reader = readers.get(message.campaignId);
+    if (!reader) continue;
+    if (reader.access.message(message)) chat.push(message);
+    if (!message.rollId) continue;
+    const linked = reader.links.get(message.rollId);
+    if (linked) linked.push(message);
+    else reader.links.set(message.rollId, [message]);
+  }
+  const suppressed = new Set<ChatMessage>();
+  const rolls = store.state.rolls.filter((roll) => {
+    const reader = readers.get(roll.campaignId);
+    if (!reader) return false;
+    const linked = reader.links.get(roll.id);
+    if (reader.access.storedRoll(roll, linked)) return true;
+    // Conflicting links can also carry the total in their public chat text.
+    if (linked && inconsistentRollLinks(roll, linked)) for (const message of linked) suppressed.add(message);
+    return false;
+  });
+  return { chat: suppressed.size ? chat.filter((message) => !suppressed.has(message)) : chat, rolls };
 }
 
 export function actorItems(store: StateStore, actor: Actor): Item[] {

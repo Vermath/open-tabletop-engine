@@ -429,6 +429,10 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
       ),
     );
   };
+  let releaseQueuedPost!: () => void;
+  const apiRecovered = new Promise<void>((resolve) => {
+    releaseQueuedPost = resolve;
+  });
   try {
     for (let index = 0; index < 6; index += 1) {
       const context = await browser.newContext({
@@ -1117,20 +1121,32 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
     });
 
     // Lose one successful HTTP response while leaving its server commit intact.
-    // The unchanged composer must reuse that command identity after the crash.
+    // Hold the outbox retry so a fast client cannot replay it before the crash.
     const retryClient = clients[1]!;
     const lostBody =
       "Multiplayer lost-response command survives crash exactly once";
+    const chatEndpoint = `${apiUrl}/api/v1/chat/messages`;
+    const composer = retryClient.page.getByRole("textbox", {
+      name: "Chat message",
+      exact: true,
+    });
+    const outbox = retryClient.page.getByRole("button", { name: /^Outbox ·/ });
     let lostCommand: Command | undefined;
+    let automaticRetries = 0;
     await retryClient.page.route(
-      `${apiUrl}/api/v1/chat/messages`,
+      chatEndpoint,
       async (route) => {
         const request = route.request();
         if (
           request.method() !== "POST" ||
-          (request.postDataJSON() as { body?: string }).body !== lostBody ||
-          lostCommand
+          (request.postDataJSON() as { body?: string }).body !== lostBody
         ) {
+          await route.continue();
+          return;
+        }
+        if (lostCommand) {
+          automaticRetries++;
+          await apiRecovered;
           await route.continue();
           return;
         }
@@ -1152,17 +1168,11 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
         await route.abort("failed");
       },
     );
-    await retryClient.page
-      .getByRole("textbox", { name: "Chat message", exact: true })
-      .fill(lostBody);
-    await retryClient.page
-      .getByRole("textbox", { name: "Chat message", exact: true })
-      .press("Enter");
-    await expect(
-      retryClient.page.getByRole("alert").filter({ hasText: "Send failed" }),
-    ).toBeVisible();
+    await composer.fill(lostBody);
+    await composer.press("Enter");
+    await expect(outbox).toHaveAccessibleName("Outbox · 1 queued");
+    await expect(composer).toHaveValue("");
     expect(lostCommand).toBeDefined();
-    await retryClient.page.unroute(`${apiUrl}/api/v1/chat/messages`);
     const beforeCrash = await control("/status", "GET");
     const closedBeforeCrash = clients.map((client) => client.websocketCloses);
     const tokensBeforeCrash = await browserGet<Token[]>(
@@ -1209,20 +1219,20 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
     const retriedResponse = retryClient.page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/api/v1/chat/messages",
+        response.url() === chatEndpoint &&
+        response.request().postDataJSON().body === lostBody,
     );
-    await retryClient.page
-      .getByRole("textbox", { name: "Chat message", exact: true })
-      .press("Enter");
-    const retried = await recordCommand(await retriedResponse, 1, "chat");
+    releaseQueuedPost();
+    const replay = await retriedResponse;
+    const retried = await recordCommand(replay, 1, "chat");
+    expect(await replay.headerValue("idempotency-replayed")).toBe("true");
     expect(retried.key).toBe(lostCommand!.key);
+    expect(retried.body).toEqual(lostCommand!.body);
     expect(retried.result).toEqual(lostCommand!.result);
-    await expect(
-      retryClient.page.getByRole("textbox", {
-        name: "Chat message",
-        exact: true,
-      }),
-    ).toHaveValue("");
+    await expect(outbox).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await retryClient.page.unroute(chatEndpoint);
+    expect(automaticRetries).toBe(1);
     for (const command of commands.filter((command) => command.acknowledged)) {
       const response = await clients[command.sender]!.page.request.fetch(
         command.url,
@@ -1302,16 +1312,17 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
     }
     expect(browserErrors).toEqual([]);
     checkpoint(
-      "all acknowledged commands survived crash; stored retries and lost-response UI retry produced no duplicates",
+      "all acknowledged commands survived crash; stored retries and automatic outbox recovery produced no duplicates",
       {
         acknowledgedCommands: commands.filter((command) => command.acknowledged)
           .length,
-        lostResponseUiRetries: 1,
+        lostResponseUiRetries: automaticRetries,
         tokenMoveAuditRecordsUnchanged: afterMoveAudit.auditLogs.length,
         generation: afterCrash.generation,
       },
     );
   } finally {
+    releaseQueuedPost();
     if (apiProfileStarted)
       await stopApiProfile().catch((error: unknown) =>
         apiProfileErrors.push(String(error)),
@@ -1431,7 +1442,7 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
     );
     const acceptanceEligible =
       correctnessPassed &&
-      !profiling &&
+      metadata.mode === "sustained_local_evidence" &&
       metadata.trace === "off" &&
       metadata.actualActivePlayMs >= 180_000 &&
       pointerGestures.length === 2;

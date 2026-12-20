@@ -1,6 +1,7 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import type { TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-contracts";
+import type { SessionWorkspaceResources, TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
+import type { HandoutLibraryItem } from "./handout-library-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
 import { mediaForSnapshot } from "./media-delivery.js";
@@ -33,9 +34,7 @@ export async function assertApiCompatibility(
     throw new ApiCompatibilityError("API health did not return a JSON identity.");
   }
   if (!response.ok) {
-    const detail = typeof (health as { message?: unknown } | undefined)?.message === "string"
-      ? (health as { message: string }).message
-      : `API health returned HTTP ${response.status}.`;
+    const detail = responseErrorMessage(health, `API health returned HTTP ${response.status}.`, response);
     throw new ApiCompatibilityError(detail);
   }
   const issue = apiCompatibilityIssue(health);
@@ -51,6 +50,8 @@ const sessionTransportKey = tableStorageKey("otte:sessionTransport");
 const sessionUserKey = tableStorageKey("otte:userId");
 const cookieSessionMarker = "otte-cookie-session";
 let inMemorySessionToken = "";
+let verifiedUserId: string | undefined;
+let ignoreStoredTransport = false;
 let legacySessionMigrated = false;
 let legacySessionUpgradePending = false;
 let legacySessionUpgradePromise: Promise<void> | undefined;
@@ -74,8 +75,39 @@ export class ApiError extends Error {
   }
 }
 
+// A storage hint cannot grant a session. If the browser denies these hints,
+// keep the verified identity for this tab and require sign-in after a reload.
+function readSessionHint(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function removeSessionHint(key: string) {
+  try { localStorage.removeItem(key); } catch { /* Storage policy may block deletion. */ }
+}
+
+function clearLegacyHints() {
+  removeSessionHint(legacySessionTokenKey);
+  removeSessionHint(legacySessionTokenUserKey);
+}
+
+function rememberBrowserIdentity(userId: string) {
+  verifiedUserId = userId;
+  ignoreStoredTransport = true;
+  clearLegacyHints();
+  try {
+    localStorage.setItem(sessionUserKey, userId);
+    localStorage.setItem(sessionTransportKey, "cookie");
+    if (readSessionHint(sessionUserKey) === userId && readSessionHint(sessionTransportKey) === "cookie") {
+      ignoreStoredTransport = false;
+      return;
+    }
+  } catch { /* Full, unavailable or read-only storage. */ }
+  removeSessionHint(sessionTransportKey);
+}
+
 export function getSessionUserId(): string {
-  return localStorage.getItem(sessionUserKey) ?? "usr_demo_gm";
+  const storedId = ignoreStoredTransport ? null : readSessionHint(sessionUserKey);
+  return storedId ?? verifiedUserId ?? "usr_demo_gm";
 }
 
 export function getSessionToken(): string {
@@ -100,10 +132,7 @@ function useBrowserIdentity(userId: string) {
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
-  localStorage.setItem(sessionUserKey, userId);
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  rememberBrowserIdentity(userId);
 }
 
 export function clearSession(): void {
@@ -114,24 +143,24 @@ export function clearSession(): void {
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
   legacySessionUpgradePromise = undefined;
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
-  localStorage.removeItem(sessionTransportKey);
+  verifiedUserId = undefined;
+  ignoreStoredTransport = true;
+  legacySessionMigrated = true;
+  clearLegacyHints();
+  removeSessionHint(sessionTransportKey);
 }
 
 function migrateLegacySessionToken(): void {
   if (legacySessionMigrated) return;
   legacySessionMigrated = true;
-  const token = localStorage.getItem(legacySessionTokenKey) ?? "";
-  const tokenUserId = localStorage.getItem(legacySessionTokenUserKey);
-  const userId = getSessionUserId();
-  if (token && tokenUserId === userId) {
+  const token = readSessionHint(legacySessionTokenKey);
+  const tokenUserId = readSessionHint(legacySessionTokenUserKey);
+  if (token && tokenUserId && tokenUserId === readSessionHint(sessionUserKey)) {
     inMemorySessionToken = token;
     legacySessionUpgradePending = true;
     return;
   }
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  clearLegacyHints();
 }
 
 export function setStatelessDemoApiMode(enabled: boolean): void {
@@ -178,10 +207,7 @@ export async function loginSession(userId = getSessionUserId(), options: { persi
     await waitForSeededDemoLoginRetry(options.signal);
     response = await requestLogin();
   }
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 function isTransientFetchFailure(error: unknown): boolean {
@@ -217,10 +243,7 @@ export async function loginPasswordSession(input: { email: string; password: str
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function registerSession(input: { email: string; displayName: string; password: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
@@ -230,10 +253,7 @@ export async function registerSession(input: { email: string; displayName: strin
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function logoutSession(): Promise<{ ok: boolean }> {
@@ -242,8 +262,7 @@ export async function logoutSession(): Promise<{ ok: boolean }> {
       method: "POST",
       headers: await sessionHeaders()
     });
-    if (!response.ok) throw new Error(await response.text());
-    return response.json() as Promise<{ ok: boolean }>;
+    return readApiJson<{ ok: boolean }>(response);
   } finally {
     clearSession();
   }
@@ -256,10 +275,7 @@ export async function changePasswordSession(input: { currentPassword: string; ne
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function loadMfaStatus(options: ApiRequestOptions = {}): Promise<MfaInfo> {
@@ -267,8 +283,7 @@ export async function loadMfaStatus(options: ApiRequestOptions = {}): Promise<Mf
     headers: await sessionHeaders(),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<MfaInfo>;
+  return readApiJson<MfaInfo>(response);
 }
 
 export async function enrollTotpMfa(input: { currentPassword: string }, options: ApiRequestOptions = {}): Promise<TotpEnrollInfo> {
@@ -278,8 +293,7 @@ export async function enrollTotpMfa(input: { currentPassword: string }, options:
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpEnrollInfo>;
+  return readApiJson<TotpEnrollInfo>(response);
 }
 
 export async function confirmTotpMfa(input: { code: string }, options: ApiRequestOptions = {}): Promise<TotpConfirmInfo> {
@@ -289,8 +303,7 @@ export async function confirmTotpMfa(input: { code: string }, options: ApiReques
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpConfirmInfo>;
+  return readApiJson<TotpConfirmInfo>(response);
 }
 
 export async function disableTotpMfa(input: { currentPassword: string; mfaCode?: string; recoveryCode?: string }, options: ApiRequestOptions = {}): Promise<TotpConfirmInfo> {
@@ -300,15 +313,13 @@ export async function disableTotpMfa(input: { currentPassword: string; mfaCode?:
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpConfirmInfo>;
+  return readApiJson<TotpConfirmInfo>(response);
 }
 
 export async function loadBootstrapStatus(): Promise<BootstrapStatus> {
   await assertApiCompatibility();
   const response = await apiFetch(`${baseUrl}/api/v1/auth/bootstrap`);
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<BootstrapStatus>;
+  return readApiJson<BootstrapStatus>(response);
 }
 
 export async function bootstrapOwnerSession(input: { email: string; displayName: string; password: string; campaignName: string; campaignDescription?: string; defaultSystemId?: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<BootstrapOwnerInfo> {
@@ -318,10 +329,7 @@ export async function bootstrapOwnerSession(input: { email: string; displayName:
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as BootstrapOwnerInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<BootstrapOwnerInfo>(response, options.persist);
 }
 
 export async function requestPasswordReset(email: string): Promise<{ ok: boolean }> {
@@ -330,8 +338,7 @@ export async function requestPasswordReset(email: string): Promise<{ ok: boolean
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email })
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<{ ok: boolean }>;
+  return readApiJson<{ ok: boolean }>(response);
 }
 
 export async function confirmPasswordResetSession(input: { token: string; password: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
@@ -341,10 +348,7 @@ export async function confirmPasswordResetSession(input: { token: string; passwo
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export interface InvitePreviewInfo {
@@ -357,25 +361,21 @@ export async function loadInvitePreview(token: string, options: { signal?: Abort
   const response = await apiFetch(`${baseUrl}/api/v1/invites/preview?token=${encodeURIComponent(token)}`, {
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<InvitePreviewInfo>;
+  return readApiJson<InvitePreviewInfo>(response);
 }
 
 export async function acceptInviteSession(
   input: { token: string; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
-  options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string }
+  options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string; expectedUpdatedAt?: string }
 ): Promise<InviteAcceptInfo> {
-  const preview = await loadInvitePreview(input.token, { signal: options.signal });
+  const expectedUpdatedAt = options.expectedUpdatedAt ?? (await loadInvitePreview(input.token, { signal: options.signal })).expectedUpdatedAt;
   const response = await apiFetch(`${baseUrl}/api/v1/invites/accept`, {
     method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": options.idempotencyKey, ...(options.persist === false ? { "x-otte-defer-session-cookie": "1" } : {}) },
-    body: JSON.stringify({ ...input, expectedUpdatedAt: preview.expectedUpdatedAt }),
+    body: JSON.stringify({ ...input, expectedUpdatedAt }),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const accepted = (await response.json()) as InviteAcceptInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(accepted);
-  return accepted;
+  return readSessionResponse<InviteAcceptInfo>(response, options.persist);
 }
 
 /** Commits a response selected by stale-result guards before changing browser credentials. */
@@ -409,14 +409,12 @@ export async function startOidcLogin(returnTo = window.location.origin + window.
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ returnTo })
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<OidcStartInfo>;
+  return readApiJson<OidcStartInfo>(response);
 }
 
 export async function loadOidcConfig(): Promise<OidcConfigInfo> {
   const response = await apiFetch(`${baseUrl}/api/v1/auth/oidc/config`);
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<OidcConfigInfo>;
+  return readApiJson<OidcConfigInfo>(response);
 }
 
 async function ensureSessionToken(): Promise<string> {
@@ -430,7 +428,7 @@ async function ensureSessionToken(): Promise<string> {
 function sessionCredentialToken(): string {
   migrateLegacySessionToken();
   if (inMemorySessionToken) return inMemorySessionToken;
-  return localStorage.getItem(sessionTransportKey) === "cookie" ? cookieSessionMarker : "";
+  return !ignoreStoredTransport && readSessionHint(sessionTransportKey) === "cookie" ? cookieSessionMarker : "";
 }
 
 async function sessionHeaders(): Promise<Record<string, string>> {
@@ -487,6 +485,12 @@ async function assertUpgradeUser(response: Response, expectedUserId: string): Pr
   }
 }
 
+async function readSessionResponse<T extends SessionLoginInfo>(response: Response, persist: boolean | undefined): Promise<T> {
+  const login = await readApiJson<T>(response);
+  if (persist !== false) await confirmAndStoreBrowserSession(login);
+  return login;
+}
+
 async function confirmAndStoreBrowserSession(login: SessionLoginInfo): Promise<void> {
   try {
     await assertAuthenticatedCookieSession(login.user.id);
@@ -527,9 +531,7 @@ async function finalizeLegacySessionCookieUpgrade(response: Response): Promise<v
   legacySessionUpgradePending = false;
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  rememberBrowserIdentity(expectedUserId);
 }
 
 async function assertUpgradeConfirmation(response: Response, expectedUserId: string): Promise<void> {
@@ -538,6 +540,11 @@ async function assertUpgradeConfirmation(response: Response, expectedUserId: str
   if (!payload.upgradeConfirmed || payload.session?.userId !== expectedUserId) {
     throw new Error("Session cookie confirmation did not match the expected user.");
   }
+}
+
+async function readApiJson<T>(response: Response): Promise<T> {
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return response.json() as Promise<T>;
 }
 
 async function apiErrorFromResponse(response: Response): Promise<ApiError> {
@@ -555,7 +562,21 @@ async function apiErrorFromResponse(response: Response): Promise<ApiError> {
 }
 
 function responseErrorMessage(body: unknown, text: string, response: Response): string {
-  if (isPlainObject(body) && typeof body.message === "string" && body.message.trim()) return body.message;
+  if (isPlainObject(body)) {
+    if (typeof body.message === "string" && body.message.trim()) return body.message;
+    if (tableMount) {
+      switch (body.error) {
+        case "host_offline":
+        case "host_disconnected": return "The host is offline. Keep this tab open to save your notes.";
+        case "unknown_table":
+        case "table_expired": return "This link is no longer active. Ask the host for a fresh invite.";
+        case "host_response_timeout": return "The host took too long to respond. Check the table before trying again.";
+        case "rate_limited":
+        case "request_buffer_full":
+        case "too_many_http_requests": return "The relay is busy. Try again in a moment.";
+      }
+    }
+  }
   if (text.trim()) return text;
   return `${response.status} ${response.statusText || "Request failed"}`;
 }
@@ -582,8 +603,7 @@ export async function apiGet<T>(path: string, options: ApiRequestOptions = {}): 
     headers: await sessionHeaders(),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function apiChatExport(campaignId: string, format: "json" | "ndjson", signal: AbortSignal): Promise<Blob> {
@@ -598,10 +618,11 @@ export async function apiChatExport(campaignId: string, format: "json" | "ndjson
   return response.blob();
 }
 
-export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void } = {}): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void; replayOnly?: boolean } = {}): Promise<T> {
+  if (options.replayOnly && !options.idempotencyKey?.trim()) throw new Error("Checking a previous submission requires its original request key.");
   const response = await apiFetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { ...mutationHeaders(options), ...(await sessionHeaders()) },
+    headers: { ...mutationHeaders(options), ...(options.replayOnly ? { "x-otte-replay-only": "1" } : {}), ...(await sessionHeaders()) },
     body: JSON.stringify(body),
     signal: options.signal
   });
@@ -634,8 +655,7 @@ export async function apiAnalyzePdfContentImport(
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<ContentImportBatch>;
+  return readApiJson<ContentImportBatch>(response);
 }
 
 export async function apiPatch<T>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<T> {
@@ -645,8 +665,7 @@ export async function apiPatch<T>(path: string, body: unknown, options: ApiReque
     body: JSON.stringify(body),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function apiDelete<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -660,8 +679,7 @@ export async function apiDelete<T>(path: string, options: ApiRequestOptions = {}
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function updateWorkspaceDefaults(input: Partial<OrganizationWorkspace>, options: ApiRequestOptions = {}): Promise<OrganizationWorkspace> {
@@ -746,6 +764,7 @@ export interface Snapshot {
   items: Item[];
   vision?: VisionSnapshot;
   journals: JournalEntry[];
+  handouts?: HandoutLibraryItem[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
@@ -797,6 +816,7 @@ interface CampaignSnapshotPayload {
   calculationOverrides: CalculationOverride[];
   items: Item[];
   journals: JournalEntry[];
+  handouts?: HandoutLibraryItem[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
@@ -3361,28 +3381,80 @@ export interface AdminSnapshot {
   scimGroupRoleMappings: AdminScimGroupRoleMapping[];
 }
 
+const adminEndpoints = {
+  users: "/api/v1/admin/users",
+  sessions: "/api/v1/admin/sessions",
+  emailOutbox: "/api/v1/admin/email-outbox",
+  audit: "/api/v1/admin/audit-logs?limit=12",
+  jobs: "/api/v1/admin/jobs?limit=12",
+  jobOperations: "/api/v1/admin/jobs/operations",
+  authOperations: "/api/v1/admin/auth/operations",
+  storageOperations: "/api/v1/admin/storage/operations",
+  operationsMetrics: "/api/v1/admin/operations/metrics",
+  retentionOperations: "/api/v1/admin/retention/operations",
+  assetStorage: "/api/v1/admin/assets/storage",
+  assetIntegrity: "/api/v1/admin/assets/integrity",
+  renderingOperations: "/api/v1/admin/rendering/operations",
+  systemOperations: "/api/v1/admin/systems/operations",
+  aiOperations: "/api/v1/admin/ai/operations",
+  pluginReviews: "/api/v1/admin/plugins/reviews",
+  pluginOperations: "/api/v1/admin/plugins/operations",
+  scimGroupRoleMappings: "/api/v1/admin/scim/group-role-mappings"
+} satisfies Record<keyof AdminSnapshot, string>;
+
 export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promise<AdminSnapshot> {
-  const [users, sessions, emailOutbox, audit, jobs, jobOperations, authOperations, storageOperations, operationsMetrics, retentionOperations, assetStorage, assetIntegrity, renderingOperations, systemOperations, aiOperations, pluginReviews, pluginOperations, scimGroupRoleMappings] = await Promise.all([
-    apiGet<AdminUserInfo[]>("/api/v1/admin/users", options),
-    apiGet<AdminSessionInfo[]>("/api/v1/admin/sessions", options),
-    apiGet<EmailOutboxMessage[]>("/api/v1/admin/email-outbox", options),
-    apiGet<AdminAuditLogExport>("/api/v1/admin/audit-logs?limit=12", options),
-    apiGet<AdminJob[]>("/api/v1/admin/jobs?limit=12", options),
-    apiGet<AdminJobOperations>("/api/v1/admin/jobs/operations", options),
-    apiGet<AdminAuthOperations>("/api/v1/admin/auth/operations", options),
-    apiGet<AdminStorageOperations>("/api/v1/admin/storage/operations", options),
-    apiGet<AdminOperationsMetrics>("/api/v1/admin/operations/metrics", options),
-    apiGet<AdminOperationalRetentionDiagnostics>("/api/v1/admin/retention/operations", options),
-    apiGet<AdminAssetStorageInfo>("/api/v1/admin/assets/storage", options),
-    apiGet<AdminAssetIntegrityReport>("/api/v1/admin/assets/integrity", options),
-    apiGet<AdminRenderingOperations>("/api/v1/admin/rendering/operations", options),
-    apiGet<AdminSystemOperations>("/api/v1/admin/systems/operations", options),
-    apiGet<AdminAiOperations>("/api/v1/admin/ai/operations", options),
-    apiGet<AdminPluginReviewSnapshot>("/api/v1/admin/plugins/reviews", options),
-    apiGet<AdminPluginOperations>("/api/v1/admin/plugins/operations", options),
-    apiGet<AdminScimGroupRoleMapping[]>("/api/v1/admin/scim/group-role-mappings", options)
-  ]);
-  return { users, sessions, emailOutbox, audit, jobs, jobOperations, authOperations, storageOperations, operationsMetrics, retentionOperations, assetStorage, assetIntegrity, renderingOperations, systemOperations, aiOperations, pluginReviews, pluginOperations, scimGroupRoleMappings };
+  return readAdminFields(Object.keys(adminEndpoints) as (keyof AdminSnapshot)[], options);
+}
+
+// Queue, retry, cancellation, alert, backup and restore-drill commands can
+// affect job summaries, retention, recovery revisions, audit and metrics.
+// Restore and broader operations always reload the complete report.
+export function loadAdminMaintenance(options: ApiRequestOptions = {}) {
+  return readAdminFields([
+    "jobs", "jobOperations", "storageOperations", "audit", "retentionOperations", "operationsMetrics"
+  ], options);
+}
+
+async function readAdminFields<Key extends keyof AdminSnapshot>(remaining: Key[], options: ApiRequestOptions): Promise<Pick<AdminSnapshot, Key>> {
+  options.signal?.throwIfAborted();
+  const headers = await sessionHeaders();
+  const epoch = getSessionTransportEpoch();
+  // Leave connections available for workspace traffic. Each free worker takes
+  // the next read immediately, even when a slower diagnostic is still running.
+  const snapshot: Partial<AdminSnapshot> = {};
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+
+  function assertCurrent() {
+    signal.throwIfAborted();
+    if (getSessionTransportEpoch() !== epoch) throw new DOMException("Admin session changed.", "AbortError");
+  }
+
+  async function worker() {
+    for (let key = remaining.shift(); key; key = remaining.shift()) {
+      assertCurrent();
+      const response = await apiFetch(`${baseUrl}${adminEndpoints[key]}`, { headers, signal });
+      if (!response.ok) {
+        // Aborting a superseded read can interrupt the body after these
+        // headers arrived. Never lose the host's denial in that race.
+        throw await apiErrorFromResponse(response).catch((error) => {
+          if (response.status !== 401 && response.status !== 403) throw error;
+          return new ApiError("Server administration access denied.", response.status, undefined, "");
+        });
+      }
+      snapshot[key] = await response.json();
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: 4 }, worker));
+    assertCurrent();
+    // Every required key has resolved. Never publish a partially filled report.
+    return snapshot as Pick<AdminSnapshot, Key>;
+  } catch (error) {
+    controller.abort(error);
+    throw error;
+  }
 }
 
 type DisplayMapAsset = MapAsset & { deliveryUrl?: string };
@@ -3484,8 +3556,7 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<{ asset: MapAsset; scene?: Scene }>;
+  return readApiJson<{ asset: MapAsset; scene?: Scene }>(response);
 }
 
 export async function verifyDiceRoll(campaignId: string, rollId: string, signal?: AbortSignal): Promise<DiceRollVerification> {
@@ -3537,16 +3608,20 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     const response = await apiFetch(`${baseUrl}${path}`, {
       headers: snapshotHeaders
     });
-    if (!response.ok) throw new Error(await response.text());
-    return response.json() as Promise<T>;
+    return readApiJson<T>(response);
   };
-  const [session, campaigns, workspaceDefaults, organizationMembers] = await Promise.all([
-    snapshotGet<SessionInfo>("/api/v1/auth/session"),
-    snapshotGet<Campaign[]>("/api/v1/campaigns"),
-    snapshotGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults"),
-    snapshotGet<OrganizationMemberInfo[]>("/api/v1/organization/members")
+  const { workspaceResources, ...session } = await snapshotGet<SessionInfo & { workspaceResources?: SessionWorkspaceResources }>(
+    "/api/v1/auth/session?include=workspace"
+  );
+  // Older hosts ignore include. Keep their individual reads, while respecting intentional omissions in the bundle.
+  const [campaigns, workspaceDefaults, organizationMembers, organizationInvites] = await Promise.all([
+    workspaceResources?.campaigns ?? snapshotGet<Campaign[]>("/api/v1/campaigns"),
+    (workspaceResources && session.organization) ?? snapshotGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults"),
+    workspaceResources?.organizationMembers ?? snapshotGet<OrganizationMemberInfo[]>("/api/v1/organization/members"),
+    !canManageActiveOrganization(session) ? [] : workspaceResources
+      ? workspaceResources.organizationInvites ?? []
+      : snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => [])
   ]);
-  const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];
   const selectedCampaignId = campaigns.find((campaign) => campaign.id === campaignId)?.id ?? campaigns[0]?.id;
   if (!selectedCampaignId) {
     if (getSessionTransportEpoch() === snapshotSessionEpoch) {
@@ -3568,7 +3643,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
   if (getSessionTransportEpoch() === snapshotSessionEpoch) {
-    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors);
+    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors, campaignSnapshot.members);
     reconcileOfflineNotebook(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.members);
   }
   const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };
@@ -3581,7 +3656,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const canReadActors = currentMember?.permissions.includes("actor.read") ?? false;
   const canViewAiOperations = currentMember?.permissions.includes("ai.proposeChanges") ?? false;
   const activeCombatId = campaignSnapshot.combats.find((combat) => combat.active)?.id;
-  const [assetStorage, audioTracks, contentImports, aiThreads, aiUsage, aiToolCalls, plugins, systems, combatAudit] = await Promise.all([
+  const [assetStorage, audioTracks, contentImports, aiThreads, aiUsage, aiToolCalls, plugins, systems, combatAudit, handouts] = await Promise.all([
     bundled.assetStorage !== undefined
       ? Promise.resolve(bundled.assetStorage)
       : !hasBundledResources && canReadScenes
@@ -3594,7 +3669,10 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     bundled.aiToolCalls !== undefined ? Promise.resolve(bundled.aiToolCalls) : canViewAiOperations ? snapshotGet<AiToolCall[]>(`/api/v1/campaigns/${selectedCampaignId}/ai/tool-calls`) : Promise.resolve([]),
     bundled.plugins !== undefined ? Promise.resolve(bundled.plugins) : snapshotGet<PluginRuntimeInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/plugins`),
     bundled.systems !== undefined ? Promise.resolve(bundled.systems) : snapshotGet<SystemRuntimeInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/systems`),
-    bundled.combatAudit !== undefined ? Promise.resolve(bundled.combatAudit) : activeCombatId ? snapshotGet<AuditLog[]>(`/api/v1/combats/${activeCombatId}/audit`) : Promise.resolve([])
+    bundled.combatAudit !== undefined ? Promise.resolve(bundled.combatAudit) : activeCombatId ? snapshotGet<AuditLog[]>(`/api/v1/combats/${activeCombatId}/audit`) : Promise.resolve([]),
+    // Current snapshots already include the seat's library. Only older servers need a side request.
+    !currentMember?.permissions.includes("handout.read") ? [] : campaignSnapshot.handouts
+      ?? snapshotGet<HandoutLibraryItem[]>(`/api/v1/campaigns/${selectedCampaignId}/handouts`).catch(() => undefined),
   ]);
   const activeSystem = systems.find((system) => system.active) ?? systems[0];
   const activeSystemId = activeSystem?.id;
@@ -3635,6 +3713,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     calculationOverrides: campaignSnapshot.calculationOverrides ?? [],
     items: campaignSnapshot.items,
     journals: campaignSnapshot.journals,
+    handouts,
     chat: campaignSnapshot.chat,
     rolls: campaignSnapshot.rolls,
     diceMacros: campaignSnapshot.diceMacros,

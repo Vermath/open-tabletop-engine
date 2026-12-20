@@ -3,6 +3,13 @@ export const realtimeRefreshDebounceMs = 250;
 export type RealtimeReconcileScope = "vision" | "lore" | "snapshot";
 export type RealtimeApplyResult = "applied" | "ignored" | RealtimeReconcileScope;
 
+/** A deleted world detaches actors, journals and handouts. A combat end
+ * may carry the prior record from a deletion. Both need a full snapshot. */
+export function cascadeRefresh(type: string): RealtimeReconcileScope | undefined {
+  if (type === "combat.ended" || type === "world.deleted") return "snapshot";
+  if (type.startsWith("world.")) return "lore";
+}
+
 export interface WorkspaceSelectionIdentity {
   campaignId: string;
   userId: string;
@@ -90,6 +97,16 @@ export function createRealtimeHandlers(input: RealtimeHandlersInput): RealtimeHa
 
 function recordValue(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/** Only server-projected transfer events reach the campaign receiver. */
+export function characterTransferNotice(event: { type?: string; payload?: unknown }, userId: string) {
+  if (!event.type?.startsWith("character.transfer.") && !event.type?.startsWith("actor.transfer.")) return;
+  const payload = recordValue(event.payload);
+  const transfer = recordValue(payload?.transfer) ?? payload;
+  return transfer?.toUserId === userId && transfer.status === "pending"
+    ? "A character ownership transfer needs your response in Manage > Account"
+    : "Character ownership transfer updated";
 }
 
 function parsedRealtimeData(data: unknown): unknown {

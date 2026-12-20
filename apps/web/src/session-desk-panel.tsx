@@ -1,5 +1,6 @@
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
-import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, X } from "lucide-react";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import type { ReceivedTableTools, TableToolsUpdate } from "./table-tools-state.js";
@@ -8,6 +9,7 @@ import type { SessionCheckContext } from "./session-check-navigation.js";
 import type { JournalCreateOptions } from "./journal-panel.js";
 import { DeferredPanel, LazySessionCheckPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
 import { prepareSessionReportAttempt, type SessionReportAttempt } from "./session-report.js";
+import { mutationReceipt } from "./shared-mutation.js";
 import { validSessionPlan, type DeviceSessionPlan } from "./session-plan-draft.js";
 import { deviceTimeZone } from "./table-schedule-time.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
@@ -118,20 +120,20 @@ export function campaignSessionMutationKey(operation: string, sessionId = "new")
   return `campaign-session:${operation}:${sessionId}:${globalThis.crypto.randomUUID()}`;
 }
 
-export function persistCampaignSession(campaignId: string, input: SessionDraft, expectedUpdatedAt = input.expectedUpdatedAt, idempotencyKey = campaignSessionMutationKey(input.id ? "update" : "create", input.id)): Promise<CampaignSessionInfo> {
+export function persistCampaignSession(campaignId: string, input: SessionDraft, expectedUpdatedAt = input.expectedUpdatedAt, idempotencyKey = campaignSessionMutationKey(input.id ? "update" : "create", input.id), onReplay?: () => void): Promise<CampaignSessionInfo> {
   if (input.id && !expectedUpdatedAt) return Promise.reject(new Error("The session revision is unavailable. Reload the latest session before saving."));
   const payload = sessionDraftPayload(input);
   return input.id
     ? apiPatch<CampaignSessionInfo>(`/api/v1/campaign-sessions/${input.id}`, { ...payload, expectedUpdatedAt }, { idempotencyKey })
-    : apiPost<CampaignSessionInfo>(`/api/v1/campaigns/${campaignId}/sessions`, payload, { idempotencyKey });
+    : apiPost<CampaignSessionInfo>(`/api/v1/campaigns/${campaignId}/sessions`, payload, { idempotencyKey, onReplay });
 }
 
-export function startCampaignSession(sessionId: string, activateSceneId: string, expectedUpdatedAt: string, idempotencyKey = campaignSessionMutationKey("start", sessionId)): Promise<CampaignSessionInfo> {
-  return apiPost<CampaignSessionInfo>(`/api/v1/campaign-sessions/${sessionId}/start`, { expectedUpdatedAt, ...(activateSceneId ? { activateSceneId } : {}) }, { idempotencyKey });
+export function startCampaignSession(sessionId: string, activateSceneId: string, expectedUpdatedAt: string, idempotencyKey = campaignSessionMutationKey("start", sessionId), onReplay?: () => void): Promise<CampaignSessionInfo> {
+  return apiPost<CampaignSessionInfo>(`/api/v1/campaign-sessions/${sessionId}/start`, { expectedUpdatedAt, ...(activateSceneId ? { activateSceneId } : {}) }, { idempotencyKey, onReplay });
 }
 
-export function completeCampaignSession(sessionId: string, notes: string, expectedUpdatedAt: string, idempotencyKey = campaignSessionMutationKey("complete", sessionId)): Promise<CampaignSessionInfo> {
-  return apiPost<CampaignSessionInfo>(`/api/v1/campaign-sessions/${sessionId}/complete`, { notes, expectedUpdatedAt }, { idempotencyKey });
+export function completeCampaignSession(sessionId: string, notes: string, expectedUpdatedAt: string, idempotencyKey = campaignSessionMutationKey("complete", sessionId), onReplay?: () => void): Promise<CampaignSessionInfo> {
+  return apiPost<CampaignSessionInfo>(`/api/v1/campaign-sessions/${sessionId}/complete`, { notes, expectedUpdatedAt }, { idempotencyKey, onReplay });
 }
 
 export function deleteCampaignSession(sessionId: string, expectedUpdatedAt: string, idempotencyKey = campaignSessionMutationKey("delete", sessionId)): Promise<unknown> {
@@ -188,6 +190,7 @@ export function SessionDeskPanel(props: {
   onSessionsChange(sessions: CampaignSessionInfo[]): void;
   onSceneActivated(sceneId: string): void;
   onJournalCreated?(journal: JournalEntry): void;
+  onRefreshSharedState?(): Promise<void>;
   onStatus(message: string): void;
 }) {
   const [selectedId, setSelectedId] = useState("");
@@ -235,11 +238,27 @@ export function SessionDeskPanel(props: {
     return newest;
   }
 
+  async function confirmReplay(action: string) {
+    setRetryAction(undefined);
+    props.onStatus(action + " confirmed. Check the current table.");
+    try { await props.onRefreshSharedState?.(); }
+    catch { props.onStatus(action + " confirmed. Refresh the campaign to see the latest changes."); }
+  }
+
   async function saveSession(input: SessionDraft, attempt: SessionSaveAttempt = { key: campaignSessionMutationKey(input.id ? "update" : "create", input.id) }) {
     if (!input.title.trim() || busy) return;
     setBusy(true);
     try {
-      const updated = await persistCampaignSession(props.campaignId, input, input.expectedUpdatedAt, attempt.key);
+      const { value: updated, replayed } = await mutationReceipt((onReplay) =>
+        persistCampaignSession(props.campaignId, input, input.expectedUpdatedAt, attempt.key, onReplay));
+      if (replayed) {
+        if (updated.campaignId === props.campaignId && campaignSessionScheduleMatchesDraft(input, updated)) {
+          attempt.acknowledged?.();
+          setCreating(false);
+        }
+        await confirmReplay("Session save");
+        return;
+      }
       const newest = replaceSession(updated, !input.id);
       setSelectedId(updated.id);
       setCreating(false);
@@ -267,7 +286,9 @@ export function SessionDeskPanel(props: {
     if (busy) return;
     setBusy(true);
     try {
-      const updated = await startCampaignSession(session.id, activateSceneId, expectedUpdatedAt, idempotencyKey);
+      const { value: updated, replayed } = await mutationReceipt((onReplay) =>
+        startCampaignSession(session.id, activateSceneId, expectedUpdatedAt, idempotencyKey, onReplay));
+      if (replayed) return await confirmReplay("Session start");
       if (activateSceneId) props.onSceneActivated(activateSceneId);
       replaceSession(updated);
       setRetryAction(undefined);
@@ -286,7 +307,9 @@ export function SessionDeskPanel(props: {
     if (busy) return;
     setBusy(true);
     try {
-      const updated = await completeCampaignSession(session.id, notes, expectedUpdatedAt, idempotencyKey);
+      const { value: updated, replayed } = await mutationReceipt((onReplay) =>
+        completeCampaignSession(session.id, notes, expectedUpdatedAt, idempotencyKey, onReplay));
+      if (replayed) return await confirmReplay("Session completion");
       replaceSession(updated);
       setRetryAction(undefined);
       props.onStatus(`${updated.title} completed`);
@@ -333,7 +356,8 @@ export function SessionDeskPanel(props: {
     if (busy || !props.canManage || !props.canCreateReport || !props.onJournalCreated) return;
     setBusy(true);
     try {
-      const journal = await attempt.run();
+      const { value: journal, replayed } = await mutationReceipt(attempt.run);
+      if (replayed) return await confirmReplay("Session report");
       props.onJournalCreated(journal);
       setRetryAction(undefined);
       props.onStatus(`GM-only session report created for ${session.title}`);
@@ -479,9 +503,9 @@ export function SessionEditor(props: {
     else setLocal({ draft: next, requestKey: crypto.randomUUID(), timeZone: zoneChanged && !confirmZone ? local.timeZone : timeZone });
   }
   const [activateSceneId, setActivateSceneId] = useState(props.session?.sceneIds[0] ?? "");
-  const [deleteArmed, setDeleteArmed] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   const stale = Boolean(props.session && props.session.updatedAt !== draft.expectedUpdatedAt);
+  const deletion = useDeleteConfirmation(props.canManage && props.session?.status === "planned" && !stale ? props.session : undefined);
   const persistedScenes = props.scenes.filter((scene) => props.session?.sceneIds.includes(scene.id));
   const validActivateSceneId = persistedScenes.some((scene) => scene.id === activateSceneId) ? activateSceneId : "";
 
@@ -593,9 +617,8 @@ export function SessionEditor(props: {
         <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || !draft.title.trim()}><Save size={14} /> Save</button>
         {local && !stale && <button className="ghost-button" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft</button>}
         {!props.session && <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><X size={14} /> Cancel</button>}
-        {props.session?.status === "planned" && (deleteArmed
-          ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onDelete()}><Trash2 size={14} /> Confirm delete</button>
-          : <button className="ghost-button" type="button" onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>)}
+        {props.session?.status === "planned" && <DeleteAction confirmation={deletion} keep="Keep session"
+          busy={props.busy} onConfirm={props.onDelete} />}
       </div>}
     </form>
   );

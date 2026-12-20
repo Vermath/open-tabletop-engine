@@ -32,6 +32,7 @@ export interface RealtimeConnectionIdentityInput {
 }
 
 export interface RealtimeSocketLike {
+  binaryType?: BinaryType;
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   onerror: (() => void) | null;
@@ -121,6 +122,9 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
     }
 
     const currentSocket = socket;
+    // Older relays send all WebSocket payloads as binary. Decode in order,
+    // before any later presence, call or table event can reach the handlers.
+    if ("binaryType" in currentSocket) currentSocket.binaryType = "arraybuffer";
     let reconnectScheduledForSocket = false;
     const scheduleReconnectForCurrentSocket = () => {
       if (stopped || reconnectScheduledForSocket) return;
@@ -165,7 +169,17 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
       // Error/close can be followed by queued messages from that transport.
       // Only the socket that still owns the active attempt may update state.
       if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return;
-      options.onMessage(event.data);
+      let data = event.data;
+      if (data instanceof ArrayBuffer) {
+        try {
+          data = new TextDecoder("utf-8", { fatal: true }).decode(data);
+        } catch {
+          scheduleReconnectForCurrentSocket();
+          currentSocket.close();
+          return;
+        }
+      }
+      options.onMessage(data);
     };
     currentSocket.onerror = () => {
       scheduleReconnectForCurrentSocket();

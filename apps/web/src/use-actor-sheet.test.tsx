@@ -6,6 +6,7 @@ import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 import { useActorRecords, type ActorRecords } from "./use-actor-records.js";
 import { useActorSheet } from "./use-actor-sheet.js";
+import { useInventoryActions } from "./use-inventory-actions.js";
 import { useWorkspaceRequests, type WorkspaceRequests } from "./use-workspace-requests.js";
 
 const timestamp = "2026-07-17T12:00:00.000Z";
@@ -28,6 +29,7 @@ function sheetFixture(systemId = "generic-fantasy", trialActor?: Actor) {
   let records!: ActorRecords;
   let requests!: WorkspaceRequests;
   let sheet!: ReturnType<typeof useActorSheet>;
+  let inventory!: ReturnType<typeof useInventoryActions>;
   // Keep snapshotRef on the previous render so queued writes must use the latest HTTP revision.
   let rendered = snapshot;
   function Probe() {
@@ -40,10 +42,14 @@ function sheetFixture(systemId = "generic-fantasy", trialActor?: Actor) {
       snapshotRef, realtimeSelectionRef, records, requests, refresh, selectedActor: actor, setStatus,
       reportError, onDeleted: vi.fn(), setLastDndRulesUndo: vi.fn(), localDemo: !!trialActor
     });
+    inventory = useInventoryActions({
+      snapshot, snapshotRef, records, runWorkspaceBoundAction: requests.runWorkspaceBoundAction,
+      selectedActor: actor, canUpdateSelectedActor: true, hasPermission: () => true, setStatus, reportError
+    });
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { actor, records, requests, sheet, setStatus, invalidateInFlightRefreshes, rendered: () => rendered.actors[0]! };
+  return { actor, records, requests, sheet, inventory, setStatus, invalidateInFlightRefreshes, rendered: () => rendered.actors[0]! };
 }
 
 afterEach(() => {
@@ -53,6 +59,27 @@ afterEach(() => {
 });
 
 describe("actor sheet updates", () => {
+  it("attunes imported gear with bounded retry keys that distinguish revised intent", async () => {
+    const { actor, inventory } = sheetFixture("dnd-5e-srd");
+    actor.id = "act_imp_camp_abcdefghijklmnop_00000000_0000_4000_a000_000000000001";
+    const item = {
+      id: "item_imp_camp_abcdefghijklmnop_00000000_0000_4000_a000_000000000002",
+      actorId: actor.id, campaignId: actor.campaignId, systemId: actor.systemId,
+      name: "Talisman", type: "gear", data: { requiresAttunement: true }, createdAt: timestamp, updatedAt: timestamp
+    };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ actor, item });
+    await inventory.changeActorAttunement(actor, item, true);
+    await inventory.changeActorAttunement(actor, item, true);
+    await inventory.changeActorAttunement(actor, item, false, { breakCurse: true, overrideReason: "Lifted" });
+    await inventory.changeActorAttunement(actor, item, false, { breakCurse: true, overrideReason: "Dispelled" });
+    expect(post.mock.calls[0]?.[0]).toContain(`/actors/${actor.id}/attunement`);
+    expect(post.mock.calls[0]?.[1]).toEqual({ itemId: item.id, attuned: true, expectedUpdatedAt: actor.updatedAt });
+    const keys = post.mock.calls.map(([, , options]) => options?.idempotencyKey);
+    expect(keys[0]).toMatch(/^attunement:[a-f0-9]{16}$/);
+    expect(keys[0]).toBe(keys[1]);
+    expect(new Set(keys).size).toBe(3);
+  });
+
   it("keeps trial HP, data and conditions local and applies same-tick edits in order", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(timestamp));

@@ -37,7 +37,7 @@ export function terrainCostLabel(scene: Scene, start: VisionPoint, end: VisionPo
 /** Use an SVG clip to colour just the difficult portions of a live ruler.
  * This preview has no movement, history or network side effects. */
 export function TerrainRuler({ scene, points, pixel, label }: {
-  scene: Scene; points: VisionPoint[]; pixel: number; label: string;
+  scene: Pick<Scene, "width" | "height" | "difficultTerrain">; points: VisionPoint[]; pixel: number; label: string;
 }) {
   const id = useId();
   const end = points.at(-1);

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { synchronizePosition } from "./table-catch-up-position.js";
 import {
   advanceCursor, boardPosition, catchUpProjection, changesSince, loadPosition, savePosition,
   type CatchUpContext, type CatchUpCursor,
 } from "./table-catch-up.js";
 
-export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: string) {
+export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: string, visible: boolean) {
   const { member, snapshot, epoch, concealedRollIds, connected } = context ?? {};
   const view = useMemo(() => snapshot && member && concealedRollIds && epoch !== undefined
     ? catchUpProjection(snapshot, member, epoch, concealedRollIds) : undefined,
@@ -14,29 +15,27 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
     [view, serverNow]);
   const [cursor, setCursor] = useState<CatchUpCursor>();
   const [saved, setSaved] = useState(true);
-  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
   const current = cursor?.key === view?.key ? cursor : undefined;
   const missed = useMemo(() => view && current && current.mode !== "live"
     ? changesSince(view, current.mark) : undefined, [view, current]);
   const pending = !!missed?.count;
 
   useEffect(() => {
-    const hide = () => setVisible(false);
-    const check = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", check);
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", check);
+    if (!view || !position) return;
+    const synchronize = (event: StorageEvent) => {
+      if (event.key && event.key !== view.key) return;
+      const mark = loadPosition(view.key);
+      setCursor((cursor) => cursor?.key === view.key ? synchronizePosition(cursor, position, mark) : cursor);
     };
-  }, []);
+    window.addEventListener("storage", synchronize);
+    return () => window.removeEventListener("storage", synchronize);
+  }, [view, position]);
 
   useEffect(() => {
     if (!view || !position) return;
     if (!current) {
-      setCursor({ key: view.key, mode: "away", mark: loadPosition(view.key) ?? position });
+      const mark = loadPosition(view.key);
+      setCursor({ key: view.key, mode: mark?.bookmarked ? "bookmark" : "away", mark: mark ?? position });
       return;
     }
     const next = advanceCursor(current, position, !!connected && visible, pending);
@@ -52,7 +51,7 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
     since: current.mark.through,
     mark(mode: "live" | "bookmark") {
       if (!connected) return;
-      setSaved(savePosition(view.key, position));
+      setSaved(savePosition(view.key, position, mode));
       setCursor({ key: view.key, mark: position, mode });
     },
   };

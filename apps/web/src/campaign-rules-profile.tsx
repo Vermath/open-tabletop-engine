@@ -28,12 +28,8 @@ export const defaultCampaignRulesProfile: CampaignRulesProfile = {
 
 export function resolvedCampaignRulesProfile(campaign: Pick<Campaign, "rulesProfile">): CampaignRulesProfile {
   return campaign.rulesProfile
-    ? { ...campaign.rulesProfile, toggles: { ...campaign.rulesProfile.toggles } }
+    ? { ...campaign.rulesProfile, toggles: { ...defaultCampaignRulesProfile.toggles, ...campaign.rulesProfile.toggles } }
     : { ...defaultCampaignRulesProfile, toggles: { ...defaultCampaignRulesProfile.toggles } };
-}
-
-export function campaignSurpriseEnabled(campaign: Pick<Campaign, "rulesProfile">): boolean {
-  return resolvedCampaignRulesProfile(campaign).toggles["initiative.surprise"] === true;
 }
 
 export function campaignRulesSaveError(failure: unknown): string {

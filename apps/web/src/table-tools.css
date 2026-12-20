@@ -110,7 +110,6 @@
   color: var(--paper);
   font: 400 var(--type-control)/1.3 var(--font-sans);
 }
-.table-tools-dialog input::placeholder { color: var(--muted); }
 
 .table-tools-dialog header, .table-tools-dialog footer, .table-tools-error {
   display: flex;

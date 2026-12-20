@@ -22,18 +22,35 @@ interface LogFilters {
 const allMessages: LogFilters = { query: "", type: "", visibility: "" };
 
 export function chatLogMatches(
-  { messages, campaignId, concealedRollIds, memberNames }: Pick<ChatLogProps, "messages" | "campaignId" | "concealedRollIds" | "memberNames">,
+  { messages, campaignId, currentUserId, canModerate, concealedRollIds, memberNames }: Omit<ChatLogProps, "onJump" | "onExport">,
   filters: LogFilters
 ) {
   const query = filters.query.trim().toLowerCase();
+  const matchesMember = (id: string) => (memberNames.get(id) ?? id).toLowerCase().includes(query);
   return messages.filter((message) => {
     if (message.campaignId !== campaignId || (message.rollId && concealedRollIds.has(message.rollId))) return false;
+    // Only inspect server-projected messages. A moderation grant can also be
+    // revoked while this dialog is open, before the old rows are discarded.
+    const whisper = message.visibility === "whisper";
+    if (whisper && !canModerate && message.userId !== currentUserId && !message.recipientUserIds.includes(currentUserId)) return false;
     if (filters.type && filters.type !== message.type) return false;
     if (filters.visibility && filters.visibility !== message.visibility) return false;
     if (!query) return true;
-    const sender = memberNames.get(message.userId) ?? message.userId;
-    return sender.toLowerCase().includes(query) || message.body.toLowerCase().includes(query);
+    return matchesMember(message.userId) || message.speakerName?.toLowerCase().includes(query) || message.body.toLowerCase().includes(query)
+      || (whisper && message.recipientUserIds.some(matchesMember));
   }).reverse();
+}
+
+function WhisperRecipients({ ids, names, query }: { ids: string[]; names: ChatLogProps["memberNames"]; query: string }) {
+  const recipients = ids.map((id) => names.get(id) ?? id);
+  const term = query.trim().toLowerCase();
+  const hits = term ? recipients.filter((name) => name.toLowerCase().includes(term)) : [];
+  const shown = (hits.length ? hits : recipients).slice(0, 2);
+  const rest = recipients.length - shown.length;
+  return <span className="chat-log-recipients" title={recipients.join(", ")}>
+    To {hits.length ? <mark><bdi>{shown.join(", ")}</bdi></mark> : <bdi>{shown.join(", ")}</bdi>}
+    {rest > 0 && ` + ${rest} ${rest === 1 ? "other" : "others"}`}
+  </span>;
 }
 
 export default function ChatLogDialog(props: ChatLogProps & { onClose(): void }) {
@@ -83,7 +100,7 @@ export default function ChatLogDialog(props: ChatLogProps & { onClose(): void })
       <button className="icon-button" aria-label="Close chat log" type="button" onClick={props.onClose}><X size={18} /></button>
     </header>
     <div className="chat-log-filters">
-      <input ref={search} type="search" aria-label="Search loaded messages by sender or text" placeholder="Sender or message"
+      <input ref={search} type="search" aria-label="Search loaded messages by sender or text, or by character or recipient" placeholder="Sender, recipient or text"
         value={filters.query} onChange={(event) => updateFilters({ query: event.target.value })} />
       <select value={filters.type} aria-label="Message type" onChange={(event) => updateFilters({ type: event.target.value })}>
         <option value="">All types</option>
@@ -109,9 +126,12 @@ export default function ChatLogDialog(props: ChatLogProps & { onClose(): void })
           }}>
             <span className="chat-log-byline">
               <strong>{props.memberNames.get(message.userId) ?? message.userId}</strong>
-              <span>{kinds[message.type]} · {audiences[message.visibility]}</span>
+              {message.speakerName && <span>as <bdi>{message.speakerName}</bdi></span>}
+              <span>{message.type === "whisper" ? audiences[message.visibility] : kinds[message.type] + " · " + audiences[message.visibility]}</span>
               <time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time>
             </span>
+            {message.visibility === "whisper" && message.recipientUserIds.length > 0 &&
+              <WhisperRecipients ids={message.recipientUserIds} names={props.memberNames} query={filters.query} />}
             <span className="chat-log-snippet">{message.body}</span>
             <span className="sr-only">Jump to message</span>
           </button>

@@ -17,7 +17,7 @@ These are observations from headless Chromium against an isolated illustrated de
 
 ## Reference and acceptance criteria
 
-The comparison uses public documentation, not a logged-in competitor session. Linked pages were checked on December 17. Subscription tiers, licensed content catalogs, hosted community size and service uptime are separate from the open-source engine's capabilities.
+The comparison draws on Roll20’s public help pages, checked on December 17. Testing used the local engine only. Subscription tiers, licensed content catalogs, hosted community size and service uptime are separate from the open-source engine's capabilities.
 
 | Workflow | Product reference | What to verify in this engine |
 | --- | --- | --- |
@@ -26,6 +26,109 @@ The comparison uses public documentation, not a logged-in competitor session. Li
 | Reveal and explore | [Foreground](https://help.roll20.net/hc/en-us/articles/30738192036887-Foreground-Layer), [reactions](https://help.roll20.net/hc/en-us/articles/32901366352919-Reactions), [lighting](https://help.roll20.net/hc/en-us/categories/360003712734-Dynamic-Lighting) | Support roofs, movement-driven reveals, changing floors and moving backgrounds. Preserve fog, GM-only data and reduced motion. |
 | Play a card or draw from a table | [Collections](https://help.roll20.net/hc/en-us/articles/360039178754-Collections) | Bring cards alongside weighted tables. Server shuffles, private hands, public plays, discards and campaign portability must agree across seats. |
 | Keep a group moving | [Communication](https://help.roll20.net/hc/en-us/articles/360041544734-Integrated-Voice-and-Video), [player view](https://help.roll20.net/hc/en-us/articles/41973886368151-Player-View) | Build on opt-in calls and filtered snapshots. Add coordination tools, a shared display and continuity when a player reconnects. |
+| Reuse a campaign | [Game management](https://help.roll20.net/hc/en-us/categories/360003756593-Game-Management) | Preview import conflicts and copy a room and its clues to another game. Preserve the destination's memberships and check how much players can see. |
 | Save prep time | [Content](https://help.roll20.net/hc/en-us/categories/360003712754-Content-Management), [automations](https://help.roll20.net/hc/en-us/categories/36128115617047-Automations) | Reuse user-owned campaign materials, make recurring actions faster, and surface useful preparation checks without requiring an AI provider. |
 
 A checkbox on an old plan is insufficient evidence. Test each new capability in its consuming layer. Cross-seat tests should use separate clients and keep GM-only details out of player responses. Record limitations and commands alongside the results.
+
+## Changes at the table
+
+The [Ember Vault walkthrough](../dogfood/ember-vault-tour.md) uses a GM and a player in separate browser profiles. In an installed checkout, `pnpm sample` starts the illustrated game on the loopback interface. The sample has a disposable database. Use a [regular host](../deployment/self-hosting.md) for campaigns you want to keep.
+
+| Goal | What to try | What to check |
+| --- | --- | --- |
+| Keep private writing | [Journal → My notes](../api/device-storage.md). Start a note and leave it unfinished. Add a clue, link and task. | Reopen the browser at the same address. The unfinished line returns to the editor. A second seat sees no journal entry. Select **Files** to opt into offline access, take a backup or switch to session-only storage. |
+| Play from a phone | Select **Sheet**, **Chat**, **Split** or **Live Table**. Pin chat beside the sheet on a laptop. | At 390 × 844 the full sheet puts five ability checks above the rail. On the desktop, resize pinned chat with the arrow keys, reload and check the split. |
+| Check a roll before announcing it | Compare [odds](../dogfood/dice-odds.md), edit a [dice pool](../api/dice-pools.md) or review a [macro](../api/dice-macros.md). Choose a target or audience, then roll. | Exploring probabilities stays private. A submitted roll has a server result. Retrying a lost receipt keeps the original result. A changed seat must not inherit queued actions. |
+| Run a mystery | [Deal a custom deck](../api/card-decks.md), trade a face-down card, open a blind round or [draw from a table](../api/rollable-tables.md). | The player sees only their hand and any intentionally offered card. A revealed result and remaining counts agree on both screens. |
+| Run a location | [Generate a dungeon](../dogfood/dungeon-builder.md), [trace a map](../dogfood/map-tracing.md), [align a grid](../dogfood/grid-alignment.md) or [import Universal VTT](../api/universal-vtt.md). | The GM reviews local work before creating shared geometry. Check square, hex in both orientations, projected and gridless layouts. The private room key stays out of the map download. |
+| Connect rooms and floors | [Run the Gatehouse and Cistern](../dogfood/gm-map-guide.md). Add [roofs](../dogfood/scene-foreground.md), [moving maps](../dogfood/living-maps.md) and [ambient audio](../dogfood/soundboard.md). | The scout can see through glass, hear a muffled sound and cross floors. Players hear their own mix. A remembered corridor must not reveal a new enemy. |
+| Resolve a turn | Check [line of fire](../dogfood/line-of-fire.md), plan a [route](../dogfood/movement-planner.md) over difficult terrain, then [review damage](../dogfood/review-damage.md). | Movement costs, a reaction point and an alternative route appear before committing. Check group movement and undo as well as a single character. |
+| Coordinate the group | [Check each seat](../api/session-check.md), run a [private vote and shared clock](../api/table-tools.md), then link the alarm to a [table rule](../api/table-rules.md). | The host enforces audience and permission changes. A safety pause affects timers and rules. The shared display and opt-in calls can run alongside the map. |
+| Resume next week | Review [session highlights](../api/session-highlights.md) or prepare a [handout clipping](../api/page-clips.md). | The public recap excludes private sources. A player can follow the shared entry while the GM keeps a different private draft. |
+| Reuse your own content | Review an [archive](../api/archive-review.md), [copy linked material](../api/library-copy.md), move a [character file](../api/character-files.md) or import [Foundry exports](../api/foundry-world-import.md). | The GM can see what will be created, omitted or renamed. Inspect rights and credits. A copied deck starts with no hands and a copied scene starts inactive. |
+
+## Storage decisions
+
+- A personal notebook, working drafts, editor choices, camera position, recent public dice, pinned actions and sound preferences belong to the current browser. Scope depends on the item. The [device guide](../api/device-storage.md) covers cleanup, unavailable storage, multiple tabs and backups. Browser storage is unencrypted and can be evicted. Avoid shared profiles for private work.
+- Profile sync for play preferences is optional. Public display names, submitted communications, game state and other records that need a common source of truth go through authenticated API commands. SQLite is the default host store. Uploaded media uses the configured file or object store.
+- A submitted whisper and a private hand need server permissions even when their audiences are small. Pending deliveries stay in the sending tab until the server acknowledges them or the sender removes them. Presence, transient pointers and live call media do not become saved campaign records.
+- The personal offline notebook shortcut and an owned character’s read-only offline sheet are separate choices. The offline client excludes authenticated API responses from its cache. Leaving a notebook shortcut enabled on a shared profile would let another person open it offline.
+
+## A table carried over from the previous build
+
+A local upgrade rehearsal used the built API and web client from `0c6c667`, then reopened the same fictional SQLite database, upload directory and two Chromium profiles with `78d8a2f`. Only the original server seeded the table. The browser profiles kept their login cookies and storage between versions.
+
+| Starting state | Result after upgrade and a second restart |
+| --- | --- |
+| A player sent a message and rolled dice. The GM also sent a GM-only message. | Both profiles received the public message once. The player did not receive the restricted text. Retrying returned the original message ID, roll ID and total. |
+| A player edited a character. The GM created a public journal entry and uploaded a PNG. | The edited character and journal were in both views. The GM retrieved the original image bytes. A new message sent after the upgrade also survived the restart. |
+| A GM left a public journal draft unfinished in the previous client. | The new client asked for review. The text returned with the audience reset to GM-only. Reopening the editor preserved that safer choice. |
+| A player started a private note in the new client, then closed the tab. | The unfinished text returned in My notes. Neither private text marker appeared in host state, outgoing page requests or sent WebSocket frames. Each profile had only its own writing. |
+
+SQLite integrity checks passed after all three shutdowns. This covered a normal upgrade on the same origin with a fresh fixture. For real campaigns, [back up the database and its assets together](../deployment/backup-restore.md) before upgrading. If the browser keeps an older interface, reload the page without clearing site storage. Clearing storage can erase personal notes and drafts.
+
+## What changed under load
+
+These are local development measurements with fictional records. Each pair compares the same input before and after an individual change. CPU time excludes network latency. Shared machines, different hardware and production data can change both the absolute times and the ratios.
+
+| Work | Before | After | What was measured |
+| --- | ---: | ---: | --- |
+| Sign-in JavaScript | 1,208,808 bytes | 344,642 bytes | Sum of distinct JavaScript resources linked directly by the built `index.html`, from `0c6c667` to `b251e39`. Gzipping files separately gave 336,922 and 110,065 bytes. |
+| Sign-in CSS | 327,176 bytes | 15,750 bytes | Same HTML and builds. Larger map and workspace resources still load when entering a campaign. |
+| One large player snapshot | 63.3 ms | 17.1 ms | Median process CPU of 11 in-memory API reads per version after three warm-ups. The room had 240 pieces, 96 walls and 10 lights. |
+| Chat and roll visibility for six viewers | 145.0 ms | 27.6 ms | Median thread CPU over seven samples. A shared history held 14,400 public, whispered and GM messages and 4,800 rolls. Membership and permission lists included 25 other campaigns. |
+| Offline writing with 200 notes | 15.8–17.4 ms | 7.3–10.3 ms | Median input handling time in each of two runs per build, taking turns in opposite order. Synthetic edits in Chromium at 390 × 844, from `372b642` to `82208a1`. |
+| Party placement | 17.07 ms | 2.12 ms | Median process CPU in the local Node fixture with 200 actors, 50 tokens and 150 placements. Checked 994 paired outputs with six grid types, overlapping pieces and blocked rooms. |
+| SQLite change detection | 63.62 ms | 33.03 ms | Median process CPU to find pending records under shared load, excluding the transaction. Thirty alternating chat and movement edits on a 4,367-record fixture produced matching writes and deletions. |
+
+For the offline writing test, the notebook was about 471,000 characters long. Each run dispatched 77 individual input events and confirmed each saved draft by reading it back. The timings exclude the first ten events and the reads. They cover synchronous input handling through the next microtask. Screen painting, a mobile device’s keyboard and real storage pressure can add time.
+
+The visibility comparison checked 60 response pairs across scene and viewer changes. All matched after excluding generated server times and transient pending plugin review IDs and dates. Separate history checks covered 512 input orders and limits, including tied timestamps. Archive merging now indexes requested IDs in one pass when importing a batch. All 600 comparison cases matched, including repeated IDs and host account controls. A one-row change uses a direct lookup.
+
+In the same two builds used for sign-in, the main web component fell from 11,136 to 4,478 lines, the API entry point from 29,242 to 22,921 and the central stylesheet from 17,385 to 15,084. The repository grew overall. Feature modules, tests and guides account for much of the added code.
+
+## Six browsers and a host restart
+
+The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. Each loaded a 4,096 × 3,072 map, 50 pieces (49 public), 100 scenes, 200 actors and a history of 2,001 messages and 2,000 rolls. Each seat displayed up to 200 messages.
+
+| Measurement | Target p95 | Earlier p95 | Updated p95 | Updated median | Updated maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chat visible on another seat | 250 ms | 485.6 ms | 232.9 ms | 114.7 ms | 719.2 ms |
+| Token move visible on another seat | 250 ms | 284.7 ms | 127.3 ms | 60.1 ms | 341.3 ms |
+| Frame interval during pan | 33.3 ms | 49.9 ms | 16.8 ms | 16.7 ms | 50.0 ms |
+| Frame interval during token drag | 33.3 ms | 16.8 ms | 16.8 ms | 16.7 ms | 349.9 ms |
+
+The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In every round, each seat sent a message and moved a token. The other five browsers measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. Both sets of five-second pointer gestures ran separately while the other five seats stayed connected.
+
+Both runs reconnected an offline seat, killed the API process and restarted it from SQLite. In the updated run all 398 acknowledged commands survived. One more message lost its successful response on purpose. The sending browser retried it automatically and the database contained one copy. There were no duplicate writes.
+
+Several changes contributed. Chat keeps existing rows and follows a live conversation before paint. The adventure guide no longer makes the browser search the whole workspace on each message. The connection light stops animating after it connects. Unchanged presence, actor and scene data trigger less rendering. The server reuses unchanged parts of its SQLite record index.
+
+A separate 4,475-record comparison from `a608d1b` to `78062a1` measured elapsed time to prepare writes over 48 alternating edits, excluding database I/O. The median fell from 6.20 to 3.90 ms. Building the index for a first bulk insertion rose from 34.42 to 66.27 ms. Checking property descriptors on first capture keeps values read through getters out of the reuse path.
+
+These [run summaries](tabletop-six-clients-2026-12-18.json) use nearest-rank percentiles with profiling and tracing disabled. They measure browser layout and local delivery. Physical displays, a wide-area network, more concurrent tables and other platforms can produce different results.
+
+## Repeat the checks
+
+Install Playwright Chromium and use disposable stores. `pnpm sample:check` builds a dedicated sample, pairs separate GM and player profiles and compares the same player across two profiles. Check a remembered camera, a sent message, a saved private note and an unfinished draft. Run the checks from the repository root.
+
+```sh
+pnpm check
+pnpm sample:check
+pnpm e2e:web-build
+pnpm exec playwright test -c playwright.multiplayer.config.ts --workers=1
+pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
+  tests/e2e/device-storage.spec.ts tests/e2e/table-choices.spec.ts \
+  tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
+```
+
+To check shared state after a restart, including two authors racing to edit a character, run the persistence tests with the API’s temporary stores.
+
+```sh
+pnpm --filter @open-tabletop/api exec vitest run \
+  src/shared-state-persistence.test.ts src/scene-playback-persistence.test.ts \
+  src/campaign-record-access.test.ts src/snapshot-history.test.ts src/archive-review.test.ts
+```
+
+For repeatable performance budgets, use `pnpm perf:smoke` and `pnpm perf:soak` on an idle machine. The comparisons above are specific to the development fixtures.

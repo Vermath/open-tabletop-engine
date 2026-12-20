@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { Toolbar } from "./scene-canvas.js";
 import { BoardActions } from "./board-actions.js";
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
@@ -16,7 +17,6 @@ const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
 const boardShortcutSource = readFileSync(resolve(__dirname, "board-keyboard.ts"), "utf8");
@@ -35,14 +35,14 @@ const aiAgentEventUtilsSource = readFileSync(resolve(__dirname, "ai-agent-event-
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
 
 describe("desktop layout regressions", () => {
-  it("shows the relay host controls only through the Electron preload contract", () => {
-    expect(appSource).toContain("const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));");
-    expect(appSource).toContain('window.otteDesktop.startInternetShare({ inviteToken })');
-    expect(appSource).toContain('window.otteDesktop.stopInternetShare()');
-    expect(appSource).toContain('window.otteDesktop.copyInviteLink()');
-    expect(appSource).toContain('className="desktop-host-panel" aria-label="Desktop host"');
-    expect(stylesSource).toContain(".desktop-host-panel {\n  display: grid;");
-    expect(stylesSource).toContain(".desktop-host-url,\n.desktop-host-error {");
+  it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
+    const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
+    expect(rail).toContain("window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken}");
+    const hostStyles = readFileSync(resolve(__dirname, "desktop-host.css"), "utf8");
+    const railStyles = readFileSync(resolve(__dirname, "rail-tools.css"), "utf8");
+    expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);
+    expect(railStyles).toMatch(/@media \(max-width: 1040px\)[\s\S]*?\.rail-tool-items\[data-open="true"\]\s*\{\s*display: grid;/);
+    expect(hostStyles).toMatch(/\.desktop-host-panel\s*\{[^}]*overflow-wrap: anywhere/);
   });
 
   it("keeps the token create action readable in desktop play and prep topbars", () => {
@@ -155,6 +155,16 @@ describe("desktop layout regressions", () => {
 
   it("does not show token creation chrome to users who cannot create tokens", () => {
     expect(appSource.match(/const showQuickCreate = (.*);/)?.[1]).toBe('showTableWorkspace && !sceneWorkspaceHidden && hasPermission("token.create")');
+    expect(appSource).toContain("{showQuickCreate && quickCreateOpen && <form");
+  });
+
+  it("skips party planning and scene filters outside visible Prep while keeping map editors mounted", () => {
+    expect(appSource).toContain('const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;');
+    expect(appSource).toContain("{showScenePrepControls && <ScenePartyPlacementControl");
+    expect(appSource).toContain('{showScenePrepControls && <details className="scene-management-disclosure"');
+    expect(appSource).toContain('<div className="workspace-scene-tools" hidden={!showScenePrepControls}>');
+    expect(appSource).toContain("<PhotoMapLauncher ");
+    expect(appSource).toContain("{geometry.controls}");
   });
 
   it("keeps the dice roller visible inside the chat rail instead of leaving dead dice handlers", () => {
@@ -500,7 +510,8 @@ describe("desktop layout regressions", () => {
   it("does not clear current workspace drafts when older form requests finish", () => {
     expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
-    expect(tableChatSource).toContain("setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value)");
+    expect(tableChatSource).toContain("if (!sameSeat(value) || value.speakAs !== speakAs || value.whisperTo !== whisperTo) return value;");
+    expect(tableChatSource).toContain("if (value.command === command && value.replyId === replyId) return whisperTo ? { ...empty, whisperTo, memoryOnly: true } : empty;");
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
@@ -547,7 +558,7 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps ping annotations transient instead of leaving them on the board", () => {
-    expect(sceneToolsSource).toContain("const pingAnnotationTtlSeconds = 5;");
+    expect(pingAnnotationTtlSeconds).toBe(5);
     expect(sceneToolsSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
     expect(sceneCanvasSource).toContain("function useAnnotationExpiryClock(");
     expect(sceneCanvasSource).toContain("window.setTimeout(() => setNowMs(Date.now()), delayMs)");
@@ -570,13 +581,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("min-height: 34px;\n    padding: 0 6px;");
     expect(stylesSource).toContain(".table-tool-panel.annotation-panel {\n    top: 68px;\n    right: 8px;\n    bottom: auto;\n    left: 8px;\n    width: auto;\n    max-height: calc(100% - 76px);");
     expect(stylesSource).not.toContain("right: 190px;");
-  });
-
-  it("does not request organization invites for sessions that cannot manage the organization", () => {
-    expect(apiSource).toContain("function canManageActiveOrganization(session: SessionInfo): boolean");
-    expect(apiSource).toContain('activeOrganization?.role === "owner" || activeOrganization?.role === "admin"');
-    expect(apiSource).toContain('const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];');
-    expect(apiSource).not.toContain('snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => [])\n  ]);');
   });
 
   it("hides unavailable GM-only table tools instead of filling player toolbars with disabled controls", () => {

@@ -83,6 +83,13 @@ test("an older journal or handout needs private device review, and stale notes c
     await form.getByRole("button", { name: "Close and keep draft" }).click();
     await compose.click();
     await expect(form.getByLabel("Handout title")).toHaveValue(title);
+    const audience = form.getByLabel("Handout visibility");
+    await audience.selectOption("specific_players");
+    await form.getByRole("checkbox", { name: "Demo Player" }).check();
+    await audience.selectOption("gm_only");
+    await audience.selectOption("specific_players");
+    await expect(form.getByRole("checkbox", { name: "Demo Player" })).not.toBeChecked();
+    await expect(form.getByRole("button", { name: "Share handout" })).toBeDisabled();
     await form.getByRole("button", { name: "Discard draft", exact: true }).click();
     await compose.click();
     await expect(form.getByLabel("Handout title")).toHaveValue("");

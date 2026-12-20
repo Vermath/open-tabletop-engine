@@ -1,8 +1,8 @@
 import { usePaletteTarget } from "./palette-launch.js";
 import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
-import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
+import type { RollableTable } from "@open-tabletop/core";
 import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import { useDevicePreference } from "./device-preference.js";
@@ -19,7 +19,7 @@ export interface RollableTablesPanelProps {
   onExpand(open: boolean): void;
   canManage: boolean;
   canDraw: boolean;
-  mutate(action: TableMutation, onApplied?: () => void): Promise<void>;
+  mutate(action: TableMutation, onApplied?: (createdId?: string) => void): Promise<void>;
 }
 
 function TableDrawBar({ table, tables, canManage, submit, setup, configure }: {
@@ -94,20 +94,11 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const launcher = useRef<HTMLButtonElement | null>(null);
-  const created = useRef<{ input: RollableTableInput; previous: Set<string> } | undefined>(undefined);
   const table = selected ? matchingChoice(tables, selected.primary) : resetVersion ? undefined : tables[0];
   const reviewed = drawer && drawer.mode !== "new" ? drawer.saved : confirmDelete;
   const latest = reviewed && tables.find((item) => item.id === reviewed.id);
   const changed = Boolean(reviewed && latest?.updatedAt !== reviewed.updatedAt);
 
-  useEffect(() => {
-    const saved = created.current;
-    if (!saved || busy) return;
-    const matches = tables.filter((row) => !saved.previous.has(row.id) && row.name === saved.input.name.trim() &&
-      row.category === saved.input.category && row.visibility === saved.input.visibility);
-    if (matches.length === 1) select({ primary: choice(matches[0]!), setup: { mode: "One" } });
-    created.current = undefined;
-  }, [tables, busy, select]);
   const summary = useRef<HTMLElement>(null);
   const available = canManage || (canDraw && tables.length > 0);
   usePaletteTarget("tables", available, () => {
@@ -133,8 +124,14 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
     setBusy(true);
     setError("");
     try {
-      await mutate(action, onApplied);
-      if (action.kind === "create") created.current = { input: action.input, previous: new Set(tables.map((item) => item.id)) };
+      await mutate(action, (createdId) => {
+        // A replay can already be in the list or have a new name. Keep the
+        // reviewed audience so a visibility change still requires reselection.
+        if (action.kind === "create" && createdId) {
+          select({ primary: { id: createdId, visibility: action.input.visibility }, setup: { mode: "One" } });
+        }
+        onApplied?.();
+      });
       if (action.kind === "delete") select(null);
       if (action.kind === "update" && selected && selected.primary.visibility !== action.input.visibility) {
         select({ primary: { id: action.tableId, visibility: action.input.visibility }, setup: { mode: "One" } });
@@ -189,9 +186,9 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
           source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
           draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
-          close={() => show()} save={(input, onSaved) => void submit(reviewed
+          close={() => show()} save={(input, onSaved, creation) => void submit(reviewed
             ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input }
-            : { kind: "create", input }, onSaved)} />
+            : { kind: "create", input, creation }, onSaved)} />
       </Suspense>}
     </div>
   </details>;

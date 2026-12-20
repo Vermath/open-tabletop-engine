@@ -1,3 +1,12 @@
+.encounter-builder .encounter-draft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.encounter-draft > span { flex: 1 1 225px; }
 .encounter-builder .encounter-live-plan {
   overflow-y: auto;
   overscroll-behavior: contain;

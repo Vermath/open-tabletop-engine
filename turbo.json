@@ -5,6 +5,14 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@open-tabletop/web#build:table": {
+      "dependsOn": ["^build"],
+      "outputs": [".table-dist/**", "dist/server/**"]
+    },
+    "@open-tabletop/desktop#build:table": {
+      "dependsOn": ["@open-tabletop/api#build", "@open-tabletop/tunnel-protocol#build", "@open-tabletop/web#build:table"],
+      "outputs": ["dist/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true
@@ -16,12 +24,10 @@
       "dependsOn": ["^build"]
     },
     "test": {
-      "dependsOn": ["^build"],
-      "outputs": ["coverage/**"]
+      "dependsOn": ["^build"]
     },
     "@open-tabletop/api#test": {
       "dependsOn": ["^build"],
-      "outputs": ["coverage/**"],
       "env": ["OTTE_API_TEST_SEED"]
     }
   }

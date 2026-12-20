@@ -1,5 +1,5 @@
 import {
-  MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, sceneGridSize, validDoorConcealment, validWallSight, type LightSource, type Scene, type Wall, type WallKind,
+  MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, lightZonesOrdered, sceneGridSize, validDoorConcealment, validWallSight, type LightSource, type Scene, type Wall, type WallKind,
 } from "@open-tabletop/core";
 import { endOf, gap, moveConnected, projectOnWall, startOf, type Grid, type Point } from "./placement.js";
 
@@ -38,6 +38,11 @@ export function lamp(scene: Grid, point: Point, kind: "light" | "darkness"): Lig
   if (kind === "darkness") return { ...base, radius: Math.min(cell * 3, 10000), color: "#111827", intensity: .86, magical: true };
   const radius = Math.min(cell * 5, 10000);
   return { ...base, radius, dimRadius: radius, brightRadius: radius * .4, color: "#ffb55b", intensity: .44 };
+}
+
+export function resizeLight(light: LightSource, radius: number): LightSource {
+  if (light.dimRadius === undefined && light.brightRadius === light.radius) return { ...light, radius, brightRadius: radius };
+  return { ...light, radius, dimRadius: radius, brightRadius: light.brightRadius && Math.min(light.brightRadius, radius * .99) };
 }
 
 export function draw(geometry: Geometry, scene: Grid, tool: Exclude<Tool, "select" | "sight">, a: Point, b: Point): Change {
@@ -113,8 +118,8 @@ export function problem(scene: Grid, geometry: Geometry) {
   for (const light of geometry.lights) {
     if (!inside(light.x, light.y)) return "Position the light inside the scene.";
     if (!(light.radius > 0) || !Number.isFinite(light.radius)) return "Enter a positive light radius.";
-    if (light.brightRadius !== undefined && !(light.brightRadius > 0 && light.brightRadius < (light.dimRadius ?? light.radius))) {
-      return "Bright radius must be smaller than the total light radius.";
+    if (light.brightRadius !== undefined && (!(light.brightRadius > 0) || !lightZonesOrdered(light))) {
+      return "Bright light must fit inside the total radius and leave room for any dim zone.";
     }
   }
 }

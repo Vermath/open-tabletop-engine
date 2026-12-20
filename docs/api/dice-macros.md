@@ -15,6 +15,14 @@ Pin a macro to a numbered slot on the current [personal hotbar page](../dogfood/
 
 A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
 
+### Move your personal library
+
+In **Chat → Macros → Personal macro backups**, choose **Save macro backup** to download an unencrypted JSON file. It includes personal names, formulas and roll audiences. It omits campaign macros, character values, IDs and hotbar bindings.
+
+On another device or in another campaign, choose **Review macro backup**. Check the formulas and audiences and choose which to add. Exact duplicates are skipped. If two formulas have the same name, the library keeps both. Existing pins still use the original macro. A personal library holds up to 48 macros. Adding them only changes this browser. Roll or share one separately when ready.
+
+If the browser has unreadable entries, you can still see and roll the readable ones. Edits to the personal library and imports pause. Choose **Save original macro data** and verify that the text file downloaded. It contains the full local record and can include private text. Keep it safe. Confirm the copy, then choose **Repair personal macros** to keep the readable entries with their original IDs. If none are readable, **Start empty library** lets you restore a separate JSON backup. A changed copy or blocked write stops the repair.
+
 ### Invite the table
 
 In **Chat → Macros**, choose **Invite table** beside a public campaign macro. Write a prompt of up to 240 characters, check the public chat preview, then choose **Post invitation**. Keep character details and secrets out of the prompt. Commands and inline rolls are blocked. Publishing requires an online connection and never rolls dice.
@@ -46,11 +54,11 @@ Use `+` or `-` between terms. An expression accepts up to 4,096 characters, 100 
 ### Privacy and offline play
 
 - When building a **New macro**, choose **Keep draft** to finish later. Reopen **New macro** on the same device and seat to recover the name, expression, destination and audience. **Discard** or a successful save clears this [device draft](chat-replies.md#recover-a-draft). Copying or editing a saved macro, sample character data and answers given during a roll stay out of the draft.
-- A personal macro’s name and saved definition stay in local browser storage scoped by server, account and campaign. Up to 48 shortcuts can be stored per library. Clearing browser storage removes them. Anyone with direct access to that browser’s storage can read them.
+- A personal library stays in local browser storage scoped by server, account and campaign. Clearing browser storage removes it. Anyone with direct access to that browser’s storage can read it. If **Keep draft** cannot verify the saved copy, the editor stays open so you can copy your work.
 - Rolling sends the expression to the server for validation. The recorded roll and accompanying message use the resolved expression, its total and a label. A public roll exposes all numeric modifiers. A campaign macro uses its name as the label. A personal or inline roll uses **Table roll**.
 - **GM only** macros cannot be rolled publicly. The same restriction applies to a `/gmroll` expression and to repeating a private roll. A shortcut pinned while private remains restricted even if the original macro is later shared. Edit the shortcut to change that choice.
 - Chat accepts `/r` and `/roll` for public rolls and `/gr` and `/gmroll` for private rolls. Use just one prefix. Expressions containing `@` go through review.
-- When disconnected, a submitted roll can wait in the current tab’s **Outbox**. The server rolls when it receives the request. Reconnection retains the reviewed audience, values, revisions, submitting account and original retry key. A stale request needs to be removed and reviewed again.
+- A submitted roll can wait in the current tab’s [Outbox](device-storage.md#review-a-pending-message-or-roll). The server rolls when it receives the request. Reconnection retains the reviewed audience, values, revisions, submitting seat and original retry key. After a lost response, check chat before sending a fresh roll.
 
 ## API
 

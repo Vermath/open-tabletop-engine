@@ -2,10 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
-import { startApiRuntime, type ApiRuntime } from "@open-tabletop/api/runtime";
-import { startWebStaticRuntime, type WebStaticRuntime, type WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
-import { desktopDataPaths, desktopRendererUrlAllowed, desktopRuntimeEnv, ensureDesktopAssetSigningSecret, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
+import type { ApiRuntime } from "@open-tabletop/api/runtime";
+import type { WebStaticRuntime } from "@open-tabletop/web/static-runtime";
+import { desktopDataPaths, desktopRendererUrlAllowed, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
+import { startLocalHost } from "./local-host.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
 import type { DesktopStatus, StartInternetShareInput } from "./desktop-api.js";
@@ -31,35 +32,30 @@ let shutdownStarted = false;
 async function main(): Promise<void> {
   await app.whenReady();
   paths = desktopDataPaths(app.getPath("userData"));
-  await ensureDataDirs(paths);
-  const env = desktopRuntimeEnv(paths);
-  env.OTTE_ASSET_URL_SIGNING_SECRET = await ensureDesktopAssetSigningSecret(paths, env);
-  const webOptions: WebStaticRuntimeOptions = {
-    host: "127.0.0.1",
-    port: 0,
-    root: resolveWebRoot(),
-    tableCalls: env.OTTE_TABLE_CALLS?.trim()
-  };
-  webRuntime = await startWebStaticRuntime(webOptions);
-  // Bind first so cookie authentication trusts this exact renderer origin.
-  if (!env.OTTE_WEB_ORIGIN?.trim()) env.OTTE_WEB_ORIGIN = webRuntime.url;
-  if (!env.OTTE_PUBLIC_URL?.trim()) env.OTTE_PUBLIC_URL = webRuntime.url;
-  env.OTTE_CORS_ALLOWED_ORIGINS = [...new Set([
-    ...(env.OTTE_CORS_ALLOWED_ORIGINS?.split(",") ?? []).map((origin) => origin.trim()).filter(Boolean),
-    webRuntime.url
-  ])].join(",");
-  apiRuntime = await startApiRuntime({
-    host: "127.0.0.1",
-    port: 0,
-    sqlitePath: paths.sqlitePath,
-    uploadDir: paths.uploadDir,
-    pluginRoot: paths.pluginDir,
-    env
+  const host = await startLocalHost(paths, resolveWebRoot(), async (detail) => {
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      title: "OpenTabletop",
+      message: "This profile’s local address is unavailable",
+      detail,
+      buttons: ["Try again", "Quit"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    return response === 0;
   });
-  webOptions.apiBaseUrl = apiRuntime.url;
+  if (!host) {
+    app.quit();
+    return;
+  }
+  if (shutdownStarted) {
+    await shutdownDesktopResources(host);
+    return;
+  }
+  webRuntime = host.web;
+  apiRuntime = host.api;
   registerIpcHandlers();
   mainWindow = createMainWindow();
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
   await mainWindow.loadURL(webRuntime.url);
 }
 
@@ -76,6 +72,9 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       preload: join(desktopDir, "preload.js")
     }
+  });
+  window.once("ready-to-show", () => {
+    if (mainWindow === window && !shutdownStarted) window.show();
   });
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
@@ -177,16 +176,12 @@ function resolveWebRoot(): string {
   return fileURLToPath(new URL("../../web/dist/", import.meta.url));
 }
 
-async function ensureDataDirs(input: DesktopDataPaths): Promise<void> {
-  await Promise.all([input.dataDir, input.uploadDir, input.pluginDir, input.logsDir, input.backupsDir].map((path) => mkdir(path, { recursive: true })));
-}
-
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
 app.on("activate", () => {
-  if (!mainWindow && webRuntime) {
+  if (!mainWindow && webRuntime && apiRuntime && !shutdownStarted) {
     mainWindow = createMainWindow();
     void mainWindow.loadURL(webRuntime.url);
   }

@@ -3,7 +3,7 @@ import type { AudioTrack } from "@open-tabletop/core";
 import { readFileSync } from "node:fs";
 import { activeAudioCount, desiredAudioStates, shouldReplaceAudioSource } from "./audio-sync.js";
 
-const audioWorkspaceSource = readFileSync(new URL("./audio-workspace.tsx", import.meta.url), "utf8");
+const audioWorkspaceSource = readFileSync(new URL("./audio-soundboard.tsx", import.meta.url), "utf8");
 
 function track(overrides: Partial<AudioTrack> & { id: string }): AudioTrack {
   return {

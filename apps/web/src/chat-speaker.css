@@ -1,0 +1,31 @@
+.chat-author.chat-character-message {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.chat-character-message > span, .chat-speaker-preview strong { color: var(--accent-strong); }
+.chat-speaker-button { align-self: center; }
+.chat-speaker-button[aria-expanded="true"] { background: var(--accent-soft); }
+.chat-speaker-picker, .chat-speaker-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--type-small);
+}
+.chat-speaker-picker label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.chat-speaker-picker select {
+  flex: 1;
+  min-width: 0;
+}
+.chat-speaker-preview > div {
+  overflow-wrap: anywhere;
+  max-height: min(110px, 19dvh);
+  overflow: auto;
+}
+.chat-speaker-preview small { display: block; font-size: var(--type-small); color: var(--muted); }
+.chat-speaker-preview [role="alert"] { color: var(--red); }

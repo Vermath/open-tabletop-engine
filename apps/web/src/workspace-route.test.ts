@@ -18,6 +18,7 @@ describe("workspace history addresses", () => {
     const routes: WorkspaceRoute[] = [
       view,
       { ...view, workspace: "prep", target: { kind: "journal", id: "jnl_1" } },
+      { ...view, target: { kind: "handout", id: "hnd_1" } },
       { ...view, workspace: "manage" },
       { campaignId: "camp_1", workspace: "ai" },
       { ...view, target: { kind: "panel", id: "chat" } },
@@ -30,6 +31,7 @@ describe("workspace history addresses", () => {
   it("builds record links without disclosing prep context or the GM’s current scene", () => {
     expect(workspaceSharePath("camp_1", "scene", "scn_1")).toBe("/#/c/camp_1/live/scn_1");
     expect(workspaceSharePath("camp_1", "journal", "jnl_1")).toBe("/#/c/camp_1/live/journal/jnl_1");
+    expect(workspaceSharePath("camp_1", "handout", "hnd_1")).toBe("/#/c/camp_1/live/handout/hnd_1");
     expect(workspaceSharePath("camp_1", "actor", "act_1")).toBe("/#/c/camp_1/live/actor/act_1");
     expect(workspaceSharePath("camp_1?invite=secret", "actor", "act_1")).toBe("");
     expect(workspaceSharePath("camp_1", "actor", "")).toBe("");
@@ -57,6 +59,10 @@ describe("workspace history addresses", () => {
     expect(resolveWorkspaceRoute(view, seat)).toBe("open");
     expect(resolveWorkspaceRoute({ ...view, target: { kind: "actor", id: "act_1" } }, seat)).toBe("open");
     expect(resolveWorkspaceRoute({ ...view, target: { kind: "journal", id: "jnl_1" } }, seat)).toBe("open");
+    const link = { ...view, target: { kind: "handout" as const, id: "hnd_1" } };
+    expect(resolveWorkspaceRoute(link, { ...seat, handouts: [{ id: "hnd_1", campaignId: "camp_1" }] })).toBe("open");
+    expect(resolveWorkspaceRoute(link, { ...seat, handouts: [{ id: "hnd_1", campaignId: "camp_2" }] })).toBe("denied");
+    expect(resolveWorkspaceRoute(link, seat)).toBe("denied");
     expect(resolveWorkspaceRoute({ ...view, campaignId: "camp_2" }, seat)).toBe("campaign");
     expect(resolveWorkspaceRoute({ ...view, campaignId: "camp_3" }, seat)).toBe("denied");
     expect(resolveWorkspaceRoute({ ...view, target: { kind: "journal", id: "jnl_1" } },

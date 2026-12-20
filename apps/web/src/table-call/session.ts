@@ -1,5 +1,5 @@
 import type { CallCommand, CallEvent, CallInvitation, CallPeer } from "@open-tabletop/core";
-import { CallDevices, devicesOff, type DeviceView } from "./devices.js";
+import { CallDevices, type DeviceView } from "./devices.js";
 import type { TableCallLink } from "./link.js";
 import { PeerLink } from "./peer.js";
 
@@ -29,8 +29,15 @@ export class CallSession {
   private config?: RTCConfiguration;
   private deadline?: ReturnType<typeof setTimeout>;
   private inviteTimer?: ReturnType<typeof setTimeout>;
-  private state: CallView = { phase: "ready", devices: { media: devicesOff, pushToTalk: false } };
-  readonly devices = new CallDevices((devices, message) => {
+  private state: CallView;
+  readonly devices: CallDevices;
+
+  constructor(private link: TableCallLink, pushToTalkKey?: string) {
+    this.devices = new CallDevices(this.devicesChanged, () => this.state.phase === "connected", pushToTalkKey);
+    this.state = { phase: "ready", devices: this.devices.snapshot() };
+  }
+
+  private devicesChanged = (devices: DeviceView, message?: string) => {
     if (this.state.phase !== "connected" || !this.id) return;
     const previous = this.state.devices.media;
     const { mic, video } = devices.media;
@@ -39,9 +46,7 @@ export class CallSession {
     if ((previous.mic !== mic || previous.video !== video) && !this.link.send({ action: "media", id: this.id, media: devices.media })) {
       this.leave("Lost the connection to this table.");
     }
-  }, () => this.state.phase === "connected");
-
-  constructor(private link: TableCallLink) {}
+  };
 
   attach() {
     const stop = this.link.listen((event) => event ? this.receive(event) : this.leave("Connection interrupted."));

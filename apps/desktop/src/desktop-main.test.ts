@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,11 +14,15 @@ const startup = vi.hoisted(() => ({
   apiEnv: undefined as NodeJS.ProcessEnv | undefined,
   events: [] as string[],
   startApi: vi.fn(),
+  onWebBind: vi.fn(),
+  showMessageBox: vi.fn(),
+  quit: vi.fn(),
   closeApi: vi.fn(),
   closeWeb: vi.fn(),
   loadURL: vi.fn(),
   exit: vi.fn(),
-  createWindow: vi.fn(),
+  onApp: vi.fn<(name: string, listener: (event?: { preventDefault(): void }) => void) => void>(),
+  createWindow: vi.fn<(window: EventEmitter & { show(): void }) => void>(),
 }));
 
 vi.mock("electron", () => ({
@@ -26,16 +31,15 @@ vi.mock("electron", () => ({
     whenReady: async () => undefined,
     getPath: () => startup.profile,
     isPackaged: false,
-    on: vi.fn(),
+    on: startup.onApp,
     exit: startup.exit,
-    quit: vi.fn(),
+    quit: startup.quit,
   },
-  BrowserWindow: class {
+  dialog: { showMessageBox: startup.showMessageBox },
+  BrowserWindow: class extends EventEmitter {
     webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn() };
-    constructor() { startup.createWindow(); startup.events.push("window"); }
-    on() {}
-    once() {}
-    show() {}
+    constructor() { super(); startup.createWindow(this); startup.events.push("window"); }
+    show = vi.fn();
     loadURL = startup.loadURL;
   },
   ipcMain: { handle: vi.fn() },
@@ -47,7 +51,8 @@ vi.mock("@open-tabletop/web/static-runtime", () => ({
   startWebStaticRuntime: async (options: WebStaticRuntimeOptions) => {
     startup.events.push("web");
     startup.webOptions = options;
-    return { url: startup.webUrl, close: startup.closeWeb };
+    startup.onWebBind(options.port);
+    return { url: startup.webUrl, port: Number(new URL(startup.webUrl).port), close: startup.closeWeb };
   },
 }));
 
@@ -65,6 +70,7 @@ beforeEach(() => {
     startup.events.push("api");
     return { url: startup.apiUrl, close: startup.closeApi };
   });
+  startup.showMessageBox.mockResolvedValue({ response: 1 });
   startup.closeWeb.mockResolvedValue(undefined);
   startup.closeApi.mockResolvedValue(undefined);
   startup.loadURL.mockImplementation(async () => {
@@ -82,6 +88,58 @@ afterEach(() => {
 });
 
 describe("desktop runtime startup", () => {
+  it("starts a fresh local profile without starting Electron", async () => {
+    vi.stubEnv("OTTE_ASSET_URL_SIGNING_SECRET", "");
+    const { desktopDataPaths, shutdownDesktopResources } = await import("./desktop-runtime.js");
+    const { startLocalHost } = await import("./local-host.js");
+    const paths = desktopDataPaths(join(startup.profile, "local table"));
+    const root = join(startup.profile, "web");
+    const retry = vi.fn(async () => false);
+    const host = await startLocalHost(paths, root, retry);
+    try {
+      expect(host?.web.url).toBe(startup.webUrl);
+      expect(host?.api.url).toBe(startup.apiUrl);
+      expect(startup.events).toEqual(["web", "api"]);
+      expect(startup.onApp).not.toHaveBeenCalled();
+      expect(retry).not.toHaveBeenCalled();
+      expect(startup.webOptions).toMatchObject({ root, apiBaseUrl: startup.apiUrl, host: "127.0.0.1" });
+      expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({
+        host: "127.0.0.1", port: 0, sqlitePath: paths.sqlitePath, uploadDir: paths.uploadDir, pluginRoot: paths.pluginDir,
+      }));
+      for (const dir of [paths.dataDir, paths.uploadDir, paths.pluginDir, paths.logsDir, paths.backupsDir]) {
+        expect(statSync(dir).isDirectory()).toBe(true);
+      }
+      const key = readFileSync(join(paths.dataDir, "asset-url-signing.key"), "utf8").trim();
+      expect(key).toMatch(/^[a-f0-9]{64}$/);
+      expect(startup.apiEnv?.OTTE_ASSET_URL_SIGNING_SECRET).toBe(key);
+    } finally {
+      if (host) await shutdownDesktopResources(host);
+    }
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.closeApi).toHaveBeenCalledOnce();
+  });
+
+  it("binds the original address before checking the returning table database and closes it on failure", async () => {
+    const { openLocalProfile } = await import("./local-profile.js");
+    const { startLocalHost } = await import("./local-host.js");
+    const root = join(startup.profile, "web");
+    const first = await openLocalProfile(startup.profile, root);
+    vi.stubEnv("OTTE_ASSET_URL_SIGNING_SECRET", "");
+    const host = await startLocalHost(first.paths, root, async () => false, { requireExistingSqlite: first.existing });
+    expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({ requireExistingSqlite: false }));
+    await host!.web.close();
+    await host!.api.close();
+    const { paths, existing } = await openLocalProfile(startup.profile, root);
+    startup.startApi.mockRejectedValueOnce(new Error("Incomplete table folder"));
+    await expect(startLocalHost(paths, root, async () => false, { requireExistingSqlite: existing }))
+      .rejects.toThrow("Incomplete table folder");
+    expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
+    expect(startup.startApi).toHaveBeenLastCalledWith(expect.objectContaining({
+      sqlitePath: paths.sqlitePath, requireExistingSqlite: true,
+    }));
+    expect(startup.closeWeb).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["", "https://public.example.test"])("binds and trusts the exact renderer origin before API startup, preserving configured origin %j", async (configuredOrigin) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", configuredOrigin);
     vi.stubEnv("OTTE_PUBLIC_URL", configuredOrigin);
@@ -94,6 +152,8 @@ describe("desktop runtime startup", () => {
     await import("./main.js");
     await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledWith(startup.webUrl));
 
+    expect(startup.webOptions).toMatchObject({ host: "127.0.0.1", port: 0 });
+    expect(readFileSync(join(startup.profile, "desktop-web-port"), "utf8").trim()).toBe("43127");
     expect(startup.apiEnv).toMatchObject({
       OTTE_WEB_ORIGIN: configuredOrigin || startup.webUrl,
       OTTE_PUBLIC_URL: configuredOrigin || startup.webUrl,
@@ -107,11 +167,96 @@ describe("desktop runtime startup", () => {
     expect(startup.exit).not.toHaveBeenCalled();
   });
 
-  it("closes the bound web server when API startup fails before creating a window", async () => {
+  it("shows the replacement window when macOS activates the running host after its last window closes", async () => {
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledOnce());
+    const activate = startup.onApp.mock.calls.find(([name]) => name === "activate")![1];
+    const first = startup.createWindow.mock.calls[0]![0];
+    first.emit("ready-to-show");
+    expect(first.show).toHaveBeenCalledOnce();
+    first.emit("closed");
+    activate();
+    activate();
+
+    expect(startup.createWindow).toHaveBeenCalledTimes(2);
+    expect(startup.loadURL.mock.calls).toEqual([[startup.webUrl], [startup.webUrl]]);
+    expect(startup.onWebBind).toHaveBeenCalledOnce();
+    expect(startup.startApi).toHaveBeenCalledOnce();
+    const reopened = startup.createWindow.mock.calls[1]![0];
+    expect(reopened.show).not.toHaveBeenCalled();
+    reopened.emit("ready-to-show");
+    expect(reopened.show).toHaveBeenCalledOnce();
+    expect(first.show).toHaveBeenCalledOnce();
+  });
+
+  it("remembers the exact web origin when the same profile starts again", async () => {
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(1));
+    vi.resetModules();
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(2));
+    expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
+    expect(startup.loadURL.mock.calls).toEqual([[startup.webUrl], [startup.webUrl]]);
+    expect(startup.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it("closes the unclaimed listener when another first launch saves its port", async () => {
+    const path = join(startup.profile, "desktop-web-port");
+    startup.onWebBind.mockImplementationOnce(() => writeFileSync(path, "43127\n"));
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(1));
+    expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.events).toEqual(["web", "web", "api", "window", "load"]);
+  });
+
+  it("only retries the saved address after explicit confirmation", async () => {
+    writeFileSync(join(startup.profile, "desktop-web-port"), "43127\n");
+    startup.onWebBind.mockImplementationOnce(() => {
+      throw Object.assign(new Error("busy"), { code: "EADDRINUSE" });
+    });
+    startup.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledTimes(1));
+    expect(startup.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringContaining("127.0.0.1:43127"),
+      buttons: ["Try again", "Quit"],
+      cancelId: 1,
+    }));
+    expect(startup.onWebBind.mock.calls).toEqual([[43127], [43127]]);
+    expect(startup.events).toEqual(["web", "web", "api", "window", "load"]);
+  });
+
+  it.each(["", "0", "80", "1023", "65536", "0xabcd", "43127bad", "4e4"])("leaves an invalid stored port %j untouched and lets the user quit", async (value) => {
+    const path = join(startup.profile, "desktop-web-port");
+    writeFileSync(path, value);
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.quit).toHaveBeenCalledOnce());
+    expect(startup.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("desktop-web-port") }));
+    expect(startup.events).toEqual([]);
+    expect(readFileSync(path, "utf8")).toBe(value);
+  });
+
+  it("closes both runtimes if the desktop quits during API startup", async () => {
+    startup.startApi.mockImplementationOnce(async () => {
+      const beforeQuit = startup.onApp.mock.calls.find(([name]) => name === "before-quit")![1];
+      beforeQuit({ preventDefault: vi.fn() });
+      return { url: startup.apiUrl, close: startup.closeApi };
+    });
+
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.closeApi).toHaveBeenCalledOnce());
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.createWindow).not.toHaveBeenCalled();
+    expect(startup.quit).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("closes the bound web server when API startup fails (close failure %s)", async (closeFails) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", "");
     vi.stubEnv("OTTE_CORS_ALLOWED_ORIGINS", "");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     startup.startApi.mockRejectedValueOnce(new Error("API startup fixture failure"));
+    if (closeFails) startup.closeWeb.mockRejectedValueOnce(new Error("web close fixture failure"));
 
     await import("./main.js");
     await vi.waitFor(() => expect(startup.exit).toHaveBeenCalledWith(1));
@@ -120,6 +265,8 @@ describe("desktop runtime startup", () => {
     expect(startup.closeApi).not.toHaveBeenCalled();
     expect(startup.createWindow).not.toHaveBeenCalled();
     expect(startup.loadURL).not.toHaveBeenCalled();
-    expect(readFileSync(join(startup.profile, "logs", "startup-error.log"), "utf8")).toContain("API startup fixture failure");
+    const log = readFileSync(join(startup.profile, "logs", "startup-error.log"), "utf8");
+    expect(log).toContain("API startup fixture failure");
+    if (closeFails) expect(log).toContain("Shutdown failures:\n- web: web close fixture failure");
   });
 });

@@ -186,6 +186,28 @@ function lightOcclusionScene<T extends Pick<Scene, "width" | "height" | "walls">
   return light.shadows === false ? { width: scene.width, height: scene.height, walls: [] } : scene;
 }
 
+/** Some imports give both ranges even when there is only one zone. Keep
+ * the surviving range explicit so the polygon retains its dim or bright tint. */
+export function canonicalSceneLight(light: LightSource): LightSource {
+  const { radius, brightRadius, dimRadius } = light;
+  if (!(radius > 0) || !Number.isFinite(radius)) return light;
+  if (brightRadius === 0 && dimRadius === radius) {
+    const { brightRadius: _, ...dim } = light;
+    return dim;
+  }
+  if (brightRadius === radius && dimRadius !== undefined && Number.isFinite(dimRadius) && dimRadius >= 0 && dimRadius <= radius) {
+    const { dimRadius: _, ...bright } = light;
+    return bright;
+  }
+  return light;
+}
+
+/** A bright-only source may fill its entire radius. Two distinct zones
+ * require a smaller bright core. */
+export function lightZonesOrdered({ radius, brightRadius, dimRadius }: Pick<LightSource, "radius" | "brightRadius" | "dimRadius">) {
+  return brightRadius === undefined || (dimRadius === undefined ? brightRadius <= radius : brightRadius < dimRadius);
+}
+
 export function computeLightVisionPolygon(scene: Pick<Scene, "width" | "height" | "walls">, light: LightSource): VisionPolygon {
   const dimRadius = normalizedLightRadius(light.dimRadius) ?? normalizedLightRadius(light.radius) ?? 0;
   const brightRadius = normalizedLightRadius(light.brightRadius);

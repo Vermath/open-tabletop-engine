@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActorPanel } from "./actor-panel.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 
 const timestamp = "2026-07-17T00:00:00.000Z";
@@ -53,6 +54,33 @@ describe("ActorPanel campaign-scale actor placement", () => {
   afterAll(() => {
     vi.unstubAllGlobals();
     if (browserWindow) vi.stubGlobal("window", browserWindow);
+  });
+
+  it("restores only known sheet choices from this exact seat and character", () => {
+    const viewer = {
+      id: "seat-1", userId: "user-1", user: { id: "user-1" }, campaignId: "campaign-1",
+      createdAt: timestamp, role: "player", active: true, permissions: ["actor.read"],
+    } as NonNullable<ComponentProps<typeof ActorPanel>["deviceSeat"]>;
+    const actor = actors[0]!;
+    const key = (kind: string) => devicePreferenceKeyForSeat(kind, viewer, actor.id, actor.createdAt, actor.systemId)!;
+    const values = new Map([[key("sheet-tab"), '"loadout"'], [key("sheet-filter"), '"magic"']]);
+    const read = vi.fn((name: string) => values.get(name) ?? null);
+    vi.stubGlobal("localStorage", { getItem: read });
+    const sheet = (seat = viewer, record = actor) => renderToStaticMarkup(<ActorPanel {...props()} actor={record} deviceSeat={seat} />);
+    const restored = sheet();
+    expect(restored).toContain('aria-label="Actor loadout sheet"');
+    expect(restored).toContain('value="magic" selected=""');
+    read.mockClear();
+    for (const seat of [{ ...viewer, active: false }, { ...viewer, permissions: [] }, { ...viewer, campaignId: "other" }]) {
+      expect(sheet(seat)).toContain('aria-label="Actor stats sheet"');
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(sheet({ ...viewer, id: "seat-2" })).toContain('aria-label="Actor stats sheet"');
+    expect(sheet(viewer, { ...actor, createdAt: "new" })).toContain('aria-label="Actor stats sheet"');
+    values.set(key("sheet-filter"), '"constructor"');
+    expect(sheet()).toContain('value="all" selected=""');
+    values.set(key("sheet-tab"), '"unknown"');
+    expect(sheet()).toContain('aria-label="Actor stats sheet"');
   });
 
   function props(initialPlacementSearch = ""): ComponentProps<typeof ActorPanel> {

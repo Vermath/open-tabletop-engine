@@ -14,6 +14,9 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 
 ## GM and Player Guides
 
+- [Try the Ember Vault with two seats](../dogfood/ember-vault-tour.md)
+- [What stays on this device](../api/device-storage.md)
+- [Run a two-floor encounter](../dogfood/gm-map-guide.md)
 - [First-run GM guide](../dogfood/first-run-gm-guide.md)
 - [Invite and session guide](../dogfood/invite-session-guide.md)
 - [Player guide](../dogfood/player-guide.md)
@@ -58,6 +61,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 
 ## Verification and Release Evidence
 
+- [Live tabletop workflow review](../verification/tabletop-review-2026-12-17.md)
 - [v1.0 gap closure PRD](../prd-v1-gap-closure.md)
 - [v1 gap closure completion audit](../verification/v1-gap-closure-completion-audit.md)
 - [v1 release owner handoff](../verification/v1-release-owner-handoff.md)

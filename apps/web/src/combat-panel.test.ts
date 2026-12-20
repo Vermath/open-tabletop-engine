@@ -155,7 +155,7 @@ describe("combatant draft editing", () => {
     expect(legendaryClientSource).toContain("/legendary-actions/${latestActor.id}/spend");
     expect(legendaryClientSource).toContain("expectedActorUpdatedAt: latestActor.updatedAt");
     expect(legendaryClientSource).toContain("expectedCombatUpdatedAt: latestCombat.updatedAt");
-    expect(legendaryClientSource).toContain("legendary-action:${latestPrompt.id}:${window.crypto.randomUUID()}");
+    expect(legendaryClientSource).toContain('idempotencyKey: newMutationAttemptKey("legendary-action")');
     expect(combatSource).toContain("applyActorToSnapshot(result.actor)");
     expect(combatSource).toContain("applyCombatToSnapshot(result.combat)");
   });

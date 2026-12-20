@@ -1,0 +1,39 @@
+.annotation-groups label,
+.annotation-group > div {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+}
+
+.annotation-groups label {
+  grid-template-columns: 1fr minmax(0, 1fr);
+  font-size: var(--type-small);
+}
+
+.annotation-group {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.annotation-group > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.annotation-groups select,
+.annotation-group .ghost-button {
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 4px;
+  font-size: var(--type-small);
+}
+
+@media (pointer: coarse) {
+  .annotation-groups select,
+  .annotation-groups .ghost-button {
+    min-height: 44px;
+  }
+}

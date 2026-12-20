@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { MapAsset, Token } from "../../packages/core/src/types.js";
+import { expect, type Locator, type Page } from "@playwright/test";
+import type { Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { retireTokenImage, tokenSettings, uploadTokenImage as image } from "./token-settings.js";
 import { tableApi } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
@@ -10,42 +10,6 @@ const gm = { "x-user-id": "usr_demo_gm" };
 const player = { "x-user-id": "usr_demo_player" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
 const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
-
-// Unique local fixtures, so cleanup can never retire existing campaign art.
-async function image(page: Page, request: APIRequestContext, name: string, day: boolean) {
-  const id = randomUUID().slice(0, 6);
-  const data = await page.evaluate(({ day, id }) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 180;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = day ? "#8c4629" : "#182346";
-    ctx.fillRect(0, 0, 180, 180);
-    ctx.fillStyle = "#" + id;
-    ctx.fillRect(1, 1, 3, 3);
-    ctx.fillStyle = day ? "#ffdc73" : "#d0f3ff";
-    ctx.font = "120px serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(day ? "☀" : "☾", 90, 96);
-    return canvas.toDataURL().split(",")[1]!;
-  }, { id, day });
-  const response = await request.post(campaign + "/assets/upload", {
-    headers: { ...mutation(), "content-type": "image/png", "x-asset-name": name + "-" + id + ".png" }, data: Buffer.from(data, "base64"),
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const upload = await response.json();
-  expect(upload.deduplicated).toBe(false);
-  return upload.asset as MapAsset;
-}
-
-async function tokenSettings(page: Page, token: Locator) {
-  await selectInspectorPanel(page, "Actors");
-  await token.click();
-  const settings = page.locator(".inspector details.actor-token-editor");
-  await expect(settings).toBeVisible();
-  if (!await settings.evaluate((element) => (element as HTMLDetailsElement).open)) await settings.locator(":scope > summary").click();
-  return settings;
-}
 
 test("a GM changes one token between day and night, undo and redo refresh another seat without revealing private choices", async ({ page, request, browser, baseURL, activeTestScene }, info) => {
   test.setTimeout(120_000);
@@ -85,6 +49,32 @@ test("a GM changes one token between day and night, undo and redo refresh anothe
     expect(snapshot.ok(), await snapshot.text()).toBe(true);
     expect(await snapshot.text()).not.toContain(night.id);
     expect(await snapshot.text()).not.toContain("Secret ritual");
+
+    // The secret face is first. Editing a GM label must not flip the default marker to it.
+    const artwork = controls.getByRole("combobox", { name: "Token image asset" });
+    await artwork.selectOption({ label: "Default marker" });
+    await expect(artwork).toHaveValue("");
+    await expect(seen).toHaveCount(0);
+    await button(controls, "Edit token faces").click();
+    await expect(button(dialog, "Show face 1")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(dialog, "Save faces")).toBeDisabled();
+    await dialog.getByLabel("Private label 2").fill("Morning light");
+    const renamed = page.waitForResponse(response => response.request().method() === "PATCH" && response.url().endsWith("/tokens/" + token.id));
+    await button(dialog, "Save faces").click();
+    const saved = await renamed;
+    expect(saved.ok(), await saved.text()).toBe(true);
+    expect(saved.request().postDataJSON().faceChange).not.toHaveProperty("imageAssetId");
+    expect(await saved.json()).not.toHaveProperty("imageAssetId");
+    await expect(dialog).toHaveCount(0);
+    await expect(owner).toBeVisible();
+    await expect(seen).toHaveCount(0);
+    await button(controls, "Edit token faces").click();
+    await expect(dialog.getByLabel("Private label 2")).toHaveValue("Morning light");
+    await button(dialog, "Show face 2").click();
+    await button(dialog, "Save faces").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(seen).toHaveAttribute("src", new RegExp(day.id));
+
     await button(controls, "Next face").click();
     await expect(seen).toHaveAttribute("src", new RegExp(night.id), { timeout: 12_000 });
     await expect(seen).toBeVisible();
@@ -112,11 +102,6 @@ test("a GM changes one token between day and night, undo and redo refresh anothe
     await button(dialog, "Confirm removal").click();
     await expect(dialog).toHaveCount(0);
     await expect(seen).toHaveAttribute("src", new RegExp(result.imageAssetId!));
-    for (const asset of [day, night]) {
-      const retired = await request.patch(tableApi + "/assets/" + asset.id + "/lifecycle", {
-        headers: mutation(), data: { expectedUpdatedAt: asset.updatedAt, status: "deleted" },
-      });
-      expect(retired.ok(), await retired.text()).toBe(true);
-    }
+    for (const asset of [day, night]) await retireTokenImage(request, asset);
   } finally { await context.close(); }
 });

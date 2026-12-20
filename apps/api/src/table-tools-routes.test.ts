@@ -161,6 +161,43 @@ describe("live table tools", () => {
     } finally { host.close(); watcher.close(); await app.close(); }
   });
 
+  it.each([false, true])("keeps closed participation fixed after restoring a player role and restarting (concealed=%s)", (concealed) => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-participation-"));
+    const file = join(dir, "tools.sqlite");
+    let store = new SqliteStateStore(file, { seedDemo: false });
+    try {
+      store.state = seats().state;
+      const member = (userId: string) => store.state.members.find((row) => row.campaignId === campaignId && row.userId === userId)!;
+      const act = (userId: string, command: TableToolsCommand) => applyTableToolsCommand(store.state, member(userId), command);
+      const check = act(gm, { action: "ready.start", expectedUpdatedAt: epoch }).readyCheck!;
+      const poll = act(gm, { ...initialPoll, choices: ["East", "West"], concealed, expectedUpdatedAt: check.updatedAt }).poll!;
+      for (const userId of [player, peer]) {
+        act(userId, { action: "ready.answer", id: check.id, answer: "ready", expectedUpdatedAt: null });
+        act(userId, { action: "poll.vote", id: poll.id, choice: userId === player ? 0 : 1, expectedUpdatedAt: null });
+      }
+      member(player).role = "observer";
+      act(gm, { action: "ready.close", ...target(check) });
+      act(gm, { action: "poll.close", ...target(poll) });
+      const counts = concealed ? [1, 1] : [0, 1];
+      expect(poll.finalCounts).toEqual(counts);
+      expect(poll.votes.map((vote) => vote.seatKey)).toEqual(concealed ? [] : [member(peer).id]);
+      member(player).role = "player";
+      store.save();
+      store.close();
+      store = new SqliteStateStore(file, { seedDemo: false });
+
+      const returned = tableToolsForUser(store.state, campaignId, player);
+      expect(returned.readyCheck?.responses).toEqual([expect.objectContaining({ userId: peer, answer: "ready" })]);
+      expect(returned.poll?.counts).toEqual(counts);
+      expect(returned.poll?.totalVotes).toBe(concealed ? 2 : 1);
+      expect(returned.poll?.myVote).toBeUndefined();
+      expect(returned.poll?.votes).toEqual(concealed ? undefined : [{ userId: peer, choice: 1 }]);
+      expect(tableToolsForUser(store.state, campaignId, peer).poll?.myVote?.choice).toBe(concealed ? undefined : 1);
+      const saved = act(gm, { action: "poll.dismiss", ...target(returned.poll!) });
+      expect(saved.recentPolls[0]?.counts).toEqual(counts);
+    } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("keeps one concealed ballot across a membership change and bounds the saved history", () => {
     const { state } = seats();
     const host = state.members.find((row) => row.campaignId === campaignId && row.userId === gm)!;

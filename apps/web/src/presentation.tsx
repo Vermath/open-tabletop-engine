@@ -1,6 +1,6 @@
 import type { PresentationTarget, PresentationReceipt } from "@open-tabletop/api-contracts";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, apiPost, baseUrl, type Snapshot } from "./api.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { errorMessage } from "./sheet-format.js";
@@ -14,7 +14,26 @@ export function presentationSeatAccess(scope: Snapshot["membershipScope"], campa
   return recipientSeat && Date.parse(recipientSeat.updatedAt) > Date.parse(member.updatedAt) ? "allowed" : "denied";
 }
 
-export function PresentToPlayers({ campaignId, target, members }: { campaignId: string; target: PresentationTarget; members: Snapshot["members"] }) {
+interface PresentationProps {
+  campaignId: string;
+  target: PresentationTarget;
+  members: Snapshot["members"];
+  savedPreview?: ReactNode;
+}
+
+export function PresentToPlayers(props: PresentationProps) {
+  const { target } = props;
+  // A selection is consent to present this saved edition, including when opened from a map pin.
+  const key = JSON.stringify([props.campaignId, target.targetType, target.targetId, target.expectedUpdatedAt, target.sceneId, target.pinId]);
+  return <PresentationRecipients key={key} {...props} />;
+}
+
+export function presentationRecipients(campaignId: string, members: Snapshot["members"]) {
+  return members.filter((member) => member.campaignId === campaignId && member.userId === member.user.id && member.role === "player" && member.active)
+    .map((member) => ({ user: member.user, key: JSON.stringify([member.id, member.userId, member.createdAt, member.updatedAt]) }));
+}
+
+function PresentationRecipients({ campaignId, target, members, savedPreview }: PresentationProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -33,9 +52,10 @@ export function PresentToPlayers({ campaignId, target, members }: { campaignId: 
     return () => controller.abort();
   }, [expanded, campaignId, members]);
   const currentRoster = roster?.campaignId === campaignId && roster.snapshot === members ? roster.rows : undefined;
-  const players = (currentRoster ?? members).filter((member) => member.role === "player" && member.active !== false);
-  const recipientUserIds = players.filter((member) => selected.includes(member.user.id)).map((member) => member.user.id);
+  const players = presentationRecipients(campaignId, currentRoster ?? members);
+  const recipientUserIds = players.filter(({ key }) => selected.includes(key)).map(({ user }) => user.id);
   async function present() {
+    if (busy || !currentRoster || !recipientUserIds.length) return;
     setBusy(true);
     setStatus("");
     try {
@@ -50,15 +70,16 @@ export function PresentToPlayers({ campaignId, target, members }: { campaignId: 
   }
   return <details className="lore-link-drawer" onToggle={(event) => {
     setExpanded(event.currentTarget.open);
-    if (!event.currentTarget.open) { setRoster(undefined); setStatus(""); }
+    if (!event.currentTarget.open) { setRoster(undefined); setStatus(""); setSelected([]); }
   }}>
     <summary>Show to players</summary>
     <p>Show the saved text and uploaded images to connected players for five minutes. The saved audience stays the same.</p>
+    {expanded && savedPreview}
     <fieldset className="lore-target-grid" disabled={busy || (expanded && !currentRoster)}>
       <legend>Recipients</legend>
       {players.length === 0 && <p>No player seats in this campaign.</p>}
-      {players.map(({ user }) => <label key={user.id}><input type="checkbox" checked={selected.includes(user.id)} onChange={(event) => {
-        setSelected(event.target.checked ? [...selected, user.id] : selected.filter((id) => id !== user.id));
+      {players.map(({ key, user }) => <label key={key}><input type="checkbox" checked={selected.includes(key)} onChange={(event) => {
+        setSelected(event.target.checked ? [...selected, key] : selected.filter((entry) => entry !== key));
         setStatus("");
       }} />{user.displayName}</label>)}
     </fieldset>

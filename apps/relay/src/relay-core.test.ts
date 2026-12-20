@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, verifyHostToken, verifyHostTokenHash } from "./relay-core.js";
-import { safeRelayPath, selectRelayWebSocketProtocol, TableTunnel, type RelayEnv } from "./index.js";
+import relay, { safeRelayPath, selectRelayWebSocketProtocol, TableTunnel, type RelayEnv } from "./index.js";
 
 describe("relay core", () => {
   it("creates high-entropy table credentials with a 12 hour ttl", () => {
@@ -36,6 +36,63 @@ describe("relay core", () => {
     expect(relayLimits.maxClientWebSocketMessageBytes).toBeLessThanOrEqual(1024 * 1024);
     expect(relayLimits.maxClientWebSocketsPerTable).toBeGreaterThanOrEqual(16);
     expect(vi.isFakeTimers()).toBe(false);
+  });
+
+  it("keeps client downloads and sync reads bounded without spending the allowance for chat or gameplay", async () => {
+    const env = { TABLE_TUNNEL: {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: () => new Response(null, { status: 204 }) })
+    } } as unknown as RelayEnv;
+    const base = "https://relay.test/t/tbl_synthetic_public_table_A";
+    const send = (path: string, method = "GET", headers = {}) => relay.fetch(new Request(base + path, {
+      method, headers: { "cf-connecting-ip": "192.0.2.10", ...headers }
+    }), env);
+    const extensions = ["js", "mjs", "css", "woff2"];
+    for (let i = 0; i < relayLimits.maxClientFilesPerWindow; i++) {
+      const res = await send(`/assets/part-${i}-ABC_12-X.${extensions[i % extensions.length]}`, i % 5 ? "GET" : "HEAD");
+      expect(res.status).toBe(204);
+    }
+    const capped = await send("/assets/App-4tq0PLeP.js");
+    expect(capped.status).toBe(429);
+    expect(Number(capped.headers.get("retry-after"))).toBeGreaterThan(0);
+    const sync = ["snapshot?sceneId=dock", "call", "character-claims", "character-transfers", "worlds"];
+    const campaign = "/api/v1/campaigns/cmp_winter-123/";
+    for (let i = 0; i < relayLimits.maxSyncReadsPerWindow; i++) {
+      expect((await send(campaign + sync[i % sync.length], i % 3 ? "GET" : "HEAD")).status).toBe(204);
+    }
+    expect((await send(campaign + "snapshot")).status).toBe(429);
+    expect((await send("/api/v1/campaigns/other/worlds")).status).toBe(429);
+    const other = [
+      await send(campaign + "snapshot", "POST"),
+      await send(campaign + "call", "GET", { upgrade: "websocket" }),
+      await send(campaign + "call/extra"),
+      await send(campaign + "invites"),
+      await send("/api/v1/auth/session?include=workspace"),
+      await send("/assets/App-4tq0PLeP.js", "POST"),
+      await send("/assets/App-4tq0PLeP.js", "GET", { upgrade: "websocket" }),
+      await send("/api/v1/assets/App-4tq0PLeP.js"),
+      await send("/assets/nested/App-4tq0PLeP.js"),
+      await send("/assets/App.js"),
+      await send("/assets/portrait-4tq0PLeP.png"),
+      await send("/api/v1/campaigns/winter/messages", "POST")
+    ];
+    expect(other.every(res => res.status === 204)).toBe(true);
+    for (let i = other.length; i < relayLimits.maxRequestsPerWindow; i++) {
+      expect((await send("/api/v1/health")).status).toBe(204);
+    }
+    const limited = await send("/api/v1/health");
+    expect(limited.status).toBe(429);
+    await expect(limited.json()).resolves.toMatchObject({ error: "rate_limited", message: expect.stringContaining("Try again") });
+    const page = await send("/join?invite=private-link", "GET", { accept: "text/html" });
+    expect(page.status).toBe(429);
+    expect(Number(page.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await page.text()).toContain("Too many requests");
+    const freshAddress = { "cf-connecting-ip": "192.0.2.11" };
+    for (let i = 0; i < relayLimits.maxRequestsPerWindow; i++) {
+      expect((await send("/api/v1/health", "GET", freshAddress)).status).toBe(204);
+    }
+    expect((await send("/api/v1/auth/session", "GET", freshAddress)).status).toBe(429);
+    expect((await send(campaign + "snapshot", "GET", freshAddress)).status).toBe(204);
   });
 
   it("rate-limits noisy relay callers by bounded time window", () => {
@@ -94,6 +151,27 @@ describe("relay core", () => {
     );
     expect(bearer.status).toBe(426);
     await expect(bearer.json()).resolves.toEqual({ error: "websocket_required" });
+  });
+
+  it.each([
+    ["unknown_table", 404, undefined],
+    ["table_expired", 410, { expiresAt: new Date(0).toISOString() }],
+    ["host_offline", 503, { expiresAt: new Date(8_000_000_000_000).toISOString() }],
+  ] as const)("offers a page only for HTML navigation when the share reports %s", async (error, status, table) => {
+    const state = { storage: { get: async () => table } } as unknown as DurableObjectState;
+    const tunnel = new TableTunnel(state, {} as RelayEnv);
+    const load = (path: string, accept = "text/html,application/xhtml+xml", method = "GET") => tunnel.fetch(
+      new Request("https://table.internal/http?path=" + encodeURIComponent(path), { method, headers: { accept } }));
+    for (const path of ["/", "/join?invite=private-link", "/index.html", "/?table-display"]) {
+      const document = await load(path);
+      expect(document.status).toBe(status);
+      expect(document.headers.get("content-type")).toContain("text/html");
+      expect(await document.text()).not.toContain("private-link");
+    }
+    for (const response of [await load("/api/v1/health"), await load("/assets/application.js"), await load("/join", "application/json"), await load("/", "text/html", "POST")]) {
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toEqual({ error });
+    }
   });
 
   it("reports closed host sockets as offline before attempting to proxy", async () => {
@@ -558,26 +636,72 @@ describe("relay core", () => {
     await expect(response.json()).resolves.toEqual({ error: "invalid_host_response" });
   });
 
-  it("closes only the oversized player websocket before forwarding its frame to the host", () => {
-    const sentFrames: Array<Record<string, unknown>> = [];
-    const tunnel = new TableTunnel({} as DurableObjectState, {} as RelayEnv);
-    (tunnel as unknown as { hostSocket: WebSocket }).hostSocket = {
+  function relaySockets() {
+    const frames: Array<Record<string, unknown>> = [];
+    const tunnel = new TableTunnel({} as DurableObjectState, {} as RelayEnv) as unknown as {
+      hostSocket: WebSocket;
+      playerSockets: Map<string, WebSocket>;
+      handleHostMessage(text: string): Promise<void>;
+      handlePlayerWebSocketMessage(id: string, socket: WebSocket, data: string | ArrayBuffer): void;
+    };
+    tunnel.hostSocket = {
       readyState: 1,
-      send: (text: string) => sentFrames.push(JSON.parse(text) as Record<string, unknown>)
+      send: (text: string) => frames.push(JSON.parse(text))
     } as unknown as WebSocket;
-    const playerSocket = { close: vi.fn() } as unknown as WebSocket;
-    const playerSockets = (tunnel as unknown as { playerSockets: Map<string, WebSocket> }).playerSockets;
-    playerSockets.set("socket-1", playerSocket);
+    const player = { send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    tunnel.playerSockets.set("player", player);
+    return { tunnel, player, frames };
+  }
 
-    const handlePlayerMessage = (
-      tunnel as unknown as { handlePlayerWebSocketMessage(socketId: string, socket: WebSocket, data: string | ArrayBuffer): void }
-    ).handlePlayerWebSocketMessage.bind(tunnel);
-    handlePlayerMessage("socket-1", playerSocket, new Uint8Array(relayLimits.maxClientWebSocketMessageBytes + 1).buffer);
+  it("preserves Unicode chat, empty text and legacy binary frames in both directions", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    const text = '{"type":"chat.message.created","content":"🎲 Élan"}';
+    const bytes = new Uint8Array([0xff, 0x00, 0x80]);
+    for (const data of [text, "", bytes.buffer]) tunnel.handlePlayerWebSocketMessage("player", player, data);
+    expect(frames).toHaveLength(3);
+    expect(frames[0]).toMatchObject({ type: "ws.message", socketId: "player", text: true });
+    expect(frames[1]).toMatchObject({ type: "ws.message", text: true, bodyBase64: "" });
+    expect(frames[2]).not.toHaveProperty("text");
+    for (const frame of frames) await tunnel.handleHostMessage(JSON.stringify(frame));
+    expect(player.send).toHaveBeenNthCalledWith(1, text);
+    expect(player.send).toHaveBeenNthCalledWith(2, "");
+    expect(player.send).toHaveBeenNthCalledWith(3, bytes);
+  });
 
-    expect(playerSocket.close).toHaveBeenCalledWith(1009, "Relay client message is too large");
-    expect(playerSockets.has("socket-1")).toBe(false);
-    expect(sentFrames).toEqual([
-      { type: "ws.close", socketId: "socket-1", code: 1009, reason: "Relay client message is too large" }
+  it("reports a malformed WebSocket flag only to the affected connection", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    await tunnel.handleHostMessage(JSON.stringify({ type: "ws.message", text: "true", socketId: "player", bodyBase64: "" }));
+    expect(player.close).toHaveBeenCalledWith(1002, "Invalid WebSocket message frame");
+    expect(frames).toEqual([expect.objectContaining({ type: "ws.close", socketId: "player", code: 1002 })]);
+    await expect(tunnel.handleHostMessage("{")).rejects.toThrow();
+  });
+
+  it("isolates malformed text and failed writes to a single player", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    const other = { send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    tunnel.playerSockets.set("other", other);
+    const bad = { type: "ws.message", text: true, socketId: "player", bodyBase64: "/w==" };
+    await tunnel.handleHostMessage(JSON.stringify(bad));
+    expect(player.send).not.toHaveBeenCalled();
+    expect(player.close).toHaveBeenCalledWith(1007, "Invalid WebSocket text");
+    expect(frames).toEqual([expect.objectContaining({ type: "ws.close", socketId: "player", code: 1007 })]);
+    expect([...tunnel.playerSockets.keys()]).toEqual(["other"]);
+    const valid = JSON.stringify({ ...bad, socketId: "other", bodyBase64: btoa("hello") });
+    await tunnel.handleHostMessage(valid);
+    expect(other.send).toHaveBeenCalledWith("hello");
+    vi.mocked(other.send).mockImplementationOnce(() => { throw new Error("left"); });
+    await tunnel.handleHostMessage(valid);
+    expect(frames[1]).toMatchObject({ type: "ws.close", socketId: "other", code: 1011 });
+    expect(tunnel.playerSockets.size).toBe(0);
+  });
+
+  it("closes only the oversized player websocket before forwarding its frame to the host", () => {
+    const { tunnel, player, frames } = relaySockets();
+    tunnel.handlePlayerWebSocketMessage("player", player, new Uint8Array(relayLimits.maxClientWebSocketMessageBytes + 1).buffer);
+    expect(player.close).toHaveBeenCalledWith(1009, "Relay client message is too large");
+    expect(tunnel.playerSockets.has("player")).toBe(false);
+    expect(frames).toEqual([
+      { type: "ws.close", socketId: "player", code: 1009, reason: "Relay client message is too large" }
     ]);
   });
 });

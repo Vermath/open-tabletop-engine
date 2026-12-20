@@ -6,12 +6,17 @@
   "include": [
     "playwright.config.ts",
     "playwright.bootstrap.config.ts",
+    "playwright.canonical.config.ts",
     "playwright.crossbrowser.config.ts",
     "playwright.demo.config.ts",
+    "playwright.desktop.config.ts",
+    "playwright.full-combat.config.ts",
     "playwright.multiplayer.config.ts",
     "playwright.web-build.config.ts",
     "playwright.sample.config.ts",
     "tests/sample/**/*.ts",
+    "playwright.table.config.ts",
+    "tests/local/**/*.ts",
     "playwright.calls.config.ts",
     "tests/e2e/**/*.ts",
     "tests/web-build/**/*.ts"

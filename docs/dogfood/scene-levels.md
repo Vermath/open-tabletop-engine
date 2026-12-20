@@ -4,7 +4,7 @@ Run a tower, a ship or a dungeon as one location with several maps. Each floor i
 
 ## Prepare two floors
 
-1. Open the map in **Prep** or **Live Table** and choose **Levels** near the lower left. If you need another map, choose **Create draft floor** and set it up as a scene. Open **Levels** on either floor.
+1. Open the map in **Prep** or **Live Table** and choose **Levels** near the lower left, or **Board → Levels** on small screens. If you need another map, choose **Create draft floor** and set it up as a scene. Open **Levels** on either floor.
 2. Choose **Add passage** if the editor is not already open. Select the **Other floor**, then choose **Stairs** or **Portal**. Both work in either direction.
 3. On each preview, click to place the highlighted area, drag outside it to draw a new rectangle, or drag the handles to resize. Arrow keys move one grid step. Hold Shift to resize or Alt for one pixel. Use **Position and size** for exact coordinates. Leave enough clear space for every token you intend to move together.
 4. Name each end. For example, use “Spiral stair” at the entrance and “Back upstairs” at the landing. The labels can describe where to go without revealing a secret room's name.
@@ -22,9 +22,13 @@ The **Levels** window lists every connected floor. Select a floor to inspect it 
 
 A player sees the floor their character has reached. A player controlling several characters may have access to more than one floor. Placing an extra piece on a draft map during prep does not grant that access. The shared display follows the active scene.
 
+Only authorized prep roles receive the scene’s activation history. Players cannot see previous map IDs in that history, even after you remove the last passage. See [Run a two-floor encounter](gm-map-guide.md) to rehearse the route from a player’s viewpoint.
+
 ## Saves and integrations
 
 Each map is a normal scene. The selected token keeps its ID and character link when its `sceneId` changes. Optional `Scene.levels` records hold paired links and the IDs of travellers who arrived. The server computes lighting and visibility per floor and exposes available choices in `VisionSnapshot.levelOffers`. A player choice contains only the local label, passage type, token ID and link ID. Use a full campaign archive to keep links and the party's positions. Include the assets when transferring map art. Undo is local to a live table. To duplicate a connected location, copy both ends together.
+
+Restoring linked floors into an existing campaign requires the same permissions as editing passages (`campaign.update`, `scene.update` and `token.reveal`). If restoring an older map would leave a passage without its other end or a traveller on the wrong floor, the import stops before changing the table. Restore both floors and their tokens together, or bring the older map into a separate campaign copy.
 
 The TypeScript client exposes `updateSceneLevels(sceneId, command, idempotencyKey)`. The REST endpoint is `POST /api/v1/scenes/{sceneId}/levels`. Send a unique `Idempotency-Key` per intent and the current `expectedUpdatedAt` of the source. Reuse the key and identical body for a retry. The command accepts `connect`, `remove`, `travel` and `undo`. The GM supplies the destination revision for passage edits and party transfers. Player travel uses one token with its current revision. Read a fresh campaign snapshot after a successful command or a `scene.levels.changed` event.
 

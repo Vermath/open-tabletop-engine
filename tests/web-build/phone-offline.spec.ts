@@ -25,6 +25,7 @@ test("the installed shell serves a personal offline sheet and sends queued actio
     await page.reload();
     await expect(page.getByRole("heading", { name: "Valen Ash" })).toBeVisible();
     await expect(page.getByRole("status")).toHaveText("Offline");
+    await expect(page.getByText(/with the same seat to send them/)).toBeVisible();
     await expect(page.locator("dl")).toContainText("Armor class");
     await page.getByLabel("Message to everyone").fill("Here from the road");
     await page.getByRole("button", { name: "Queue", exact: true }).click();
@@ -81,6 +82,83 @@ test("the install manifest is valid and the offline cache never contains private
     await expect(page.getByRole("heading", { name: "Waiting for the table" })).toBeVisible();
     await expect(page.getByText("Valen Ash")).toHaveCount(0);
     expect(await page.evaluate(() => fetch("/api/v1/auth/session").then(() => true, () => false))).toBe(false);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test("manual sheet changes protect a newer copy and report a blocked offline removal", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  await openPlayerSheet(page);
+  const key = "otte:offline-sheet:1";
+  // Simulate a second editor with a missed storage event, even at the same save time.
+  const newer = await page.evaluate((key) => {
+    const raw = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), name: "Valen · revised" });
+    localStorage.setItem(key, raw);
+    return raw;
+  }, key);
+  const control = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Offline sheet" }) });
+  await control.getByRole("button", { name: "Update offline sheet" }).press("Enter");
+  await expect(control.getByRole("alert")).toBeFocused();
+  await expect(control.getByRole("alert")).toContainText("copy changed");
+  await expect(control).toContainText("Valen · revised");
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(newer);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("offline-sheet-review-phone.png") });
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    const title = page.getByRole("heading", { name: "Valen · revised" });
+    await expect(title).toBeVisible();
+    const message = page.getByLabel("Message to everyone");
+    const queue = page.getByRole("button", { name: "Queue", exact: true });
+    const check = page.getByRole("button", { name: /Queue Strength check/ });
+    await check.click();
+    await expect(page.getByRole("heading", { name: "Outbox · 1 queued" })).toBeVisible();
+    // As with restoring a cached page after the live table sent its last action.
+    const sent = await page.evaluate(() => {
+      const key = Object.keys(sessionStorage).find(key => key.startsWith("otte:outbox:1:"))!;
+      sessionStorage.removeItem(key);
+      return key;
+    });
+    expect(sent).toBeTruthy();
+    await message.fill("Ask before sending again");
+    await queue.click();
+    await expect(page.getByRole("alert")).toContainText("saved outbox changed");
+    await expect(message).toHaveValue("Ask before sending again");
+    expect(await page.evaluate(key => sessionStorage.getItem(key), sent)).toBeNull();
+    await page.reload();
+    await expect(title).toBeVisible();
+    const latest = await page.evaluate((key) => {
+      const older = { ...JSON.parse(localStorage.getItem(key)!), tags: ["Concentrating"] };
+      delete older.outboxSeat;
+      const raw = JSON.stringify(older);
+      localStorage.setItem(key, raw);
+      return raw;
+    }, key);
+    await message.fill("Keep me in this field");
+    await queue.click();
+    await expect(page.getByRole("alert")).toContainText("saved sheet changed");
+    await expect(message).toHaveValue("Keep me in this field");
+    await check.click();
+    await expect(page.getByRole("heading", { name: "Outbox · 0 queued" })).toBeVisible();
+    await page.reload();
+    await expect(title).toBeVisible();
+    await expect(page.getByText("Concentrating", { exact: true })).toBeVisible();
+    await expect(page.getByText(/review queued actions in Chat → Outbox/)).toBeVisible();
+    await page.evaluate((key) => {
+      const original = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (name: string) {
+        if (name !== key || this !== localStorage) return original.call(this, name);
+        Storage.prototype.removeItem = original;
+      };
+    }, key);
+    const remove = page.getByRole("button", { name: "Remove offline sheet" });
+    await remove.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Couldn’t remove this copy");
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(latest);
+    await remove.press("Enter");
+    await expect(page.getByRole("heading", { name: "Waiting for the table" })).toBeFocused();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
   } finally {
     await context.setOffline(false);
   }

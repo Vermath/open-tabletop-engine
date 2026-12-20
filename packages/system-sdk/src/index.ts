@@ -37,7 +37,7 @@ import { dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, type Dnd5eSrdD20Automation } from "./dnd-roll-mode.js";
 import { DND_5E_SRD_ARMOR_CLASS_INTENT_KEY, DND_5E_SRD_ARMOR_CLASS_REVIEW_KEY, classifyDnd5eSrdStoredArmorClass, dnd5eSrdArmorClassOverrideIntent, dnd5eSrdArmorClassReview, dnd5eSrdArmorClassSheetData } from "./dnd-armor-class-intent.js";
-import { dnd5eSrdActiveRageEffect, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
+import { dnd5eSrdActiveRageEffect, dnd5eSrdIsRageWeapon, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
 import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryPreflight, dnd5eSrdWeaponMasteryRollModeSources, dnd5eSrdWeaponMasterySpeedPenalty, resolveDnd5eSrdWeaponMastery, type Dnd5eSrdWeaponMasteryResolution, type Dnd5eSrdWeaponMasteryUse } from "./dnd-weapon-mastery.js";
 import { createDnd5eSrdDerivedStats } from "./dnd-derived-stats.js";
 import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
@@ -88,7 +88,7 @@ export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterSt
 
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
 const { DND_5E_SRD_RAGE_EXTEND_ROLL_ID, DND_5E_SRD_RAGE_END_ROLL_ID } = dndRollIds;
-const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D6_SCALING, DND_5E_SRD_CANTRIP_D8_SCALING, DND_5E_SRD_CANTRIP_D10_SCALING, DND_5E_SRD_CANTRIP_D12_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, dnd5eSrdAbilityScoreImprovementLevels, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL, DND_5E_SRD_DAMAGE_TYPE_IDS, DND_5E_SRD_ATTUNEMENT_MODIFIER_KEYS } = dndStaticContent;
+const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D6_SCALING, DND_5E_SRD_CANTRIP_D8_SCALING, DND_5E_SRD_CANTRIP_D10_SCALING, DND_5E_SRD_CANTRIP_D12_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, dnd5eSrdAbilityScoreImprovementLevels, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL, DND_5E_SRD_DAMAGE_TYPE_IDS } = dndStaticContent;
 
 const {
   dnd5eSrdEquippedItemNumericBonus,
@@ -1081,77 +1081,79 @@ function genericFantasyActionMetadata(data: Record<string, unknown>, actionType:
 }
 
 export function genericFantasyActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
-    const data = recordValue(item.data);
-    const rolls: QuickRoll[] = [];
-    const prefix = item.type === "spell" ? "spell" : "item";
-    const continuationFamily = `${prefix}:${item.id}`;
-    const damage = stringValue(data.damage);
-    const ability = stringValue(data.ability);
-    if (damage && ability) {
-      const damageBonus = numericValue(data.damageBonus, 0);
-      const metadata = { ...genericFantasyActionMetadata(data, "damage", ability), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
-      rolls.push({
-        id: `${prefix}-${item.id}-damage`,
-        label: `${item.name} Damage`,
-        formula: appendFormulaBonus(damage, genericFantasyAttributeModifier(actor, ability) + damageBonus),
-        metadata
-      });
-    }
-    const damageFormula = stringValue(data.damageFormula);
-    if (damageFormula) {
-      const metadata = { ...genericFantasyActionMetadata(data, "damage"), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
-      rolls.push({
-        id: `${prefix}-${item.id}-damage`,
-        label: `${item.name} Damage`,
-        formula: genericFantasyDamageFormula(actor, data),
-        metadata
-      });
-    }
-    const secondaryDamageFormula = stringValue(data.secondaryDamageFormula);
-    if (secondaryDamageFormula) {
-      const metadata = { ...genericFantasyActionMetadata(data, "secondary-damage"), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "secondary" as const, family: continuationFamily } };
-      rolls.push({
-        id: `${prefix}-${item.id}-secondary-damage`,
-        label: `${item.name} Secondary Damage`,
-        formula: genericFantasyDamageFormula(actor, data, undefined, "secondaryDamageFormula", "secondaryUpcastFormula"),
-        metadata
-      });
-    }
-    const versatileDamage = stringValue(data.versatileDamage);
-    if (versatileDamage && ability) {
-      const damageBonus = numericValue(data.damageBonus, 0);
-      const metadata = { ...genericFantasyActionMetadata(data, "versatile-damage", ability), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "versatile" as const, family: continuationFamily } };
-      rolls.push({
-        id: `${prefix}-${item.id}-versatile-damage`,
-        label: `${item.name} Versatile Damage`,
-        formula: appendFormulaBonus(versatileDamage, genericFantasyAttributeModifier(actor, ability) + damageBonus),
-        metadata
-      });
-    }
-    const healingFormula = stringValue(data.healingFormula);
-    if (healingFormula) {
-      const metadata = { ...genericFantasyActionMetadata(data, "healing"), effectKind: "healing" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
-      rolls.push({
-        id: `${prefix}-${item.id}-healing`,
-        label: `${item.name} Healing`,
-        formula: genericFantasyHealingFormula(actor, data),
-        metadata
-      });
-    }
-    const saveDcAbility = stringValue(data.saveDcAbility);
-    const effectFormula = stringValue(data.effectFormula);
-    if (saveDcAbility && effectFormula) {
-      const metadata = genericFantasyActionMetadata(data, "effect", saveDcAbility);
-      rolls.push({
-        id: `${prefix}-${item.id}-effect`,
-        label: `${item.name} Effect`,
-        formula: appendFormulaBonus(effectFormula, genericFantasyAttributeModifier(actor, saveDcAbility)),
-        ...(metadata ? { metadata } : {})
-      });
-    }
-    return rolls;
-  });
+  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => genericFantasyItemActionRolls(actor, item));
+}
+
+function genericFantasyItemActionRolls(actor: Actor, item: Item): QuickRoll[] {
+  const data = recordValue(item.data);
+  const rolls: QuickRoll[] = [];
+  const prefix = item.type === "spell" ? "spell" : "item";
+  const continuationFamily = `${prefix}:${item.id}`;
+  const damage = stringValue(data.damage);
+  const ability = stringValue(data.ability);
+  if (damage && ability) {
+    const damageBonus = numericValue(data.damageBonus, 0);
+    const metadata = { ...genericFantasyActionMetadata(data, "damage", ability), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
+    rolls.push({
+      id: `${prefix}-${item.id}-damage`,
+      label: `${item.name} Damage`,
+      formula: appendFormulaBonus(damage, genericFantasyAttributeModifier(actor, ability) + damageBonus),
+      metadata
+    });
+  }
+  const damageFormula = stringValue(data.damageFormula);
+  if (damageFormula) {
+    const metadata = { ...genericFantasyActionMetadata(data, "damage"), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
+    rolls.push({
+      id: `${prefix}-${item.id}-damage`,
+      label: `${item.name} Damage`,
+      formula: genericFantasyDamageFormula(actor, data),
+      metadata
+    });
+  }
+  const secondaryDamageFormula = stringValue(data.secondaryDamageFormula);
+  if (secondaryDamageFormula) {
+    const metadata = { ...genericFantasyActionMetadata(data, "secondary-damage"), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "secondary" as const, family: continuationFamily } };
+    rolls.push({
+      id: `${prefix}-${item.id}-secondary-damage`,
+      label: `${item.name} Secondary Damage`,
+      formula: genericFantasyDamageFormula(actor, data, undefined, "secondaryDamageFormula", "secondaryUpcastFormula"),
+      metadata
+    });
+  }
+  const versatileDamage = stringValue(data.versatileDamage);
+  if (versatileDamage && ability) {
+    const damageBonus = numericValue(data.damageBonus, 0);
+    const metadata = { ...genericFantasyActionMetadata(data, "versatile-damage", ability), effectKind: "damage" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "versatile" as const, family: continuationFamily } };
+    rolls.push({
+      id: `${prefix}-${item.id}-versatile-damage`,
+      label: `${item.name} Versatile Damage`,
+      formula: appendFormulaBonus(versatileDamage, genericFantasyAttributeModifier(actor, ability) + damageBonus),
+      metadata
+    });
+  }
+  const healingFormula = stringValue(data.healingFormula);
+  if (healingFormula) {
+    const metadata = { ...genericFantasyActionMetadata(data, "healing"), effectKind: "healing" as const, sourceItemId: item.id, sourceItemType: item.type, continuation: { role: "primary" as const, family: continuationFamily } };
+    rolls.push({
+      id: `${prefix}-${item.id}-healing`,
+      label: `${item.name} Healing`,
+      formula: genericFantasyHealingFormula(actor, data),
+      metadata
+    });
+  }
+  const saveDcAbility = stringValue(data.saveDcAbility);
+  const effectFormula = stringValue(data.effectFormula);
+  if (saveDcAbility && effectFormula) {
+    const metadata = genericFantasyActionMetadata(data, "effect", saveDcAbility);
+    rolls.push({
+      id: `${prefix}-${item.id}-effect`,
+      label: `${item.name} Effect`,
+      formula: appendFormulaBonus(effectFormula, genericFantasyAttributeModifier(actor, saveDcAbility)),
+      ...(metadata ? { metadata } : {})
+    });
+  }
+  return rolls;
 }
 
 export function genericFantasyQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
@@ -1242,12 +1244,13 @@ export function dnd5eSrdClassFeatureRolls(actor: Actor): QuickRoll[] {
       }
     );
   }
-  if (dnd5eSrdHasChampionCritical(actor)) {
+  const criticalMinimum = dnd5eSrdChampionCriticalMinimumD20(actor);
+  if (criticalMinimum < 20) {
     rolls.push({
       id: DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID,
-      label: dnd5eSrdChampionCriticalLabel(actor),
+      label: dnd5eSrdChampionCriticalLabel(criticalMinimum),
       formula: "0",
-      metadata: dnd5eSrdChampionCriticalMetadata(actor)
+      metadata: dnd5eSrdChampionCriticalMetadata(criticalMinimum)
     });
   }
   if (dnd5eSrdHasChampionRemarkableAthlete(actor)) {
@@ -2061,49 +2064,93 @@ export function dnd5eSrdSpeciesTraitRolls(actor: Actor): QuickRoll[] {
   return dnd5eSrdTypedFeatureContinuations(rolls, "species");
 }
 
-export function dnd5eSrdActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  const actionItems = dnd5eSrdActionAvailableItems(actor, items);
-  const attacksPerAction = dnd5eSrdAttacksPerAction(actor);
-  const attackRolls = dnd5eSrdAttackRolls(actor, actionItems, attacksPerAction);
-  const effectRolls = dnd5eSrdEffectRolls(actor, actionItems);
-  const damageAndEffectRolls = actionItems.flatMap((item) => {
-    const sourceItems = [item];
-    const weapon = attacksPerAction > 1 && dnd5eSrdIsWeaponData(recordValue(item.data));
-    return genericFantasyActionRolls(actor, sourceItems).map((roll) => {
-      const metadata = dnd5eSrdGenericActionRollMetadata(actor, item, roll);
-      const rollWithMetadata = Object.keys(metadata).length > 0 ? { ...roll, metadata: { ...roll.metadata, ...metadata } } : roll;
-      const martialArtsFormula = dnd5eSrdMonkWeaponDamageFormulaForRoll(actor, sourceItems, roll.id);
-      const nextRoll = martialArtsFormula ? { ...rollWithMetadata, formula: martialArtsFormula, metadata: { ...rollWithMetadata.metadata, martialArts: { die: dnd5eSrdMartialArtsDie(actor), dexterousAttacks: true } } } : rollWithMetadata;
-      const rageDamageBonus = dnd5eSrdRageDamageBonusForRoll(actor, sourceItems, roll.id);
-      const rageRoll = rageDamageBonus > 0 ? { ...nextRoll, formula: appendFormulaBonus(nextRoll.formula, rageDamageBonus), metadata: { ...nextRoll.metadata, rageDamageBonus, rageSource: "Rage" } } : nextRoll;
-      if (!weapon || (roll.id !== `item-${item.id}-damage` && roll.id !== `item-${item.id}-versatile-damage`)) return rageRoll;
-      return { ...rageRoll, metadata: { ...rageRoll.metadata, attacksPerAction, feature: "Extra Attack" } };
-    });
-  });
-  return [...attackRolls, ...effectRolls, ...damageAndEffectRolls];
+// Scope actor-only rules to this action list. A later edit to the actor or inventory
+// must take effect on the very next call, even if the objects kept their identity.
+function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
+  let proficiencies: Set<string> | undefined;
+  return {
+    attacksPerAction: dnd5eSrdAttacksPerAction(actor),
+    proficiencyBonus: dnd5eSrdProficiencyBonus(actor),
+    martialArtsDie: dnd5eSrdHasMartialArts(actor) ? dnd5eSrdMartialArtsDie(actor) : undefined,
+    rage: dnd5eSrdActiveRageEffect(actor),
+    criticalMinimum: dnd5eSrdChampionCriticalMinimumD20(actor),
+    conditionRoll: dnd5eSrdD20Automation(actor, "attack-roll"),
+    weaponProficiencies: () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items))
+  };
 }
 
-function dnd5eSrdGenericActionRollMetadata(actor: Actor, item: Item, roll: QuickRoll): Record<string, unknown> {
-  const rollMetadata = recordValue(roll.metadata);
-  if (rollMetadata.sourceItemId !== item.id || rollMetadata.sourceItemType !== item.type) return {};
+type Dnd5eSrdActionContext = ReturnType<typeof dnd5eSrdActionContext>;
+
+export function dnd5eSrdActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
+  return dnd5eSrdItemActionRolls(actor, dnd5eSrdActionAvailableItems(actor, items));
+}
+
+function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = actionItems): QuickRoll[] {
+  if (!sources.length) return [];
+  const context = dnd5eSrdActionContext(actor, actionItems);
+  let spellAttackBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus> | undefined;
+  // Preserve sheet order across all items: attacks, then effects, then damage and healing.
+  const attacks: QuickRoll[] = [];
+  const effects: QuickRoll[] = [];
+  const actions: QuickRoll[] = [];
+  for (const item of sources) {
+    const data = recordValue(item.data);
+    const spell = item.type === "spell";
+    const weapon = !spell && dnd5eSrdIsWeaponData(data);
+    const monkWeapon = Boolean(weapon && context.martialArtsDie && dnd5eSrdIsMonkWeapon(data));
+    if (spell && booleanValue(data.spellAttack)) {
+      spellAttackBonus ??= dnd5eSrdEquippedItemNumericBonus(actor, actionItems, "spellAttackBonus");
+      attacks.push(dnd5eSrdSpellAttackRoll(actor, item, data, context, spellAttackBonus));
+    } else if (weapon && stringValue(data.damage)) {
+      attacks.push(dnd5eSrdWeaponAttackRoll(actor, item, data, context, monkWeapon));
+    }
+    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdWizardRitualSpellAvailable(actor, item)))) {
+      effects.push(dnd5eSrdEffectRoll(actor, item, data));
+    }
+
+    const rageDamageBonus = context.rage && dnd5eSrdIsRageWeapon(item) ? context.rage.damageBonus : 0;
+    // Each roll and its metadata are fresh. Enrich them before exposing the list.
+    for (const roll of genericFantasyItemActionRolls(actor, item)) {
+      applyDnd5eSrdActionMetadata(actor, item, roll);
+      if (monkWeapon && context.martialArtsDie) {
+        roll.formula = dnd5eSrdMonkWeaponDamageFormula(actor, item, roll.id, context.martialArtsDie);
+        (roll.metadata ??= {}).martialArts = { die: context.martialArtsDie, dexterousAttacks: true };
+      }
+      const metadata = roll.metadata;
+      const role = metadata?.continuation?.role;
+      if (!spell && metadata?.effectKind === "damage" && (role === "primary" || role === "versatile")) {
+        if (rageDamageBonus > 0) {
+          roll.formula = appendFormulaBonus(roll.formula, rageDamageBonus);
+          metadata.rageDamageBonus = rageDamageBonus;
+          metadata.rageSource = "Rage";
+        }
+        if (weapon && context.attacksPerAction > 1) {
+          metadata.attacksPerAction = context.attacksPerAction;
+          metadata.feature = "Extra Attack";
+        }
+      }
+      actions.push(roll);
+    }
+  }
+  return [...attacks, ...effects, ...actions];
+}
+
+function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll): void {
+  const metadata = recordValue(roll.metadata);
+  if (metadata.sourceItemId !== item.id || metadata.sourceItemType !== item.type) return;
   const data = recordValue(item.data);
-  const metadata: Record<string, unknown> = {};
-  const continuation = recordValue(rollMetadata.continuation);
-  const continuationRole = stringValue(continuation.role);
-  const effectKind = stringValue(rollMetadata.effectKind);
-  const isSecondaryDamage = continuationRole === "secondary";
+  const continuation = recordValue(metadata.continuation);
+  const effectKind = stringValue(metadata.effectKind);
+  const isSecondaryDamage = continuation.role === "secondary";
   const isDamage = effectKind === "damage";
   const isHealing = effectKind === "healing";
   const pairedAttackDamage = isDamage
     && ((item.type !== "spell" && dnd5eSrdIsWeaponData(data) && Boolean(stringValue(data.damage))) || (item.type === "spell" && booleanValue(data.spellAttack)));
   let hasResolutionMetadata = false;
   if (isDamage) {
-    if (isSecondaryDamage) {
-      metadata.activation = "follow-up";
-      metadata.continuation = { ...continuation, role: continuationRole || "secondary", activation: "follow-up" };
-    } else if (pairedAttackDamage) {
-      metadata.activation = "on-hit";
-      metadata.continuation = { ...continuation, role: continuationRole || "primary", activation: "on-hit" };
+    if (isSecondaryDamage || pairedAttackDamage) {
+      metadata.activation = isSecondaryDamage ? "follow-up" : "on-hit";
+      continuation.activation = metadata.activation;
     }
     const damageType = stringValue(isSecondaryDamage ? data.secondaryDamageType : data.damageType);
     const damageTypes = normalizeStringArray(data.damageTypes);
@@ -2148,48 +2195,45 @@ function dnd5eSrdGenericActionRollMetadata(actor: Actor, item: Item, roll: Quick
     if (duration) metadata.duration = duration;
     if (booleanValue(data.concentration)) metadata.concentration = true;
   }
-  return metadata;
 }
+
 function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
   const level = dnd5eSrdCharacterLevel(actor);
   const attunement = dnd5eSrdAttunementStateForData(actor.data);
-  return items
-    .map((item) => dnd5eSrdCurrentSpellGrant(actor, item))
-    .filter((item) => {
-      if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return false;
-      if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) return false;
-      if (item.type === "spell" && recordValue(item.data).prepared === false && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) return false;
-      const minimumCharacterLevel = numericValue(recordValue(item.data).minimumCharacterLevel, Number.NaN);
-      return !Number.isFinite(minimumCharacterLevel) || level >= minimumCharacterLevel;
-    })
-    .map((item) => dnd5eSrdItemWithActiveModifiers(actor, item));
-}
-
-function dnd5eSrdAttackRolls(actor: Actor, items: Item[], attacksPerAction = dnd5eSrdAttacksPerAction(actor)): QuickRoll[] {
-  let proficiencies: Set<string> | undefined;
-  let spellAttackBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus> | undefined;
-  const weaponProficiencies = () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items));
-  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
+  const available: Item[] = [];
+  for (const candidate of items) {
+    if (!itemBelongsToActor(actor, candidate) || candidate.campaignId !== actor.campaignId || candidate.systemId !== actor.systemId) continue;
+    const item = dnd5eSrdCurrentSpellGrant(actor, candidate);
+    if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) continue;
     const data = recordValue(item.data);
-    if (item.type === "spell" && booleanValue(data.spellAttack)) {
-      spellAttackBonus ??= dnd5eSrdEquippedItemNumericBonus(actor, items, "spellAttackBonus");
-      return [dnd5eSrdSpellAttackRoll(actor, item, data, spellAttackBonus)];
-    }
-    if (item.type !== "spell" && dnd5eSrdIsWeaponData(data) && stringValue(data.damage)) return [dnd5eSrdWeaponAttackRoll(actor, item, data, attacksPerAction, weaponProficiencies)];
-    return [];
-  });
+    if (item.type === "spell" && data.prepared === false && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) continue;
+    const minimumCharacterLevel = numericValue(data.minimumCharacterLevel, Number.NaN);
+    if (!Number.isFinite(minimumCharacterLevel) || level >= minimumCharacterLevel) available.push(item);
+  }
+  return available;
 }
 
-function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, attacksPerAction: number, weaponProficiencies: () => Set<string>): QuickRoll {
-  const ability = dnd5eSrdWeaponAttackAbility(actor, data);
-  const conditionRoll = dnd5eSrdD20Automation(actor, "attack-roll", ability);
+function dnd5eSrdAttackConditionMetadata(roll: Dnd5eSrdD20Automation) {
+  if (!roll.metadata) return;
+  // Source lists belong to each editable result, even when conditions are shared.
+  const metadata = { ...roll.metadata };
+  for (const key in metadata) {
+    const value = metadata[key];
+    if (Array.isArray(value)) metadata[key] = [...value];
+  }
+  return metadata;
+}
+
+function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, monkWeapon: boolean): QuickRoll {
+  const { conditionRoll, attacksPerAction, criticalMinimum } = context;
+  const ability = dnd5eSrdWeaponAttackAbility(actor, data, monkWeapon);
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
-  const proficiencyMultiplier = dnd5eSrdWeaponProficiencyMultiplier(actor, weaponProficiencies, data);
-  const proficiencyBonus = dnd5eSrdProficiencyBonus(actor) * proficiencyMultiplier;
+  const proficiencyMultiplier = dnd5eSrdWeaponProficiencyMultiplier(actor, context.weaponProficiencies, data);
+  const proficiencyBonus = context.proficiencyBonus * proficiencyMultiplier;
   const itemBonus = numericValue(data.attackBonus, 0);
-  const sourceTags = ["deals-damage", ...(dnd5eSrdHasMartialArts(actor) && dnd5eSrdIsMonkWeapon(data) ? ["monk-weapon"] : []), ...(ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["rage-active"] : [])];
+  const sourceTags = ["deals-damage", ...(monkWeapon ? ["monk-weapon"] : []), ...(ability === "strength" && context.rage ? ["rage-active"] : [])];
   const metadata: Record<string, unknown> = {
-    ...conditionRoll.metadata,
+    ...dnd5eSrdAttackConditionMetadata(conditionRoll),
     effectKind: "attack",
     continuation: dnd5eSrdAttackSourceContinuation(`item:${item.id}`, sourceTags),
     attackType: "weapon",
@@ -2206,8 +2250,8 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   if (range) metadata.range = range;
   if (mastery && dnd5eSrdActorHasWeaponMastery(actor, item, data)) metadata.mastery = mastery;
   if (itemBonus !== 0) metadata.itemBonus = itemBonus;
-  const championCritical = dnd5eSrdChampionCriticalMetadata(actor);
-  if (championCritical.minimumD20 < 20) {
+  if (criticalMinimum < 20) {
+    const championCritical = dnd5eSrdChampionCriticalMetadata(criticalMinimum);
     metadata.criticalRange = championCritical;
     metadata.criticalHitOn = championCritical.range;
   }
@@ -2223,16 +2267,15 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   };
 }
 
-function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, equippedBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus>): QuickRoll {
+function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, equippedBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus>): QuickRoll {
   const className = stringValue(actor.data.class) || "Fighter";
   const ability = stringValue(data.spellcastingAbility) || dnd5eSrdPrimaryAbility(className);
-  const conditionRoll = dnd5eSrdD20Automation(actor, "attack-roll", ability);
+  const { conditionRoll, proficiencyBonus } = context;
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
-  const proficiencyBonus = dnd5eSrdProficiencyBonus(actor);
   const directBonus = numericValue(data.spellAttackBonus, 0);
   const itemBonus = equippedBonus.total + directBonus;
   const metadata: Record<string, unknown> = {
-    ...conditionRoll.metadata,
+    ...dnd5eSrdAttackConditionMetadata(conditionRoll),
     effectKind: "attack",
     continuation: dnd5eSrdAttackSourceContinuation(`spell:${item.id}`, stringValue(data.damage) || stringValue(data.damageFormula) ? ["deals-damage"] : []),
     attackType: "spell",
@@ -2260,15 +2303,6 @@ function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, 
     formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + conditionRoll.modifier)}`,
     metadata
   };
-}
-
-function dnd5eSrdEffectRolls(actor: Actor, items: Item[]): QuickRoll[] {
-  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
-    if (item.type !== "spell" && item.type !== "item") return [];
-    const data = recordValue(item.data);
-    if (!dnd5eSrdHasEffectRollData(data) && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) return [];
-    return [dnd5eSrdEffectRoll(actor, item, data)];
-  });
 }
 
 function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
@@ -9905,7 +9939,13 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   if (dnd5eSrdSpeciesResourceAction(rollId)) return "0";
   if (rollId.startsWith("monster-")) return dnd5eSrdMonsterActionRolls(actor).find((roll) => roll.id === rollId)?.formula;
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
-  if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) return dnd5eSrdActionRolls(actor, actionItems).find((roll) => roll.id === rollId)?.formula;
+  if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) {
+    // Match the full item ID, including any embedded dashes. Equipped bonuses and
+    // proficiency grants still come from the entire eligible inventory.
+    const family = rollId.slice(0, rollId.lastIndexOf("-"));
+    const sources = actionItems.filter((item) => family === `${item.type === "spell" ? "spell" : "item"}-${item.id}`);
+    return dnd5eSrdItemActionRolls(actor, actionItems, sources).find((roll) => roll.id === rollId)?.formula;
+  }
   const slotLevel = dnd5eSrdSpellActionSlotLevel(actor, actionItems, rollId, options);
   const formula = genericFantasyActionFormula(actor, actionItems, rollId, slotLevel ? { ...options, spellSlotLevel: slotLevel } : options);
   const rageDamageBonus = dnd5eSrdRageDamageBonusForRoll(actor, actionItems, rollId);
@@ -11578,14 +11618,6 @@ function dnd5eSrdItemRequiresAttunement(item: Item): boolean {
 function dnd5eSrdItemModifiersAreActive(actor: Actor, item: Item): boolean {
   if (!dnd5eSrdItemRequiresAttunement(item)) return true;
   return dnd5eSrdAttunementStateForData(actor.data).activeAttunedItemIds.includes(item.id);
-}
-
-
-function dnd5eSrdItemWithActiveModifiers(actor: Actor, item: Item): Item {
-  if (dnd5eSrdItemModifiersAreActive(actor, item)) return item;
-  const data = { ...recordValue(item.data) };
-  for (const key of DND_5E_SRD_ATTUNEMENT_MODIFIER_KEYS) delete data[key];
-  return { ...item, data };
 }
 
 export function useGenericFantasyAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}): SystemActionUseResult {
@@ -14005,10 +14037,6 @@ function dnd5eSrdHasTacticalShift(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Tactical Shift");
 }
 
-function dnd5eSrdHasChampionCritical(actor: Actor): boolean {
-  return dnd5eSrdHasChampionImprovedCritical(actor) || dnd5eSrdHasChampionSuperiorCritical(actor);
-}
-
 function dnd5eSrdSelectedSubclass(actor: Actor, className: string): string | undefined {
   const subclasses = recordValue(actor.data.subclasses);
   const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
@@ -15977,8 +16005,8 @@ function dnd5eSrdTacticalShiftMovementFromSpeed(speed: unknown): number {
   return Math.floor(numericValue(speed, 30) / 2);
 }
 
-function dnd5eSrdChampionCriticalLabel(actor: Actor): string {
-  return dnd5eSrdChampionCriticalMinimumD20(actor) <= 18 ? "Superior Critical" : "Improved Critical";
+function dnd5eSrdChampionCriticalLabel(minimumD20: number): string {
+  return minimumD20 <= 18 ? "Superior Critical" : "Improved Critical";
 }
 
 function dnd5eSrdChampionCriticalMinimumD20(actor: Actor): number {
@@ -15987,10 +16015,9 @@ function dnd5eSrdChampionCriticalMinimumD20(actor: Actor): number {
   return 20;
 }
 
-function dnd5eSrdChampionCriticalMetadata(actor: Actor): Record<string, unknown> & { minimumD20: number; range: string } {
-  const minimumD20 = dnd5eSrdChampionCriticalMinimumD20(actor);
+function dnd5eSrdChampionCriticalMetadata(minimumD20: number): Record<string, unknown> & { minimumD20: number; range: string } {
   return {
-    feature: dnd5eSrdChampionCriticalLabel(actor),
+    feature: dnd5eSrdChampionCriticalLabel(minimumD20),
     appliesTo: ["weapon attack rolls", "Unarmed Strike attack rolls"],
     minimumD20,
     range: minimumD20 >= 20 ? "20" : `${minimumD20}-20`
@@ -16030,13 +16057,10 @@ function dnd5eSrdIsWeaponData(data: Record<string, unknown>): boolean {
   return stringValue(data.category) === "weapon" || stringValue(data.equipmentCategory) === "weapon";
 }
 
-function dnd5eSrdWeaponAttackAbility(actor: Actor, data: Record<string, unknown>): string {
+function dnd5eSrdWeaponAttackAbility(actor: Actor, data: Record<string, unknown>, monkWeapon: boolean): string {
   const ability = stringValue(data.ability) || "strength";
-  const dexterityModifier = genericFantasyAttributeModifier(actor, "dexterity");
-  const abilityModifier = genericFantasyAttributeModifier(actor, ability);
-  const properties = normalizeStringArray(data.properties).map((property) => property.toLowerCase());
-  if ((properties.includes("finesse") || (dnd5eSrdHasMartialArts(actor) && dnd5eSrdIsMonkWeapon(data))) && dexterityModifier > abilityModifier) return "dexterity";
-  return ability;
+  if (!monkWeapon && !normalizeStringArray(data.properties).some((property) => property.toLowerCase() === "finesse")) return ability;
+  return genericFantasyAttributeModifier(actor, "dexterity") > genericFantasyAttributeModifier(actor, ability) ? "dexterity" : ability;
 }
 
 function dnd5eSrdExplicitWeaponProficiencies(actor: Actor, items: Item[]): Set<string> {
@@ -16052,12 +16076,12 @@ function dnd5eSrdExplicitWeaponProficiencies(actor: Actor, items: Item[]): Set<s
 function dnd5eSrdWeaponProficiencyMultiplier(actor: Actor, weaponProficiencies: () => Set<string>, data: Record<string, unknown>): number {
   if (data.proficient === false) return 0;
   if (data.proficient === true) return 1;
-  const explicitProficiencies = weaponProficiencies();
-  if (explicitProficiencies.size && dnd5eSrdWeaponMatchesProficiency(explicitProficiencies, data)) return 1;
   const weaponCategory = (stringValue(data.weaponCategory) || "simple").toLowerCase();
   if (weaponCategory === "simple") return 1;
   const className = (stringValue(actor.data.class) || "Fighter").toLowerCase();
   if (["barbarian", "fighter", "paladin", "ranger"].includes(className)) return 1;
+  const explicitProficiencies = weaponProficiencies();
+  if (explicitProficiencies.size && dnd5eSrdWeaponMatchesProficiency(explicitProficiencies, data)) return 1;
   if (className === "rogue") {
     const properties = normalizeStringArray(data.properties).map((property) => property.toLowerCase());
     return properties.includes("finesse") || properties.includes("light") ? 1 : 0;
@@ -16089,8 +16113,13 @@ function dnd5eSrdMonkWeaponDamageFormulaForRoll(actor: Actor, items: Item[], rol
   if (!item) return undefined;
   const data = recordValue(item.data);
   if (!dnd5eSrdIsMonkWeapon(data)) return undefined;
+  return dnd5eSrdMonkWeaponDamageFormula(actor, item, rollId, dnd5eSrdMartialArtsDie(actor));
+}
+
+function dnd5eSrdMonkWeaponDamageFormula(actor: Actor, item: Item, rollId: string, die: string): string {
+  const data = recordValue(item.data);
   const weaponDamage = rollId === `item-${item.id}-versatile-damage` ? stringValue(data.versatileDamage) : stringValue(data.damage);
-  const damageDie = dnd5eSrdLargerDamageDie(weaponDamage, `1${dnd5eSrdMartialArtsDie(actor)}`);
+  const damageDie = dnd5eSrdLargerDamageDie(weaponDamage, `1${die}`);
   return appendFormulaBonus(damageDie, genericFantasyAttributeModifier(actor, "dexterity") + numericValue(data.damageBonus, 0));
 }
 

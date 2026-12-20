@@ -91,12 +91,13 @@
   .vault-invitation { display: grid; min-height: 146px; align-items: center; }
   .vault-invitation .vault-stage { position: absolute; right: 0; width: 64%; height: 100%; max-height: none; z-index: -1; }
   .vault-invitation .vault-stage::after { background: linear-gradient(90deg, var(--surface-0), transparent 92%); }
-  .vault-invitation .vault-piece.sentry { width: 19%; top: 18%; left: 63%; }
-  .vault-invitation .vault-piece.valen { width: 22%; left: 51%; top: 50%; }
+  .vault-invitation .vault-piece.sentry { width: min(19%, 50px); top: 14%; left: 67%; }
+  .vault-invitation .vault-piece.valen { width: min(22%, 58px); left: 52%; top: 50%; }
   .vault-invitation .vault-piece.mira { display: none; }
   .vault-invite-copy { gap: 7px; padding: 14px 16px; }
   .vault-invitation .vault-invite-copy h2 { font-size: var(--type-display); text-shadow: 0 2px 6px var(--color-black); }
   .vault-invitation p { display: none; }
-  .vault-invitation small { color: var(--paper); text-shadow: 0 1px 2px var(--color-black); }
+  .vault-invitation small { max-width: 67%; color: var(--paper); text-shadow: 0 1px 2px var(--color-black); }
+  .vault-invitation small span { display: block; text-wrap: balance; }
   .vault-invitation .vault-invite-copy button { min-height: 44px; margin: 0; padding-inline: 12px; font-size: var(--type-body); }
 }

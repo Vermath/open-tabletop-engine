@@ -4,41 +4,92 @@ Open **Journal → My notes** to write privately. Your notes and unfinished edit
 
 To share something, create a journal entry, handout or message and choose its audience. The host checks that audience before saving and sending it. A GM opening the campaign on another computer can see shared records they have access to. They cannot fetch a player's notebook.
 
+The [desktop app](../deployment/desktop-hosting.md) and [`pnpm table`](../deployment/self-hosting.md#run-a-persistent-local-table) each reuse the same local web address when you reopen their own profile. Keep your profile and its `desktop-web-port` file together. If you use an older version that changes addresses each launch, export your notes before upgrading. Browser and desktop copies are separate.
+
+## Before joining a new link or changing roles
+
+A new desktop share, membership or role opens a separate notebook, even if the campaign and account look the same. A desktop share can expire. Signing back in on a different link cannot reopen the earlier notebook.
+
+1. While you can still use the old notebook, choose **My notes → Files → Save backup**. Finish your draft first or choose **Save draft file** separately. If only a draft exists, only the draft download is available.
+2. Open **My notes → Files → Review backup** at the new table. Check the list and choose **Add reviewed notes** to import all listed entries, or **Cancel** to leave the notebook unchanged. The file contains readable text and omits record links. Keep it private.
+3. To resume an unfinished draft, paste the downloaded text into the editor. Reconnect any links by hand.
+
+If the host has already stopped sharing, **keep the original tab open**. Try **Journal → My notes → Files** there before reloading. Once your seat has journal access, the table loads the editor code in the background. If it finished loading before the disconnect, you can open it for the first time, keep writing and download both files. This does not read your notes, open an offline shortcut or save a copy on the host. A closed link cannot reopen the app.
+
+If you host a table, let players know before a planned role change or before you stop sharing. You can stop immediately. Their private writing stays on their devices.
+
 ## Where to look
 
 | What you do | Where it lives | What happens next |
 | --- | --- | --- |
-| Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
+| Write in My notes | Browser storage for this campaign seat | Reopen on this device. A link to a hidden record retains its ID. Its title and navigation return when that record becomes visible to you again. |
+| Edit **Token settings → Shared token notes** | Browser draft for this seat and token. If storage fails or another tab changes the draft, copy your text before reloading, leaving the campaign or signing out. | **Save token notes** shares the text with table members who can see the token. The projector omits notes. Leaving the field keeps the draft private. |
+| Prepare session highlights | This browser, separately for public and GM drafts | Saving one recap to the journal leaves the other draft alone. [Review the other draft](session-highlights.md#make-a-recap) if storage fails. |
+| Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
+| Choose Step away | This browser, for your current seat | Catch up uses the saved position on your return. It only shows activity you can still access. |
 | Draft a character, journal, handout or session plan | Browser storage for this seat | Review it on return. The table changes only when you submit. |
+| Edit a campaign’s name or description | This browser, for the current campaign editor | **Keep my text** reviews a newer version without publishing. **Save Campaign** sends only changed fields. A reload drops unsubmitted visibility and rules changes. |
+| Prepare custom D&D content, a monster variant or a reusable monster template | This browser, for the current campaign editor | Unfinished lines return as typed. Review the sources again before creating anything. Edits to existing shared entries, reviews and license URLs stay in memory. |
+| Type an import in **Prep → Assets → Content import** | This browser, for the current editor’s seat | Pasted text and queued records return on this device. Re-enter the source URL or choose any required file again. **Preview Batch** sends the selected content to the host. |
 | Prepare a scene, edit a wall or light, place a sound, or sketch a passage | Browser storage for eligible editors | The editor checks the current scene before applying saved work. Recovering an edit never activates the map for players. |
 | Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
+| Choose a character sheet tab or inventory filter | This browser, for your seat and that character | Return from chat or reload to continue on the same tab. Searches, targets and pending purchases stay in the current editor. |
 | Change theme, 3D dice, sound or chat notifications | This browser by default | **Manage → Account → Sync play preferences across devices** opts these settings into profile sync. A display name always goes to the host because other people see it. |
+| Set push to talk, mute a speaker or adjust their volume in a [table call](../deployment/audio-video-integrations.md#built-in-table-calls) | This seat in this browser, with a separate mix per speaker | Join muted each time. Adjusting someone’s volume affects only what you hear. Clear these choices under **Audio cues and listening settings**. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
-| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action on reconnect and rolls the dice there. A queued action has no result yet. |
+| Edit a sent message | The open chat row | **Save** updates that message for its original audience. If you keep typing during a save, the new text stays in the editor. **Keep my text** after a conflict requires another **Save**. |
+| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
 | Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
 | Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
 Private and shared refer to the intended audience. A GM-only handout, a face-down card and a delegated character sheet still need server-enforced permissions. A personal shortcut can point to a shared record without copying the record or granting access to it. Live pointers, temporary gestures and call media do not become campaign records.
 
+### Check a creation after a lost connection
+
+If you lose the reply after creating a character, return to the creator, choose **Resume saved draft**, then **Check original submission**. The host checks for the same character, including any changes since the first save. A check cannot add another character or grant extra gear.
+
+A new [card deck](card-decks.md) or [rollable table](rollable-tables.md) has the same protection. **Retry save** checks the current collection. If the original no longer exists or never arrived, look through the party or collection before choosing **Edit as new**. This gives the draft a fresh submission the next time you create it. When browser storage is unavailable, keep the editor open to check the result.
+
+### Reopen a campaign draft
+
+If a different editor saved first, compare the current name, description, visibility and rules with your draft. **Keep my text** keeps only the text you edited and takes the latest visibility and rules. **Discard draft and load latest** abandons the local edit. Check the resulting values before saving.
+
+In **Prep → Compendium**, the builders keep new entries separate from changes to existing ones. If a referenced monster or template changed, select it again. Re-enter any missing license URL or explicitly continue without it. Text with links or oversized fields can leave a draft in the editor only. Check the save notice before closing it. A review sends the proposed content to the host for validation. Creating a reviewed item publishes it to the campaign under its own permissions.
+
 ## Keep writing offline
 
-1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. Desktop relay links and the development server do not install them.
+1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. Return to the live table to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
-An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. Updating the sheet requires a connection. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+If another tab removes or switches the shortcut while an offline draft cannot save, **Unsaved draft** lets you copy the text or choose **Save draft file**. This screen cannot update the saved notebook. **Discard and close**, reloading or signing out closes the draft. Save a copy first.
+
+An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+
+## Review a pending message or roll
+
+Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order. The queue belongs to the signed-in user, campaign and seat, including its role and issue time. Signing out clears the tab’s queues. Closing the tab or clearing site data can lose unfinished deliveries. If you see **Keep page open**, some actions only exist in memory. Leave the page open until they finish.
+
+- The server checks access on reconnect. After a rejection or interrupted attempt, **Needs review** keeps the first action paused, even across a reload. Check the audience and chat history, then choose **Retry first action** or **Remove**. Retries reuse the original receipt key. An action older than a day must be removed.
+- An older client or offline sheet may have saved actions for this account without identifying the seat. Check each one before choosing **Send first from this seat**. Update your saved offline sheet to record the current seat for future actions.
+- Removing an item stops retries. It cannot recall a received message or roll. If removal fails, keep the page open, check storage access and try **Remove** again. Other pending actions resume in order when the first action clears.
 
 ## Back up or clear your work
 
-- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging.
-- **Manage → Account → On this device** shows the storage used by recognized categories for the current seat. Clearing a category asks for confirmation and checks that the reviewed contents have not changed. It leaves campaign data and downloaded files intact. Reload other open tables after clearing.
-- **My notes → Files → Use session only** removes the saved notebook after confirmation. This choice is remembered. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
+- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging. **Save draft file** downloads just your current draft as text. Each note can contain up to 20,000 characters. Longer pastes stay in the editor with a warning. Save a file or shorten the text before closing.
+- **Chat → Macros → Personal macro backups** lets you [save your personal rolls](dice-macros.md) before clearing them. Keep the unencrypted file private.
+- **Manage → Account → On this device** shows the size of each local category for your current seat. **Clear** opens a review beside that category. Save unfinished work first. **Cancel** or Escape returns to the category without clearing it. Escape again closes the panel.
+- **Clear from device** checks for changed, added or missing records before removing the reviewed copies. If the data changed or the browser removed only some records, cancel to see what remains. Clearing leaves campaign data, profile preferences, the offline sheet and downloaded files intact. Reload open tables after clearing. If the browser blocks access, check site permissions and choose **Refresh**.
+- Where supported, **Ask browser to keep data** requests persistent storage for all tables and accounts on this site in this browser profile. It can reduce automatic removal when disk space is low. The browser may decline. Clearing site data still erases your local copies, and a full device can still prevent saves.
+- **My notes → Files → Use session only** removes the saved notebook after confirmation. If the browser can store this choice, it applies on future visits. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
 - Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
-- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. Review the other copy before continuing. A browser cannot guarantee recovery after storage eviction.
+- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. [Compare the drafts or retry autosave](table-tools.md#recovering-a-personal-draft) before continuing. A browser cannot guarantee recovery after storage eviction.
 - The disposable **pnpm sample** server creates fresh seats on every run. Export anything you want to keep before stopping it.
 
 ## For developers
 
 Use the active seat from the authenticated snapshot. Use `localDraftKeyForSeat` and `useDeviceDraft` for unfinished work, and `devicePreferenceKeyForSeat` and `useDevicePreference` for replaceable settings. Other account-wide choices use an explicit account scope. Table publication paths separate independent relay addresses. Keep data small and versioned. Validate every recovered value, scope and source revision. If access changes, the old draft must never become a way to reopen a record without permission.
+
+The character, deck and table creation APIs accept `X-OTTE-Replay-Only: 1` with the same POST body and original `Idempotency-Key`. This check runs the current permission checks and returns the live record with `Idempotency-Replayed: true` on success. A mismatched or missing creation returns a conflict. Use a new random key only for a deliberate new creation. Keep the key and the pending input together on the device until acknowledgment. Never store a copy of a hidden hand in a draft.
 
 The host owns shared state. Submit a typed command through the API, check permissions, audience and observed revisions there, and use a stable request key for retries. Broadcast the permitted projection after the write. Test with two seats and a restarted store. The default host uses SQLite. See [host architecture](../architecture/overview.md), [deployment](../deployment/self-hosting.md), [chat privacy](chat-replies.md) and [notebook recovery](table-tools.md) for details.

@@ -1,5 +1,5 @@
 import { gridPathLength, gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
-import type { Scene, SceneAnnotation, SceneTemplateShape, Token, VisionPoint } from "./types.js";
+import type { Scene, SceneAnnotation, SceneAnnotationGroupRequest, SceneTemplateShape, Token, VisionPoint } from "./types.js";
 import { distanceToSegment, tokenCenter } from "./vision.js";
 
 /** A common delta identifies translation without confusing it with vertex edits. */
@@ -22,10 +22,13 @@ export function translatedAnnotationPoints(
 ): VisionPoint[] {
   if (points.length === 0) return [];
   const step = snapToGrid && scene.gridType === "square" ? sceneGridSize(scene) : undefined;
-  const minX = Math.min(...points.map((point) => point.x));
-  const minY = Math.min(...points.map((point) => point.y));
-  const maxX = Math.max(...points.map((point) => point.x));
-  const maxY = Math.max(...points.map((point) => point.y));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
   const boundedDelta = (value: number, min: number, max: number) => {
     // An edge may lie between grid lines. Preserve an already capped delta so
     // submitting the canvas result to the API cannot snap it a second time.
@@ -41,6 +44,70 @@ export function translatedAnnotationPoints(
   const deltaX = boundedDelta(delta.x, -minX, scene.width - maxX);
   const deltaY = boundedDelta(delta.y, -minY, scene.height - maxY);
   return points.map((point) => ({ x: point.x + deltaX, y: point.y + deltaY }));
+}
+
+export interface AnnotationGroup {
+  key: string;
+  label?: string;
+  private: boolean;
+  marks: SceneAnnotation[];
+}
+
+/** A matching name does not join public and private annotations. Unnamed
+ * marks also stay separate from an explicitly named "Ungrouped" group. */
+export function annotationGroups(annotations: readonly SceneAnnotation[], reveal: boolean, now = Date.now()) {
+  const groups = new Map<string, AnnotationGroup>();
+  for (const mark of annotations) {
+    if (mark.expiresAt && Date.parse(mark.expiresAt) <= now) continue;
+    if (mark.visibility !== undefined && mark.visibility !== "public" && !(reveal && mark.visibility === "gm")) continue;
+    const label = mark.groupLabel ?? mark.groupId;
+    const hidden = mark.visibility === "gm";
+    const key = JSON.stringify([label, hidden]);
+    const group = groups.get(key);
+    if (group) group.marks.push(mark);
+    else groups.set(key, { key, label, private: hidden, marks: [mark] });
+  }
+  return [...groups.values()];
+}
+
+/** Plan a single revision without touching the scene. Match the exact set
+ * of reviewed IDs. Missing, hidden and regrouped marks fail identically. */
+export function planAnnotationGroupEdit(
+  scene: Scene, command: SceneAnnotationGroupRequest, reveal: boolean, updatedAt: string, now = Date.now(),
+) {
+  const ids = new Set(command.annotationIds);
+  if (command.expectedUpdatedAt !== scene.updatedAt || !ids.size || ids.size !== command.annotationIds.length) {
+    return { error: "review" } as const;
+  }
+  const current = scene.annotations ?? [];
+  const marks = annotationGroups(current, reveal, now).find((group) =>
+    group.marks.length === ids.size && group.marks.every((mark) => mark.sceneId === scene.id && ids.has(mark.id)))?.marks;
+  if (!marks || new Set(marks.map((mark) => mark.id)).size !== ids.size) return { error: "review" } as const;
+  const selected = new Set(marks);
+  if (command.action === "delete") {
+    return { annotations: current.filter((mark) => !selected.has(mark)), edited: marks };
+  }
+  // Snap and bound the selection as one shape so no member can shear off
+  // when another reaches the edge. Preserve the template's original radius.
+  let moved: VisionPoint[] = [];
+  if (command.action === "move") {
+    const points = marks.flatMap((mark) => mark.points);
+    moved = translatedAnnotationPoints(scene, points, command.delta, marks.some((mark) => mark.snapToGrid));
+    if (!moved.length || !moved.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)) ||
+        points[0]!.x === moved[0]!.x && points[0]!.y === moved[0]!.y) return { error: "edge" } as const;
+  }
+  let offset = 0;
+  const edited: SceneAnnotation[] = [];
+  const annotations = current.map((mark) => {
+    if (!selected.has(mark)) return mark;
+    const next = command.action === "recolor"
+      ? { ...mark, color: command.color, updatedAt }
+      : { ...mark, points: moved.slice(offset, offset + mark.points.length), updatedAt };
+    offset += mark.points.length;
+    edited.push(next);
+    return next;
+  });
+  return { annotations, edited };
 }
 
 type MapGrid = Pick<Scene, "gridType" | "gridSize" | "gridOrigin">;

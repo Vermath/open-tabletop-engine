@@ -44,6 +44,21 @@ function presenceForEnvelope(envelope: RealtimePresenceEnvelope): CampaignPresen
   return envelope.presence?.campaignId === envelope.campaignId ? envelope.presence : undefined;
 }
 
+/** The roster only needs a new render when a participant changes. The host
+ * tracks heartbeat timestamps and sends a full snapshot on reconnect. */
+export function updatePresenceRoster<T extends { presences: CampaignPresence[] }>(current: T, envelope: RealtimePresenceEnvelope): T {
+  const next = presenceForEnvelope(envelope);
+  if (envelope.type === "presence.updated" && next) {
+    const previous = current.presences.find((entry) => entry.userId === next.userId && entry.campaignId === next.campaignId);
+    if (previous && previous.displayName === next.displayName && previous.role === next.role &&
+      previous.connectionCount === next.connectionCount && previous.connectedAt === next.connectedAt &&
+      Array.isArray(previous.activeSceneIds) && Array.isArray(next.activeSceneIds) &&
+      previous.activeSceneIds.length === next.activeSceneIds.length &&
+      previous.activeSceneIds.every((id, index) => id === next.activeSceneIds[index])) return current;
+  }
+  return { ...current, presences: applyPresenceEnvelope(current.presences, envelope) };
+}
+
 export function applyPresenceEnvelope(current: readonly CampaignPresence[], envelope: RealtimePresenceEnvelope): CampaignPresence[] {
   if (envelope.type === "presence.snapshot") {
     return [...(envelope.presences ?? [])]

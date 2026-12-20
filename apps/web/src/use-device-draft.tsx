@@ -10,7 +10,9 @@ interface DraftSnapshot<T> {
 
 type Initial<T> = T | (() => T);
 type Validate<T> = (value: unknown) => value is T;
-type ForStorage<T> = (value: T) => T | undefined;
+/** An edit outside the local limit stays in memory without erasing the last saved copy. */
+export const keepSavedDraft = Symbol("keepSavedDraft");
+type ForStorage<T> = (value: T) => T | undefined | typeof keepSavedDraft;
 
 /** A single editor bound to one device key. Reads and edits never send a request. */
 export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T>, validate: Validate<T>, forStorage?: ForStorage<T>) {
@@ -22,8 +24,10 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
         status: stored.status === "missing" ? "idle" : "conflict" };
   const listeners = new Set<() => void>();
 
-  function persist(value: T | undefined): DeviceDraftStatus {
-    return current.status === "conflict" ? "conflict" : copy.change(value);
+  function persist(value: T | undefined | typeof keepSavedDraft): DeviceDraftStatus {
+    if (current.status === "conflict") return "conflict";
+    if (value === keepSavedDraft) return key ? "failed" : "idle";
+    return copy.change(value);
   }
 
   function update(value: T, discard: boolean) {
@@ -57,7 +61,7 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
  * undefined for memory only. Use setValue only for user edits. After discard
  * or a successful explicit submission, call device.reset(nextBaseline).
  * Optional forStorage is bound once per key. Return undefined to erase the
- * stored copy and keep the active editor value in memory only.
+ * stored copy or keepSavedDraft to leave the stored copy untouched.
  */
 export function useDeviceDraft<T>(key: string | undefined, initial: Initial<T>, validate: Validate<T>, forStorage?: ForStorage<T>) {
   const [bound, switchEditor] = useState(() => createDeviceDraft(key, initial, validate, forStorage));

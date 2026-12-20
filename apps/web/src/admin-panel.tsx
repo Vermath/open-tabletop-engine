@@ -1,9 +1,10 @@
 import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole, UserRole } from "@open-tabletop/core";
 import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, Upload, UserCog, UserPlus, UserX, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminOperationalRetentionPlan, type AdminOperationalRetentionRecordClass, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type SystemRuntimeInfo } from "./api.js";
 import { campaignPermissionTemplates, identityProviderSetupGuides, type CampaignPermissionTemplateId } from "./admin-data.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
+import type { AdminRefresh } from "./admin-maintenance.js";
 import { MetricTile } from "./metric-tile.js";
 import { downloadJson, errorMessage, formatAdminList, formatCost, formatDateTime, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatStorageBytes, jobStatusClass, readinessStatusClass, recordValue, registryHostLabel, stringValue, titleCaseLabel } from "./sheet-format.js";
 
@@ -13,7 +14,17 @@ interface AdminWorkspaceRequest {
 }
 
 
-export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]; systems: SystemRuntimeInfo[]; workspaceDefaults?: OrganizationWorkspace; organizationMembers: OrganizationMemberInfo[]; currentUserId: string; workspaceKey: string; status: string; onRefresh(): Promise<void>; onDisableUser(user: AdminUserInfo): Promise<void>; onEnableUser(user: AdminUserInfo): Promise<void>; onRequireReset(user: AdminUserInfo): Promise<void>; onIssueReset(user: AdminUserInfo): Promise<void>; onRevokeUserSessions(user: AdminUserInfo): Promise<void>; onRevokeSession(session: AdminSessionInfo): Promise<void>; onRevokeRiskSessions(): Promise<void>; onPruneExpiredPasswordResets(): Promise<void>; onRetryEmail(email: EmailOutboxMessage): Promise<void>; onRetryAllEmails(): Promise<void>; onRetryAiToolCall(toolCallId: string, toolName: string): Promise<void>; onFailStaleAiThreads(): Promise<void>; onFailStaleAiToolCalls(): Promise<void>; onRejectStaleAiProposals(includeApproved?: boolean): Promise<void>; onCleanupStoredAssetBytes(): Promise<void>; onMigrateStoredAssetBytes(): Promise<void>; onQuarantineAssetIntegrityFailures(): Promise<void>; onPurgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string): Promise<void>; onUpdatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus): Promise<void>; onSyncPluginRegistries(): Promise<void>; onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<void>; onAddOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }): Promise<void>; onUpdateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">): Promise<void>; onRemoveOrganizationMember(member: OrganizationMemberInfo): Promise<void>; onCreateScimMapping(input: AdminScimGroupRoleMappingInput): Promise<void>; onDeleteScimMapping(mapping: AdminScimGroupRoleMapping): Promise<void> }) {
+export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]; systems: SystemRuntimeInfo[]; workspaceDefaults?: OrganizationWorkspace; organizationMembers: OrganizationMemberInfo[]; currentUserId: string; workspaceKey: string; status: string; onRefresh(update?: AdminRefresh): Promise<void>; onDisableUser(user: AdminUserInfo): Promise<void>; onEnableUser(user: AdminUserInfo): Promise<void>; onRequireReset(user: AdminUserInfo): Promise<void>; onIssueReset(user: AdminUserInfo): Promise<void>; onRevokeUserSessions(user: AdminUserInfo): Promise<void>; onRevokeSession(session: AdminSessionInfo): Promise<void>; onRevokeRiskSessions(): Promise<void>; onPruneExpiredPasswordResets(): Promise<void>; onRetryEmail(email: EmailOutboxMessage): Promise<void>; onRetryAllEmails(): Promise<void>; onRetryAiToolCall(toolCallId: string, toolName: string): Promise<void>; onFailStaleAiThreads(): Promise<void>; onFailStaleAiToolCalls(): Promise<void>; onRejectStaleAiProposals(includeApproved?: boolean): Promise<void>; onCleanupStoredAssetBytes(): Promise<void>; onMigrateStoredAssetBytes(): Promise<void>; onQuarantineAssetIntegrityFailures(): Promise<void>; onPurgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string): Promise<void>; onUpdatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus): Promise<void>; onSyncPluginRegistries(): Promise<void>; onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<void>; onAddOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }): Promise<void>; onUpdateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">): Promise<void>; onRemoveOrganizationMember(member: OrganizationMemberInfo): Promise<void>; onCreateScimMapping(input: AdminScimGroupRoleMappingInput): Promise<void>; onDeleteScimMapping(mapping: AdminScimGroupRoleMapping): Promise<void> }) {
+  // Start the report only after the lazy panel commits. A suspended or
+  // failed chunk must never compete with the diagnostics for a connection.
+  const opened = useRef(false);
+  const openReport = useEffectEvent(() => props.onRefresh());
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void openReport().catch(() => { /* The workspace hook reports failures here. */ });
+  }, []);
+
   const users = props.admin?.users ?? [];
   const sessions = props.admin?.sessions ?? [];
   const emails = props.admin?.emailOutbox.slice().reverse() ?? [];
@@ -117,6 +128,9 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const [retentionPlan, setRetentionPlan] = useState<AdminOperationalRetentionPlan>();
   const [retentionStatus, setRetentionStatus] = useState("No operational retention preview run");
   const [jobLedgerStatus, setJobLedgerStatus] = useState("No job action run");
+  const pendingJobCommands = useRef(new Set<string>());
+  const latestJobCommand = useRef(0);
+  const latestQueueCommand = useRef(0);
   const [auditActionFilter, setAuditActionFilter] = useState("");
   const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState("");
   const [auditActorTypeFilter, setAuditActorTypeFilter] = useState("");
@@ -341,7 +355,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           // parent refresh is asynchronous, so props may still name an older
           // recovery point until React commits the refreshed admin snapshot.
           setStorageBackupDrillTarget(result);
-          await props.onRefresh();
+          await props.onRefresh("maintenance");
           setStorageBackupStatus(`Paired recovery point created: ${result.fileName} (${formatStorageBytes(result.sizeBytes)})`);
         }
       );
@@ -418,7 +432,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           ...(expectedAssetSnapshot ? { expectedAssetSnapshot } : {})
         }, { signal: request.controller.signal }),
         async (result) => {
-          await props.onRefresh();
+          await props.onRefresh("maintenance");
           setStorageBackupDrillTarget(undefined);
           setStorageRestoreDrill(result);
           setStorageBackupStatus(result.status === "passed"
@@ -434,24 +448,48 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
-  async function queueStorageJob(type: "storage.backup" | "storage.restoreDrill") {
-    setStorageBackupStatus(`Queueing ${type}`);
-    const idempotencyKey = crypto.randomUUID();
+  async function submitJob(command:
+    | { action: "queue"; type: "storage.backup" | "storage.restoreDrill" }
+    | { action: "retry" | "cancel"; job: AdminJob }
+  ) {
+    const previous = command.action === "queue" ? undefined : command.job;
+    const type = command.action === "queue" ? command.type : command.job.type;
+    const key = previous ? JSON.stringify([previous.id, previous.status, previous.updatedAt]) : type;
+    if (pendingJobCommands.current.has(key)) return;
+    pendingJobCommands.current.add(key);
+    const sequence = ++latestJobCommand.current;
+    const queue = command.action === "queue";
+    if (queue) {
+      latestQueueCommand.current = sequence;
+      setStorageBackupStatus(`Queueing ${type}`);
+    } else setJobLedgerStatus(command.action === "cancel" ? `Cancelling ${type}` : `Retrying ${type}`);
+    let replayed = false;
     try {
+      const url = previous ? `/api/v1/admin/jobs/${previous.id}/${command.action}` : "/api/v1/admin/jobs";
+      const body = previous
+        ? { expectedUpdatedAt: previous.updatedAt, ...(command.action === "cancel" && { reason: "admin_ui_cancel" }) }
+        : { type, payload: { reason: `admin_ui_${type.replace(".", "_")}` }, maxAttempts: 3 };
       await runAdminWorkspaceRequest(
-        (request) => apiPost<AdminJob>("/api/v1/admin/jobs", {
-          type,
-          payload: { reason: `admin_ui_${type.replace(".", "_")}` },
-          maxAttempts: 3
-        }, { signal: request.controller.signal, idempotencyKey }),
+        (request) => apiPost<AdminJob>(url, body, {
+          signal: request.controller.signal, idempotencyKey: crypto.randomUUID(), onReplay: () => { replayed = true; }
+        }),
         async (job) => {
-          setStorageBackupStatus(`${job.type} queued`);
-          setJobLedgerStatus(`${job.type} queued`);
-          await props.onRefresh();
+          const message = replayed ? "Request already handled. Checking the current job."
+            : command.action === "retry" ? `${job.type} requeued with ${formatNumber(job.maxAttempts - job.attempts)} attempts remaining`
+            : `${job.type} ${job.status}`;
+          if (sequence === latestQueueCommand.current) setStorageBackupStatus(message);
+          if (sequence === latestJobCommand.current) setJobLedgerStatus(message);
+          // Receipts can outlive another worker's update. Reconcile a replay
+          // from current diagnostics instead of applying its historical row.
+          await props.onRefresh(replayed ? "maintenance" : { job, previous })
+            .catch(() => { /* The header reports refresh failures separately from the confirmed command. */ });
         }
       );
     } catch (error) {
-      setStorageBackupStatus(errorMessage(error));
+      if (sequence === latestQueueCommand.current) setStorageBackupStatus(errorMessage(error));
+      if (sequence === latestJobCommand.current) setJobLedgerStatus(errorMessage(error));
+    } finally {
+      pendingJobCommands.current.delete(key);
     }
   }
 
@@ -460,7 +498,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     try {
       const confirmFileName = storageRestoreConfirm;
       const expectedStateRevision = storageOperations?.restoreStateRevision;
-      if (!expectedStateRevision) throw new Error("Refresh storage operations before confirming a destructive restore");
+      if (loading || failed || !expectedStateRevision) throw new Error("Refresh storage operations before confirming a destructive restore");
       const latest = storageOperations?.backups?.latest?.fileName === fileName ? storageOperations.backups.latest : undefined;
       const expectedAssetSnapshot = latest?.recoveryPoint.manifest?.assetSnapshot;
       if (!latest?.recoveryPoint.paired || !expectedAssetSnapshot) throw new Error("The selected backup has no verified managed-asset snapshot and cannot be restored");
@@ -485,38 +523,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
-  async function retryAdminJob(job: AdminJob) {
-    setJobLedgerStatus(`Retrying ${job.type}`);
-    const idempotencyKey = crypto.randomUUID();
-    try {
-      await runAdminWorkspaceRequest(
-        (request) => apiPost<AdminJob>(`/api/v1/admin/jobs/${job.id}/retry`, { expectedUpdatedAt: job.updatedAt }, { signal: request.controller.signal, idempotencyKey }),
-        async (result) => {
-          setJobLedgerStatus(`${result.type} requeued with ${formatNumber(result.maxAttempts - result.attempts)} attempts remaining`);
-          await props.onRefresh();
-        }
-      );
-    } catch (error) {
-      setJobLedgerStatus(errorMessage(error));
-    }
-  }
-
-  async function cancelAdminJob(job: AdminJob) {
-    setJobLedgerStatus(`Cancelling ${job.type}`);
-    const idempotencyKey = crypto.randomUUID();
-    try {
-      await runAdminWorkspaceRequest(
-        (request) => apiPost<AdminJob>(`/api/v1/admin/jobs/${job.id}/cancel`, { reason: "admin_ui_cancel", expectedUpdatedAt: job.updatedAt }, { signal: request.controller.signal, idempotencyKey }),
-        async (result) => {
-          setJobLedgerStatus(`${result.type} ${result.status}`);
-          await props.onRefresh();
-        }
-      );
-    } catch (error) {
-      setJobLedgerStatus(errorMessage(error));
-    }
-  }
-
   async function deliverJobAlert(dryRun: boolean) {
     setJobLedgerStatus(dryRun ? "Dry-running job alert" : "Delivering job alert");
     const deliveryId = crypto.randomUUID();
@@ -526,7 +532,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         async (result) => {
           const target = result.configured ? `webhook ${result.webhookStatus ?? "configured"}` : "webhook not configured";
           setJobLedgerStatus(`${result.status}: ${formatNumber(result.remediationCount)} remediations - ${target}`);
-          await props.onRefresh();
+          await props.onRefresh("maintenance");
         }
       );
     } catch (error) {
@@ -557,17 +563,24 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
-  return (
-    <div className="panel-stack admin-panel">
+  const failed = props.status.startsWith("Admin refresh failed.");
+  const loading = props.status === "Loading admin operations" || (!props.admin && !failed);
+  const heading = (
+    <>
       <div className="panel-heading">
         <div className="section-title">Server Admin</div>
-        <button className="icon-button" title="Refresh admin operations" aria-label="Refresh admin operations" onClick={() => props.onRefresh().catch(console.error)}>
-          <RefreshCw size={16} />
+        <button className={failed ? "ghost-button" : "icon-button"} title="Refresh admin operations" aria-label={failed ? "Retry admin operations" : "Refresh admin operations"} disabled={loading} onClick={() => props.onRefresh().catch(() => { /* Show the refresh error below. */ })}>
+          <RefreshCw size={16} aria-hidden="true" />{failed && "Retry"}
         </button>
       </div>
-      <div className="admin-status">{props.status}</div>
+      <div className="admin-status" role={failed ? "alert" : "status"}>{loading ? "Loading admin operations" : props.status}</div>
+    </>
+  );
+  if (!props.admin) return <div className="panel-stack admin-panel" aria-busy={loading}>{heading}</div>;
 
-      <section className="admin-section production-readiness" aria-label="Production readiness">
+  const diagnostics = (
+    <fieldset className="admin-results" disabled={loading || failed} aria-busy={loading}>
+      {!failed && !loading && <section className="admin-section production-readiness" aria-label="Production readiness">
         <div className="operator-heading">
           <div>
             <div className="section-title">Production Readiness</div>
@@ -604,7 +617,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
             </article>
           ))}
         </div>
-      </section>
+      </section>}
 
       <section className="admin-section" aria-label="Auth operations">
         <div className="operator-heading">
@@ -1436,7 +1449,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <div className="danger-zone" aria-label="Destructive storage restore">
                 <p className="account-summary">Restores the live SQLite store and its exact app-managed asset snapshot as one verified recovery point. Type the backup filename exactly. A pre-restore rollback pair is created automatically.</p>
                 <input aria-label="Confirm storage restore backup filename" value={storageRestoreConfirm} placeholder={storageOperations.backups.latest.fileName} onChange={(event) => setStorageRestoreConfirm(event.target.value)} />
-                <button className="ghost-button wide" type="button" onClick={() => restoreStorageBackup(storageOperations.backups!.latest!.fileName).catch(console.error)} disabled={!storageOperations.supported || !storageOperations.backups.latest.recoveryPoint.paired || !storageOperations.backups.latest.recoveryPoint.manifest?.assetSnapshot || storageRestoreConfirm !== storageOperations.backups.latest.fileName}>
+                <button className="ghost-button wide" type="button" onClick={() => restoreStorageBackup(storageOperations.backups!.latest!.fileName).catch(console.error)} disabled={loading || failed || !storageOperations.supported || !storageOperations.backups.latest.recoveryPoint.paired || !storageOperations.backups.latest.recoveryPoint.manifest?.assetSnapshot || storageRestoreConfirm !== storageOperations.backups.latest.fileName}>
                   <RotateCcw size={14} /> Restore Backup
                 </button>
               </div>
@@ -1448,10 +1461,10 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <button className="ghost-button" title="Copy the latest SQLite backup and verify it can be opened" onClick={() => runStorageRestoreDrill().catch(console.error)} disabled={!storageOperations.supported || storageBackupBusy || (!storageBackupDrillTarget && !storageOperations.backups?.latest)}>
                 <RefreshCw size={14} /> Run Restore Drill
               </button>
-              <button className="ghost-button" title="Queue a storage backup worker job" onClick={() => queueStorageJob("storage.backup").catch(console.error)} disabled={!storageOperations.supported}>
+              <button className="ghost-button" title="Queue a storage backup worker job" onClick={() => submitJob({ action: "queue", type: "storage.backup" }).catch(console.error)} disabled={!storageOperations.supported}>
                 <Timer size={14} /> Queue Backup Job
               </button>
-              <button className="ghost-button" title="Queue a storage restore-drill worker job" onClick={() => queueStorageJob("storage.restoreDrill").catch(console.error)} disabled={!storageOperations.supported}>
+              <button className="ghost-button" title="Queue a storage restore-drill worker job" onClick={() => submitJob({ action: "queue", type: "storage.restoreDrill" }).catch(console.error)} disabled={!storageOperations.supported}>
                 <Timer size={14} /> Queue Drill Job
               </button>
             </div>
@@ -1523,10 +1536,10 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                 {job.logs.at(-1) && <span>last log {job.logs.at(-1)?.level}: {job.logs.at(-1)?.message}</span>}
               </div>
               <div className="admin-actions">
-                <button className="ghost-button" title="Retry failed or cancelled job" onClick={() => retryAdminJob(job).catch(console.error)} disabled={(job.status !== "failed" && job.status !== "cancelled") || job.attempts >= job.maxAttempts}>
+                <button className="ghost-button" title="Retry failed or cancelled job" onClick={() => submitJob({ action: "retry", job }).catch(console.error)} disabled={(job.status !== "failed" && job.status !== "cancelled") || job.attempts >= job.maxAttempts}>
                   <RotateCcw size={14} /> Retry
                 </button>
-                <button className="ghost-button" title="Cancel queued or running job" onClick={() => cancelAdminJob(job).catch(console.error)} disabled={job.status !== "queued" && job.status !== "running"}>
+                <button className="ghost-button" title="Cancel queued or running job" onClick={() => submitJob({ action: "cancel", job }).catch(console.error)} disabled={job.status !== "queued" && job.status !== "running"}>
                   <X size={14} /> Cancel
                 </button>
               </div>
@@ -3426,6 +3439,17 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           ))
         )}
       </section>
+    </fieldset>
+  );
+  return (
+    <div className="panel-stack admin-panel">
+      {heading}
+      {failed ? (
+        <details>
+          <summary>Review previous results (out of date)</summary>
+          <div className="panel-stack">{diagnostics}</div>
+        </details>
+      ) : diagnostics}
     </div>
   );
 }

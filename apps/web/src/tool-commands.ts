@@ -30,7 +30,7 @@ const panels = [
   ["chat", "Chat and dice", "rolls whisper messages chat history"],
   ["compendium", "Compendium", "srd rules items spells classes monsters bestiary"],
   ["handouts", "Handout library", "handouts player documents pictures share"],
-  ["journal", "Journal", "notes logs campaign entry lore"],
+  ["journal", "Journal", "shared notes logs campaign entry lore"],
   ["sessions", "Session desk", "sessions schedule calendar rsvp polls clocks recap preflight table check replay"],
   ["worlds", "Worlds", "locations factions worldbuilding"],
   ["memory", "Canon", "lore memory facts"],

@@ -43,6 +43,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto("/");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
     const more = page.getByRole("button", { name: "More inspector panels" });
@@ -91,6 +92,34 @@ for (const viewport of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test("desktop board actions and the camera dock stay separately clickable beside the inspector", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
+  await expect(page.locator(".scene-canvas-tools .movement-launch")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scene weather and motion", exact: true })).toBeVisible();
+  const tools = page.locator(".scene-canvas-tools > button:visible, .map-layer-dock[data-collapsed] button:visible");
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 1251, height: 768 },
+    { width: 1280, height: 600 },
+    { width: 1366, height: 810 },
+    { width: 1536, height: 864 },
+    { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => tools.evaluateAll((buttons) => buttons.flatMap((button) => {
+      const bounds = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return button.contains(hit) ? [] : [button.getAttribute("aria-label")];
+    })), { message: `Board controls at ${viewport.width}px` }).toEqual([]);
+    if (process.env.OTTE_E2E_EVIDENCE === "true" && viewport.width === 1280) {
+      await page.screenshot({ path: info.outputPath("board-actions-desktop.png"), animations: "disabled" });
+    }
+  }
+});
 
 test("the inspector menu toggles closed and Escape preserves the active canvas tool", async ({ page }) => {
   await page.addInitScript(() => {
@@ -236,7 +265,29 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
     await current.press("End");
     await expect(tabs.last()).toBeFocused();
     await expect(tabs.last()).toBeInViewport();
+    // A late first measurement or a resize must not scroll keyboard focus
+    // back to the selected scene. Wait until ResizeObserver has run.
+    for (const width of [1180, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await afterLayout(page);
+      await expect(tabs.last()).toBeFocused();
+      await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+    }
     await expect(current).toContainText("Vault Entry");
+    // The strip now overflows even in a fresh campaign. When history changes
+    // the scene, focus and scroll must follow it instead of the old selection.
+    await tabs.last().press("Enter");
+    const board = page.locator(".scene-board");
+    const newest = sceneIds.at(-1)!;
+    await expect(board).toHaveAttribute("data-scene-id", newest);
+    await expect(page).toHaveURL(new RegExp("/live/" + newest + "$"));
+    for (const step of ["goBack", "goForward", "goBack"] as const) {
+      await page[step]();
+      await expect(board).toHaveAttribute("data-scene-id", step === "goBack" ? "scn_vault_entry" : newest);
+      await afterLayout(page);
+      await expect(current).toBeInViewport({ ratio: 1 });
+      await expect(current).toBeFocused();
+    }
     await tabs.last().press("Home");
     await expect(tabs.first()).toBeFocused();
     await tabs.first().press("ArrowRight");

@@ -232,7 +232,7 @@ class StateValidation {
     let manifest: DeclarativeSystemManifest;
     let computed: string;
     try {
-      // Detach the selected manifest, including store-owned tracking accessors.
+      // Detach the selected manifest before validating its data and checksum.
       manifest = structuredClone(installation.manifest) as DeclarativeSystemManifest;
       computed = declarativeSystemManifestChecksum(manifest);
     } catch (error) {

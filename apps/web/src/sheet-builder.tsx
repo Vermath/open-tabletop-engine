@@ -3,13 +3,15 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { builderDraftKey } from "./builder-device-draft.js";
 import { downloadBlob } from "./sheet-format.js";
 import { FieldsEditor, RollsEditor, SystemEditor } from "./sheet-builder-editors.js";
-import { readSheetFile } from "./sheet-builder-files.js";
+import { readSheetFile, recoverableSheet } from "./sheet-builder-files.js";
 import { checkSheet, type BuilderStep, type SheetDraft } from "./sheet-builder-model.js";
 import { startingPoints } from "./sheet-builder-presets.js";
 import { SheetBuilderPreview } from "./sheet-builder-preview.js";
 import { SheetSetup, type BuilderAccess } from "./sheet-builder-setup.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import "./sheet-builder.css";
 
 const pages: Record<BuilderStep, string> = {
@@ -18,7 +20,7 @@ const pages: Record<BuilderStep, string> = {
 const steps = Object.keys(pages) as BuilderStep[];
 const icons = { wind: CloudSun, orbit: Orbit, feather: Feather, blank: PencilRuler };
 
-export function SheetStartingPoints({ choose, back }: { choose(draft: SheetDraft): void; back?: () => void }) {
+export function SheetStartingPoints({ choose, back, autosave }: { choose(draft: SheetDraft): void; back?: () => void; autosave?: boolean }) {
   return <div className="sb-start">
     {back && <button type="button" className="ghost-button" onClick={back}><ArrowLeft size={15} aria-hidden="true" />Back to draft</button>}
     <h3>Design a character sheet</h3>
@@ -38,12 +40,18 @@ export function SheetStartingPoints({ choose, back }: { choose(draft: SheetDraft
         </button>;
       })}
     </div>
-    <p>Drafts stay here while this panel is open. Download a file before leaving Plugins.</p>
+    <p>{autosave
+      ? "Designs started here autosave on this device. Opened files stay in memory. Download a copy to take it with you."
+      : "Download a file before leaving Plugins. This editor keeps changes in memory."}</p>
   </div>;
 }
 
-interface Design {
+interface Source {
   draft: SheetDraft;
+  fromFile: boolean;
+}
+
+interface Design extends Source {
   undo: SheetDraft[];
   redo: SheetDraft[];
   group?: string;
@@ -52,17 +60,27 @@ interface Design {
 
 interface SheetBuilderProps extends BuilderAccess { open: boolean; close(): void }
 
-export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
+export function SheetBuilder(props: SheetBuilderProps) {
+  const { seat, campaign, currentUserId } = props.context;
+  const draftKey = builderDraftKey({
+    kind: "sheet-builder", seat, campaignId: campaign.id, userId: currentUserId, canManage: props.canManage,
+  });
+  return <SheetEditor key={draftKey ?? JSON.stringify([campaign.id, currentUserId])} {...props} draftKey={draftKey} />;
+}
+
+function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & { draftKey?: string }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
-  const [design, setDesign] = useState<Design>();
+  const [stored, setStored, device] = useDeviceDraft<SheetDraft | undefined>(draftKey, undefined, recoverableSheet);
+  const [design, setDesign] = useState<Design | undefined>(() => stored
+    ? { draft: stored, fromFile: false, undo: [], redo: [], revision: 1 } : undefined);
   const [page, setPage] = useState<BuilderStep>("system");
   const [field, setField] = useState("");
   const [roll, setRoll] = useState("");
   const [choosing, setChoosing] = useState(false);
-  const [replacement, setReplacement] = useState<SheetDraft>();
+  const [replacement, setReplacement] = useState<Source | "discard">();
   const [pending, setPending] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
@@ -98,8 +116,13 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
     if (editor) editor.scrollTop = 0;
   }, [open, page, choosing, replacement]);
 
-  function start(initial: SheetDraft) {
-    setDesign({ draft: initial, undo: [], redo: [], revision: (design?.revision ?? 0) + 1 });
+  function update(next: Design) {
+    setDesign(next);
+    if (draftKey && !next.fromFile && recoverableSheet(next.draft)) setStored(next.draft);
+  }
+
+  function start(initial: Source) {
+    update({ ...initial, undo: [], redo: [], revision: (design?.revision ?? 0) + 1 });
     setField("");
     setRoll("");
     setChoosing(false);
@@ -109,10 +132,21 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
     setPage("system");
   }
 
-  function choose(initial: SheetDraft) {
+  function choose(draft: SheetDraft, fromFile = false) {
     if (busy) return;
+    const initial = { draft, fromFile };
     if (design) { setReplacement(initial); setError(""); }
     else start(initial);
+  }
+
+  function discard() {
+    if (busy || !design) return;
+    if (design.fromFile && stored) return start({ draft: stored, fromFile: false });
+    if (!design.fromFile) device.reset(undefined);
+    setDesign(undefined);
+    setReplacement(undefined);
+    setChoosing(false);
+    setError("");
   }
 
   async function read(selected: File) {
@@ -122,7 +156,7 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
     setReading(true);
     try {
       const loaded = await readSheetFile(selected);
-      if (generation.current === ticket) choose(loaded);
+      if (generation.current === ticket) choose(loaded, true);
     } catch (cause) {
       if (generation.current === ticket) setError(cause instanceof Error ? cause.message : "This file couldn’t be opened.");
     } finally {
@@ -133,7 +167,7 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
   function change(updated: SheetDraft, group?: string) {
     if (!design || busy) return;
     const undo = group && design.group === group ? design.undo : [...design.undo.slice(-24), design.draft];
-    setDesign({ draft: updated, undo, redo: [], group, revision: design.revision + 1 });
+    update({ ...design, draft: updated, undo, redo: [], group, revision: design.revision + 1 });
     setStatus("");
   }
 
@@ -142,7 +176,7 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
     const restored = design[direction].at(-1);
     if (!restored) return;
     const opposite = direction === "undo" ? "redo" : "undo";
-    setDesign({
+    update({
       ...design, draft: restored, revision: design.revision + 1, group: undefined,
       [direction]: design[direction].slice(0, -1), [opposite]: [...design[opposite], design.draft],
     });
@@ -183,18 +217,32 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
     </nav>}
     <div className="sb-canvas" ref={canvas} data-step={editing ? page : "start"}>
       {replacement ? <div className="sb-start">
-        <h3>Replace this draft?</h3>
-        <p>Opening {replacement.name || "a blank sheet"} clears the current design and its local undo history.</p>
+        <h3>{replacement === "discard" ? "Discard this draft?" : "Replace this draft?"}</h3>
+        {replacement === "discard"
+          ? <p>{design?.fromFile ? "Close this file and lose its changes. Any separate device draft stays here."
+            : "Remove this design and its undo history. Registered versions and live characters are unaffected."}</p>
+          : <p>Opening {replacement.draft.name || "a blank sheet"} clears the active design and undo history.
+            {replacement.fromFile ? " File changes stay in memory. Any device draft is kept separately."
+              : stored && " This replaces your device draft."}</p>}
         <div className="sb-inline">
           <button className="ghost-button" type="button" onClick={() => { setReplacement(undefined); setChoosing(false); }}>Keep my draft</button>
-          <button className="primary-button" type="button" onClick={() => start(replacement)}>Replace draft</button>
+          {replacement === "discard"
+            ? <button className="danger-button" type="button" onClick={discard}>Confirm discard</button>
+            : <button className="primary-button" type="button" onClick={() => start(replacement)}>Replace draft</button>}
         </div>
       </div> : !design || !draft || !checked || choosing
-        ? <SheetStartingPoints choose={choose} back={design ? () => setChoosing(false) : undefined} />
+        ? <>
+          {!design && (device.status === "failed" || device.status === "conflict") &&
+            <small role="alert">Device storage is unavailable or changed. Check device storage before leaving.</small>}
+          <SheetStartingPoints choose={choose} back={design ? () => setChoosing(false) : undefined} autosave={!!draftKey} />
+        </>
         : <>
           {page !== "preview" && <section className="sb-editor" aria-label={pages[page] + " editor"}>
             {page !== "setup" && <div className="sb-title sb-local">
-              <span>Local draft</span>
+              {design.fromFile ? <small>Opened file · Download changes before leaving.</small>
+                : !draftKey ? <small>In memory · Download before leaving.</small>
+                  : stored !== draft ? <small role="status">Autosave paused. Use whole numbers and text without links, up to 64 KiB.</small>
+                    : <DeviceDraftNotice status={device.status} />}
               <div className="sb-inline">
                 <button type="button" className="icon-button" aria-label="Undo design change" title="Undo"
                   disabled={busy || !design.undo.length} onClick={() => revert("undo")}><Undo2 size={16} aria-hidden="true" /></button>
@@ -203,7 +251,12 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
                 <button type="button" className="ghost-button" disabled={busy} onClick={() => setChoosing(true)}>Examples</button>
               </div>
             </div>}
-            {page === "system" && <SystemEditor draft={draft} change={change} />}
+            {page === "system" && <>
+              <SystemEditor draft={draft} change={change} />
+              <button type="button" className="ghost-button small" disabled={busy} onClick={() => setReplacement("discard")}>
+                {design.fromFile ? "Close opened file" : "Discard draft"}
+              </button>
+            </>}
             {page === "fields" && <FieldsEditor draft={draft} change={change} selected={field} select={setField} />}
             {page === "rolls" && <RollsEditor draft={draft} change={change} selected={roll} select={setRoll} />}
             {page === "setup" && (checked.ok

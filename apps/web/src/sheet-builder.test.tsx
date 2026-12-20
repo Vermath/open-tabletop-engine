@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { SystemRuntimeInfo } from "./api.js";
+import type { CampaignMemberInfo, SystemRuntimeInfo } from "./api.js";
+import { builderDraftKey } from "./builder-device-draft.js";
 import { FieldsEditor, RollsEditor, SystemEditor } from "./sheet-builder-editors.js";
-import { readSheetFile, reopenSheet, sheetIdentity } from "./sheet-builder-files.js";
+import { readSheetFile, recoverableSheet, reopenSheet, sheetIdentity } from "./sheet-builder-files.js";
 import {
   checkSheet, fieldKind, linkedRolls, makeField, makeRoll, moveEntry, nextKey, safeKey, sheetLimits, systemKey,
   type SheetDraft,
@@ -105,6 +106,49 @@ describe("sheet design and practice", () => {
     expect(preview).toContain("2d6+2");
     expect(preview).toContain("Spend 1 Spark");
     expect(preview).toContain("Nothing goes to chat");
+  });
+});
+
+describe("local design recovery", () => {
+  it("keeps incomplete designs for a campaign manager in their own active seat", () => {
+    const seat = { id: "m", user: { id: "u" }, userId: "u", createdAt: "now", role: "gm", campaignId: "c", active: true,
+      permissions: ["campaign.read", "campaign.update"] } as CampaignMemberInfo;
+    const access = { kind: "sheet-builder" as const, seat, userId: "u", campaignId: "c", canManage: true };
+    const key = builderDraftKey(access);
+    expect(key).toContain("otte:draft:sheet-builder:v1:c:u:m:gm:now");
+    expect(builderDraftKey({ ...access, userId: "other" })).toBeUndefined();
+    expect(builderDraftKey({ ...access, campaignId: "elsewhere" })).toBeUndefined();
+    expect(builderDraftKey({ ...access, canManage: false })).toBeUndefined();
+    expect(builderDraftKey({ ...access, seat: { ...seat, active: false } })).toBeUndefined();
+    expect(builderDraftKey({ ...access, seat: { ...seat, permissions: ["campaign.read"] } })).toBeUndefined();
+    expect(builderDraftKey({ ...access, seat: { ...seat, role: "owner" } })).not.toBe(key);
+    expect(builderDraftKey({ ...access, seat: { ...seat, createdAt: "later" } })).not.toBe(key);
+    for (const point of startingPoints) expect(recoverableSheet(point.draft)).toBe(true);
+    const draft = example();
+    draft.fields[0]!.label = "";
+    draft.rolls[0]!.label = "";
+    draft.rolls[0]!.cost = undefined;
+    expect(checkSheet(draft).ok).toBe(false);
+    expect(recoverableSheet(draft)).toBe(true);
+  });
+
+  it("rejects unsupported data, links and oversized or malformed local designs", () => {
+    const draft = example();
+    expect(recoverableSheet({ ...draft, character: { id: "real" } })).toBe(false);
+    expect(recoverableSheet({ ...draft, fields: [...draft.fields, draft.fields[0]] })).toBe(false);
+    expect(recoverableSheet({ ...draft, rolls: [...draft.rolls, draft.rolls[0]] })).toBe(false);
+    expect(recoverableSheet({ ...draft, rolls: Array(33).fill(draft.rolls[0]) })).toBe(false);
+    const [first] = draft.fields;
+    const [roll] = draft.rolls;
+    for (const value of ["blob:private-id", "https://host/copy", "data:text/plain,abc", "[link](local)", "file:/path", "x".repeat(1_001)]) {
+      const field = { ...makeField("memo", "string", "Text"), value };
+      expect(recoverableSheet({ ...draft, fields: [field] })).toBe(false);
+    }
+    expect(recoverableSheet({ ...draft, fields: [{ ...first, path: ["constructor"] }] })).toBe(false);
+    expect(recoverableSheet({ ...draft, fields: [{ ...first, value: Number.NaN }] })).toBe(false);
+    expect(recoverableSheet({ ...draft, rolls: [{ ...roll, dice: { ...roll!.dice, sides: 22 } }] })).toBe(false);
+    const large = Array.from({ length: 32 }, (_, i) => ({ ...makeField("field-" + i, "string"), value: "髙".repeat(1_000) }));
+    expect(recoverableSheet({ ...draft, fields: large })).toBe(false);
   });
 });
 

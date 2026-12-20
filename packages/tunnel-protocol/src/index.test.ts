@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  InvalidWebSocketMessageError,
   normalizeWebSocketCloseCode,
   parseTunnelFrame,
+  parseTunnelFrameText,
+  serializeTunnelFrame,
   tunnelFrameSchemaVersion,
   validateTunnelPath,
   type TunnelFrame,
@@ -51,6 +54,22 @@ describe("tunnel protocol", () => {
     }
   });
 
+  it("preserves text flags and the legacy binary envelope without changing the protocol version", () => {
+    const binary = { type: "ws.message", socketId: "ws_1", bodyBase64: "e30=" } as const;
+    expect(serializeTunnelFrame(binary)).toBe(JSON.stringify(binary));
+    for (const frame of [
+      binary, { ...binary, text: true }, { ...binary, text: false },
+      { ...binary, bodyBase64: "" }, { ...binary, bodyBase64: "", text: true },
+    ]) {
+      expect(parseTunnelFrameText(serializeTunnelFrame(frame))).toStrictEqual(frame);
+    }
+    for (const text of ["true", 0, 1, null, [], {}, undefined]) {
+      expect(() => parseTunnelFrame({ ...binary, text })).toThrow("text must be a boolean");
+    }
+    expect(() => parseTunnelFrame({ ...binary, bodyBase64: "abc", text: true })).toThrow("base64 encoded");
+    expect(() => parseTunnelFrame({ type: "http.body", requestId: "req_1", bodyBase64: "" })).toThrow("non-empty");
+  });
+
   it("rejects unknown frame types and unsafe paths", () => {
     expect(() =>
       parseTunnelFrame({ type: "campaign.dump", requestId: "req_1" }),
@@ -82,6 +101,18 @@ describe("tunnel protocol", () => {
         "http://127.0.0.1:4000",
       ).origin,
     ).toBe("http://127.0.0.1:4000");
+  });
+
+  it("identifies malformed messages only when their socket id is valid", () => {
+    const message = { type: "ws.message", socketId: "ws_bad", bodyBase64: "e30=" };
+    for (const invalid of [{ ...message, text: 1 }, { ...message, bodyBase64: "abc" }]) {
+      const parse = () => parseTunnelFrameText(JSON.stringify(invalid));
+      expect(parse).toThrow(InvalidWebSocketMessageError);
+      expect(parse).toThrow(expect.objectContaining({ socketId: "ws_bad" }));
+    }
+    const unknown = () => parseTunnelFrame({ ...message, socketId: "", text: 1 });
+    expect(unknown).toThrow("socketId must be a non-empty string");
+    expect(unknown).not.toThrow(InvalidWebSocketMessageError);
   });
 
   it("rejects reserved close codes and normalizes abnormal closures before forwarding", () => {

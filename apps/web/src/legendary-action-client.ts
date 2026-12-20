@@ -1,6 +1,7 @@
 import type { Combat, CombatLegendaryActionPrompt, Dnd5eSrdLegendaryActionSpendResult } from "@open-tabletop/core";
 import { apiPost, type Snapshot } from "./api.js";
 import { formatNumber } from "./sheet-format.js";
+import { newMutationAttemptKey } from "./shared-mutation.js";
 
 export interface LegendaryActionSpendInput {
   snapshot: Pick<Snapshot, "actors" | "combats">;
@@ -22,7 +23,7 @@ export async function recordLegendaryActionSpend(input: LegendaryActionSpendInpu
     const result = await apiPost<Dnd5eSrdLegendaryActionSpendResult>(
       `/api/v1/combats/${latestCombat.id}/legendary-actions/${latestActor.id}/spend`,
       { promptId: latestPrompt.id, optionName: input.optionName, cost: input.cost, expectedActorUpdatedAt: latestActor.updatedAt, expectedCombatUpdatedAt: latestCombat.updatedAt },
-      { idempotencyKey: `legendary-action:${latestPrompt.id}:${window.crypto.randomUUID()}` }
+      { idempotencyKey: newMutationAttemptKey("legendary-action") }
     );
     if (!input.isCurrent()) return;
     input.onApplied(result, `${result.use.optionName} recorded for ${latestPrompt.actorName}; ${formatNumber(result.use.remainingUses)}/${formatNumber(result.use.maximumUses)} legendary actions remain`);

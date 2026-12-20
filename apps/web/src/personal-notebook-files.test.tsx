@@ -1,0 +1,25 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import type { CampaignMemberInfo } from "./api.js";
+import { NotebookFiles } from "./personal-notebook-files.js";
+import { sessionOnlyMarker, type Notebook } from "./personal-notebook-store.js";
+
+const at = "2026-12-18T00:00:00.000Z";
+const seat: CampaignMemberInfo = {
+  id: "seat", campaignId: "campaign", userId: "player", role: "player", active: true,
+  user: { id: "player", displayName: "Player", email: "player@example.test" }, permissions: ["campaign.read", "journal.read"],
+  createdAt: at, updatedAt: at,
+};
+
+function files(raw: string | null, problem?: Notebook["problem"]) {
+  return renderToStaticMarkup(<NotebookFiles book={{ key: "notes", device: false, notes: [], raw, problem }}
+    seat={seat} changed={false} unsaved={false} discardDamaged={vi.fn()} clear={vi.fn()} save={vi.fn()} />);
+}
+
+it("only promises to remember session-only storage when the preference has been saved", () => {
+  expect(files(sessionOnlyMarker)).toContain("remembers the session-only setting");
+  for (const html of [files(null), files(null, "unavailable"), files("broken", "damaged")]) {
+    expect(html).toContain("Download a copy before leaving");
+    expect(html).not.toMatch(/remembers|future visits/);
+  }
+});

@@ -1,28 +1,21 @@
 import type { CompendiumCatalogEntry, ContentImportLicense, Item } from "@open-tabletop/core";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo } from "./api.js";
+import { builderDraftKey, formatList, formatNamed, monsterSizes } from "./dnd-builder-inputs.js";
+import {
+  abilityNames, blankCustomInput, dndCustomContentKinds, featCategories, itemCategories,
+  prepareCustomContent, progressions, schools, stackingRules, storedCustomInput, validCustomInput,
+  type CustomInput, type DndCustomContentDraft, type DndCustomContentIssue, type DndCustomContentKind
+} from "./dnd-custom-content-draft.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 
-export const dndCustomContentKinds = ["monster", "spell", "item", "feat", "species", "background", "subclass", "condition"] as const;
-export type DndCustomContentKind = (typeof dndCustomContentKinds)[number];
-
-export interface DndCustomContentDraft {
-  kind: DndCustomContentKind;
-  name: string;
-  summary: string;
-  sourceName: string;
-  sourceVersion: string;
-  contentVersion: string;
-  license: ContentImportLicense;
-  data: Record<string, unknown>;
-}
-
-export interface DndCustomContentIssue {
-  path: string;
-  code: string;
-  message: string;
-}
+export { parseNamedFeatures as parseCustomNamedRows } from "./dnd-builder-inputs.js";
+export {
+  defaultDndCustomContentDraft, dndCustomContentKinds, parseCustomFeatureRows,
+  type DndCustomContentDraft, type DndCustomContentIssue, type DndCustomContentKind
+} from "./dnd-custom-content-draft.js";
 
 export interface DndCustomContentRecord {
   item: Item;
@@ -35,6 +28,7 @@ export interface DndCustomContentRecord {
 interface DndCustomContentPanelProps {
   campaignId: string;
   campaignUpdatedAt: string;
+  seat?: CampaignMemberInfo;
   onMutation(result: { item?: Item; deletedItemId?: string; campaignUpdatedAt?: string }): void;
   onStatus(message: string): void;
 }
@@ -45,18 +39,39 @@ interface PreviewResponse {
   warnings: DndCustomContentIssue[];
 }
 
-export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutation, onStatus }: DndCustomContentPanelProps) {
+interface Review extends PreviewResponse {
+  input: CustomInput;
+  payload: DndCustomContentDraft;
+  expectedUpdatedAt?: string;
+  idempotencyKey: string;
+}
+
+export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
+  const draftKey = builderDraftKey("dnd-custom-content", props.campaignId, props.seat);
+  return <CustomContentEditor key={draftKey ?? props.campaignId} {...props} draftKey={draftKey} />;
+}
+
+function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey }: DndCustomContentPanelProps & { draftKey?: string }) {
   const headingId = useId();
   const [records, setRecords] = useState<DndCustomContentRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadError, setLoadError] = useState("");
   const [reloadVersion, setReloadVersion] = useState(0);
-  const [draft, setDraft] = useState<DndCustomContentDraft>(() => defaultDndCustomContentDraft("monster"));
-  const [editingItemId, setEditingItemId] = useState("");
-  const [preview, setPreview] = useState<PreviewResponse>();
+  const [baseline, setBaseline] = useState(() => blankCustomInput("monster"));
+  const [newDraft, setNewDraft, device] = useDeviceDraft(draftKey, baseline, validCustomInput, storedCustomInput);
+  const [editing, setEditing] = useState<{ itemId: string; input: CustomInput }>();
+  const [discardTo, setDiscardTo] = useState<DndCustomContentKind>();
+  const [review, setReview] = useState<Review>();
+  const active = useRef(true);
+  const changes = useRef(0);
   const [issues, setIssues] = useState<DndCustomContentIssue[]>([]);
   const [pending, setPending] = useState<"preview" | "save" | "delete" | "">("");
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
+
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,13 +91,24 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
     return () => controller.abort();
   }, [campaignId, reloadVersion]);
 
-  const selectedRecord = useMemo(() => records.find((record) => record.item.id === editingItemId), [editingItemId, records]);
-  const previewCurrent = preview && preview.entry.name === draft.name && preview.entry.type === draft.kind && preview.entry.provenance.contentVersion === draft.contentVersion;
+  const draft = editing?.input ?? newDraft;
+  const editingItemId = editing?.itemId;
+  const hasNewWork = newDraft !== baseline;
+  const expectedUpdatedAt = editingItemId ? records.find((record) => record.item.id === editingItemId)?.item.updatedAt : campaignUpdatedAt;
+  const preview = review?.input === draft && review.expectedUpdatedAt === expectedUpdatedAt ? review : undefined;
 
-  function replaceDraft(next: DndCustomContentDraft): void {
-    setDraft(next);
-    setPreview(undefined);
+  function clearReview(): void {
+    changes.current++;
+    setReview(undefined);
     setIssues([]);
+    setDiscardTo(undefined);
+    setConfirmDeleteId("");
+  }
+
+  function replaceDraft(next: CustomInput): void {
+    if (editing) setEditing({ ...editing, input: next });
+    else setNewDraft(next);
+    clearReview();
   }
 
   function setCommon<K extends keyof DndCustomContentDraft>(key: K, value: DndCustomContentDraft[K]): void {
@@ -94,29 +120,45 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
   }
 
   function editRecord(record: DndCustomContentRecord): void {
-    setEditingItemId(record.item.id);
-    replaceDraft(cloneDraft(record.draft));
-    setConfirmDeleteId("");
+    setEditing({ itemId: record.item.id, input: record.draft });
+    clearReview();
   }
 
-  function startNew(kind: DndCustomContentKind = draft.kind): void {
-    setEditingItemId("");
-    replaceDraft(defaultDndCustomContentDraft(kind));
-    setConfirmDeleteId("");
+  function returnToDraft(): void {
+    setEditing(undefined);
+    clearReview();
+  }
+
+  function startNew(kind: DndCustomContentKind): void {
+    const next = blankCustomInput(kind);
+    device.reset(next);
+    setBaseline(next);
+    clearReview();
+  }
+
+  function changeLicenseUrl(url: string): void {
+    replaceDraft({ ...draft, missingLicenseUrl: undefined, license: { ...draft.license, url: url || undefined } });
   }
 
   async function validatePreview(): Promise<void> {
+    clearReview();
+    const submitted = changes.current;
+    const prepared = prepareCustomContent(draft);
+    if (prepared.issues.length) {
+      setIssues(prepared.issues);
+      return;
+    }
     setPending("preview");
-    setIssues([]);
     try {
-      const result = await apiPost<PreviewResponse>(`${customContentPath(campaignId)}/preview`, draft);
-      setPreview(result);
+      const result = await apiPost<PreviewResponse>(`${customContentPath(campaignId)}/preview`, prepared.payload);
+      if (!active.current || submitted !== changes.current) return;
+      const idempotencyKey = customContentIdempotencyKey(editingItemId ? "update" : "create");
+      setReview({ ...result, input: draft, payload: prepared.payload, expectedUpdatedAt, idempotencyKey });
       setIssues(result.warnings);
       onStatus(`${draft.name || "Custom content"} preview is ready for review.`);
     } catch (error) {
-      const nextIssues = customContentIssues(error);
-      setIssues(nextIssues);
-      setPreview(undefined);
+      if (!active.current || submitted !== changes.current) return;
+      setIssues(customContentIssues(error));
       onStatus(error instanceof Error ? error.message : "Custom content preview failed.");
     } finally {
       setPending("");
@@ -124,30 +166,35 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
   }
 
   async function saveReviewed(): Promise<void> {
-    if (!previewCurrent) {
+    if (!preview) {
       setIssues([{ path: "preview", code: "required", message: "Preview the current fields before saving." }]);
       return;
     }
-    const expectedUpdatedAt = selectedRecord?.item.updatedAt ?? campaignUpdatedAt;
     if (!expectedUpdatedAt) {
       setIssues([{ path: "expectedUpdatedAt", code: "missing_revision", message: "Reload the campaign before saving." }]);
       return;
     }
     setPending("save");
+    const submitted = changes.current;
     try {
-      const idempotencyKey = customContentIdempotencyKey(editingItemId ? "update" : "create");
+      const body = { ...preview.payload, expectedUpdatedAt };
+      const { idempotencyKey } = preview;
       const result = editingItemId
-        ? await apiPatch<DndCustomContentRecord>(`${customContentPath(campaignId)}/${encodeURIComponent(editingItemId)}`, { ...draft, expectedUpdatedAt }, { idempotencyKey })
-        : await apiPost<DndCustomContentRecord>(customContentPath(campaignId), { ...draft, expectedUpdatedAt }, { idempotencyKey });
+        ? await apiPatch<DndCustomContentRecord>(`${customContentPath(campaignId)}/${encodeURIComponent(editingItemId)}`, body, { idempotencyKey })
+        : await apiPost<DndCustomContentRecord>(customContentPath(campaignId), body, { idempotencyKey });
+      // A successful create consumes only the exact new draft that was sent.
+      if (!editingItemId) device.reset(baseline);
+      if (!active.current) return;
       setRecords((current) => current.some((record) => record.item.id === result.item.id)
         ? current.map((record) => record.item.id === result.item.id ? result : record)
         : [...current, result].sort((left, right) => left.item.name.localeCompare(right.item.name)));
       onMutation({ item: result.item, campaignUpdatedAt: result.campaignUpdatedAt });
       onStatus(`${result.item.name} ${editingItemId ? "updated" : "created"}.`);
-      setEditingItemId(result.item.id);
-      setPreview(undefined);
+      if (submitted !== changes.current) return;
+      editRecord(result);
       setIssues(result.warnings ?? []);
     } catch (error) {
+      if (!active.current || submitted !== changes.current) return;
       setIssues(customContentIssues(error));
       onStatus(error instanceof Error ? error.message : "Custom content save failed.");
     } finally {
@@ -166,11 +213,13 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
         `${customContentPath(campaignId)}/${encodeURIComponent(record.item.id)}`,
         { idempotencyKey: customContentIdempotencyKey("delete"), body: { expectedUpdatedAt: record.item.updatedAt } }
       );
+      if (!active.current) return;
       setRecords((current) => current.filter((candidate) => candidate.item.id !== result.itemId));
       onMutation({ deletedItemId: result.itemId, campaignUpdatedAt: result.campaignUpdatedAt });
       onStatus(`${record.item.name} deleted.`);
-      startNew(record.draft.kind);
+      if (editingItemId === result.itemId) returnToDraft();
     } catch (error) {
+      if (!active.current) return;
       setIssues(customContentIssues(error));
       onStatus(error instanceof Error ? error.message : "Custom content deletion failed.");
     } finally {
@@ -187,7 +236,6 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
           <h3 id={headingId}>Campaign builders</h3>
           <p>Build private or user-licensed D&amp;D content with typed fields. Preview is required; homebrew is never labeled as official SRD content.</p>
         </div>
-        <button className="ghost-button" type="button" onClick={() => startNew()} disabled={Boolean(pending)}>New</button>
       </div>
 
       {loadState === "loading" && <p role="status">Loading campaign custom content…</p>}
@@ -221,6 +269,7 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
       <DndMonsterVariantPanel
         campaignId={campaignId}
         campaignUpdatedAt={campaignUpdatedAt}
+        seat={seat}
         onCampaignMutation={onMutation}
         onStatus={onStatus}
         onVariantCreated={(result) => {
@@ -230,8 +279,29 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
       />
 
       <form className="custom-content-form" onSubmit={(event) => { event.preventDefault(); void validatePreview(); }}>
+        {editing ? (
+          <div className="row-actions">
+            <small>Edits to existing content stay in this editor until saved.</small>
+            <button className="ghost-button small" type="button" onClick={returnToDraft} disabled={Boolean(pending)}>{hasNewWork ? "Return to draft" : "New"}</button>
+          </div>
+        ) : (
+          <div className="row-actions">
+            <DeviceDraftNotice status={device.status} />
+            {hasNewWork && device.status === "idle" && (
+              <small role="alert">{draftKey ? "Links or oversized fields keep this draft in the editor only." : "This draft is only in this editor."}</small>
+            )}
+            {hasNewWork && !discardTo && <button className="ghost-button small" type="button" disabled={Boolean(pending)} onClick={() => setDiscardTo(draft.kind)}>Discard draft</button>}
+            {discardTo && <>
+              <small role="status">{discardTo === draft.kind ? "Discard this draft?" : `Discard this draft and start a new ${discardTo}?`}</small>
+              <button className="danger-button small" type="button" disabled={Boolean(pending)} onClick={() => startNew(discardTo)}>Confirm discard</button>
+              <button className="ghost-button small" type="button" onClick={() => setDiscardTo(undefined)}>Keep draft</button>
+            </>}
+          </div>
+        )}
         <div className="form-grid two-column">
-          <SelectField label="Content type" value={draft.kind} onChange={(value) => startNew(value as DndCustomContentKind)} options={dndCustomContentKinds.map((kind) => ({ value: kind, label: title(kind) }))} />
+          <SelectField label="Content type" value={draft.kind} disabled={Boolean(editing || pending)}
+            onChange={(value) => hasNewWork ? setDiscardTo(value as DndCustomContentKind) : startNew(value as DndCustomContentKind)}
+            options={dndCustomContentKinds.map((kind) => ({ value: kind, label: title(kind) }))} />
           <TextField label="Name" value={draft.name} onChange={(value) => setCommon("name", value)} required />
           <TextField label="Summary" value={draft.summary} onChange={(value) => setCommon("summary", value)} required />
           <TextField label="Source name" value={draft.sourceName} onChange={(value) => setCommon("sourceName", value)} required />
@@ -243,15 +313,22 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
             { value: "open", label: "Openly licensed" }
           ]} />
           <TextField label="License name" value={draft.license.name} onChange={(value) => setCommon("license", { ...draft.license, name: value })} required />
-          <TextField label="License URL" value={draft.license.url ?? ""} onChange={(value) => setCommon("license", { ...draft.license, url: value || undefined })} type="url" />
+          <TextField label="License URL" value={draft.license.url ?? ""} onChange={changeLicenseUrl} type="url" />
           <TextField label="Attribution" value={draft.license.attribution ?? ""} onChange={(value) => setCommon("license", { ...draft.license, attribution: value || undefined })} />
         </div>
+
+        {!editing && draft.license.url && <small>The license URL is excluded from the device draft.</small>}
+        {draft.missingLicenseUrl && <div className="row-actions">
+          <small role="alert">The license URL stayed in the original editor. Re-enter it before previewing.</small>
+          <button className="ghost-button small" type="button" onClick={() => changeLicenseUrl("")}>Continue without a URL</button>
+        </div>}
 
         <KindFields kind={draft.kind} data={draft.data} setData={setData} />
 
         <TextAreaField label="Manual adjudication notes" value={text(draft.data.manualAdjudication)} onChange={(value) => setData("manualAdjudication", value)} rows={3} />
 
-        {issues.length > 0 && (
+        {review && !preview && <small role="alert">Campaign content changed. Preview the current fields again before saving.</small>}
+        {(!review || preview) && issues.length > 0 && (
           <div className="inline-error" role="alert">
             <strong>Review these fields</strong>
             <ul>{issues.map((issue, index) => <li key={`${issue.path}:${issue.code}:${index}`}><code>{issue.path}</code>: {issue.message}</li>)}</ul>
@@ -270,7 +347,7 @@ export function DndCustomContentPanel({ campaignId, campaignUpdatedAt, onMutatio
 
         <div className="row-actions">
           <button className="ghost-button" type="submit" disabled={Boolean(pending)}>{pending === "preview" ? "Previewing…" : "Preview"}</button>
-          <button className="primary-button" type="button" onClick={() => void saveReviewed()} disabled={Boolean(pending) || !previewCurrent}>
+          <button className="primary-button" type="button" onClick={() => void saveReviewed()} disabled={Boolean(pending) || !preview}>
             {pending === "save" ? "Saving…" : editingItemId ? "Save reviewed update" : "Create reviewed content"}
           </button>
         </div>
@@ -284,7 +361,7 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
   const components = object(data.components);
   if (kind === "monster") return (
     <fieldset><legend>Monster stat block</legend><div className="form-grid two-column">
-      <SelectField label="Size" value={text(data.size)} onChange={(value) => setData("size", value)} options={choices("tiny", "small", "medium", "large", "huge", "gargantuan")} />
+      <SelectField label="Size" value={text(data.size)} onChange={(value) => setData("size", value)} options={choices(...monsterSizes)} />
       <TextField label="Creature type" value={text(data.creatureType)} onChange={(value) => setData("creatureType", value)} required />
       <NumberField label="Armor Class" value={numberValue(data.armorClass, 10)} onChange={(value) => setData("armorClass", value)} min={1} max={40} />
       <NumberField label="Hit Points" value={numberValue(data.hitPoints, 1)} onChange={(value) => setData("hitPoints", value)} min={1} />
@@ -293,20 +370,20 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
       <NumberField label="Proficiency Bonus" value={numberValue(data.proficiencyBonus, 2)} onChange={(value) => setData("proficiencyBonus", value)} min={2} max={9} />
       <NumberField label="Walking speed (feet)" value={numberValue(object(data.speed).walk, 30)} onChange={(value) => setData("speed", { ...object(data.speed), walk: value })} min={0} />
       {abilityNames.map((ability) => <NumberField key={ability} label={title(ability)} value={numberValue(abilities[ability], 10)} onChange={(value) => setData("abilities", { ...abilities, [ability]: value })} min={1} max={30} />)}
-      <TextAreaField label="Actions (one per line: Name: Description)" value={formatNamed(data.actions)} onChange={(value) => setData("actions", parseCustomNamedRows(value))} rows={4} />
-      <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", parseCustomNamedRows(value))} rows={4} />
-      <TextField label="Senses (comma separated)" value={formatList(data.senses)} onChange={(value) => setData("senses", parseList(value))} />
-      <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", parseList(value))} />
+      <TextAreaField label="Actions (one per line: Name: Description)" value={formatNamed(data.actions)} onChange={(value) => setData("actions", value)} rows={4} />
+      <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", value)} rows={4} />
+      <TextField label="Senses (comma separated)" value={formatList(data.senses)} onChange={(value) => setData("senses", value)} />
+      <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", value)} />
     </div></fieldset>
   );
   if (kind === "spell") return (
     <fieldset><legend>Spell rules</legend><div className="form-grid two-column">
       <NumberField label="Spell level (0 for cantrip)" value={numberValue(data.level, 0)} onChange={(value) => setData("level", value)} min={0} max={9} />
-      <SelectField label="School" value={text(data.school)} onChange={(value) => setData("school", value)} options={choices("abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation")} />
+      <SelectField label="School" value={text(data.school)} onChange={(value) => setData("school", value)} options={choices(...schools)} />
       <TextField label="Casting time" value={text(data.castingTime)} onChange={(value) => setData("castingTime", value)} required />
       <TextField label="Range" value={text(data.range)} onChange={(value) => setData("range", value)} required />
       <TextField label="Duration" value={text(data.duration)} onChange={(value) => setData("duration", value)} required />
-      <TextField label="Classes (comma separated)" value={formatList(data.classes)} onChange={(value) => setData("classes", parseList(value))} />
+      <TextField label="Classes (comma separated)" value={formatList(data.classes)} onChange={(value) => setData("classes", value)} />
       <CheckboxField label="Verbal component" checked={components.verbal === true} onChange={(value) => setData("components", { ...components, verbal: value })} />
       <CheckboxField label="Somatic component" checked={components.somatic === true} onChange={(value) => setData("components", { ...components, somatic: value })} />
       <TextField label="Material component" value={text(components.material)} onChange={(value) => setData("components", { ...components, material: value })} />
@@ -319,10 +396,10 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
   );
   if (kind === "item") return (
     <fieldset><legend>Item rules</legend><div className="form-grid two-column">
-      <SelectField label="Category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices("weapon", "armor", "adventuring-gear", "tool", "consumable", "treasure")} />
+      <SelectField label="Category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices(...itemCategories)} />
       <NumberField label="Cost (gp)" value={numberValue(data.costGp, 0)} onChange={(value) => setData("costGp", value)} min={0} step="0.01" />
       <NumberField label="Weight (lb)" value={numberValue(data.weightLb, 0)} onChange={(value) => setData("weightLb", value)} min={0} step="0.01" />
-      <TextField label="Properties (comma separated)" value={formatList(data.properties)} onChange={(value) => setData("properties", parseList(value))} />
+      <TextField label="Properties (comma separated)" value={formatList(data.properties)} onChange={(value) => setData("properties", value)} />
       <TextField label="Damage formula" value={text(data.damageFormula)} onChange={(value) => setData("damageFormula", value)} />
       <TextField label="Damage type" value={text(data.damageType)} onChange={(value) => setData("damageType", value)} />
       <TextField label="Ammunition type" value={text(data.ammunitionType)} onChange={(value) => setData("ammunitionType", value)} />
@@ -333,30 +410,30 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
   );
   if (kind === "feat") return (
     <fieldset><legend>Feat rules</legend><div className="form-grid two-column">
-      <SelectField label="Feat category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices("origin", "general", "fighting-style", "epic-boon")} />
+      <SelectField label="Feat category" value={text(data.category)} onChange={(value) => setData("category", value)} options={choices(...featCategories)} />
       <CheckboxField label="Repeatable" checked={data.repeatable === true} onChange={(value) => setData("repeatable", value)} />
-      <TextField label="Prerequisites (comma separated)" value={formatList(data.prerequisites)} onChange={(value) => setData("prerequisites", parseList(value))} />
-      <TextAreaField label="Benefits (one per line: Name: Description)" value={formatNamed(data.benefits)} onChange={(value) => setData("benefits", parseCustomNamedRows(value))} rows={4} />
+      <TextField label="Prerequisites (comma separated)" value={formatList(data.prerequisites)} onChange={(value) => setData("prerequisites", value)} />
+      <TextAreaField label="Benefits (one per line: Name: Description)" value={formatNamed(data.benefits)} onChange={(value) => setData("benefits", value)} rows={4} />
       <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
   );
   if (kind === "species") return (
     <fieldset><legend>Species rules</legend><div className="form-grid two-column">
       <TextField label="Creature type" value={text(data.creatureType)} onChange={(value) => setData("creatureType", value)} required />
-      <TextField label="Size options (comma separated)" value={formatList(data.sizeOptions)} onChange={(value) => setData("sizeOptions", parseList(value))} />
+      <TextField label="Size options (comma separated)" value={formatList(data.sizeOptions)} onChange={(value) => setData("sizeOptions", value)} />
       <NumberField label="Walking speed (feet)" value={numberValue(object(data.speed).walk, 30)} onChange={(value) => setData("speed", { ...object(data.speed), walk: value })} min={0} />
-      <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", parseList(value))} />
-      <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", parseCustomNamedRows(value))} rows={5} />
+      <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", value)} />
+      <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", value)} rows={5} />
       <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
   );
   if (kind === "background") return (
     <fieldset><legend>Background rules</legend><div className="form-grid two-column">
-      <TextField label="Ability score options (exactly 3, comma separated)" value={formatList(data.abilityScoreOptions)} onChange={(value) => setData("abilityScoreOptions", parseList(value))} />
-      <TextField label="Skill proficiencies (exactly 2, comma separated)" value={formatList(data.skillProficiencies)} onChange={(value) => setData("skillProficiencies", parseList(value))} />
+      <TextField label="Ability score options (exactly 3, comma separated)" value={formatList(data.abilityScoreOptions)} onChange={(value) => setData("abilityScoreOptions", value)} />
+      <TextField label="Skill proficiencies (exactly 2, comma separated)" value={formatList(data.skillProficiencies)} onChange={(value) => setData("skillProficiencies", value)} />
       <TextField label="Origin feat" value={text(data.originFeat)} onChange={(value) => setData("originFeat", value)} required />
       <TextField label="Tool proficiency" value={text(data.toolProficiency)} onChange={(value) => setData("toolProficiency", value)} />
-      <TextField label="Starting equipment (comma separated)" value={formatList(data.startingEquipment)} onChange={(value) => setData("startingEquipment", parseList(value))} />
+      <TextField label="Starting equipment (comma separated)" value={formatList(data.startingEquipment)} onChange={(value) => setData("startingEquipment", value)} />
       <NumberField label="Starting gp" value={numberValue(data.startingGp, 0)} onChange={(value) => setData("startingGp", value)} min={0} />
       <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
@@ -365,49 +442,20 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
     <fieldset><legend>Subclass rules</legend><div className="form-grid two-column">
       <TextField label="Parent class" value={text(data.parentClass)} onChange={(value) => setData("parentClass", value)} required />
       <NumberField label="Subclass selection level" value={numberValue(data.selectionLevel, 3)} onChange={(value) => setData("selectionLevel", value)} min={1} max={20} />
-      <SelectField label="Spellcasting progression" value={text(data.spellcastingProgression)} onChange={(value) => setData("spellcastingProgression", value)} options={choices("none", "full", "half", "third", "pact")} />
-      <TextAreaField label="Features (one per line: Level | Name | Description)" value={formatFeatures(data.features)} onChange={(value) => setData("features", parseCustomFeatureRows(value))} rows={6} />
+      <SelectField label="Spellcasting progression" value={text(data.spellcastingProgression)} onChange={(value) => setData("spellcastingProgression", value)} options={choices(...progressions)} />
+      <TextAreaField label="Features (one per line: Level | Name | Description)" value={formatFeatures(data.features)} onChange={(value) => setData("features", value)} rows={6} />
       <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
   );
   return (
     <fieldset><legend>Condition rules</legend><div className="form-grid two-column">
-      <SelectField label="Stacking" value={text(data.stacking)} onChange={(value) => setData("stacking", value)} options={choices("replace", "refresh", "stack", "manual")} />
+      <SelectField label="Stacking" value={text(data.stacking)} onChange={(value) => setData("stacking", value)} options={choices(...stackingRules)} />
       <TextField label="Default duration" value={text(data.defaultDuration)} onChange={(value) => setData("defaultDuration", value)} />
       <SelectField label="End-save ability" value={text(data.endSaveAbility)} onChange={(value) => setData("endSaveAbility", value)} options={[{ value: "", label: "None" }, ...choices(...abilityNames)]} />
-      <TextAreaField label="Effects (one per line: Name: Description)" value={formatNamed(data.effects)} onChange={(value) => setData("effects", parseCustomNamedRows(value))} rows={4} />
+      <TextAreaField label="Effects (one per line: Name: Description)" value={formatNamed(data.effects)} onChange={(value) => setData("effects", value)} rows={4} />
       <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={5} required />
     </div></fieldset>
   );
-}
-
-const abilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
-
-export function defaultDndCustomContentDraft(kind: DndCustomContentKind): DndCustomContentDraft {
-  const common = {
-    kind,
-    name: "",
-    summary: "",
-    sourceName: "Campaign homebrew",
-    sourceVersion: "1",
-    contentVersion: "1.0.0",
-    license: { name: "Private home game", usage: "private_home_game" as const }
-  };
-  const dataByKind: Record<DndCustomContentKind, Record<string, unknown>> = {
-    monster: { size: "medium", creatureType: "Humanoid", armorClass: 10, hitPoints: 1, hitDice: "1d8", challengeRating: "0", proficiencyBonus: 2, speed: { walk: 30 }, abilities: Object.fromEntries(abilityNames.map((ability) => [ability, 10])), actions: [] },
-    spell: { level: 0, school: "evocation", castingTime: "1 action", range: "Self", duration: "Instantaneous", description: "", classes: [], components: { verbal: true, somatic: false }, ritual: false, concentration: false },
-    item: { category: "adventuring-gear", description: "", costGp: 0, weightLb: 0, properties: [], requiresAttunement: false, consumable: false },
-    feat: { category: "origin", description: "", prerequisites: [], repeatable: false, benefits: [] },
-    species: { description: "", creatureType: "Humanoid", sizeOptions: ["medium"], speed: { walk: 30 }, traits: [], languages: [] },
-    background: { description: "", abilityScoreOptions: [], skillProficiencies: [], originFeat: "", startingEquipment: [] },
-    subclass: { description: "", parentClass: "", selectionLevel: 3, spellcastingProgression: "none", features: [] },
-    condition: { description: "", effects: [], stacking: "manual" }
-  };
-  return { ...common, data: dataByKind[kind] };
-}
-
-function cloneDraft(draft: DndCustomContentDraft): DndCustomContentDraft {
-  return structuredClone(draft);
 }
 
 export function customContentPath(campaignId: string): string {
@@ -447,38 +495,8 @@ function numberValue(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function parseList(value: string): string[] {
-  return [...new Set(value.split(/,|\n/).map((item) => item.trim()).filter(Boolean))];
-}
-
-function formatList(value: unknown): string {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").join(", ") : "";
-}
-
-export function parseCustomNamedRows(value: string): Array<{ name: string; description: string }> {
-  return value.split(/\r?\n/).flatMap((line) => {
-    const divider = line.indexOf(":");
-    if (divider < 1) return [];
-    const name = line.slice(0, divider).trim();
-    const description = line.slice(divider + 1).trim();
-    return name && description ? [{ name, description }] : [];
-  });
-}
-
-function formatNamed(value: unknown): string {
-  return Array.isArray(value) ? value.map((item) => `${text(object(item).name)}: ${text(object(item).description)}`.trim()).join("\n") : "";
-}
-
-export function parseCustomFeatureRows(value: string): Array<{ level: number; name: string; description: string }> {
-  return value.split(/\r?\n/).flatMap((line) => {
-    const [levelText, name, ...descriptionParts] = line.split("|").map((part) => part.trim());
-    const level = Number(levelText);
-    const description = descriptionParts.join(" | ");
-    return Number.isInteger(level) && name && description ? [{ level, name, description }] : [];
-  });
-}
-
 function formatFeatures(value: unknown): string {
+  if (typeof value === "string") return value;
   return Array.isArray(value) ? value.map((item) => {
     const feature = object(item);
     return `${numberValue(feature.level, 1)} | ${text(feature.name)} | ${text(feature.description)}`;
@@ -501,8 +519,8 @@ function NumberField({ label, value, onChange, min, max, step = "1" }: { label: 
   return <label className="compact-field"><span>{label}</span><input type="number" value={value} min={min} max={max} step={step} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }
 
-function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange(value: string): void; options: Array<{ value: string; label: string }> }) {
-  return <label className="compact-field"><span>{label}</span><select value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option.value || "none"} value={option.value}>{option.label}</option>)}</select></label>;
+function SelectField({ label, value, onChange, options, disabled }: { label: string; value: string; onChange(value: string): void; options: Array<{ value: string; label: string }>; disabled?: boolean }) {
+  return <label className="compact-field"><span>{label}</span><select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option.value || "none"} value={option.value}>{option.label}</option>)}</select></label>;
 }
 
 function CheckboxField({ label, checked, onChange }: { label: string; checked: boolean; onChange(value: boolean): void }) {

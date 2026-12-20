@@ -1,6 +1,6 @@
 # Desktop Hosting
 
-The desktop app packages the API and built web client into Electron. It starts the API and web static server on `127.0.0.1` ephemeral ports, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay.
+The desktop app packages the API and built web client into Electron. It binds both servers to `127.0.0.1`, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay. The API uses a new port on each launch. The app saves the first available web port for the profile so private notes, drafts and preferences remain available after quitting and reopening.
 
 The web server binds before API startup so the desktop can configure its exact browser origin. Blank `OTTE_WEB_ORIGIN` and `OTTE_PUBLIC_URL` values default to that address; explicitly configured values and CDN settings remain honored. The assigned browser origin is added to the existing `OTTE_CORS_ALLOWED_ORIGINS` list. Default signed image URLs use the bundled web proxy, while cookie origin checks and the content security policy remain enforced.
 
@@ -15,12 +15,17 @@ NODE_ENV=production
 
 Data layout under Electron `userData`:
 
+- `desktop-web-port` (this profile’s loopback web port)
 - `data/opentabletop.sqlite`
 - `data/asset-url-signing.key` (generated once on first start and reused)
 - `uploads/`
 - `plugins/`
 - `logs/`
 - `backups/`
+
+Electron keeps [device-only data](../api/device-storage.md) under a browser origin that includes the port. Keep the profile and its port file together. If the address is busy, close the other copy of OpenTabletop or free the port and choose **Try again**. The app never loads somebody else’s listener. If the port file is damaged, restore its original contents and retry. **Quit** leaves the saved address unchanged.
+
+Older versions chose a new port at every start. Export your notes before closing an older version if possible. The first launch after upgrading establishes a stable address. It cannot automatically find copies left under older addresses. Keep a separate export when moving between profiles, machines or relay links. Campaign backups omit personal browser data.
 
 The desktop generates its own cryptographically random asset URL signing key when `OTTE_ASSET_URL_SIGNING_SECRET` is not configured. Keep the key with the installation data; an invalid existing key fails startup instead of silently rotating it. Explicitly configured keys remain honored. The generated file uses mode `0600` on POSIX; Windows protects it through the data directory ACL. The key is never included in desktop status or exported diagnostics.
 
@@ -36,6 +41,18 @@ The relay stores table slug metadata and host-token hashes only. Campaign state,
 
 While Internet Sharing is connected, **Copy scene link**, **Copy character link** and **Copy journal link** use the current public table address. These links omit the invitation token. Recipients still need their own account and access to the requested record. After starting a new share, send the new address. A previous publication may have expired.
 
+Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone. A player with the live table still open can try **My notes → Files** in that tab before reloading. An unavailable invite page explains what to do without echoing the invitation.
+
+When several players share an internet connection, they also share per-IP limits. Each one-minute window has three independent allowances.
+
+| Requests | Limit per IP |
+| --- | ---: |
+| Direct downloads of fingerprinted client scripts, styles and fonts | 1,024 |
+| Campaign snapshot, call state, character claims, transfers and worlds (GET or HEAD only) | 120 |
+| All other traffic, including sign-in, invites, WebSocket connections, chat and table actions | 120 |
+
+Ordinary campaign refreshes leave room for the group’s next chat message or token move. Limits on simultaneous transfers, bytes, sockets and the host API still apply. Update a self-hosted Worker along with the desktop app to get these limits and preserve text WebSocket frames. The web client also reads events from older relays.
+
 The desktop validates the assigned public address against the configured relay origin and table slug. Browser requests for the page, assets, API and WebSocket stay under `/t/{slug}/`. The tunnel checks a supplied browser origin before translating it for the local web server. It scopes session cookies to the publication path and preserves HttpOnly and Secure protections on HTTPS. A public deployment requires HTTPS.
 
 Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. All paths on a relay domain still share a browser origin. Operate a relay only with trusted host software, and use separate origins when tenants need isolation from one another’s scripts.
@@ -47,6 +64,14 @@ pnpm install
 pnpm --filter @open-tabletop/desktop build
 pnpm --filter @open-tabletop/desktop dist --publish never
 ```
+
+Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
+
+- A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
+- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
+- Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
+
+These checks cover the development build. Verify signed installers and a real public relay separately.
 
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 

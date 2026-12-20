@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const weatherName = "Scene weather and motion";
 function weatherButton(page: Page) {
@@ -115,6 +116,43 @@ test("WebM maps loop silently, share weather without the preview and pause per s
     await placement.getByRole("button", { name: "Keep video in library only" }).click();
     await expect(placement).toBeHidden();
   } finally { await peer.close(); }
+});
+
+test("a delayed weather response cannot overwrite a more recent change from another editor", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(110_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openGmMap(page, scene.name);
+  await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
+  const url = tableApi + "/scenes/" + scene.id;
+  const gm = { "x-user-id": "usr_demo_gm" };
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(tableRoute(url), async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const response = await route.fetch();
+    await wait;
+    await route.fulfill({ response });
+  });
+  const editor = page.getByRole("dialog", { name: weatherName });
+  const live = page.locator(".scene-board canvas.scene-weather");
+  const apply = editor.getByRole("button", { name: "Apply weather" });
+  try {
+    await weatherButton(page).click();
+    await editor.getByRole("button", { name: "Rain" }).click();
+    await apply.click();
+    await expect(live).toHaveAttribute("data-weather", "rain", { timeout: 15_000 });
+    const current = await request.get(url, { headers: gm });
+    const remote = await request.patch(url, { headers: { ...gm, "idempotency-key": randomUUID() },
+      data: { expectedUpdatedAt: (await current.json()).updatedAt, weather: { kind: "snow", intensity: 42 } } });
+    expect(remote.ok(), await remote.text()).toBe(true);
+    await expect(live).toHaveAttribute("data-weather", "snow", { timeout: 15_000 });
+  } finally { release(); }
+  await editor.getByRole("button", { name: "Load current settings" }).click();
+  await expect(editor.getByRole("button", { name: "Snow" })).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.locator("output")).toHaveText("42%");
+  await expect(apply).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(live).toHaveAttribute("data-weather", "snow");
 });
 
 test("phone weather controls fit, preserve keyboard focus and work on a blank board", async ({ page, activeTestScene }) => {

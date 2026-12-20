@@ -6,6 +6,7 @@ import type {
 import { Check, Clipboard, KeyRound, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
+import { memoWithEventProps } from "./memo-with-event-props.js";
 
 export interface CampaignWebhooksPanelProps {
   campaignId: string;
@@ -118,7 +119,10 @@ export function campaignWebhookErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function CampaignWebhooksPanel({
+// Manage stays mounted during play. Token moves should leave its subscription grid alone.
+export const CampaignWebhooksPanel = memoWithEventProps(WebhookEditor, ["onCampaignUpdatedAt", "onStatus"]);
+
+function WebhookEditor({
   campaignId,
   campaignUpdatedAt,
   onCampaignUpdatedAt,

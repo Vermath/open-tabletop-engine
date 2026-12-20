@@ -1,5 +1,6 @@
 import type { Scene, SceneTemplateShape } from "@open-tabletop/core";
 import { Flame, Snowflake, Zap } from "lucide-react";
+import type { ReactNode } from "react";
 import { titleCaseLabel } from "../sheet-format.js";
 import { blankTemplate, examples, hasUnmodeledMixedDamageType, templateSaveAbilities, type TemplateBrush } from "./aim.js";
 import "./template.css";
@@ -10,10 +11,12 @@ const tools = [
   { name: "Bolt", Icon: Zap, detail: "Line" },
 ] as const;
 
-export function TemplatePalette({ scene, brush, change }: {
+export function TemplatePalette({ scene, brush, change, picker, replace = change }: {
   scene: Scene;
   brush: TemplateBrush;
   change(next: TemplateBrush): void;
+  replace?(next: TemplateBrush): void;
+  picker?: ReactNode;
 }) {
   const grid = scene.gridType !== "gridless";
   const unit = grid ? "ft" : "px";
@@ -25,12 +28,13 @@ export function TemplatePalette({ scene, brush, change }: {
         const distance = grid ? example.distance : name === "Bolt" ? "180" : "90";
         return <button className="ghost-button" type="button" key={name} aria-label={name}
           title={detail + " · " + distance + " " + unit + " · " + example.formula + " " + example.damage + " · DC " + example.dc}
-          onClick={() => change({ ...example, distance })}>
+          onClick={() => replace({ ...example, distance })}>
           <span><Icon color={example.color} size={15} />{name}</span>
           <small>{detail} · {distance} {unit}</small>
         </button>;
       })}
     </div>
+    {picker}
     <div className="template-fields">
       <label>Shape<select aria-label="Template shape" value={brush.shape} onChange={(event) => update({ shape: event.target.value as SceneTemplateShape })}>
         <option value="circle">Circle</option>
@@ -53,7 +57,7 @@ export function TemplatePalette({ scene, brush, change }: {
       {grid ? <label className="inline-check"><input type="checkbox" checked={brush.snap} onChange={(e) => update({ snap: e.target.checked })} />
         <span>{Number(brush.distance) > 0 ? "Snap origin to grid" : "Snap templates to grid"}</span>
       </label> : <span>Map pixels · no snapping</span>}
-      <button type="button" className="ghost-button small" onClick={() => change(blankTemplate)}>Reset</button>
+      <button type="button" className="ghost-button small" onClick={() => replace(blankTemplate)}>Reset</button>
     </div>
     {hasUnmodeledMixedDamageType(brush.damage) && <p role="alert">Resolve mixed damage manually. You can still roll the total.</p>}
     <p>{Number(brush.distance) > 0

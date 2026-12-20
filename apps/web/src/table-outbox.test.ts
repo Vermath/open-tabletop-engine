@@ -1,18 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTableOutbox } from "./table-outbox.js";
-import { clearOutboxes, loadOutbox, outboxLimit, outboxMaxAge, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
+import { clearOutboxes, loadOutbox, outboxLimit, outboxMaxAge, outboxSeatKey, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import type { CampaignMemberInfo } from "./api.js";
 
 const whisper: OutboundAction = { kind: "chat", data: { campaignId: "c", body: "The third door", type: "whisper", visibility: "whisper", recipientUserIds: ["rowan"] } };
 const roll: OutboundAction = { kind: "roll", data: { campaignId: "c", formula: "1d6+2", visibility: "public" } };
 const options = (id: string) => ({ idempotencyKey: "append:queue-test:" + id });
+const seat: CampaignMemberInfo = {
+  campaignId: "c", userId: "player", id: "member", role: "player", active: true, permissions: ["chat.read", "chat.write", "dice.roll"],
+  user: { id: "player", displayName: "Ari", email: "test@example.test" }, createdAt: "2026-12-18T00:00:00Z", updatedAt: "2026-12-18T00:00:00Z",
+};
+const binding = outboxSeatKey(seat)!;
 
 function harness() {
-  const state = { online: false, active: true };
+  const state = { online: false, active: true, allowed: true };
   const send = vi.fn(async (_item: PendingPost, _signal: AbortSignal) => ({ id: "sent" } as ChatMessage | DiceRoll));
   const reconciled = vi.fn();
-  const instance = () => createTableOutbox("c", "player", {
-    online: () => state.online, current: () => state.active, send, reconciled, retryable: (error) => error instanceof TypeError,
+  const instance = (member = seat) => createTableOutbox("c", "player", outboxSeatKey(member), {
+    online: () => state.online, current: () => state.active, allowed: () => state.allowed,
+    send, reconciled, retryable: (error) => error instanceof TypeError,
   });
   return { state, send, reconciled, instance };
 }
@@ -31,6 +38,198 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("table outbox", () => {
+  it("rejects an oversized chat body before offline queueing or online transmission and preserves old drafts", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const oversized: OutboundAction = { kind: "chat", data: {
+      campaignId: "c", body: "a".repeat(4097), type: "plain", recipientUserIds: [], visibility: "public",
+    } };
+    await expect(tab.post(oversized, options("offline"))).rejects.toThrow("4096");
+    state.online = true;
+    await expect(tab.post(oversized, options("online"))).rejects.toThrow("4096");
+    expect(tab.snapshot().items).toEqual([]);
+    expect(memory.size).toBe(0);
+    const old = { ...oversized, ...options("previous"), userId: "player", queuedAt: Date.now() };
+    expect(storeOutbox("c", "player", [old], binding)).toBe(true);
+    const restored = instance();
+    await restored.retry();
+    expect(restored.snapshot().error).toContain("Copy the text");
+    expect(loadOutbox("c", "player", binding)).toEqual([old]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("binds new posts to a live seat, including role and issue time, across reloads", async () => {
+    const { instance, state, send } = harness();
+    await instance().post(whisper, options("private"));
+    expect(loadOutbox("c", "player")).toEqual([]);
+    expect(storeOutbox("other", "player", [], binding)).toBe(false);
+    state.online = true;
+    for (const member of [
+      { ...seat, id: "new-seat" }, { ...seat, role: "gm" as const }, { ...seat, createdAt: "2026-12-18T01:00:00Z" },
+      { ...seat, active: false }, { ...seat, userId: "someone-else" }, { ...seat, campaignId: "other" },
+    ]) {
+      const next = instance(member);
+      expect(next.snapshot().items).toEqual([]);
+      await next.retry();
+    }
+    await expect(instance({ ...seat, active: false }).post(whisper, options("blocked"))).rejects.toThrow("table changed");
+    expect(send).not.toHaveBeenCalled();
+    await instance().retry();
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).toMatchObject({ ...options("private"), ...whisper });
+  });
+
+  it("requires each unbound post to be reviewed separately and preserves the original receipt and audience", async () => {
+    const { instance, state, send } = harness();
+    const legacy = [whisper, roll].map((action, i) => ({ ...action, ...options("old" + i), queuedAt: Date.now(), userId: "player" }));
+    expect(storeOutbox("c", "player", legacy)).toBe(true);
+    const tab = instance();
+    await tab.post(roll, options("new"));
+    state.online = true;
+    tab.start();
+    await vi.runAllTimersAsync();
+    expect(send).not.toHaveBeenCalled();
+    expect(tab.snapshot().legacyCount).toBe(2);
+    const first = tab.snapshot().items[0]!;
+    await tab.retry(first);
+    await tab.retry(first);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).toEqual(legacy[0]);
+    expect(loadOutbox("c", "player")).toEqual(legacy.slice(1));
+    expect(loadOutbox("c", "player", binding)).toMatchObject([options("new")]);
+    const restored = instance();
+    await restored.retry();
+    expect(send).toHaveBeenCalledOnce();
+    restored.discard(options("old1").idempotencyKey);
+    await vi.runAllTimersAsync();
+    expect(send.mock.calls.map(([item]) => item.idempotencyKey)).toEqual([options("old0").idempotencyKey, options("new").idempotencyKey]);
+    expect(memory.size).toBe(0);
+  });
+
+  it("keeps a rejected action paused through reload and regrant until the current item is approved", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    await tab.post(whisper, options("denied"));
+    state.online = true;
+    send.mockRejectedValueOnce(new Error("Recipient unavailable"));
+    await tab.retry();
+    expect(tab.snapshot().error).toContain("Recipient unavailable");
+    expect([...memory.values()].join("")).not.toContain("Recipient unavailable");
+    const reopened = instance();
+    reopened.start();
+    await reopened.retry();
+    expect(send).toHaveBeenCalledTimes(1);
+    const first = reopened.snapshot().items[0]!;
+    expect(first.reviewRequired).toBe(true);
+    state.allowed = false;
+    await reopened.retry(first);
+    expect(reopened.snapshot().error).toContain("permission");
+    await expect(reopened.post(roll, options("nope"))).rejects.toThrow("permission");
+    state.allowed = true;
+    await reopened.retry();
+    expect(send).toHaveBeenCalledTimes(1);
+    await reopened.retry(first);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![0]).toMatchObject({ ...whisper, ...options("denied") });
+    expect(memory.size).toBe(0);
+  });
+
+  it("only acknowledges a durable removal, even when a browser silently ignores removeItem", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    await tab.post(whisper, options("remove"));
+    const blocked = vi.spyOn(sessionStorage, "removeItem").mockImplementation(() => {});
+    tab.discard(options("remove").idempotencyKey);
+    expect(tab.snapshot()).toMatchObject({ items: [{ reviewRequired: true }], error: expect.stringContaining("Could not remove") });
+    blocked.mockRestore();
+    state.online = true;
+    const restored = instance();
+    restored.start();
+    await vi.runAllTimersAsync();
+    expect(send).not.toHaveBeenCalled();
+    restored.discard(options("remove").idempotencyKey);
+    expect(memory.size).toBe(0);
+    await instance().retry();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("leaves a delivered item paused if the browser blocks storage during transmission", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    await tab.post(roll, options("answer"));
+    state.online = true;
+    send.mockImplementationOnce(async () => {
+      vi.spyOn(sessionStorage, "removeItem").mockImplementationOnce(() => { throw new DOMException("blocked"); });
+      return { id: "sent" } as DiceRoll;
+    });
+    await tab.retry();
+    expect(tab.snapshot().error).toContain("Delivered");
+    const reopened = instance();
+    await reopened.retry();
+    expect(send).toHaveBeenCalledOnce();
+    reopened.discard(options("answer").idempotencyKey);
+    expect(memory.size).toBe(0);
+  });
+
+  it("does not send or overwrite a saved queue changed since the page opened", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    await tab.post(whisper, options("offline"));
+    const newer = instance();
+    await newer.post(roll, options("later"));
+    state.online = true;
+    await tab.retry();
+    expect(tab.snapshot().error).toContain("changed");
+    tab.discard(options("offline").idempotencyKey);
+    expect(loadOutbox("c", "player", binding)).toEqual(newer.snapshot().items);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("retries a group emote only for the original sender and never widens contradictory stored audiences", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const stop = tab.start();
+    const data = { ...whisper.data, type: "emote" as const, recipientUserIds: ["rowan", "fox"] };
+    await tab.post({ kind: "chat", data }, options("group"));
+    stop();
+    const key = [...memory.keys()][0]!;
+    const [stored] = JSON.parse(memory.get(key)!);
+    const broken = [
+      { visibility: "public" }, { visibility: "gm_only" }, { type: "whisper", visibility: "public", recipientUserIds: [] },
+      { recipientUserIds: [] }, { recipientUserIds: ["rowan", "player"] }, { recipientUserIds: ["fox", " "] },
+    ].map((patch, index) => ({ ...stored, ...options("broken-" + index), data: { ...data, ...patch } }));
+    memory.set(key, JSON.stringify([stored, ...broken, { ...stored, userId: "gm" }]));
+    const restored = instance();
+    expect(restored.snapshot().items).toHaveLength(1);
+    state.online = true;
+    send.mockRejectedValueOnce(new Error("A member left the campaign."));
+    await restored.retry();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({ data, userId: "player", ...options("group") });
+    expect(restored.snapshot()).toMatchObject({ error: "A member left the campaign.", items: [{ data }] });
+  });
+
+  it("keeps a queued speaker reference and recipient on reload and stops on a rejected revision", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const stop = tab.start();
+    const speakAs = { actorId: "hero", expectedActorUpdatedAt: "2026-09-01T00:00:00.000Z" };
+    const data = { ...whisper.data, speakAs };
+    await tab.post({ kind: "chat", data }, options("speaker"));
+    stop();
+    const key = [...memory.keys()][0]!;
+    const [stored] = JSON.parse(memory.get(key)!);
+    memory.set(key, JSON.stringify([stored, { ...stored, data: { ...data, speakAs: { actorId: "hero" } } }]));
+    const reopened = instance();
+    expect(reopened.snapshot().items).toHaveLength(1);
+    state.online = true;
+    send.mockRejectedValueOnce(new Error("The character changed."));
+    await reopened.retry();
+    expect(send.mock.calls[0]![0]).toMatchObject({ data, ...options("speaker") });
+    expect(reopened.snapshot()).toMatchObject({ error: "The character changed.", items: [{ data }] });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves literal vs inline intent and the exact private audience over a reload", async () => {
     const { instance, state, send } = harness();
     const tab = instance();
@@ -131,7 +330,7 @@ describe("table outbox", () => {
     expect(send.mock.calls[0]![1].aborted).toBe(true);
     await vi.runAllTimersAsync();
     expect(reconciled).not.toHaveBeenCalled();
-    expect(loadOutbox("c", "player")).toHaveLength(1);
+    expect(loadOutbox("c", "player", binding)).toHaveLength(1);
   });
 
   it("bounds the backlog and never resubmits a day-old request automatically", async () => {

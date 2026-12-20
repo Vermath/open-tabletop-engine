@@ -85,6 +85,28 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("sends the original seat with queued chat and rolls", async () => {
+    const sent: unknown[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (_input, init) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({});
+      },
+    });
+    const expectedSeat = {
+      id: campaignMemberId,
+      role: "player" as const,
+      createdAt: "2026-12-09T12:30:00Z",
+    };
+    const identity = { campaignId, expectedUserId: "player", expectedSeat };
+    await client.sendChat({ ...identity, body: "Hello" }, "chat-retry");
+    await client.roll({ ...identity, formula: "2d6" }, "roll-retry");
+    expect(sent).toEqual([
+      { ...identity, body: "Hello" },
+      { ...identity, formula: "2d6" },
+    ]);
+  });
+
   it("keeps the campaign revision separate from the newly created world's revision", async () => {
     const world = { id: "world-1", campaignId, name: "Gull Rock", updatedAt: "2026-07-13T10:00:00.001Z" };
     const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
@@ -2172,6 +2194,16 @@ describe("OpenTabletopClient", () => {
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
         "annotation-create-client",
+      ),
+      client.editSceneAnnotationGroup(
+        sceneId,
+        {
+          action: "move",
+          annotationIds: [annotationId],
+          delta: { x: 10, y: 0 },
+          expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+        },
+        "annotation-group-client",
       ),
       client.updateSceneAnnotation(
         sceneId,

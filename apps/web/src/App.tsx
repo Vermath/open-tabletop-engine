@@ -9,8 +9,9 @@ import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
+import { currentMapResult } from "./map-tool-session.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
-import { supportsCharacterFiles } from "@open-tabletop/core";
+import { campaignSurpriseEnabled, supportsCharacterFiles } from "@open-tabletop/core";
 import { useCharacterCreation } from "./use-character-creation.js";
 import { useCharacterAdvancement } from "./use-character-advancement.js";
 import { useCombatSession } from "./use-combat-session.js";
@@ -36,13 +37,13 @@ import { compendiumPlacementActions, type PlacementAttempts } from "./compendium
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, ContentImportBatch, ContentImportEntityKind, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
-import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
-import { LazyDeviceStoragePanel, LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { LazyCombatSetupDialog, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
 import { boardArtPlacement } from "./board-art.js";
@@ -56,7 +57,7 @@ import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./boa
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { RailUtilityButton } from "./rail-utility-button.js";
 import { RailTools } from "./rail-tools.js";
-import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
+import { AudioPlaybackLayer } from "./audio-workspace.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useDiceMacros } from "./use-dice-macros.js";
 import { useDiceTray } from "./table-device.js";
@@ -64,21 +65,21 @@ import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
 import { paletteDestinations } from "./palette-destinations.js";
-import type { DesktopStatus } from "./desktop-api.js";
+import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
-import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { boardCaptureRequestDecision, cascadeRefresh, characterTransferNotice, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { applyHistoryChange, historyChange } from "./realtime-history.js";
 import { ChatCorrections, createChatCorrections, invalidatesEarlierHistory } from "./chat-corrections.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
-import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
+import { settleWorkspaceLoreLoad, workspaceLoreCallbacks } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { sceneSelectionDestination } from "./scene-tabs.js";
 import { TableSkipLink } from "./table-skip-link.js";
@@ -93,12 +94,10 @@ import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
 import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
-import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { ProfilePreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
-import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant } from "./combat-order.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
@@ -107,26 +106,26 @@ import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-syst
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
-import { contentImportEntityData, type ContentImportDraftEntity, type ContentImportPreviewSource } from "./content-import-data.js";
 import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encounter-staging.js";
-import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter } from "./world-scene-filter.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
-import type { HandoutLibraryItem } from "./handout-library-panel.js";
+import { handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
 import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
 import {
+  LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
   LazyJournalPanel as JournalPanel,
+  useNotebookAccess,
   LazyWorldAtlasPanel as WorldAtlasPanel,
   LazyHandoutLibraryPanel as HandoutLibraryPanel,
   LazySessionDeskPanel as SessionDeskPanel,
   LazyLiveSessionBanner as LiveSessionBanner,
   LazyCharacterTransferPanel as CharacterTransferPanel
 } from "./deferred-panels.js";
-import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAudioSoundboard, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { sessionCheckContext } from "./session-check-navigation.js";
@@ -137,13 +136,14 @@ import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-gua
 import { templateActions } from "./templates/actions.js";
 import { errorMessage, formatNumber, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import type { TokenDropPayload } from "./token-drag.js";
+import type { TokenNoteDrafts } from "./token-notes-editor.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { InspectorPanelContent, InterfaceSurface } from "./interface-surfaces.js";
 import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type FloatingPanelSize } from "./movable-panel.js";
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
-import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
+import type { FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
@@ -310,11 +310,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility(launch.kind === "vault");
   const [sceneManagementOpen, setSceneManagementOpen] = useState(false);
   const [worlds, setWorlds] = useState<WorldAtlasWorld[]>([]);
-  const [handouts, setHandouts] = useState<HandoutLibraryItem[]>([]);
   const [worldsLoadState, setWorldsLoadState] = useState<LoreCollectionLoadState>("idle");
-  const [handoutsLoadState, setHandoutsLoadState] = useState<LoreCollectionLoadState>("idle");
   const [worldsLoadError, setWorldsLoadError] = useState("");
-  const [handoutsLoadError, setHandoutsLoadError] = useState("");
   const [loreReloadVersion, setLoreReloadVersion] = useState(0);
   const loreRealtimeRefreshPendingRef = useRef(false);
   const [selectedWorldId, setSelectedWorldId] = useState<WorldAtlasFilter>("all");
@@ -382,18 +379,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const aiAgentPendingAuthRequestRef = useRef<AiAgentPendingAuthRequest | null>(null);
   const aiAgentLiveThreadIdRef = useRef<string | null>(null);
   const aiAgentPendingAssistantIdRef = useRef<string | null>(null);
-  const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
-  const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
-  const [desktopShareBusy, setDesktopShareBusy] = useState(false);
   const blankCanvasDemoOpen = launch.kind === "blank" || launch.kind === "vault";
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<Pick<CampaignSearchResult, "type" | "title" | "target">>();
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
-  const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
-  const [contentImportName, setContentImportName] = useState("");
-  const [contentImportBody, setContentImportBody] = useState("");
-  const [contentImportStatus, setContentImportStatus] = useState("No content import previewed this session");
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenActorId, setNewTokenActorId] = useState("");
@@ -442,11 +432,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
-  const deviceSeat = liveTable ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const deviceSeat = liveTable ? librarySeat : undefined;
   const chatCorrections = useMemo(createChatCorrections, [
     campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.createdAt,
     deviceSeat?.role, deviceSeat?.updatedAt, deviceSeat?.permissions.join(","),
   ]);
+  const campaignEditor = deviceSeat?.permissions.includes("campaign.update") ? deviceSeat : undefined;
+  const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, snapshot.actors, librarySeat]);
+  const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
     editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? deviceSeat : undefined,
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
@@ -490,11 +484,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
     [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
   const { partyActors, adversaryActors } = roster;
+  const notebookAvailable = useNotebookAccess(deviceSeat);
   const personalNotes = useMemo(() => new Map<string, string>(), [currentUserId, sessionTransportEpoch]);
+  const tokenNoteDrafts = useMemo<TokenNoteDrafts>(() => new Map(), [campaignId, currentUserId, sessionTransportEpoch,
+    librarySeat?.id, librarySeat?.role, librarySeat?.createdAt, librarySeat?.updatedAt]);
   const {
     journalLinkTargets, applyJournalToSnapshot, createJournal, updateJournal, deleteJournal, reviewJournalCanon, generateSessionRecap
   } = useJournalActions({
-    handouts, snapshot, snapshotRef, setSnapshot, requests, invalidateInFlightRefreshes, setStatus
+    handouts, snapshot, snapshotRef, setSnapshot, requests, invalidateInFlightRefreshes, setStatus,
+    onRefreshSharedState: () => loreCallbacks.onRefreshSharedState()
   });
   const activeCombat = snapshot.combats.find((combat) => combat.active);
   const campaignSessions = snapshot.campaignSessions ?? [];
@@ -690,11 +688,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   function clearLoreWorkspaceState() {
     loreRealtimeRefreshPendingRef.current = false;
     setWorlds([]);
-    setHandouts([]);
     setWorldsLoadState("idle");
-    setHandoutsLoadState("idle");
     setWorldsLoadError("");
-    setHandoutsLoadError("");
     setSelectedWorldId("all");
   }
 
@@ -862,12 +857,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       else startTransition(() => setSnapshot((current) => sameSnapshotValue(current.vision, vision) ? current : { ...current, vision }));
     }
     if (lore) {
-      const [nextWorlds, nextHandouts, worldRecords, worldRelations] = lore;
+      const [nextWorlds, worldRecords, worldRelations] = lore;
       loreRealtimeRefreshPendingRef.current = false;
       setWorlds([...nextWorlds].sort((left, right) => left.name.localeCompare(right.name)));
-      setHandouts(nextHandouts);
       setWorldsLoadState("ready");
-      setHandoutsLoadState("ready");
       setSnapshot((current) => ({ ...current, worldRecords, worldRelations }));
     }
     return undefined;
@@ -876,15 +869,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!aiAgentBusyRef.current || event.actorUserId !== currentUserId) return false;
     if (event.type !== "ai.message.delta" && event.type !== "ai.message.completed" && event.type !== "ai.reasoning.delta" && event.type !== "ai.reasoning.completed" && event.type !== "ai.activity.reported" && event.type !== "ai.tool.started" && event.type !== "ai.tool.completed") return false;
     const payload = event.payload;
-    if (event.type.includes("character.transfer") || event.type.includes("actor.transfer")) {
-      setCharacterTransferRevision((revision) => revision + 1);
-      const transferPayload = recordValue(payload?.transfer) ?? payload;
-      if (transferPayload?.toUserId === currentUserId && transferPayload.status === "pending") {
-        setStatus("A character ownership transfer needs your response in Manage > Account");
-      } else {
-        setStatus("Character ownership transfer updated");
-      }
-    }
     const threadId = typeof payload?.threadId === "string" && payload.threadId.trim() ? payload.threadId : event.targetId;
     if (!threadId) return false;
     const activeThreadId = aiAgentLiveThreadIdRef.current;
@@ -935,16 +919,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (invalidatesEarlierHistory(event.type, payload?.refreshRequired === true)) chatCorrections.invalidate();
     if (payload?.refreshRequired === true) {
       invalidateInFlightRefreshes();
-      if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true;
       return "snapshot";
     }
-    // Deleting a world detaches world-linked actors, journals, handouts, and
-    // records. Reconcile that cascade from the authoritative snapshot.
-    if (event.type === "world.deleted") return "snapshot";
-    if (event.type.startsWith("world.") || event.type.startsWith("handout.")) {
-      loreRealtimeRefreshPendingRef.current = true;
-      return "lore";
+    const transferNotice = characterTransferNotice(event, currentUserId);
+    if (transferNotice) {
+      setCharacterTransferRevision((revision) => revision + 1);
+      setStatus(transferNotice);
+      // Resolution can change ownership, private sheets and other shared records.
+      return "snapshot";
     }
+    if (event.type.startsWith("handout.")) {
+      const update = handoutEventUpdate(handouts, event.type, payload);
+      if (!update) return "snapshot";
+      setHandouts(update);
+      return "applied";
+    }
+    if (event.type.startsWith("world.")) loreRealtimeRefreshPendingRef.current = true;
+    const records = cascadeRefresh(event.type);
+    if (records) return records;
     if (event.type === "tableTools.updated" && isTableToolsUpdate(payload)) {
       applyTableTools(payload);
       return "applied";
@@ -1012,10 +1004,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setSnapshot((current) => ({ ...current, items: removeRealtimeRecord(current.items, itemId) }));
       return "applied";
     }
-    // `combat.ended` also represents proposal-driven combat deletion. The
-    // payload intentionally carries the prior record, so a snapshot is the
-    // only reliable way to distinguish deactivation from removal.
-    if (event.type === "combat.ended") return "snapshot";
     if (event.type.startsWith("combat.") && payload && typeof payload.id === "string" && payload.campaignId === campaignId) {
       applyCombatToSnapshot(payload as unknown as Combat);
       return "applied";
@@ -1075,11 +1063,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   useEffect(() => {
     if (!snapshotReady || blankCanvasDemoOpen || !campaignId) {
       setWorlds([]);
-      setHandouts([]);
       setWorldsLoadState("idle");
-      setHandoutsLoadState("idle");
       setWorldsLoadError("");
-      setHandoutsLoadError("");
       setSelectedWorldId("all");
       return;
     }
@@ -1088,9 +1073,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const loreRequestIsCurrent = () =>
       !controller.signal.aborted && workspaceRequestIsCurrent(loreRequest.campaignId, loreRequest.userId);
     setWorldsLoadState("loading");
-    setHandoutsLoadState("loading");
     setWorldsLoadError("");
-    setHandoutsLoadError("");
     void settleWorkspaceLoreLoad(
       apiGet<WorldAtlasWorld[]>(`/api/v1/campaigns/${loreRequest.campaignId}/worlds`, { signal: controller.signal }),
       loreRequestIsCurrent,
@@ -1101,18 +1084,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       (error) => {
         setWorldsLoadError(`Worlds could not be loaded: ${errorMessage(error)}`);
         setWorldsLoadState("error");
-      }
-    );
-    void settleWorkspaceLoreLoad(
-      apiGet<HandoutLibraryItem[]>(`/api/v1/campaigns/${loreRequest.campaignId}/handouts`, { signal: controller.signal }),
-      loreRequestIsCurrent,
-      (nextHandouts) => {
-        setHandouts(nextHandouts);
-        setHandoutsLoadState("ready");
-      },
-      (error) => {
-        setHandoutsLoadError(`Handouts could not be loaded: ${errorMessage(error)}`);
-        setHandoutsLoadState("error");
       }
     );
     return () => controller.abort();
@@ -1182,27 +1153,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     });
     return () => { cancelled = true; };
   }, [launch]);
-
-  useEffect(() => {
-    if (!desktopAvailable || !window.otteDesktop) return;
-    let cancelled = false;
-    const refreshDesktopStatus = async () => {
-      try {
-        const nextStatus = await window.otteDesktop?.getDesktopStatus();
-        if (!cancelled && nextStatus) setDesktopStatus(nextStatus);
-      } catch (error) {
-        if (!cancelled) reportError(error);
-      }
-    };
-    refreshDesktopStatus().catch((error) => reportError(error));
-    const timer = window.setInterval(() => {
-      refreshDesktopStatus().catch((error) => reportError(error));
-    }, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [desktopAvailable]);
 
   const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
     connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
@@ -1358,12 +1308,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId, setQuietStatus,
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
+  function applyMapEdit(scene: Scene) {
+    if (!blankCanvasDemoOpen && !currentMapResult({ mapSeat: deviceSeat, snapshot, snapshotRef, currentUserId, realtimeSelectionRef }, scene, "scene.update")) {
+      throw new Error("The map changed while saving. Check the latest scene.");
+    }
+    applySceneToSnapshot(scene);
+  }
   const geometry = useSceneGeometry({
     seat: deviceSeat,
     canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
-    selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot, runWorkspaceBoundAction, setStatus
+    selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot: applyMapEdit, runWorkspaceBoundAction, setStatus
   });
   const {
     objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
@@ -1480,7 +1436,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { updateItemData, changeActorAttunement, assignItemToActor } = inventory;
   const refreshTable = (syncStatus = false) => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus });
   const outbox = useTableOutbox({
-    campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
+    campaignId, seat: deviceSeat, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
     ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
     connected: realtimeUiState === "connected",
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
@@ -1507,7 +1463,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh: refreshTable,
   });
   const { rail: chatActions, rollDice, resetComposer, exportChatHistory, beginChatDraft } = useTableChat({
-    campaignId, currentUserId, messages: snapshot.chat, deviceSeat, diceFormula, diceVisibility, requests,
+    campaignId, currentUserId, messages: snapshot.chat, actors: snapshot.actors, members: snapshot.members, deviceSeat, diceFormula, diceVisibility, requests,
     snapshotRef, setSnapshot, outbox, macroDesk, refreshTable, invalidateInFlightRefreshes,
     demo: blankCanvasDemoOpen ? { sceneId: selectedScene?.id, nextId: nextBlankCanvasDemoId } : undefined,
     setStatus, setRollStatusAfterDiceReveal
@@ -1561,6 +1517,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
   const { renderCampaignSettings } = useCampaignSettings({
+    seat: campaignEditor,
     openEncounter: openSavedEncounter, demoAssets: blankCanvasDemoOpen ? blankCanvasAssetUrlsRef.current : undefined,
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
@@ -1588,6 +1545,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
     credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    campaignId, accountOpen: snapshotReady && workspaceMode === "manage" && manageCategory === "account" && !sessionEntry && snapshot.session?.user.id === currentUserId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
   });
 
@@ -1702,47 +1660,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     });
   }
 
-  async function startDesktopInternetShare() {
-    if (!window.otteDesktop) return;
-    setDesktopShareBusy(true);
-    try {
-      const nextStatus = await window.otteDesktop.startInternetShare({ inviteToken });
-      setDesktopStatus(nextStatus);
-      setStatus("Internet sharing started");
-    } finally {
-      setDesktopShareBusy(false);
-    }
-  }
-
-  async function stopDesktopInternetShare() {
-    if (!window.otteDesktop) return;
-    setDesktopShareBusy(true);
-    try {
-      const nextStatus = await window.otteDesktop.stopInternetShare();
-      setDesktopStatus(nextStatus);
-      setStatus("Internet sharing stopped");
-    } finally {
-      setDesktopShareBusy(false);
-    }
-  }
-
-  async function copyDesktopInviteLink() {
-    if (!window.otteDesktop) return;
-    const link = await window.otteDesktop.copyInviteLink();
-    setStatus(link ? "Invite link copied" : "Start sharing before copying an invite link");
-  }
-
-  async function openDesktopDataFolder() {
-    if (!window.otteDesktop) return;
-    await window.otteDesktop.openDataFolder();
-  }
-
-  async function exportDesktopLogs() {
-    if (!window.otteDesktop) return;
-    const exportPath = await window.otteDesktop.exportLogs();
-    setStatus(`Logs exported to ${exportPath}`);
-  }
-
   async function chooseCharacter(option: CharacterClaimOption, idempotencyKey: string, managing: boolean) {
     await runWorkspaceBoundAction((request) => submitCharacterChoice(request.campaignId, option, managing, idempotencyKey, request.controller.signal), async (claim, request) => {
       await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
@@ -1803,7 +1720,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         return apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:grid-calibration:${targetScene.id}`, targetScene.updatedAt, payload) });
       },
       (scene) => {
-        applySceneToSnapshot(scene);
+        applyMapEdit(scene);
         if (realtimeSelectionRef.current.sceneId !== scene.id) return;
         setGridCalibrationOpen(false);
         setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
@@ -1976,7 +1893,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       layer: "player",
       x: selectedScene.width * 0.35 + column * spacing,
       y: selectedScene.height * 0.65 + row * spacing,
-      idempotencyKey: `actor-place:${selectedScene.id}:${actor.id}:${placementAttemptId}`
+      idempotencyKey: `actor-place:${placementAttemptId}`
     });
     if (!token) throw new Error(`${actor.name} could not be placed on the selected scene.`);
   }
@@ -2985,82 +2902,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
   }
 
-  async function previewContentImport(entities?: ContentImportDraftEntity[], source?: ContentImportPreviewSource) {
-    const importEntities = entities && entities.length > 0 ? entities : [{ kind: contentImportKind, name: contentImportName, body: contentImportBody }];
-    const normalizedEntities = importEntities.map((entity) => ({ ...entity, name: entity.name.trim() })).filter((entity) => entity.name.length > 0);
-    if (normalizedEntities.length === 0) return;
-    const payload = {
-      source: source ?? {
-        sourceType: "manual",
-        sourceName: "Web manual content import",
-        license: {
-          name: "User-provided private table content",
-          usage: "private_home_game"
-        }
-      },
-      entities: normalizedEntities.map((entity) => ({
-        kind: entity.kind,
-        name: entity.name,
-        selectedByDefault: true,
-        data: entity.data ?? contentImportEntityData(entity.kind, entity.body)
-      }))
-    };
-    const scope = `content-import:preview:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const batch = await apiPost<ContentImportBatch>(`/api/v1/campaigns/${campaignId}/content-imports/preview`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setContentImportStatus(`Previewed ${batch.entities.length} ${batch.entities.length === 1 ? "record" : "records"}`);
-    setStatus("Content import previewed");
-    await refresh(campaignId, sceneId);
+  const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);
+  function applyWorldCampaignRevision(updatedAt: string) {
+    if (!loreIsCurrent() || !snapshotRef.current.campaigns.some(item => item.id === campaignId && item.updatedAt < updatedAt)) return;
+    invalidateInFlightRefreshes();
+    setSnapshot(current => ({
+      ...current,
+      campaigns: current.campaigns.map(item => item.id === campaignId && item.updatedAt < updatedAt ? { ...item, updatedAt } : item)
+    }));
   }
-
-  async function analyzePdfContentImport(file: File) {
-    setContentImportStatus(`Analyzing ${file.name || "PDF"} with Codex PDF import`);
-    const scope = `content-import:pdf:${campaignId}`;
-    const attempt = beginAppendMutation(scope, { name: file.name, type: file.type, size: file.size, lastModified: file.lastModified });
-    const expectedUpdatedAt = snapshotRef.current.campaigns.find((candidate) => candidate.id === campaignId)?.updatedAt;
-    if (!expectedUpdatedAt) throw new Error("Reload the campaign before analyzing a PDF.");
-    const batch = await apiAnalyzePdfContentImport({ campaignId, file, expectedUpdatedAt }, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setContentImportStatus(`Previewed ${batch.entities.length} PDF ${batch.entities.length === 1 ? "record" : "records"}`);
-    setStatus("PDF content import previewed");
-    await refresh(campaignId, sceneId);
-  }
-
-  async function applyContentImport(batch: ContentImportBatch, selectedEntityIds?: string[]) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    const entityIds = selectedEntityIds ?? (batch.selectedEntityIds.length > 0 ? batch.selectedEntityIds : batch.entities.filter((entity) => entity.selectedByDefault).map((entity) => entity.id));
-    const payload = { selectedEntityIds: entityIds, expectedUpdatedAt: latest.updatedAt };
-    const updated = await apiPost<ContentImportBatch>(`/api/v1/content-imports/${batch.id}/apply`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:apply:${batch.id}`, latest.updatedAt, payload)
-    });
-    setContentImportStatus(`Applied ${updated.appliedRecords.length} ${updated.appliedRecords.length === 1 ? "record" : "records"}`);
-    setStatus("Content import applied");
-    await refresh(campaignId, sceneId);
-  }
-
-  async function rollbackContentImport(batch: ContentImportBatch) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    const payload = { expectedUpdatedAt: latest.updatedAt };
-    await apiPost<ContentImportBatch>(`/api/v1/content-imports/${batch.id}/rollback`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:rollback:${batch.id}`, latest.updatedAt, payload)
-    });
-    await refresh(campaignId, sceneId, { syncStatus: false });
-    setContentImportStatus(`Rolled back ${batch.source.sourceName}`);
-    setStatus("Content import rolled back");
-  }
-
-  async function deleteContentImport(batch: ContentImportBatch) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    await apiDelete<ContentImportBatch>(`/api/v1/content-imports/${batch.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:delete:${batch.id}`, latest.updatedAt, {})
-    });
-    setContentImportStatus(`Deleted ${batch.source.sourceName}`);
-    setStatus("Content import deleted");
-    await refresh(campaignId, sceneId);
-  }
-
-  const { selectedJournalId, selectJournal } = useWorkspaceHistory({
+  const loreCallbacks = workspaceLoreCallbacks({
+    current: loreIsCurrent,
+    refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+    reload: () => setLoreReloadVersion((version) => version + 1),
+    status: setStatus,
+  });
+  const { selectedJournalId, selectJournal, selectedHandoutId, selectHandout } = useWorkspaceHistory({
+    handouts,
     ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
     actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
@@ -3079,7 +2937,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setWorkspaceMode(workspace);
       if (workspace !== "live" && workspace !== "prep") return;
       if (target?.kind === "actor") selectActor(target.id);
-      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : "journal");
+      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : target.kind === "handout" ? "handouts" : "journal");
       else {
         if (restoring && selectedActorId) selectSingleToken("");
         liveLayout.setFullPanel(false);
@@ -3091,9 +2949,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   if (sessionEntry) return sessionEntry;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
-  const characterTransferPanel = (
+  const characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read") && (
     <DeferredPanel label="character transfers">
       <CharacterTransferPanel
+        key={JSON.stringify([sessionTransportEpoch, campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt, hasPermission("actor.update")])}
         campaignId={campaignId}
         currentUserId={currentUserId}
         actors={snapshot.actors}
@@ -3229,6 +3088,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         return;
       }
       selectActor(targetActor.id);
+    } else if (result.type === "handout") {
+      if (!handouts.some((handout) => handout.id === result.id)) {
+        setCampaignSearchFocus(undefined);
+        setStatus("This handout is no longer available to this seat.");
+        return;
+      }
+      selectHandout(result.id);
     } else if (result.type === "journal") {
       selectJournal(result.id);
     } else if (result.type === "compendium") {
@@ -3360,9 +3226,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canQuickDeleteScenes = workspaceMode === "prep" && sceneManagementOpen && hasPermission("scene.delete") && accessibleScenes.length > 1;
   const showQuickCreate = showTableWorkspace && !sceneWorkspaceHidden && hasPermission("token.create");
   const encounterBuilderSystem = snapshot.systems.find((item) => campaignSearchFocus?.type === "encounter" && item.id === campaignSearchFocus.target.systemId) ?? snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-  const desktopRelay = desktopStatus?.relay;
-  const desktopRelayState = desktopRelay?.state ?? "stopped";
-  const desktopInviteUrl = desktopRelay?.inviteUrl ?? desktopRelay?.publicUrl ?? "";
   const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
@@ -3480,7 +3343,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       onDismiss={campaignAction.clearAction}
       className="global-action-failure"
     />
-    <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}>
+    <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
+      data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
+      data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
       {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Skip to inspector</TableSkipLink>}
       {canJumpToMap && <TableSkipLink targetId="table-battle-map">Skip to map</TableSkipLink>}
       <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
@@ -3525,44 +3390,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
         </div>
         <div className="rail-utilities-heading" aria-hidden="true">Utilities</div>
-        {desktopAvailable && (
-          <section className="desktop-host-panel" aria-label="Desktop host">
-            <div className="operator-heading">
-              <div className="section-title">Desktop Host</div>
-              <span>{titleCaseLabel(desktopRelayState)}</span>
-            </div>
-            <p className="desktop-host-url">{desktopInviteUrl || desktopStatus?.webUrl || "Local server starting"}</p>
-            <div className="button-row desktop-host-actions">
-              {desktopRelayState === "connected" || desktopRelayState === "starting" ? (
-                <button className="ghost-button small" type="button" disabled={desktopShareBusy} onClick={() => stopDesktopInternetShare().catch((error) => reportError(error))}>
-                  <X size={14} /> Stop
-                </button>
-              ) : (
-                <button className="primary-button small" type="button" disabled={desktopShareBusy} onClick={() => startDesktopInternetShare().catch((error) => reportError(error))}>
-                  <Users size={14} /> Share
-                </button>
-              )}
-              <button className="ghost-button small" type="button" disabled={!desktopInviteUrl} onClick={() => copyDesktopInviteLink().catch((error) => reportError(error))}>
-                <UserPlus size={14} /> Copy
-              </button>
-            </div>
-            <div className="button-row desktop-host-actions">
-              <button className="icon-button" type="button" title="Open data folder" aria-label="Open data folder" onClick={() => openDesktopDataFolder().catch((error) => reportError(error))}>
-                <Boxes size={14} />
-              </button>
-              <button className="icon-button" type="button" title="Export logs" aria-label="Export logs" onClick={() => exportDesktopLogs().catch((error) => reportError(error))}>
-                <Download size={14} />
-              </button>
-              <button className="icon-button" type="button" title="Refresh desktop status" aria-label="Refresh desktop status" onClick={() => window.otteDesktop?.getDesktopStatus().then(setDesktopStatus).catch((error) => reportError(error))}>
-                <RefreshCw size={14} />
-              </button>
-            </div>
-            {desktopRelay?.lastError && <p className="desktop-host-error">{desktopRelay.lastError}</p>}
-          </section>
-        )}
         {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
+          {window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />}
           {canUseAiAgent && (
             <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
               <Bot size={16} />
@@ -3577,7 +3408,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
           <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
           {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
-            <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+            <NativeCallControl key={JSON.stringify(["native", campaignId, currentUserId, sessionTransportEpoch, liveMember.id, liveMember.role, liveMember.createdAt])}
+              seat={liveMember} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
           )}
           {!tableFocusMode && lastDndRulesUndo && (
             <button className="ghost-button small" type="button" onClick={() => void undoLastDndRulesMutation()}>
@@ -3666,14 +3498,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   </button>
                 )}
                 {!blankCanvasDemoOpen && renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
-                {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {selectedCampaign && !canManageCampaignSettings && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
                 {!selectedCampaign && !blankCanvasDemoOpen && renderFirstArchiveImport()}
                 {!blankCanvasDemoOpen && renderCampaignSetup(selectedCampaign, reportError)}
-                {selectedCampaign && !blankCanvasDemoOpen && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {selectedCampaign && !blankCanvasDemoOpen && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
                 {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
@@ -3694,16 +3526,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
                 {!blankCanvasDemoOpen && selectedScene && hasPermission("scene.update") && (
-                  <SceneDelegationPanel
-                    key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
-                    scene={selectedScene}
-                    members={snapshot.members}
-                    currentUserId={currentUserId}
-                    onSceneChange={applySceneToSnapshot}
-                    onStatus={setStatus}
-                  />
+                  <DeferredPanel label="scene access">
+                    <LazySceneDelegationPanel
+                      key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
+                      scene={selectedScene}
+                      members={snapshot.members}
+                      currentUserId={currentUserId}
+                      onSceneChange={applySceneToSnapshot}
+                      onStatus={setStatus}
+                    />
+                  </DeferredPanel>
                 )}
-                        <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} />
+                <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} />
               </div>
             )}
             {activeManageCategory === "archives" && (
@@ -3737,7 +3571,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
-            catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectScene }}
+            catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectHandout, selectScene }}
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
             table={tableSignals} sceneId={selectedScene?.id} showMap={sceneWorkspaceHidden ? toggleInspector : undefined}
@@ -3756,33 +3590,34 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
             <div className="button-row prep-primary-actions" aria-label="Primary preparation actions" inert={Boolean(sceneSwitchTarget)}>
-              {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+              {showScenePrepControls && !blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+              {/* Photo and tracing controls also own palette actions and open editors. */}
               {!blankCanvasDemoOpen && !playerPreview.open && selectedCampaign && hasPermission("scene.create") &&
                 <PhotoMapLauncher key={`${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`} disabled={sceneEditDirty} campaignId={campaignId}
                   campaignUpdatedAt={selectedCampaign.updatedAt} onImported={finishMapImport} refresh={async () => { await refresh(); }} />}
-              {hasPermission("combat.manage") && (
+              {showScenePrepControls && hasPermission("combat.manage") && (
                 <button className="ghost-button" type="button" onClick={planSystemEncounter}>
                   <Swords size={14} /> Encounters
                 </button>
               )}
-              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
-              {selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
+              {showScenePrepControls && <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />}
+              {showScenePrepControls && selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
                 <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
                   <Crosshair size={14} /> Calibrate grid
                 </button>
               )}
               {geometry.controls}
             </div>
-            <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
+            {showScenePrepControls && <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
               <summary aria-controls="scene-management-tools">
                 <Layers size={14} aria-hidden="true" /> Manage scenes
                 {selectedPrepScenes.length > 0 && <span>{formatNumber(selectedPrepScenes.length)} selected</span>}
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
-              {showScenePrepControls && dungeon.button}
+              {dungeon.button}
               {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
-            </details>
+            </details>}
           </div>
           {showSceneTabs && <WorkspaceSceneTabs
             visibleScenes={visibleScenes}
@@ -3803,9 +3638,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <Plus size={15} /> Token <ChevronDown size={14} aria-hidden="true" />
             </button>
           )}
-          <form
+          {showQuickCreate && quickCreateOpen && <form
             className="quick-create-form"
-            hidden={!showQuickCreate || !quickCreateOpen}
             onSubmit={(event) => {
               event.preventDefault();
               createToken().catch((error) => reportError(error));
@@ -3837,7 +3671,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <button className="icon-button quick-create-close" type="button" aria-label="Collapse token creation" title="Collapse token creation" onClick={toggleQuickCreate}>
               <X size={15} />
             </button>
-          </form>
+          </form>}
         </header>
 
         {liveCampaignSession && workspaceMode !== "manage" && (
@@ -3877,9 +3711,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {...(!blankCanvasDemoOpen && !playerPreview.open && doorControls({ requests, refresh, hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {
-                    const request = currentWorkspaceRequestIdentity();
-                    const result = await runSharedMutation(() => saveForegroundTile(scene, foregroundTile), scene.campaignId, scene.id);
-                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                    applyMapEdit(await runSharedMutation(() => saveForegroundTile(scene, foregroundTile), scene.campaignId, scene.id));
                   }
                   : undefined}
                 presentationMembers={blankCanvasDemoOpen ? undefined : snapshot.members} canPresentJournalPin={hasPermission("campaign.update") && hasPermission("journal.update")} canPresentHandoutPin={hasPermission("campaign.update") && hasPermission("handout.update")} pinJournals={snapshot.journals} pinHandouts={handouts}
@@ -3888,9 +3720,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     applySceneToSnapshot(editBlankCanvasPin(selectedScene, scene, mapPin));
                     return;
                   }
-                  const request = currentWorkspaceRequestIdentity();
-                  const result = await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id);
-                  if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                  applyMapEdit(await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id));
                 } : undefined}
                 templateBrush={templateBrush}
                 deviceSeat={deviceSeat}
@@ -3940,13 +3770,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   lampMotion={snapshot.vision?.sceneId === selectedScene.id && hasLampMotion(snapshot.vision.polygons)}
                   canSetDaylight={hasPermission("token.reveal") && !playerPreview.open}
                   onSave={hasPermission("scene.update") ? async (weather, daylight) => {
-                    const request = currentWorkspaceRequestIdentity();
                     const next = blankCanvasDemoOpen
                       ? { ...selectedScene, weather, daylight, updatedAt: new Date().toISOString() }
                       : await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}`, {
                           weather: weather ?? null, ...(daylight !== selectedScene.daylight && { daylight: daylight ?? null }),
                         }, "scene:weather");
-                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(next);
+                    applyMapEdit(next);
                   } : undefined} />}
                 <MapZoomControls zoom={battleMapZoom} onZoomOut={() => zoomBattleMap(-battleMapZoomStep)} onZoomIn={() => zoomBattleMap(battleMapZoomStep)} onReset={resetBattleMapZoom} />
               </div>
@@ -3991,7 +3820,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel {...lampTools.props} tokenFaceSets={playerPreview.open ? undefined : snapshot.tokenFaceSets} onFaceChange={boardHistory.changeTokenFace} onDemoCheck={blankCanvasDemoOpen ? rollDice : undefined} key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={tableAssets.uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
+            {tab === "actors" && <ActorPanel {...lampTools.props} deviceSeat={deviceSeat} tokenNoteDrafts={tokenNoteDrafts} tokenFaceSets={playerPreview.open ? undefined : snapshot.tokenFaceSets} onFaceChange={boardHistory.changeTokenFace} onDemoCheck={blankCanvasDemoOpen ? rollDice : undefined} key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={tableAssets.uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
             {tab === "compendium" && (
               <>
                 <LazyCompendiumPanel
@@ -4046,10 +3875,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 )}
                 {selectedCampaign && hasPermission("campaign.update") && (
                   <LazyDndCustomContentPanel
-                    key={`dnd-custom-content:${campaignId}:${currentUserId}`}
+                    key={JSON.stringify([campaignId, currentUserId, campaignEditor?.id, campaignEditor?.role, campaignEditor?.createdAt])}
+                    seat={campaignEditor}
                     campaignId={campaignId}
                     campaignUpdatedAt={selectedCampaign.updatedAt}
                     onMutation={({ item, deletedItemId, campaignUpdatedAt }) => {
+                      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
                       setSnapshot((current) => ({
                         ...current,
                         campaigns: campaignUpdatedAt
@@ -4072,19 +3903,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 )}
               </>
             )}
-            {tab === "sessions" && <SessionDeskPanel tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
-            {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onWorldsChange={(nextWorlds) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setWorlds(nextWorlds); }} onCampaignRevision={(updatedAt) => {
-              if (!workspaceRequestIsCurrent(campaignId, currentUserId) || !snapshotRef.current.campaigns.some(item => item.id === campaignId && item.updatedAt < updatedAt)) return;
-              invalidateInFlightRefreshes();
-              setSnapshot(current => ({ ...current, campaigns: current.campaigns.map(item => item.id === campaignId && item.updatedAt < updatedAt ? { ...item, updatedAt } : item) }));
-            }} onWorldRecordsChange={(worldRecords) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "sessions" && <SessionDeskPanel tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} {...loreCallbacks} />}
+            {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onCampaignRevision={applyWorldCampaignRevision} onWorldsChange={(nextWorlds) => { if (loreIsCurrent()) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { if (!loreIsCurrent()) return; setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} {...loreCallbacks} />}
             {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{
               scene: !blankCanvasDemoOpen && hasPermission("scene.create"),
               handout: !blankCanvasDemoOpen && hasPermission("scene.create") && hasPermission("handout.create") && hasPermission("handout.readSecret"),
-            }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} loadState={handoutsLoadState} loadError={handoutsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} selectedHandoutId={selectedHandoutId} onSelectHandout={(id) => { if (loreIsCurrent()) selectHandout(id); }}
+              loadState={snapshot.handouts || blankCanvasDemoOpen ? "ready" : "error"}
+              onRetryLoad={() => void refreshLiveTable().catch(reportError)}
+              onHandoutsChange={(update) => { if (loreIsCurrent()) setHandouts(update); }} {...loreCallbacks} />}
             {tab === "journal" && (
               <JournalPanel
-                notebook={liveMember && snapshot.membershipScope?.sessionEpoch === sessionTransportEpoch ? {
+                notebook={notebookAvailable ? {
                   session: personalNotes, scenes: accessibleScenes,
                   openScene: (id) => { if (selectScene(id) && sceneWorkspaceHidden) toggleInspector(); },
                   openActor: (id) => { selectActor(id); selectInspectorTab("actors"); }
@@ -4116,8 +3946,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
-            {tab === "content" && <LazyContentImportPanel worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
-            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, members: snapshot.members, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={hasPermission("plugin.install")} canSyncRegistries={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
+            {tab === "content" && <LazyContentImportPanel
+              key={JSON.stringify([campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.role, deviceSeat?.createdAt, hasPermission("campaign.update")])}
+              context={{ campaignId, currentUserId, sessionTransportEpoch, seat: deviceSeat, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus }}
+              worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene}
+              {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports}
+              canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
+            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, members: snapshot.members, seat: deviceSeat, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={hasPermission("plugin.install")} canSyncRegistries={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
             </DeferredPanel>
             </InspectorPanelContent>
             {liveLayout.docked && <>
@@ -4184,13 +4019,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
         <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
         <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
-          <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+          <DeferredPanel label="table audio">
+            <LazyAudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+          </DeferredPanel>
         )} />
       </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
         <DeferredPanel label="encounter builder">
           <EncounterBuilderDialog
             key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
+            seat={deviceSeat}
             campaignId={selectedCampaign.id}
             campaignUpdatedAt={selectedCampaign.updatedAt}
             systemId={encounterBuilderSystem.id}
@@ -4225,16 +4063,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <CommandPalette open={commandPaletteOpen} rollAudience={rollAudience} pinKey={palettePinKey(campaignId, currentUserId)} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
       {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
-        <CombatSetupDialog
-          key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
-          sceneName={selectedScene.name}
-          tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
-          actors={snapshot.actors}
-          initialSelectedTokenIds={selectedTokenIds}
-          surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
-          onConfirm={startCombat}
-          onClose={closeCombatSetup}
-        />
+        <DeferredPanel label="combat setup">
+          <LazyCombatSetupDialog
+            key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
+            sceneName={selectedScene.name}
+            tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
+            actors={snapshot.actors}
+            initialSelectedTokenIds={selectedTokenIds}
+            surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
+            onConfirm={startCombat}
+            onClose={closeCombatSetup}
+          />
+        </DeferredPanel>
       )}
       {renderCharacterDialogs()}
       {universalVttImportOpen && selectedCampaign && (

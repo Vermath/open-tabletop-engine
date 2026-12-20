@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
+import { synchronizePosition } from "./table-catch-up-position.js";
 import {
-  advanceCursor, boardPosition, catchUpProjection, changesSince, loadPosition, pendingChecks,
+  advanceCursor, boardPosition, catchUpProjection, changesSince, loadPosition, pendingChecks, pendingHandouts,
   savePosition, type CatchUpContext, type CatchUpCursor,
 } from "./table-catch-up.js";
 
@@ -58,7 +59,7 @@ function fixture(): CatchUpContext {
       { userId, actorId: "npc", actorName: "Secret former" }, { userId, actorId: "hero", actorName: "Secret unavailable", unavailable: true },
       { userId, actorId: "hero", actorName: "Secret done", result: { formula: "1d20", total: 8, id: "done" } },
     ] }],
-    selectJournal: vi.fn(), selectScene: vi.fn(), selectInspectorTab: vi.fn(), openRequest: vi.fn(),
+    selectJournal: vi.fn(), selectHandout: vi.fn(), selectScene: vi.fn(), selectInspectorTab: vi.fn(), openRequest: vi.fn(),
   };
 }
 function project(context: CatchUpContext) {
@@ -136,6 +137,18 @@ describe("returning to a live table", () => {
     expect(savePosition(view.key, mark)).toBe(true);
     expect(JSON.parse(store.get(view.key)!)).toEqual({ through: Date.parse(after), scene: "active", combat: "battle", round: 3, turn: "" });
     expect(loadPosition(view.key)).toEqual(mark);
+    expect(savePosition(view.key, mark, "bookmark")).toBe(true);
+    expect(loadPosition(view.key)).toEqual({ ...mark, bookmarked: true });
+    const next = { ...mark, round: 4 };
+    expect(savePosition(view.key, next)).toBe(true);
+    expect(loadPosition(view.key)).toEqual({ ...mark, bookmarked: true });
+    const held = synchronizePosition({ key: view.key, mode: "live", mark: next }, next, loadPosition(view.key));
+    expect(held.mode).toBe("bookmark");
+    const cleared = synchronizePosition(held, next, undefined);
+    expect(cleared.mode).toBe("live");
+    expect(advanceCursor(cleared, next, true, false)).toBe(cleared);
+    expect(savePosition(view.key, next, "live")).toBe(true);
+    expect(loadPosition(view.key)).toEqual(next);
     expect(loadPosition(project({ ...context, member: { ...seat, id: "rejoined" } }).key)).toBeUndefined();
     for (const raw of ["damaged", "null", "{}", JSON.stringify({ ...mark, through: -3 })]) {
       store.set(view.key, raw);
@@ -144,6 +157,24 @@ describe("returning to a live table", () => {
     vi.stubGlobal("localStorage", undefined);
     expect(savePosition(view.key, mark)).toBe(false);
     expect(loadPosition(view.key)).toBeUndefined();
+  });
+
+  it("lists only current unread handouts this player can open, outside the public timeline", () => {
+    const context = fixture();
+    context.member = { ...seat, permissions: [...seat.permissions, "handout.read"] };
+    const handout = {
+      ...time, id: "note", campaignId, title: "Letter", body: "Private body", visibility: "specific_characters" as const,
+      visibleToUserIds: [], visibleToActorIds: ["hero"], tags: [], assetIds: [], readByUserIds: [],
+    };
+    context.snapshot.handouts = [
+      handout, { ...handout, id: "elsewhere", campaignId: "other" },
+      { ...handout, id: "read", readByUserIds: [userId] }, { ...handout, id: "targeted", visibleToActorIds: ["npc"] },
+      { ...handout, id: "secret", visibility: "gm_only", visibleToUserIds: [userId] },
+    ];
+    expect(pendingHandouts(context)).toEqual([{ id: "note", title: "Letter" }]);
+    expect(pendingHandouts({ ...context, epoch: 3 })).toEqual([]);
+    expect(pendingHandouts({ ...context, member: seat })).toEqual([]);
+    expect(JSON.stringify(project(context))).not.toContain("Letter");
   });
 
   it("shows the exact outstanding requests, explains history bounds and withholds content while reconnecting", () => {

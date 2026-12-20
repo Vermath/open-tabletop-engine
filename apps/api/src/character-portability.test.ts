@@ -22,9 +22,80 @@ beforeEach(async () => {
   store.state.users.push(createTimestamped("usr", { id: "usr_other_player", displayName: "Other player" }));
   store.state.organizationMembers.push(createTimestamped("om", { organizationId: "org_demo", userId: "usr_other_player", role: "member" }));
   store.state.members.push(createTimestamped("mem", { campaignId: "camp_demo", userId: "usr_other_player", role: "player" }));
+  store.save();
+  store.flush();
   app = await buildApp({ store });
 });
 afterEach(async () => { await app?.close(); });
+
+describe("checking an unconfirmed character creation", () => {
+  const url = systemUrl("dnd-5e-srd") + "/characters";
+  const payload = { templateId: "fighter", ownerUserId: "usr_demo_player", name: "Alder" };
+  const headers = { ...gm, "idempotency-key": "create:18e174df-b26b-40d3-83cf-581b380e8354" };
+  const check = { ...headers, "x-otte-replay-only": "1" };
+  const original = { method: "POST" as const, url, payload, headers };
+  const gameState = () => {
+    const state = structuredClone(store.state);
+    state.auditLogs = state.auditLogs.filter((entry) => entry.action !== "auth.legacyUserHeader");
+    return state;
+  };
+
+  it("recognizes the original after edits and ledger rotation without granting items twice", async () => {
+    const initial = await app.inject(original);
+    expect(initial.statusCode, initial.body).toBe(200);
+    const actor = store.state.actors.find((record) => record.id === initial.json().actor.id)!;
+    expect(actor.id).not.toContain(headers["idempotency-key"]);
+    const count = store.state.items.length;
+    actor.name = "The Warden";
+    for (const rotated of [false, true]) {
+      if (rotated) store.state.idempotencyRecords = [];
+      store.save();
+      store.flush();
+      const before = gameState();
+      const verified = await app.inject({ ...original, headers: check });
+      expect(verified.statusCode, verified.body).toBe(200);
+      expect(verified.headers["idempotency-replayed"]).toBe("true");
+      expect(verified.json().actor).toMatchObject({ id: actor.id, name: actor.name });
+      expect(gameState()).toEqual(before);
+      const different = await app.inject({ ...original, headers: check, payload: { ...payload, name: "Someone else" } });
+      expect(different.statusCode).toBe(409);
+      const denied = await app.inject({ ...original, headers: { ...check, ...player } });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.body).not.toContain(actor.name);
+    }
+    const same = await app.inject(original);
+    expect(same.json().actor.id).toBe(actor.id);
+    expect(store.state.items).toHaveLength(count);
+    expect(store.state.actors.filter((record) => record.id === actor.id)).toHaveLength(1);
+  });
+
+  it("cannot create on a missing receipt or bring a deleted character back", async () => {
+    const missing = await app.inject({ ...original, headers: check });
+    expect(missing.statusCode).toBe(409);
+    expect(store.state.actors.some((actor) => actor.name === payload.name)).toBe(false);
+    const created = await app.inject(original);
+    expect(created.statusCode).toBe(200);
+    const actorId = created.json().actor.id;
+    store.state.actors = store.state.actors.filter((actor) => actor.id !== actorId);
+    store.state.items = store.state.items.filter((item) => item.actorId !== actorId);
+    store.save();
+    store.flush();
+    const deleted = await app.inject({ ...original, headers: check });
+    expect(deleted.statusCode).toBe(409);
+    expect(deleted.body).not.toContain(payload.name);
+    expect(store.state.actors.some((actor) => actor.id === actorId)).toBe(false);
+  });
+
+  it("rejects ambiguous recovery headers and unsupported operations before changing state", async () => {
+    const before = gameState();
+    const invalid = await app.inject({ ...original, headers: { ...headers, "x-otte-replay-only": "true" } });
+    expect(invalid.statusCode).toBe(400);
+    const unsupported = await app.inject({ method: "POST", url: "/api/v1/chat/messages", headers: check,
+      payload: { campaignId: "camp_demo", body: "This check must never post." } });
+    expect(unsupported.statusCode).toBe(400);
+    expect(gameState()).toEqual(before);
+  });
+});
 
 describe("portable characters", () => {
   it("rehearses the normalized sheet without writes, including override differences and skipped entries", async () => {

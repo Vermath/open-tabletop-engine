@@ -7,7 +7,7 @@ import "./workspace-link.css";
 
 interface WorkspaceLinkProps {
   campaignId: string;
-  kind: "scene" | "actor" | "journal";
+  kind: "scene" | "actor" | "journal" | "handout";
   id: string;
   label: string;
 }

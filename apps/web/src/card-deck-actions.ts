@@ -1,12 +1,14 @@
 import type { CardDeck, CardDeckActionRequest, CardDeckInput } from "@open-tabletop/core";
 import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
+import { createCollectionRecord } from "./collection-create-request.js";
+import type { CollectionCreation } from "./creation-receipt.js";
 import { removeRealtimeRecord, upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { activeTableSeat } from "./table-seat.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import type { WorkspaceRequests } from "./use-workspace-requests.js";
 
 export type CardDeckMutation =
-  | { kind: "create"; input: CardDeckInput }
+  | { kind: "create"; input: CardDeckInput; creation?: CollectionCreation }
   | ({ kind: "action"; deckId: string } & CardDeckActionRequest)
   | { kind: "delete"; deckId: string; expectedUpdatedAt: string };
 
@@ -50,9 +52,19 @@ export async function submitCardDeckMutation(
 ): Promise<{ deckId: string; update: Update }> {
   const { campaignId, userId, controller } = request;
   const collection = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/card-decks`;
-  const path = mutation.kind === "create" ? collection : collection + "/" + encodeURIComponent(mutation.deckId);
   const scope = "cards:" + mutation.kind;
-  const attempt = begin(scope, { campaignId, userId, mutation });
+  const start = () => begin(scope, { campaignId, userId, mutation });
+  if (mutation.kind === "create") {
+    const attempt = mutation.creation ?? start();
+    const { id, live } = await createCollectionRecord<CardDeck>(request, collection, mutation.input, attempt,
+      (deck) => deck.viewerUserId === userId && (deck.kind === "standard" || deck.kind === "custom") &&
+        (!mutation.creation || deck.contents?.kind === deck.kind) &&
+        Array.isArray(deck.hand) && Array.isArray(deck.handCounts) && Array.isArray(deck.table) && Array.isArray(deck.discard));
+    if ("fingerprint" in attempt) complete(scope, attempt);
+    return { deckId: id, update: live ? changeDeck(campaignId, userId, id, live) : (current) => current };
+  }
+  const path = collection + "/" + encodeURIComponent(mutation.deckId);
+  const attempt = start();
   let replay = false;
   const options = { signal: controller.signal, idempotencyKey: attempt.idempotencyKey, onReplay: () => { replay = true; } };
   if (mutation.kind === "delete") {
@@ -61,12 +73,10 @@ export async function submitCardDeckMutation(
     complete(scope, attempt);
     return { deckId, update: changeDeck(campaignId, userId, deckId, undefined, expectedUpdatedAt) };
   }
-  const result = mutation.kind === "create" ? await apiPost<CardDeck>(path, mutation.input, options)
-    : await apiPost<CardDeck>(path + "/actions", { action: mutation.action, expectedUpdatedAt: mutation.expectedUpdatedAt }, options);
-  const deckId = mutation.kind === "create" ? result.id : mutation.deckId;
-  // A recovered creation may already have been hidden or deleted in another tab.
+  const { deckId, action, expectedUpdatedAt } = mutation;
+  const result = await apiPost<CardDeck>(path + "/actions", { action, expectedUpdatedAt }, options);
   const deck = replay ? (await apiGet<CardDeck[]>(collection, { signal: controller.signal })).find((item) => item.id === deckId) : result;
   complete(scope, attempt);
-  const privateChoice = mutation.kind === "action" && (mutation.action.type === "round.choose" || mutation.action.type === "round.withdraw");
-  return { deckId, update: changeDeck(campaignId, userId, deckId, deck, mutation.kind === "action" ? mutation.expectedUpdatedAt : undefined, privateChoice) };
+  const privateChoice = action.type === "round.choose" || action.type === "round.withdraw";
+  return { deckId, update: changeDeck(campaignId, userId, deckId, deck, expectedUpdatedAt, privateChoice) };
 }

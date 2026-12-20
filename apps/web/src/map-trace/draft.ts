@@ -1,4 +1,5 @@
 import { exceedsSceneVisionBudget, type LightSource, type Scene, type VisionPoint, type Wall } from "@open-tabletop/core";
+import { mapFrameKey } from "../map-frame.js";
 import { precision, type TraceFrame } from "./frame.js";
 import type { TraceResult } from "./analysis.js";
 
@@ -41,11 +42,6 @@ export function toggleGroup(draft: TraceDraft, kind: ProposalItem["kind"], inclu
     ...draft, enabled: { ...draft.enabled, [kind]: included },
     items: draft.items.map((item) => item.kind !== kind ? item : { ...item, include: undefined }),
   };
-}
-
-export function mapFrameKey(scene: Scene) {
-  return JSON.stringify([scene.campaignId, scene.id, scene.createdAt, scene.backgroundAssetId, scene.width, scene.height,
-    scene.gridType, scene.gridSize, scene.gridOrigin?.x, scene.gridOrigin?.y]);
 }
 
 export function sameTraceGeometry(a: Scene, b: Scene) {
