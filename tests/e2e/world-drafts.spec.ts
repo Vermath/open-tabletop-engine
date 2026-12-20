@@ -40,15 +40,16 @@ test("World Atlas recovers private records and connections on this device withou
     await tableSeat(player, "player");
     await openAtlas(page);
     await graph.getByText("Add graph record", { exact: true }).click();
-    await create.getByLabel("Name", { exact: true }).fill(name);
-    await create.getByLabel("Description", { exact: true }).fill("Secret constellation");
+    await create.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    await create.getByRole("textbox", { name: "Description", exact: true }).fill("Secret constellation");
     await expect(create).toContainText("Draft saved on this device");
     expect(JSON.stringify(await checked(await page.request.get(records)))).not.toContain(name);
     await page.reload();
     await openAtlas(page);
     await expect(create).toContainText("Draft restored from this device");
-    await expect(create.getByLabel("Description", { exact: true })).toHaveValue("Secret constellation");
-    await expect(create.getByLabel("Visibility")).toHaveValue("gm_only");
+    await expect(create.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
+    await expect(create.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Secret constellation");
+    await expect(create.getByRole("combobox", { name: "Visibility", exact: true })).toHaveValue("gm_only");
 
     const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/camp_demo/world-records"));
     await create.getByRole("button", { name: "Create record" }).click();
@@ -56,7 +57,7 @@ test("World Atlas recovers private records and connections on this device withou
     expect(recordResponse.ok(), await recordResponse.text()).toBe(true);
     const secret = await recordResponse.json();
     createdIds.add(secret.id);
-    await edit.getByLabel("Description").fill("Still drafting");
+    await edit.getByRole("textbox", { name: "Description", exact: true }).fill("Still drafting");
     await checked(await page.request.patch(tableApi + "/world-records/" + secret.id, {
       headers: headers(), data: { expectedUpdatedAt: secret.updatedAt, description: "The current version" },
     }));
@@ -68,24 +69,24 @@ test("World Atlas recovers private records and connections on this device withou
     await page.reload();
     await openAtlas(page);
     await graph.getByRole("button").filter({ hasText: name }).click();
-    await expect(edit.getByLabel("Description")).toHaveValue("Still drafting");
+    await expect(edit.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Still drafting");
     await expect(edit.getByRole("button", { name: "Save record" })).toBeDisabled();
     await edit.getByRole("button", { name: "Discard draft and load latest" }).click();
-    await expect(edit.getByLabel("Description")).toHaveValue("The current version");
+    await expect(edit.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("The current version");
 
     await graph.getByText("Connect records", { exact: true }).click();
-    await connect.getByLabel("From", { exact: true }).selectOption(secret.id);
-    await connect.getByLabel("To", { exact: true }).selectOption(destination.id);
-    await connect.getByLabel("Notes").fill(note);
+    await connect.getByRole("combobox", { name: "From", exact: true }).selectOption(secret.id);
+    await connect.getByRole("combobox", { name: "To", exact: true }).selectOption(destination.id);
+    await connect.getByRole("textbox", { name: "Notes", exact: true }).fill(note);
     await selectInspectorPanel(page, "Journal");
     await selectInspectorPanel(page, "Worlds");
     await expect(connect).toContainText("Draft restored from this device");
-    await expect(connect.getByLabel("Notes")).toHaveValue(note);
-    await expect(connect.getByLabel("From", { exact: true })).toHaveValue(secret.id);
-    await expect(connect.getByLabel("To", { exact: true })).toHaveValue(destination.id);
+    await expect(connect.getByRole("textbox", { name: "Notes", exact: true })).toHaveValue(note);
+    await expect(connect.getByRole("combobox", { name: "From", exact: true })).toHaveValue(secret.id);
+    await expect(connect.getByRole("combobox", { name: "To", exact: true })).toHaveValue(destination.id);
     expect(JSON.stringify(await checked(await page.request.get(relations)))).not.toContain(note);
     await connect.getByRole("button", { name: "Create relation" }).click();
-    await expect(form("Edit selected world relation").getByLabel("Notes")).toHaveValue(note);
+    await expect(form("Edit selected world relation").getByRole("textbox", { name: "Notes", exact: true })).toHaveValue(note);
     expect(JSON.stringify(await checked(await player.request.get(records)))).not.toContain(name);
     expect(JSON.stringify(await checked(await player.request.get(relations)))).not.toContain(note);
   } finally {
