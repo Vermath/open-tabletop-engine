@@ -28,12 +28,28 @@ describe("deployment smoke", () => {
     }
   });
 
-  it("pins every third-party workflow action to an immutable commit", () => {
+  it("pins third-party actions and uses the same Node release in CI and Docker", () => {
+    const nodeVersion = readWorkspaceFile(".nvmrc").trim();
+    expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    for (const service of ["api", "web", "worker"]) {
+      const base = readWorkspaceFile(`infra/docker/${service}.Dockerfile`).split("\n")[0];
+      expect(base).toContain(`FROM node:${nodeVersion}-alpine@sha256:`);
+      expect(base).toMatch(/@sha256:[a-f0-9]{64} AS base$/);
+    }
+
     const workflowDirectory = resolve(rootDir, ".github/workflows");
     for (const file of readdirSync(workflowDirectory).filter((name) =>
       name.endsWith(".yml"),
     )) {
       const workflow = readWorkspaceFile(`.github/workflows/${file}`);
+      const nodeSetups = workflow.split("uses: actions/setup-node@").slice(1);
+      for (const setup of nodeSetups) {
+        const step = setup.split(/\n\s*- /, 1)[0];
+        const version = file === "v1-completion-audit.yml"
+          ? `node-version: ${nodeVersion}`
+          : "node-version-file: .nvmrc";
+        expect(step, file).toContain(version);
+      }
       const actionReferences = [
         ...workflow.matchAll(
           /^\s*(?:-\s+)?uses:\s+["']?([^#\s"']+)["']?\s*(?:#.*)?$/gm,
