@@ -55,6 +55,15 @@ describe("static board layers", () => {
     expect(invalidLight).not.toContain("other-element");
   });
 
+  it("centers each glow on its authored light and keeps the server's occlusion boundary", () => {
+    const markup = renderToStaticMarkup(<BoardLightingLayer width={1200} height={800} lights={[light("torch")]}
+      polygons={[polygon("a", { sourceId: "torch", radius: 120, color: "#77cafe" })]} />);
+    expect(markup).toContain('gradientUnits="userSpaceOnUse" cx="250" cy="100" r="120"');
+    expect(markup).toContain('stop-color="#77cafe"');
+    expect(markup).toContain('points="0,0 10.5,0 10.5,20"');
+    expect(markup).toMatch(/style="fill:url\(#[^)]+-glow-0\)/);
+  });
+
   it("masks mundane and magical darkness separately, with the senses that see through each", () => {
     const markup = renderToStaticMarkup(
       <BoardDarknessLayer width={1200} height={800} present mundane={[polygon("m")]} magical={[polygon("g")]} mundaneBypass={[polygon("dv")]} magicalBypass={[polygon("ts")]} mundaneMaskId="mask-mundane" magicalMaskId="mask-magical" />
@@ -97,6 +106,18 @@ describe("static board layers", () => {
     expect(markup).toContain('<button class="structure-handle light-handle " type="button" style="left:25%;top:12.5%" aria-label="Select light" title="Light - click to select, Delete to remove"></button>');
     const lightSelected = renderToStaticMarkup(<BoardStructureHandles width={1000} height={800} walls={[]} lights={[light("l")]} selectedWallId={undefined} selectedLightId="l" handlers={handlers} />);
     expect(lightSelected).toContain('class="structure-handle light-handle selected"');
+  });
+
+  it("keeps doors, windows and the current selection interactive on a compact board", () => {
+    const markup = renderToStaticMarkup(<BoardStructureHandles compact width={1000} height={800}
+      walls={[wall("solid"), wall("d", { kind: "door" }), wall("w", { kind: "window" }), wall("t", { kind: "terrain" })]}
+      lights={[light("torch"), light("other")]} selectedWallId={undefined} selectedLightId="torch" handlers={handlers} />);
+    expect(markup).toContain('aria-label="Select door"');
+    expect(markup).toContain('aria-label="Select window"');
+    expect(markup).not.toContain('aria-label="Select wall"');
+    expect(markup).not.toContain('aria-label="Select terrain wall"');
+    expect(markup.match(/aria-label="Select light"/g)).toHaveLength(1);
+    expect(markup).toContain('class="structure-handle light-handle selected"');
   });
 
   it("dims everything outside revealed areas and outlines revealed and hidden fog", () => {

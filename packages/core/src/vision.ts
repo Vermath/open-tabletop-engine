@@ -1,4 +1,4 @@
-import type { FogRegion, LightSource, Scene, Token, TokenSense, VisionPoint, VisionPolygon, Wall } from "./types.js";
+import type { FogRegion, LightSource, Scene, SceneForegroundTile, Token, TokenSense, TokenVisionCone, VisionPoint, VisionPolygon, Wall } from "./types.js";
 
 const FULL_CIRCLE = Math.PI * 2;
 const ANGLE_EPSILON = 0.0002;
@@ -28,7 +28,64 @@ export function tokenCenter(token: Pick<Token, "x" | "y" | "width" | "height">):
   };
 }
 
-export function computeTokenVisionPolygon(scene: Pick<Scene, "width" | "height" | "walls">, token: Pick<Token, "id" | "x" | "y" | "width" | "height" | "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius">): VisionPolygon | undefined {
+type SightMap = Pick<Scene, "width" | "height" | "walls">;
+type Eye = Pick<Token, "id" | "x" | "y" | "width" | "height" | "visionEnabled" | "visionRadius" |
+  "brightVisionRadius" | "dimVisionRadius" | "senses" | "visionCone">;
+
+export function foregroundContains(tile: SceneForegroundTile, point: VisionPoint): boolean {
+  const x = (point.x - tile.x) / tile.width;
+  const y = (point.y - tile.y) / tile.height;
+  if (tile.shape === "ellipse") return (x - 0.5) ** 2 + (y - 0.5) ** 2 <= 0.25;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1;
+}
+
+export function isTokenVisionCone(value: unknown): value is TokenVisionCone {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "angle" && key !== "facing")) return false;
+  const { angle, facing } = value as TokenVisionCone;
+  return Number.isFinite(angle) && angle >= 15 && angle <= 180 && Number.isFinite(facing) && facing >= 0 && facing < 360;
+}
+
+/** Keep the part of the already occluded polygon on one side of a beam
+ * boundary. A sector up to 180° is the intersection of two half planes. */
+function cut(points: VisionPoint[], origin: VisionPoint, degrees: number, side: 1 | -1): VisionPoint[] {
+  if (!points.length) return [];
+  const radians = degrees * Math.PI / 180;
+  const x = Math.cos(radians) * side, y = Math.sin(radians) * side;
+  const signed = (p: VisionPoint) => (p.x - origin.x) * x + (p.y - origin.y) * y;
+  const kept: VisionPoint[] = [];
+  let from = points.at(-1)!;
+  let a = signed(from);
+  for (const to of points) {
+    const b = signed(to);
+    if ((a >= 0) !== (b >= 0)) {
+      const t = a / (a - b);
+      kept.push({ x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y) });
+    }
+    if (b >= 0) kept.push(to);
+    from = to;
+    a = b;
+  }
+  return kept;
+}
+
+export function clipVisionSector(points: VisionPoint[], origin: VisionPoint, angle: number, facing: number): VisionPoint[] {
+  if (angle === 360) return points;
+  const first = cut(points, origin, facing - angle / 2, 1);
+  return angle === 180 ? first : cut(first, origin, facing + angle / 2, -1);
+}
+
+function restrictSight(token: Eye, polygon: VisionPolygon): VisionPolygon {
+  if (!token.visionCone || polygon.senseType === "tremorsense" || polygon.senseType === "blindsight") return polygon;
+  const { angle, facing } = token.visionCone;
+  return { ...polygon, points: clipVisionSector(polygon.points, tokenCenter(token), angle, facing) };
+}
+
+export function computeTokenVisionPolygon(scene: SightMap, token: Eye): VisionPolygon | undefined {
+  const polygon = ordinarySight(scene, token);
+  return polygon && restrictSight(token, polygon);
+}
+
+function ordinarySight(scene: SightMap, token: Eye): VisionPolygon | undefined {
   const dimRadius = normalizedLightRadius(token.dimVisionRadius) ?? normalizedLightRadius(token.visionRadius) ?? 0;
   const brightRadius = normalizedLightRadius(token.brightVisionRadius);
   const radius = Math.max(dimRadius, brightRadius ?? 0);
@@ -44,18 +101,27 @@ export function computeTokenVisionPolygon(scene: Pick<Scene, "width" | "height" 
   };
 }
 
-export function computeTokenVisionPolygons(scene: Pick<Scene, "width" | "height" | "walls">, token: Pick<Token, "id" | "x" | "y" | "width" | "height" | "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius" | "senses">): VisionPolygon[] {
+export function computeTokenVisionPolygons(scene: SightMap, token: Eye): VisionPolygon[] {
+  // Cast once for each radius before clipping. A guard can have darkvision
+  // and full-circle blindsight with the same range and different boundaries.
+  const polygons = allSight(scene, token);
+  return token.visionCone ? polygons.map((polygon) => restrictSight(token, polygon)).filter((polygon) => polygon.points.length >= 3) : polygons;
+}
+
+function allSight(scene: SightMap, token: Eye): VisionPolygon[] {
   const dimRadius = normalizedLightRadius(token.dimVisionRadius) ?? normalizedLightRadius(token.visionRadius) ?? 0;
   const brightRadius = normalizedLightRadius(token.brightVisionRadius);
   const outerRadius = Math.max(dimRadius, brightRadius ?? 0);
   if (!token.visionEnabled) return [];
-  const typedSensePolygons = computeTypedSensePolygons(scene, token, token.senses ?? []);
-  if (outerRadius <= 0) return typedSensePolygons;
+  const includeSenses = (base: VisionPolygon[]) => token.senses?.length
+    ? [...base, ...computeTypedSensePolygons(scene, token, token.senses, base)] : base;
+  if (outerRadius <= 0) return includeSenses([]);
   if (!brightRadius || brightRadius >= dimRadius) {
-    return [...[computeTokenVisionPolygon(scene, token)].filter((polygon): polygon is VisionPolygon => Boolean(polygon)), ...typedSensePolygons];
+    const normal = ordinarySight(scene, token);
+    return includeSenses(normal ? [normal] : []);
   }
   const origin = tokenCenter(token);
-  return [
+  return includeSenses([
     {
       id: `vision_${token.id}_dim`,
       source: "token",
@@ -73,17 +139,27 @@ export function computeTokenVisionPolygons(scene: Pick<Scene, "width" | "height"
       lightLevel: "bright",
       senseType: "normal",
       points: computeVisibilityPolygon(scene, origin, brightRadius)
-    },
-    ...typedSensePolygons
-  ];
+    }
+  ]);
 }
 
 function computeTypedSensePolygons(
   scene: Pick<Scene, "width" | "height" | "walls">,
   token: Pick<Token, "id" | "x" | "y" | "width" | "height">,
-  senses: readonly TokenSense[]
+  senses: readonly TokenSense[],
+  base: readonly VisionPolygon[],
 ): VisionPolygon[] {
   const origin = tokenCenter(token);
+  // Every sense on one token uses the same walls and origin. Reuse these
+  // rays for equal ranges while keeping independent sense labels and rules.
+  const rays = new Map(base.map((polygon) => [polygon.radius, polygon.points]));
+  function pointsAt(radius: number) {
+    const known = rays.get(radius);
+    if (known) return known;
+    const points = computeVisibilityPolygon(scene, origin, radius);
+    rays.set(radius, points);
+    return points;
+  }
   return senses
     .filter((sense) => normalizedLightRadius(sense.range) !== undefined)
     .map((sense) => ({
@@ -92,7 +168,7 @@ function computeTypedSensePolygons(
       sourceId: token.id,
       radius: sense.range,
       senseType: sense.type,
-      points: computeVisibilityPolygon(scene, origin, sense.range)
+      points: pointsAt(sense.range)
     }));
 }
 
@@ -492,7 +568,7 @@ function roundPoint(point: VisionPoint): VisionPoint {
   };
 }
 
-function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
+export function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
   const lengthSquared = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
   if (lengthSquared === 0) return Math.hypot(point.x - a.x, point.y - a.y);
   const t = Math.max(0, Math.min(1, ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / lengthSquared));

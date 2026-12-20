@@ -1,6 +1,7 @@
 import type { ChatMessage, MessageType } from "@open-tabletop/core";
 
 export type ParsedChatCommand =
+  | { kind: "macro"; query: string }
   | { kind: "roll"; formula: string; visibility: DiceVisibility }
   | { kind: "chat"; body: string; messageType: MessageType; visibility: ChatMessage["visibility"]; recipientQuery?: string }
   | { kind: "error"; message: string };
@@ -20,6 +21,10 @@ export function parseChatCommand(input: string): ParsedChatCommand | undefined {
   const rest = restParts.join(" ").trim();
   const normalizedCommand = command.toLocaleLowerCase();
 
+  if (normalizedCommand === "macro" || normalizedCommand === "macros") return { kind: "macro", query: rest };
+  if (["roll", "r", "gmroll", "gr"].includes(normalizedCommand) && rest.startsWith("/")) {
+    return { kind: "error", message: "Use one roll command. Try /gmroll 1d20 for a private roll." };
+  }
   if (normalizedCommand === "roll" || normalizedCommand === "r") {
     return rest ? { kind: "roll", formula: rest, visibility: "public" } : undefined;
   }

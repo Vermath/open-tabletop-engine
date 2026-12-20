@@ -1,3 +1,23 @@
+import { tableRuleSchemas } from "./table-rules.js";
+import { tableToolsSchemas } from "./table-tools.js";
+import { audioCueSchemas } from "./audio-cue.js";
+export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
+import { characterPortabilitySchemas } from "./character-portability.js";
+export type * from "./character-portability.js";
+import { sceneLevelSchemas } from "./scene-level-schemas.js";
+import { terrainSurfaces } from "./domain-types.js";
+export { terrainSurfaces };
+import { pageClipSchemas } from "./page-clip.js";
+export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
+import { libraryCopySchemas } from "./library-copy.js";
+export { libraryCopyLimits, libraryCopyKinds } from "./library-copy.js";
+export type * from "./library-copy.js";
+
+import { cardDeckSchemas } from "./card-deck-schemas.js";
+import { rollableTableDrawSchema } from "./rollable-table-draw.js";
+export { rollableTableLimits, tableResultKey, type RollableTableDraw, type LinkedTable } from "./rollable-table-draw.js";
+export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
+
 export const apiVersion = "v1";
 export const apiVersionHeader = "OpenTabletop-API-Version";
 export const campaignArchiveStreamContentType = "application/vnd.open-tabletop.ottx-stream";
@@ -104,6 +124,8 @@ export const routes = {
   characterClaimOffer: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim-offer`,
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
+  tableRules: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-rules`,
+  tableTools: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-tools`,
   partyRollChoices: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/choices`,
   answerPartyRoll: (campaignId: string, requestId: string, actorId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/${pathPart(requestId)}/actors/${pathPart(actorId)}/roll`,
@@ -168,9 +190,15 @@ export const routes = {
     `/api/v1/world-relations/${pathPart(relationId)}`,
   scenes: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scenes`,
+  importUniversalVtt: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/scenes/import-universal-vtt`,
+  pageClips: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/page-clips`,
+  libraryCopy: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/library-copy`,
+  libraryCopyPreview: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/library-copy/preview`,
   sceneDuplications: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scene-duplications`,
   campaignCall: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/call`,
+  campaignTableDisplay: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-display`,
   fogPresets: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/fog-presets`,
   fogPreset: (campaignId: string, presetId: string) =>
@@ -193,6 +221,7 @@ export const routes = {
   sceneDelegation: (sceneId: string, userId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/delegations/${pathPart(userId)}`,
   scenePlayerPreview: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/player-preview`,
+  sceneLevels: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/levels`,
   sceneVision: (sceneId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/vision`,
   sceneVisionSample: (sceneId: string) =>
@@ -279,12 +308,17 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/chat/export`,
   dice: "/api/v1/dice/roll",
   rollableTables: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/rollable-tables`,
+  cardDecks: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/card-decks`,
+  cardDeck: (campaignId: string, deckId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/card-decks/${pathPart(deckId)}`,
+  cardDeckActions: (campaignId: string, deckId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/card-decks/${pathPart(deckId)}/actions`,
   rollableTable: (campaignId: string, tableId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/rollable-tables/${pathPart(tableId)}`,
   drawRollableTable: (campaignId: string, tableId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/rollable-tables/${pathPart(tableId)}/draw`,
   diceMacros: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dice-macros`,
   campaignAudio: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/audio`,
+  audioCue: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/audio/cue`,
   audioTrack: (trackId: string) => `/api/v1/audio/${pathPart(trackId)}`,
   diceMacro: (macroId: string) => `/api/v1/dice-macros/${pathPart(macroId)}`,
   encounters: (campaignId: string) =>
@@ -390,6 +424,10 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/monsters`,
   systemCharacterImport: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import`,
+  systemCharacterImportPreview: (campaignId: string, systemId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import/preview`,
+  systemCharacterExport: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/character-export`,
   systemEncounterThreats: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/encounter-threats`,
   systemEncounterPlan: (campaignId: string, systemId: string) =>
@@ -795,6 +833,10 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim-offer"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim"],
   ["GET", "/api/v1/campaigns/{campaignId}/party-roll-requests/choices"],
+  ["GET", "/api/v1/campaigns/{campaignId}/table-rules"],
+  ["POST", "/api/v1/campaigns/{campaignId}/table-rules"],
+  ["GET", "/api/v1/campaigns/{campaignId}/table-tools"],
+  ["POST", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll"],
   ["GET", "/api/v1/campaigns/{campaignId}/character-transfers"],
@@ -842,8 +884,14 @@ const endpointSpecs = [
   ["DELETE", "/api/v1/world-relations/{relationId}"],
   ["GET", "/api/v1/campaigns/{campaignId}/scenes"],
   ["POST", "/api/v1/campaigns/{campaignId}/scenes"],
+  ["POST", "/api/v1/campaigns/{campaignId}/scenes/import-universal-vtt"],
+  ["POST", "/api/v1/campaigns/{campaignId}/page-clips"],
+  ["GET", "/api/v1/campaigns/{campaignId}/library-copy"],
+  ["POST", "/api/v1/campaigns/{campaignId}/library-copy/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/library-copy"],
   ["POST", "/api/v1/campaigns/{campaignId}/scene-duplications"],
   ["GET", "/api/v1/campaigns/{campaignId}/call"],
+  ["GET", "/api/v1/campaigns/{campaignId}/table-display"],
   ["GET", "/api/v1/campaigns/{campaignId}/fog-presets"],
   ["POST", "/api/v1/campaigns/{campaignId}/fog-presets"],
   ["DELETE", "/api/v1/campaigns/{campaignId}/fog-presets/{presetId}"],
@@ -862,6 +910,7 @@ const endpointSpecs = [
   ["DELETE", "/api/v1/scenes/{sceneId}"],
   ["POST", "/api/v1/scenes/{sceneId}/ai-edits/apply-to-target"],
   ["GET", "/api/v1/scenes/{sceneId}/player-preview"],
+  ["POST", "/api/v1/scenes/{sceneId}/levels"],
   ["GET", "/api/v1/scenes/{sceneId}/vision"],
   ["GET", "/api/v1/scenes/{sceneId}/vision/sample"],
   ["POST", "/api/v1/scenes/{sceneId}/path-measurement"],
@@ -941,10 +990,15 @@ const endpointSpecs = [
   ["PATCH", "/api/v1/campaigns/{campaignId}/rollable-tables/{tableId}"],
   ["DELETE", "/api/v1/campaigns/{campaignId}/rollable-tables/{tableId}"],
   ["POST", "/api/v1/campaigns/{campaignId}/rollable-tables/{tableId}/draw"],
+  ["GET", "/api/v1/campaigns/{campaignId}/card-decks"],
+  ["POST", "/api/v1/campaigns/{campaignId}/card-decks"],
+  ["POST", "/api/v1/campaigns/{campaignId}/card-decks/{deckId}/actions"],
+  ["DELETE", "/api/v1/campaigns/{campaignId}/card-decks/{deckId}"],
   ["GET", "/api/v1/campaigns/{campaignId}/dice-macros"],
   ["POST", "/api/v1/campaigns/{campaignId}/dice-macros"],
   ["GET", "/api/v1/campaigns/{campaignId}/audio"],
   ["POST", "/api/v1/campaigns/{campaignId}/audio"],
+  ["POST", "/api/v1/campaigns/{campaignId}/audio/cue"],
   ["PATCH", "/api/v1/audio/{trackId}"],
   ["DELETE", "/api/v1/audio/{trackId}"],
   ["PATCH", "/api/v1/dice-macros/{macroId}"],
@@ -1027,6 +1081,8 @@ const endpointSpecs = [
   ],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/monsters"],
   [
     "POST",
@@ -1553,6 +1609,7 @@ export const campaignWebhookEventTypeValues = [
   "scene.updated",
   "scene.deleted",
   "scene.activated",
+  "scene.levels.changed",
   "token.created",
   "token.updated",
   "token.moved",
@@ -1594,7 +1651,23 @@ const campaignWebhookEnvelopeEventTypeValues = [
   "webhook.test",
 ] as const;
 
+const worldSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "campaignId", "name", "description", "createdAt", "updatedAt"],
+  properties: {
+    ...idTimestampProperties,
+    campaignId: idSchema,
+    name: stringSchema,
+    description: stringSchema,
+  },
+};
+
 const componentSchemas = {
+  ...tableRuleSchemas,
+  ...tableToolsSchemas,
+  ...characterPortabilitySchemas,
+  ...sceneLevelSchemas,
   ErrorResponse: {
     type: "object",
     additionalProperties: true,
@@ -5211,10 +5284,32 @@ const componentSchemas = {
       url: { type: "string", format: "uri", description: "Room URL to embed. Contains an opaque room name and no OpenTabletop identifiers or credentials." },
     },
   },
+  TableDisplayResponse: {
+    type: "object", additionalProperties: false, required: ["readOnly", "campaignId"],
+    properties: {
+      readOnly: { type: "boolean", enum: [true] },
+      campaignId: idSchema,
+      board: schemaRef("TableDisplayBoard"),
+    },
+  },
+  TableDisplayBoard: {
+    type: "object", additionalProperties: false, required: ["scene", "vision", "tokens", "assets"],
+    properties: {
+      scene: schemaRef("Scene"),
+      vision: schemaRef("VisionSnapshot"),
+      tokens: arrayOf(schemaRef("Token")),
+      assets: arrayOf(schemaRef("MapAsset")),
+      turn: {
+        type: "object", additionalProperties: false, required: ["round"],
+        properties: { round: { type: "integer", minimum: 0 }, currentTokenId: idSchema, nextTokenId: idSchema },
+      },
+    },
+  },
   PlayerPreviewResponse: {
     type: "object", additionalProperties: false, required: ["readOnly", "player", "snapshot"],
     properties: {
       readOnly: { type: "boolean", enum: [true] },
+      projection: { type: "string", enum: ["activation"] },
       player: { type: "object", additionalProperties: false, required: ["id", "displayName"], properties: { id: idSchema, displayName: stringSchema } },
       snapshot: schemaRef("PlayerPreviewSnapshot"),
     },
@@ -5273,6 +5368,7 @@ const componentSchemas = {
       "rolls",
       "diceMacros",
       "rollableTables",
+      "cardDecks",
       "encounters",
       "combats",
       "proposals",
@@ -5302,6 +5398,8 @@ const componentSchemas = {
       actors: arrayOf(schemaRef("Actor")),
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
+      tableRules: schemaRef("TableRules"),
+      tableTools: schemaRef("TableTools"),
       characterTransfers: arrayOf(schemaRef("CharacterTransfer")),
       items: arrayOf(schemaRef("Item")),
       journals: arrayOf(schemaRef("JournalEntry")),
@@ -5310,6 +5408,7 @@ const componentSchemas = {
       rolls: arrayOf(schemaRef("DiceRoll")),
       diceMacros: arrayOf(schemaRef("DiceMacro")),
       rollableTables: arrayOf(schemaRef("RollableTable")),
+      cardDecks: arrayOf(schemaRef("CardDeck")),
       encounters: arrayOf(schemaRef("Encounter")),
       combats: arrayOf(schemaRef("Combat")),
       proposals: arrayOf(schemaRef("Proposal")),
@@ -5685,22 +5784,16 @@ const componentSchemas = {
       deleted: { type: "boolean", enum: [true] },
     },
   },
-  World: {
-    type: "object",
-    additionalProperties: false,
-    required: [
-      "id",
-      "campaignId",
-      "name",
-      "description",
-      "createdAt",
-      "updatedAt",
-    ],
+  World: worldSchema,
+  WorldCreationReceipt: {
+    ...worldSchema,
     properties: {
-      ...idTimestampProperties,
-      campaignId: idSchema,
-      name: stringSchema,
-      description: stringSchema,
+      ...worldSchema.properties,
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The world's own revision remains in updatedAt.",
+      },
     },
   },
   WorldWriteRequest: {
@@ -5926,6 +6019,36 @@ const componentSchemas = {
       sourceKind: { type: "string", enum: ["campaign", "actor_instance", "srd", "bundled", "homebrew"] },
     },
   },
+  SceneForegroundTile: {
+    type: "object", additionalProperties: false,
+    required: ["id", "kind", "label", "audience", "x", "y", "width", "height"],
+    properties: {
+      id: { type: "string", pattern: "^[A-Za-z0-9:_-]{1,160}$" },
+      kind: { type: "string", enum: ["roof", "canopy", "image", "cue"] },
+      label: { type: "string", minLength: 1, maxLength: 60 },
+      audience: { type: "string", enum: ["players", "gm"] },
+      x: { type: "number", minimum: 0, maximum: 100000 },
+      y: { type: "number", minimum: 0, maximum: 100000 },
+      width: { type: "number", minimum: 1, maximum: 100000 },
+      height: { type: "number", minimum: 1, maximum: 100000 },
+      shape: { type: "string", enum: ["rectangle", "ellipse"] },
+      tint: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
+      imageAssetId: idSchema,
+      lifted: { type: "boolean" },
+      showLabel: { type: "boolean" },
+      entryText: { type: "string", minLength: 1, maxLength: 600 },
+    },
+  },
+  SceneForegroundView: {
+    type: "object", additionalProperties: false, required: ["raisedTileIds", "entries"],
+    properties: {
+      raisedTileIds: arrayOf(idSchema),
+      entries: arrayOf({
+        type: "object", additionalProperties: false, required: ["tileId", "label", "text"],
+        properties: { tileId: idSchema, label: stringSchema, text: stringSchema },
+      }),
+    },
+  },
   SceneMapPin: {
     type: "object", additionalProperties: false,
     required: ["id", "label", "targetType", "targetId", "audience", "x", "y"],
@@ -5933,6 +6056,72 @@ const componentSchemas = {
       id: idSchema, label: { type: "string", minLength: 1, maxLength: 40 },
       targetType: { type: "string", enum: ["journal", "handout"] }, targetId: idSchema,
       audience: { type: "string", enum: ["gm", "readers"] }, x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 },
+    },
+  },
+  SceneWeather: {
+    type: "object",
+    additionalProperties: false,
+    required: ["kind", "intensity"],
+    properties: {
+      kind: { type: "string", enum: ["rain", "snow", "mist", "embers", "storm"] },
+      intensity: { type: "integer", minimum: 1, maximum: 100, description: "Effect strength in percent." },
+    },
+  },
+  ...pageClipSchemas,
+  ...libraryCopySchemas,
+  UniversalVttImportOptions: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Clockwise degrees." },
+      gridSize: { type: "integer", minimum: 1, maximum: 4096, description: "Target pixels per source unit. Scales the whole map and geometry." },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
+      showGrid: { type: "boolean" },
+      includeWalls: { type: "boolean" },
+      portals: { type: "string", enum: ["doors", "open_as_windows", "omit"] },
+      includeLights: { type: "boolean" },
+      visibilityMode: { type: "string", enum: ["dynamic", "fog"] },
+    },
+  },
+  UniversalVttImportInput: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name", "sourceFileName", "document", "expectedCampaignUpdatedAt"],
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 160 },
+      sourceFileName: { type: "string", minLength: 1, maxLength: 255 },
+      document: { type: "string", minLength: 1, maxLength: 8388608, description: "Classic Universal VTT JSON with an embedded PNG or WebP. Maximum 8 MiB UTF-8." },
+      options: schemaRef("UniversalVttImportOptions"),
+      gmRoomKey: {
+        type: "object", additionalProperties: false, required: ["introduction", "rooms"],
+        description: "Create one private journal entry and linked GM pins in the final scene coordinate system.",
+        properties: {
+          introduction: { type: "string", minLength: 1, maxLength: 600 },
+          rooms: {
+            type: "array", minItems: 1, maxItems: 20,
+            items: {
+              type: "object", additionalProperties: false, required: ["label", "note", "x", "y"],
+              properties: {
+                label: { type: "string", minLength: 1, maxLength: 40 }, note: { type: "string", minLength: 1, maxLength: 600 },
+                x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 },
+              },
+            },
+          },
+        },
+      },
+      expectedCampaignUpdatedAt: { type: "string", format: "date-time" },
+    },
+  },
+  UniversalVttImportResult: {
+    type: "object",
+    additionalProperties: false,
+    required: ["campaignUpdatedAt", "scene", "asset", "warnings", "deduplicated"],
+    properties: {
+      campaignUpdatedAt: { type: "string", format: "date-time" },
+      scene: schemaRef("Scene"),
+      asset: schemaRef("MapAsset"),
+      warnings: arrayOf(stringSchema),
+      deduplicated: { type: "boolean" },
     },
   },
   Scene: {
@@ -5962,7 +6151,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1 },
       height: { type: "number", minimum: 1 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],
@@ -5973,6 +6162,7 @@ const componentSchemas = {
       },
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: idSchema,
+      weather: schemaRef("SceneWeather"),
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -5981,6 +6171,9 @@ const componentSchemas = {
       activationHistory: arrayOf(schemaRef("SceneActivationHistoryEntry")),
       annotationHistory: arrayOf(schemaRef("SceneAnnotationHistoryEntry")),
       mapPins: arrayOf(schemaRef("SceneMapPin")),
+      foregroundTiles: arrayOf(schemaRef("SceneForegroundTile")),
+      levels: schemaRef("SceneLevels"),
+      occupiedLevel: { type: "boolean", readOnly: true },
       walls: arrayOf(schemaRef("Wall")),
       lights: arrayOf(schemaRef("LightSource")),
       annotations: arrayOf(schemaRef("SceneAnnotation")),
@@ -5990,6 +6183,17 @@ const componentSchemas = {
       permissions: {
         type: "object",
         additionalProperties: { type: "array", items: { type: "string", enum: ["scene.read", "scene.update"] }, uniqueItems: true }
+      },
+    },
+  },
+  SceneCreationReceipt: {
+    type: "object",
+    allOf: [schemaRef("Scene")],
+    properties: {
+      campaignUpdatedAt: {
+        ...dateTimeSchema,
+        readOnly: true,
+        description: "Campaign revision after creation. The scene's own revision remains in updatedAt.",
       },
     },
   },
@@ -6015,7 +6219,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1, maximum: 100000 },
       height: { type: "number", minimum: 1, maximum: 100000 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1, maximum: 10000 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],
@@ -6026,6 +6230,7 @@ const componentSchemas = {
       },
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: idSchema,
+      weather: schemaRef("SceneWeather"),
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6137,6 +6342,17 @@ const componentSchemas = {
     additionalProperties: false,
     properties: {
       expectedUpdatedAt: dateTimeSchema,
+      mapMemory: {
+        description: "GM only. Configure or reset exploration for this table. Send only mapMemory and expectedUpdatedAt with an Idempotency-Key. A change of mode clears discoveries.",
+        oneOf: [
+          { type: "object", additionalProperties: false, required: ["mode"], properties: { mode: { type: "string", enum: ["off", "individual", "party"] } } },
+          { type: "object", additionalProperties: false, required: ["reset"], properties: { reset: { type: "boolean", enum: [true] } } },
+        ],
+      },
+      foregroundTile: {
+        description: "GM only. Upsert one overhead tile or remove one by ID. Send only foregroundTile and expectedUpdatedAt with an Idempotency-Key. An image requires imageAssetId and a cue requires entryText.",
+        oneOf: [schemaRef("SceneForegroundTile"), { type: "object", additionalProperties: false, required: ["remove"], properties: { remove: idSchema } }],
+      },
       mapPin: {
         description: "Set one pin or remove one by ID. Send only mapPin and expectedUpdatedAt, with an Idempotency-Key.",
         oneOf: [schemaRef("SceneMapPin"), { type: "object", additionalProperties: false, required: ["remove"], properties: { remove: idSchema } }],
@@ -6145,7 +6361,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1, maximum: 100000 },
       height: { type: "number", minimum: 1, maximum: 100000 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1, maximum: 10000 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],
@@ -6156,6 +6372,7 @@ const componentSchemas = {
       },
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: { anyOf: [idSchema, { type: "null" }] },
+      weather: { description: "Pass null for clear weather.", anyOf: [schemaRef("SceneWeather"), { type: "null" }] },
       folder: { anyOf: [stringSchema, { type: "null" }] },
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6315,6 +6532,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       createdByUserId: idSchema,
     },
   },
@@ -6326,6 +6544,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       expectedUpdatedAt: { type: "string", format: "date-time" },
     },
   },
@@ -6337,6 +6556,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       expectedUpdatedAt: { type: "string", format: "date-time" },
     },
   },
@@ -6405,6 +6625,31 @@ const componentSchemas = {
       senseType: { type: "string", enum: ["normal", "darkvision", "blindsight", "tremorsense", "truesight"] },
       lightingEffect: { type: "string", enum: ["light", "darkness"] },
       magical: { type: "boolean" },
+      lamp: {
+        type: "object", additionalProperties: false, required: ["x", "y", "animation"],
+        properties: { x: { type: "number" }, y: { type: "number" }, animation: { type: "string", enum: ["none", "flicker", "pulse"] } },
+      },
+    },
+  },
+  SceneMemoryView: {
+    type: "object",
+    additionalProperties: false,
+    required: ["mode", "sceneUpdatedAt", "generation"],
+    properties: {
+      mode: { type: "string", enum: ["individual", "party"] },
+      generation: idSchema,
+      sceneUpdatedAt: dateTimeSchema,
+      mask: {
+        type: "object",
+        additionalProperties: false,
+        description: "Past discovery of static map artwork only. Live sight still governs tokens, movement and actions.",
+        required: ["columns", "rows", "cells"],
+        properties: {
+          columns: { type: "integer", minimum: 1, maximum: 256 },
+          rows: { type: "integer", minimum: 1, maximum: 256 },
+          cells: { type: "string", maxLength: 10924, description: "Base64 row-major bit set with the least significant bit first." },
+        },
+      },
     },
   },
   VisionSnapshot: {
@@ -6419,6 +6664,13 @@ const componentSchemas = {
       sceneUpdatedAt: dateTimeSchema,
       visibleTokens: arrayOf(schemaRef("Token")),
       visibleTokenAssets: arrayOf(schemaRef("MapAsset")),
+      foreground: schemaRef("SceneForegroundView"),
+      visibleForegroundAssets: arrayOf(schemaRef("MapAsset")),
+      levelOffers: arrayOf(schemaRef("SceneLevelOffer")),
+      doorOffers: arrayOf(schemaRef("DoorOffer")),
+      doorPrompts: arrayOf(schemaRef("DoorPrompt")),
+      mapMemory: schemaRef("SceneMemoryView"),
+      strictVisibility: { type: "boolean" },
     },
   },
   VisionPointSample: {
@@ -6447,6 +6699,49 @@ const componentSchemas = {
       blockedBy: arrayOf({ type: "object", additionalProperties: true }),
     },
   },
+  DoorInteraction: {
+    description: "Standalone wall PATCH. The server rechecks the traveller, reach, sight and authority on every action.",
+    oneOf: [
+      {
+        type: "object", additionalProperties: false, required: ["action", "tokenId", "expectedTokenUpdatedAt", "open"],
+        properties: {
+          action: { type: "string", enum: ["use", "ask"] }, tokenId: idSchema,
+          expectedTokenUpdatedAt: dateTimeSchema, open: { type: "boolean" },
+        },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "requestId"],
+        properties: { action: { const: "approve" }, requestId: idSchema, unlock: { type: "boolean" } },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "requestId"],
+        properties: { action: { type: "string", enum: ["decline", "withdraw"] }, requestId: idSchema },
+      },
+    ],
+  },
+  DoorOffer: {
+    type: "object", additionalProperties: false,
+    required: ["wallId", "tokenId", "tokenUpdatedAt", "kind", "access", "open", "locked", "x", "y"],
+    properties: {
+      wallId: idSchema, tokenId: idSchema, tokenUpdatedAt: dateTimeSchema, kind: { type: "string", enum: ["door", "window"] },
+      access: { type: "string", enum: ["operate", "ask"] }, open: { type: "boolean" }, locked: { type: "boolean" },
+      x: { type: "number" }, y: { type: "number" },
+      request: {
+        type: "object", additionalProperties: false, required: ["id", "expiresAt", "declined"],
+        properties: { id: idSchema, expiresAt: dateTimeSchema, declined: { type: "boolean" } },
+      },
+    },
+  },
+  DoorPrompt: {
+    type: "object", additionalProperties: false,
+    required: ["id", "wallId", "sceneId", "sceneName", "sceneUpdatedAt", "tokenName", "playerName", "kind", "open", "locked", "expiresAt", "x", "y"],
+    properties: {
+      id: idSchema, wallId: idSchema, sceneId: idSchema, sceneName: stringSchema, sceneUpdatedAt: dateTimeSchema,
+      x: { type: "number" }, y: { type: "number" },
+      tokenName: stringSchema, playerName: stringSchema, kind: { type: "string", enum: ["door", "window"] },
+      open: { type: "boolean" }, locked: { type: "boolean" }, expiresAt: dateTimeSchema,
+    },
+  },
   Wall: {
     type: "object",
     additionalProperties: false,
@@ -6462,6 +6757,7 @@ const componentSchemas = {
       kind: { type: "string", enum: ["wall", "terrain", "door", "window"] },
       open: { type: "boolean" },
       locked: { type: "boolean" },
+      playerAccess: { type: "string", enum: ["gm", "ask", "operate"] },
     },
   },
   WallInput: {
@@ -6477,6 +6773,7 @@ const componentSchemas = {
       kind: { type: "string", enum: ["wall", "terrain", "door", "window"] },
       open: { type: "boolean" },
       locked: { type: "boolean" },
+      playerAccess: { type: "string", enum: ["gm", "ask", "operate"] },
     },
   },
   LightSource: {
@@ -6660,6 +6957,35 @@ const componentSchemas = {
       targeted: { type: "boolean" },
     },
   },
+  TokenLamp: {
+    type: "object",
+    additionalProperties: false,
+    required: ["lit", "ownerControl", "brightRadius", "dimRadius", "angle", "facing", "color", "animation"],
+    properties: {
+      lit: { type: "boolean" },
+      ownerControl: { type: "boolean" },
+      brightRadius: { type: "number", minimum: 0, maximum: 4096 },
+      dimRadius: { type: "number", minimum: 1, maximum: 4096, description: "Total reach in pixels, including the bright radius." },
+      angle: { oneOf: [{ type: "number", minimum: 15, maximum: 180 }, { const: 360 }] },
+      facing: { type: "number", minimum: 0, exclusiveMaximum: 360, description: "Degrees clockwise from north." },
+      color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      animation: { type: "string", enum: ["none", "flicker", "pulse"] },
+    },
+  },
+  TokenLampControl: {
+    type: "object", additionalProperties: false, minProperties: 1,
+    description: "Standalone command for a delegated light on an unlocked owned token.",
+    properties: { lit: { type: "boolean" }, facing: { type: "number", minimum: 0, exclusiveMaximum: 360 } },
+  },
+  TokenVisionCone: {
+    type: "object",
+    additionalProperties: false,
+    required: ["angle", "facing"],
+    properties: {
+      angle: { type: "number", minimum: 15, maximum: 180 },
+      facing: { type: "number", minimum: 0, exclusiveMaximum: 360, description: "Degrees clockwise from north." },
+    },
+  },
   TokenSense: {
     type: "object",
     additionalProperties: false,
@@ -6709,6 +7035,8 @@ const componentSchemas = {
       brightVisionRadius: { type: "number", minimum: 0 },
       dimVisionRadius: { type: "number", minimum: 0 },
       senses: arrayOf(schemaRef("TokenSense")),
+      visionCone: schemaRef("TokenVisionCone"),
+      lamp: schemaRef("TokenLamp"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
@@ -6740,6 +7068,8 @@ const componentSchemas = {
       brightVisionRadius: { type: "number", minimum: 0 },
       dimVisionRadius: { type: "number", minimum: 0 },
       senses: arrayOf(schemaRef("TokenSense")),
+      visionCone: schemaRef("TokenVisionCone"),
+      lamp: schemaRef("TokenLamp"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
@@ -6769,6 +7099,9 @@ const componentSchemas = {
       brightVisionRadius: { type: ["number", "null"], minimum: 0 },
       dimVisionRadius: { type: ["number", "null"], minimum: 0 },
       senses: arrayOf(schemaRef("TokenSense")),
+      visionCone: { oneOf: [schemaRef("TokenVisionCone"), { type: "null" }] },
+      lamp: { oneOf: [schemaRef("TokenLamp"), { type: "null" }], description: "Standalone editor command. Null removes the carried light." },
+      lampControl: schemaRef("TokenLampControl"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
@@ -6790,12 +7123,26 @@ const componentSchemas = {
       expectedUpdatedAt: dateTimeSchema,
     },
   },
+  TokenMovementPlan: {
+    type: "object",
+    additionalProperties: false,
+    required: ["budget", "dash", "via", "route", "cost"],
+    properties: {
+      budget: { type: "number", minimum: 0.01, maximum: 10000, description: "Base allowance in feet (up to 300), or scene pixels on a gridless map (up to 10000)." },
+      dash: { type: "boolean", description: "Double the allowance for this plan only. Does not spend an action." },
+      via: { type: "array", maxItems: 6, items: schemaRef("VisionPoint") },
+      route: { type: "array", minItems: 2, maxItems: 256, items: schemaRef("VisionPoint"), description: "Reviewed centre-to-centre route including the origin and destination." },
+      cost: { type: "number", minimum: 0, maximum: 20000 },
+      reviewedReactions: { type: "array", maxItems: 100, items: idSchema },
+    },
+  },
   TokenMoveBatchRequest: {
     type: "object",
     additionalProperties: false,
     required: ["expectedSceneUpdatedAt", "changes"],
     properties: {
       expectedSceneUpdatedAt: dateTimeSchema,
+      movementPlan: schemaRef("TokenMovementPlan"),
       changes: {
         type: "array",
         minItems: 1,
@@ -6852,6 +7199,7 @@ const componentSchemas = {
       recipientUserIds: arrayOf(idSchema),
       rollId: idSchema,
       rollableTableId: idSchema,
+      cardDeckId: idSchema,
       replyToMessageId: idSchema,
       moderationStatus: {
         type: "string",
@@ -6870,6 +7218,7 @@ const componentSchemas = {
     required: ["campaignId", "body"],
     properties: {
       campaignId: idSchema,
+      expectedUserId: { ...idSchema, description: "Reject a queued message if the signed-in player has changed." },
       sceneId: idSchema,
       type: {
         type: "string",
@@ -7007,13 +7356,37 @@ const componentSchemas = {
       path: stringSchema,
     },
   },
+  DiceMacroReview: {
+    type: "object",
+    additionalProperties: false,
+    required: ["visibility", "inputs"],
+    description: "Use macroId and expectedMacroUpdatedAt for a saved macro, or template for an inline or personal roll. Include the reviewed actor revision for sheet fields.",
+    properties: {
+      macroId: idSchema,
+      expectedMacroUpdatedAt: dateTimeSchema,
+      template: { type: "string", minLength: 1, maxLength: 4096 },
+      actorId: idSchema,
+      expectedActorUpdatedAt: dateTimeSchema,
+      visibility: { type: "string", enum: ["public", "gm_only"] },
+      d20: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+      inputs: { type: "array", maxItems: 6, items: {
+        type: "object", additionalProperties: false, required: ["name", "value"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 32 },
+          value: { type: "integer", minimum: -9999, maximum: 9999 },
+        },
+      } },
+    },
+  },
   DiceRollRequest: {
     type: "object",
     additionalProperties: false,
     required: ["campaignId", "formula"],
     properties: {
       campaignId: idSchema,
+      expectedUserId: { ...idSchema, description: "Reject a queued roll if the signed-in player has changed." },
       formula: stringSchema,
+      macro: schemaRef("DiceMacroReview"),
       visibility: { type: "string", enum: ["public", "gm_only", "whisper"] },
       label: stringSchema,
       clientSeed: stringSchema,
@@ -7046,7 +7419,19 @@ const componentSchemas = {
       lifecycle: schemaRef("AssetLifecycle"),
       security: schemaRef("AssetSecurityScan"),
       image: schemaRef("AssetImageMetadata"),
+      video: schemaRef("AssetVideoMetadata"),
       renditions: arrayOf(schemaRef("AssetRendition")),
+    },
+  },
+  AssetVideoMetadata: {
+    type: "object",
+    description: "Managed MP4 or WebM scene loop. The server reads dimensions and duration from the container. Maximum 9,437,184 pixels per frame.",
+    additionalProperties: false,
+    required: ["width", "height", "durationMs"],
+    properties: {
+      width: { type: "integer", minimum: 1, maximum: 4096 },
+      height: { type: "integer", minimum: 1, maximum: 4096 },
+      durationMs: { type: "integer", minimum: 1, maximum: 300000 },
     },
   },
   AssetImageMetadata: {
@@ -7345,7 +7730,28 @@ const componentSchemas = {
       actor: schemaRef("Actor"),
       concentrationEnded: { type: "boolean", enum: [true] },
       status: { type: "string", enum: ["ready"] },
-      review: { type: "object", additionalProperties: true },
+      review: {
+        type: "object",
+        required: ["reason", "actorUpdates", "changes", "combatUpdates"],
+        properties: {
+          reason: stringSchema,
+          actorUpdates: arrayOf({
+            type: "object", required: ["actorId", "before", "after"],
+            properties: { actorId: idSchema, before: { type: "object" }, after: { type: "object" } },
+          }),
+          changes: arrayOf({
+            type: "object", required: ["actorId", "reason", "removedEffectIds", "removedConditionIds"],
+            properties: {
+              actorId: idSchema, reason: stringSchema,
+              removedEffectIds: arrayOf(stringSchema), removedConditionIds: arrayOf(stringSchema),
+            },
+          }),
+          combatUpdates: arrayOf({
+            type: "object", required: ["combatId", "before", "after"],
+            properties: { combatId: idSchema, before: schemaRef("Combat"), after: schemaRef("Combat") },
+          }),
+        },
+      },
       preparation: {
         type: "object",
         additionalProperties: false,
@@ -8792,6 +9198,8 @@ const componentSchemas = {
       messages: arrayOf(schemaRef("ChatMessage")),
     },
   },
+  ...cardDeckSchemas,
+  RollableTableDraw: rollableTableDrawSchema,
   RollableTableFields: {
     type: "object",
     properties: {
@@ -8820,7 +9228,7 @@ const componentSchemas = {
       name: stringSchema,
       formula: stringSchema,
       visibility: { type: "string", enum: ["public", "gm_only"] },
-      createdByUserId: idSchema,
+      createdBy: idSchema,
     },
   },
   DiceMacroRequest: {
@@ -8832,6 +9240,7 @@ const componentSchemas = {
       visibility: { type: "string", enum: ["public", "gm_only"] },
     },
   },
+  ...audioCueSchemas,
   AudioTrack: {
     type: "object",
     additionalProperties: true,
@@ -10978,6 +11387,7 @@ const componentSchemas = {
     additionalProperties: true,
     properties: {
       ownerUserId: idSchema,
+      reviewHash: { type: "string", description: "For reviewed imports, send the same CharacterImportDraft with this preview hash. Legacy direct imports omit it." },
     },
   },
   Dnd5eSrdWeaponMasteryUse: {
@@ -11379,7 +11789,15 @@ const componentSchemas = {
       {
         type: "object",
         additionalProperties: false,
-        required: ["operation", "damageType"],
+        required: ["operation"],
+        oneOf: [
+          { required: ["damageType"], not: { required: ["components"] } },
+          {
+            required: ["components"],
+            not: { anyOf: [{ required: ["amount"] }, { required: ["formula"] }, { required: ["damageType"] }, { required: ["targetDamages"] }] },
+          },
+        ],
+        description: "Provide one damage type and a total or formula, or independent typed components. Up to 50 unique actors including the route actor.",
         properties: {
           operation: { type: "string", enum: ["typed-damage"] },
           prepare: { type: "boolean" },
@@ -11388,18 +11806,36 @@ const componentSchemas = {
           formula: stringSchema,
           components: {
             type: "array",
+            minItems: 1,
             maxItems: 50,
             items: {
               type: "object",
               additionalProperties: false,
               required: ["amount", "damageType"],
               properties: {
-                amount: { type: "number", minimum: 0 },
+                amount: { type: "integer", minimum: 0 },
                 damageType: { type: "string", minLength: 1, maxLength: 80 },
               },
             },
           },
           targetActorIds: { ...arrayOf(idSchema), maxItems: 50, uniqueItems: true },
+          successfulConcentrationSaves: {
+            description: "Successful saves recorded at the table. Each must match the character revision, post-defense damage and DC of a pending check for a recipient. Use concentration/end to review a failed save.",
+            type: "array",
+            maxItems: 50,
+            uniqueItems: true,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["actorId", "expectedActorUpdatedAt", "damage", "dc"],
+              properties: {
+                actorId: idSchema,
+                expectedActorUpdatedAt: dateTimeSchema,
+                damage: { type: "integer", minimum: 1 },
+                dc: { type: "integer", minimum: 10, maximum: 30 },
+              },
+            },
+          },
           targetDamages: {
             type: "array",
             maxItems: 50,
@@ -14250,6 +14686,30 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "GET /api/v1/campaigns/{campaignId}/party-roll-requests/choices": {
     responses: { "200": jsonResponse("Player characters and available sheet checks", arrayOf(schemaRef("PartyRollChoice"))) },
   },
+  "GET /api/v1/campaigns/{campaignId}/table-rules": {
+    responses: { "200": jsonResponse("GM rule previews, pending decisions and recent outcomes", schemaRef("TableRules")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/table-rules": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("TableRuleCommand")),
+    responses: {
+      "200": jsonResponse("Updated GM rules, including current previews on replay", schemaRef("TableRules")),
+      "403": jsonResponse("Campaign management or effect permission required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Stale rule, changed source or reused key", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/table-tools": {
+    responses: { "200": jsonResponse("Live table tools filtered for this seat", schemaRef("TableTools")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/table-tools": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("TableToolsCommand")),
+    responses: {
+      "200": jsonResponse("Current table tools for this seat, including on replay", schemaRef("TableTools")),
+      "403": jsonResponse("Action unavailable to this seat", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Stale revision, unavailable action or reused key", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/party-roll-requests": {
     parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1, maxLength: 160 } }],
     requestBody: jsonRequestBody({ type: "object", required: ["rollId", "actorIds"], properties: {
@@ -14563,7 +15023,60 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/campaigns/{campaignId}/scenes": {
     requestBody: jsonRequestBody(schemaRef("SceneCreateRequest")),
     responses: {
-      "200": jsonResponse("Created scene", schemaRef("Scene")),
+      "200": jsonResponse("Created scene and campaign revision", schemaRef("SceneCreationReceipt")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("UniversalVttImportInput")),
+    responses: {
+      "201": jsonResponse("Imported an inactive scene with its background and reviewed geometry", schemaRef("UniversalVttImportResult")),
+      "400": errorResponse("Invalid document or map settings"),
+      "403": errorResponse("Scene creation is not permitted"),
+      "409": errorResponse("Campaign revision or request identity changed"),
+      "413": errorResponse("Map exceeds the file, image or storage limit"),
+      "422": errorResponse("Map asset rejected by upload policy"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/page-clips": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("PageClipInput")),
+    responses: {
+      "201": jsonResponse("Created a private handout or inactive scene with an uploaded page clipping", schemaRef("PageClipResult")),
+      "400": errorResponse("Invalid clipped PNG, size or display text"),
+      "403": errorResponse("Clipping destination or image upload denied"),
+      "409": errorResponse("Campaign revision or request identity changed"),
+      "413": errorResponse("Clipping exceeds the file, image or storage limit"),
+      "422": errorResponse("Clipping rejected by upload policy"),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/library-copy": {
+    parameters: [{ name: "sourceCampaignId", in: "query", required: false, schema: idSchema }],
+    responses: {
+      "200": jsonResponse("Eligible campaign libraries and optional source catalog", schemaRef("LibraryCatalog")),
+      "403": errorResponse("Both campaigns require an active owner or GM seat in the same workspace"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/library-copy/preview": {
+    requestBody: jsonRequestBody(schemaRef("LibraryCopyDraft")),
+    responses: {
+      "200": jsonResponse("Private preview with resolved names, references, credits and selection fingerprint", schemaRef("LibraryCopyPreview")),
+      "400": errorResponse("Invalid selection or attribution"),
+      "403": errorResponse("Campaign library access denied"),
+      "409": errorResponse("Campaign or selected records changed"),
+      "413": errorResponse("Selection exceeds a size limit"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/library-copy": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("LibraryCopyRequest")),
+    responses: {
+      "201": jsonResponse("Independent private copies and a credits journal", schemaRef("LibraryCopyReceipt")),
+      "400": errorResponse("Invalid selection, attribution or approval"),
+      "403": errorResponse("Campaign library access denied"),
+      "409": errorResponse("Review, access or an image changed"),
+      "413": errorResponse("Selection exceeds image or storage limits"),
+      "422": errorResponse("Asset rejected by upload policy"),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/scene-duplications": {
@@ -14635,6 +15148,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Updated scene", schemaRef("Scene")),
     },
   },
+  "POST /api/v1/scenes/{sceneId}/levels": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("SceneLevelCommand")),
+    responses: {
+      "200": jsonResponse("Passage or transfer saved. Refresh the seat's snapshot for its current floor.", schemaRef("SceneLevelResult")),
+    },
+  },
   "DELETE /api/v1/scenes/{sceneId}": {
     responses: {
       "200": jsonResponse("Deleted scene snapshot", schemaRef("Scene")),
@@ -14656,6 +15176,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Campaign call room, or enabled: false", schemaRef("CampaignCallResponse")),
       "403": jsonResponse("campaign.read required", schemaRef("ErrorResponse")),
       "404": jsonResponse("Campaign not found", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/table-display": {
+    description: "Read-only projection of the active map for an in-person display. Requires campaign membership, campaign.update, scene.update, scene.read and token.read. Uses observer visibility without token ownership or extra grants. Omits the board if there is no active scene. Never returns a session, player profile, actor sheet, chat, hidden turn identity or inactive map.",
+    responses: {
+      "200": jsonResponse("Read-only display with the active board when available", schemaRef("TableDisplayResponse")),
+      "401": jsonResponse("Authentication required", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Campaign and map management permissions required", schemaRef("ErrorResponse")),
+      "404": jsonResponse("Campaign unavailable", schemaRef("ErrorResponse")),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/fog-presets": {
@@ -14688,7 +15217,11 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/scenes/{sceneId}/player-preview": {
     description: "Read-only table projection for one active player in the scene's campaign. Requires scene.update on this scene plus campaign.update and actor.readPrivate, and never changes the caller's identity. Uses the player's authoritative scene, token, actor, and handout visibility. Private player conversations are excluded unless the requesting user is a sender or recipient. No preview data is a mutation authorization.",
-    parameters: [{ name: "userId", in: "query", required: true, schema: idSchema, description: "Active player member whose table to preview." }],
+    parameters: [
+      { name: "userId", in: "query", required: true, schema: idSchema, description: "Active player member to preview. The activation projection also accepts an observer." },
+      { name: "projection", in: "query", required: false, schema: { type: "string", enum: ["activation"] },
+        description: "Preview this scene as active without changing campaign state. Requires scene.activate and token.reveal in addition to preview access. Returns board data only with empty chat, handouts and combats." },
+    ],
     responses: {
       "200": jsonResponse("Permission-filtered read-only player table preview", schemaRef("PlayerPreviewResponse")),
       "400": jsonResponse("No player selected", schemaRef("ErrorResponse")),
@@ -14899,7 +15432,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PATCH /api/v1/scenes/{sceneId}/walls/{wallId}": {
-    requestBody: jsonRequestBody(schemaRef("WallInput")),
+    requestBody: jsonRequestBody({
+      oneOf: [
+        schemaRef("WallInput"),
+        {
+          type: "object", additionalProperties: false, required: ["interaction"],
+          properties: { interaction: schemaRef("DoorInteraction") },
+        },
+      ],
+    }),
     responses: {
       "200": jsonResponse(
         "Updated scene with patched wall",
@@ -14956,6 +15497,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/scenes/{sceneId}/tokens/move": {
+    description: "Commit one or more revision-guarded token positions. For one unlocked token, supply movementPlan to verify the reviewed route, budget, stops, terrain, obstacles, caller visibility and combat reactions. The returned undo restores all prior positions in one guarded command.",
     parameters: [{
       ...idempotencyKeyParameter,
       required: true,
@@ -15087,6 +15629,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("DiceRollRequest")),
     responses: {
       "200": jsonResponse("Created dice roll", schemaRef("DiceRoll")),
+      "409": jsonResponse("The reviewed macro, character or resolved expression changed", schemaRef("ErrorResponse")),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/rolls": {
@@ -15170,8 +15713,10 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: {
       required: true,
       description:
-        "Raw asset bytes. The runtime reads asset name, folder, and tags from x-asset-* headers.",
+        "Raw asset bytes. The runtime reads asset name, folder, and tags from x-asset-* headers. Animated maps accept WebM or MP4 up to 25 MiB and 5 minutes, subject to the configured asset limit.",
       content: {
+        "video/webm": { schema: { type: "string", format: "binary" } },
+        "video/mp4": { schema: { type: "string", format: "binary" } },
         "application/octet-stream": {
           schema: {
             type: "string",
@@ -15195,6 +15740,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/assets/{assetId}/blob": {
     parameters: [
+      { name: "tableDisplay", in: "query", required: false, description: "Restrict a session-authenticated request to art currently visible on the active table display. Requires display permissions and excludes all other query parameters.", schema: { type: "string", enum: ["true"] } },
       { name: "presentationId", in: "query", required: false, description: "Transient image access scoped to the receiving player's live session and connection.", schema: idSchema },
       {
         name: "userId",
@@ -15663,6 +16209,26 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       ),
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/card-decks": {
+    responses: { "200": jsonResponse("Decks visible to the current seat", arrayOf(schemaRef("CardDeck"))) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/card-decks": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("CardDeckInput")),
+    responses: { "200": jsonResponse("New shuffled deck", schemaRef("CardDeck")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/card-decks/{deckId}/actions": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("CardDeckActionRequest")),
+    responses: {
+      "200": jsonResponse("Updated deck for the current seat", schemaRef("CardDeck")),
+      "409": jsonResponse("Deck changed or action cannot be completed", schemaRef("ErrorResponse")),
+    },
+  },
+  "DELETE /api/v1/campaigns/{campaignId}/card-decks/{deckId}": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    responses: { "200": jsonResponse("Removed deck", { type: "object", required: ["id"], properties: { id: idSchema } }) },
+  },
   "GET /api/v1/campaigns/{campaignId}/rollable-tables": {
     responses: { "200": jsonResponse("Visible weighted tables", arrayOf(schemaRef("RollableTable"))) },
   },
@@ -15682,8 +16248,14 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/rollable-tables/{tableId}/draw": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
-    requestBody: jsonRequestBody({ type: "object", required: ["visibility"], properties: { visibility: { type: "string", enum: ["public", "gm_only"] } } }),
-    responses: { "200": jsonResponse("Persisted chat result", schemaRef("ChatMessage")) },
+    requestBody: jsonRequestBody(schemaRef("RollableTableDraw")),
+    responses: {
+      "200": jsonResponse("One persisted chat result", schemaRef("ChatMessage")),
+      "400": errorResponse("Invalid count, linked tables or audience"),
+      "403": errorResponse("Seat cannot draw to this audience"),
+      "404": errorResponse("A requested table is unavailable"),
+      "409": errorResponse("A table revision or the request identity changed"),
+    },
   },
   "GET /api/v1/campaigns/{campaignId}/dice-macros": {
     responses: {
@@ -15725,6 +16297,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("AudioTrackRequest")),
     responses: {
       "200": jsonResponse("Created audio track", schemaRef("AudioTrack")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/audio/cue": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AudioCueCommand")),
+    responses: {
+      "200": jsonResponse("Applied the reviewed sound mix and optional scene changes", schemaRef("AudioCueResult")),
     },
   },
   "PATCH /api/v1/audio/{trackId}": {
@@ -16127,10 +16706,26 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import": {
     requestBody: jsonRequestBody(schemaRef("SystemCharacterImportRequest")),
     responses: {
+      "409": jsonResponse("The reviewed import changed", schemaRef("ErrorResponse")),
       "200": jsonResponse(
         "Imported system character actor and items",
         schemaRef("SystemCharacterImportResponse"),
       ),
+      "422": unsupportedSystemCapabilityResponse,
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview": {
+    requestBody: jsonRequestBody(schemaRef("CharacterImportDraft")),
+    responses: {
+      "200": jsonResponse("Read-only comparison against the destination rules", schemaRef("CharacterImportPreview")),
+      "400": jsonResponse("Invalid character transfer", schemaRef("ErrorResponse")),
+      "422": unsupportedSystemCapabilityResponse,
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export": {
+    responses: {
+      "200": jsonResponse("Portable player character and omitted data warnings", schemaRef("CharacterExport")),
+      "403": jsonResponse("Private actor data required", schemaRef("ErrorResponse")),
       "422": unsupportedSystemCapabilityResponse,
     },
   },
@@ -17161,7 +17756,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/worlds": {
     requestBody: jsonRequestBody(schemaRef("WorldWriteRequest")),
-    responses: { "200": jsonResponse("Created world", schemaRef("World")) },
+    responses: { "200": jsonResponse("Created world and campaign revision", schemaRef("WorldCreationReceipt")) },
   },
   "GET /api/v1/worlds/{worldId}": {
     responses: { "200": jsonResponse("Requested world", schemaRef("World")) },
@@ -17364,6 +17959,7 @@ function openApiParameterKey(parameter: OpenApiParameter): string {
 }
 
 const sharedRevisionRoutePatterns: ReadonlyArray<{ methods: ReadonlySet<HttpMethod>; pattern: RegExp }> = [
+  { methods: new Set(["DELETE"]), pattern: /^\/api\/v1\/campaigns\/[^/]+\/card-decks\/[^/]+$/ },
   { methods: new Set(["PATCH", "DELETE"]), pattern: /^\/api\/v1\/campaigns\/[^/]+\/rollable-tables\/[^/]+$/ },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/[^/]+\/(?:worlds|scenes|scene-duplications|actors|items|handouts|encounters|combats(?:\/start)?)$/ },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/[^/]+\/(?:tokens|encounter-monster-placements|compendium-monster-placements(?:\/[^/]+\/history)?)$/ },
@@ -17559,6 +18155,7 @@ function buildOperation(method: HttpMethod, path: string): OpenApiOperation {
 }
 
 function idempotencyPathIsEligible(path: string): boolean {
+  if (path === "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview") return false;
   if (path === "/api/v1/auth" || path.startsWith("/api/v1/auth/")) return false;
   if (
     path === "/api/v1/invites/accept" ||
@@ -17669,3 +18266,6 @@ export const openApiSpec = {
 
 export type * from "./domain-types.js";
 export type * from "./event-types.js";
+export type * from "./table-rules.js";
+export { tableRuleLimit, tableRuleHistoryLimit, tableRuleSounds } from "./table-rules.js";
+export type * from "./table-tools.js";

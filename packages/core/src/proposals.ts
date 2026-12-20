@@ -385,6 +385,9 @@ function applyProposalChange(
     };
     assertEntityInProposalCampaign(state, bucketKey, updated, campaignId);
     writableBucket[index] = updated;
+    const floorInverse = bucketKey === "tokens" && "sceneId" in change.data && change.data.sceneId !== before.sceneId
+      ? releaseLevelArrival(state, change.id!, before.sceneId, changedAt, copiedCollections, captureInverse)
+      : [];
     const inverseData =
       bucketKey === "campaigns"
         ? campaignProposalInverseData(before, change.data)
@@ -397,6 +400,7 @@ function applyProposalChange(
             id: change.id,
             data: inverseData,
           },
+          ...floorInverse,
         ]
       : [];
   }
@@ -616,11 +620,11 @@ function proposalDeleteDependencyKeys(
     for (const item of state.scenes)
       if (
         item.campaignId === campaignId &&
-        item.activationHistory?.some(
+        (item.levels?.links.some((link) => link.destinationSceneId === id) || item.activationHistory?.some(
           (entry) =>
             entry.previousActiveSceneId === id ||
             entry.deactivatedSceneIds.includes(id),
-        )
+        ))
       )
         add("scene", item.id);
     for (const item of state.encounters)
@@ -680,7 +684,7 @@ function proposalDeleteDependencyKeys(
     for (const item of state.scenes)
       if (
         item.campaignId === campaignId &&
-        (item.annotations.some((annotation) =>
+        (item.levels?.arrivals?.includes(id) || item.annotations.some((annotation) =>
           annotation.affectedTokenIds?.includes(id),
         ) ||
           item.annotationHistory?.some((entry) =>
@@ -734,8 +738,11 @@ function proposalDeleteDependencyKeys(
       if (
         item.campaignId === campaignId &&
         (item.backgroundAssetId === id ||
+          item.foregroundTiles?.some((tile) => tile.imageAssetId === id) ||
           item.sceneEditHistory?.some(
-            (snapshot) => snapshot.state.backgroundAssetId === id,
+            (snapshot) =>
+              snapshot.state.backgroundAssetId === id ||
+              snapshot.state.foregroundTiles?.some((tile) => tile.imageAssetId === id),
           ))
       )
         add("scene", item.id);
@@ -941,6 +948,8 @@ function deleteSceneWithDomainSemantics(
   );
   if (!scene)
     throw new Error(`Proposal target not found: scene:${change.id ?? ""}`);
+  if (scene.levels?.links.length)
+    throw new Error("Remove linked passages before deleting a floor");
   const replacementScene = scene.active
     ? state.scenes
         .filter(
@@ -1006,6 +1015,9 @@ function deleteSceneWithDomainSemantics(
   state.fogPresets = writableCollection(state, "fogPresets", copied).filter(
     (item) => item.sourceSceneId !== scene.id,
   );
+  // Exploration is host-local and never belongs in a proposal inverse.
+  state.sceneMemories = state.sceneMemories.filter((item) => item.sceneId !== scene.id);
+  state.doorRequests = state.doorRequests.filter((item) => item.sceneId !== scene.id);
   state.campaignSessions = writableCollection(
     state,
     "campaignSessions",
@@ -1375,6 +1387,30 @@ function deleteActorWithDomainSemantics(
   ];
 }
 
+/** A deleted or reassigned ID must not confer access to a draft if it is
+ * later reused. Only the proposal's revision-checked inverse can restore it. */
+function releaseLevelArrival(
+  state: EngineState,
+  tokenId: string,
+  originalSceneId: unknown,
+  changedAt: string,
+  copied: Set<CopyOnWriteCollectionKey>,
+  captureInverse: boolean,
+): ProposalChange[] {
+  const index = state.scenes.findIndex((scene) => scene.id === originalSceneId);
+  const scene = state.scenes[index];
+  if (!scene?.levels?.arrivals?.includes(tokenId)) return [];
+  const { links, arrivals } = scene.levels;
+  writableCollection(state, "scenes", copied)[index] = {
+    ...scene, updatedAt: changedAt,
+    levels: { links, arrivals: arrivals.filter((id) => id !== tokenId) },
+  };
+  return captureInverse ? [{
+    entity: "scene", action: "update", id: scene.id,
+    data: { levels: structuredClone({ links, arrivals }) },
+  }] : [];
+}
+
 function deleteTokenWithDomainSemantics(
   state: EngineState,
   change: ProposalChange,
@@ -1409,6 +1445,7 @@ function deleteTokenWithDomainSemantics(
     state.tokens.findIndex((item) => item.id === token.id),
     1,
   );
+  const floorInverse = releaseLevelArrival(state, token.id, token.sceneId, changedAt, copied, captureInverse);
   state.encounters = writableCollection(state, "encounters", copied).map(
     (item) =>
       item.tokenIds.includes(token.id)
@@ -1442,6 +1479,7 @@ function deleteTokenWithDomainSemantics(
       action: "create",
       data: structuredClone(token) as unknown as Record<string, unknown>,
     },
+    ...floorInverse,
     ...encounters.map((item) => ({
       entity: "encounter" as const,
       action: "update" as const,

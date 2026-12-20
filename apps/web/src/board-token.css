@@ -1,4 +1,5 @@
 .scene-board .token {
+  container: board-piece / inline-size;
   --token-edge: var(--muted);
   border: 2px solid var(--token-edge);
   box-shadow: 0 0 0 1px var(--ink), var(--shadow-1);
@@ -49,8 +50,37 @@
 .scene-board .token .token-hp.warning > span { --token-hp-color: var(--brass); }
 .scene-board .token .token-hp.danger > span { --token-hp-color: var(--red); }
 
-.scene-board .token-conditions { top: calc(100% + 5px); pointer-events: auto; }
-.scene-board .token-condition-chip { display: inline-flex; align-items: center; min-width: 15px; justify-content: center; }
+.scene-board .token-conditions { top: calc(100% + 5px); }
+.scene-board .token-condition-chip { min-width: 20px; padding-inline: 4px; }
+.scene-board .token-condition-chip svg { vertical-align: middle; }
+/* At overview scale keep the count legible and leave neighbouring tokens clickable. */
+@container board-piece (width < 38px) {
+  .scene-board .token .token-conditions { top: calc(100% + 3px); max-width: none; }
+  .scene-board .token .token-condition-chip { display: none; }
+  .scene-board .token .token-conditions::after {
+    content: attr(data-count);
+    min-width: 16px;
+    padding: 1px 3px;
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    background: var(--surface-0);
+    color: var(--paper);
+    font-size: var(--type-small);
+    line-height: 1.1;
+  }
+}
+.scene-board .token-lock {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  color: var(--brass);
+  background: var(--surface-0);
+  border-radius: 50%;
+  pointer-events: none;
+}
 .token-condition-description {
   position: absolute;
   width: 1px;
@@ -61,3 +91,7 @@
 @media (prefers-reduced-motion: reduce) {
   .scene-board .token .token-nameplate { transition: none; }
 }
+
+/* Keep the fallback initials when the image is missing or fails to load. */
+.scene-board .token-image:not([hidden]) + .token-label,
+.scene-board .token-image[hidden] { display: none; }

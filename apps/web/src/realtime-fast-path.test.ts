@@ -7,9 +7,10 @@ import { realtimeSequenceDecision } from "./realtime-sequence.js";
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 
 describe("realtime fast path wiring", () => {
-  it("wires realtime events through a ref-backed local apply handler", () => {
-    expect(appSource).toContain("realtimeApplyRef");
-    expect(appSource).toContain("applyRealtimeEvent: (data) => realtimeApplyRef.current(data)");
+  it("wires realtime events to the latest committed table without opening a socket on every render", () => {
+    expect(appSource).toContain("handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent");
+    const live = readFileSync(resolve(__dirname, "use-live-connection.ts"), "utf8");
+    expect(live).toContain("useEffectEvent(options.applyRealtimeEvent)");
   });
 
   it("guards against applying redacted realtime payloads", () => {

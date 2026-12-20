@@ -1,9 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { runInNewContext } from "node:vm";
-import { stripTypeScriptTypes } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { boardKeyboardAction } from "./board-keyboard";
+import { activeShortcutModal, boardKeyboardAction, dispatchBoardShortcut, tableShortcut } from "./board-keyboard";
 
 function event(input: { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; target?: Partial<HTMLElement> }) {
   return {
@@ -38,52 +34,89 @@ describe("boardKeyboardAction", () => {
   });
 });
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-function appKeyboardHandler(name: string, scope: Record<string, unknown>) {
-  const start = appSource.indexOf(`const ${name} = (event: KeyboardEvent) => {`);
-  const end = appSource.indexOf(`window.addEventListener("keydown", ${name})`, start);
-  if (start < 0 || end < 0) throw new Error(`Keyboard handler ${name} not found`);
-  const code = stripTypeScriptTypes(`${appSource.slice(start, end)}\n${name};`);
-  return runInNewContext(code, scope) as (keyboardEvent: ReturnType<typeof event> & { preventDefault(): void }) => void;
-}
-
 describe("player preview keyboard isolation", () => {
-  it("blocks hidden GM token and overlay mutations while preserving normal board shortcuts after exit", () => {
-    const mutations = {
-      deleteSelectedBoardTokens: vi.fn(async () => undefined),
-      undoBoardAction: vi.fn(async () => undefined),
-      redoBoardAction: vi.fn(async () => undefined),
-      copySelectedBoardTokens: vi.fn(async () => undefined),
-      pasteBoardClipboardTokens: vi.fn(async () => undefined),
-      deleteSceneWall: vi.fn(async () => undefined),
+  it("blocks hidden GM token and overlay mutations while preserving normal board shortcuts after exit", async () => {
+    const commands = {
+      "delete-selected": vi.fn(async () => undefined),
+      undo: vi.fn(async () => undefined),
+      redo: vi.fn(async () => undefined),
+      copy: vi.fn(async () => undefined),
+      paste: vi.fn(async () => undefined),
+      deleteOverlay: vi.fn(async () => undefined)
     };
-    const scope = {
-      ...mutations, boardKeyboardAction, playerPreview: { open: true },
-      selectedOverlay: null, selectedTokens: [{ id: "gm-token" }], canDeleteSelectedBoardTokens: true,
-      boardClipboardTokens: [{}], boardUndoStack: { current: [{}] }, boardRedoStack: { current: [{}] },
-      hasPermission: () => true, setStatus: vi.fn(), setSelectedOverlay: vi.fn(),
-    };
+    const state = { previewOpen: true, selectedCount: 1, canDelete: true, canCopy: true, canPaste: true, undoCount: 1, redoCount: 1 };
     const keys = [{ key: "Delete" }, ...["z", "y", "c", "v"].map((key) => ({ key, ctrlKey: true }))];
-    const previewHandler = appKeyboardHandler("handleBoardKeyboard", scope);
-    for (const input of keys) previewHandler({ ...event(input), preventDefault: vi.fn() });
-    const overlayHandler = appKeyboardHandler("handleBoardKeyboard", { ...scope, selectedOverlay: { type: "wall", id: "gm-wall" }, selectedTokens: [] });
-    overlayHandler({ ...event({ key: "Delete" }), preventDefault: vi.fn() });
-    for (const mutation of Object.values(mutations)) expect(mutation).not.toHaveBeenCalled();
+    const preventDefault = vi.fn();
+    for (const input of keys) await dispatchBoardShortcut({ ...event(input), preventDefault }, state, commands);
+    await dispatchBoardShortcut({ ...event({ key: "Delete" }), preventDefault }, { ...state, selectedCount: 0 }, commands);
+    expect(preventDefault).not.toHaveBeenCalled();
+    for (const mutation of Object.values(commands)) expect(mutation).not.toHaveBeenCalled();
 
-    const gmHandler = appKeyboardHandler("handleBoardKeyboard", { ...scope, playerPreview: { open: false } });
-    for (const input of keys) gmHandler({ ...event(input), preventDefault: vi.fn() });
-    for (const [name, mutation] of Object.entries(mutations)) {
-      if (name !== "deleteSceneWall") expect(mutation).toHaveBeenCalledOnce();
-    }
+    const gm = { ...state, previewOpen: false };
+    for (const input of keys) await dispatchBoardShortcut({ ...event(input), preventDefault }, gm, commands);
+    expect(commands.deleteOverlay).not.toHaveBeenCalled();
+    await dispatchBoardShortcut({ ...event({ key: "Delete" }), preventDefault }, { ...gm, selectedCount: 0 }, commands);
+    for (const mutation of Object.values(commands)) expect(mutation).toHaveBeenCalledOnce();
+    expect(preventDefault).toHaveBeenCalledTimes(6);
   });
 
   it("keeps the command palette and GM tool selection unchanged during player preview", () => {
-    const setCommandPaletteOpen = vi.fn();
-    const toggleAnnotationTool = vi.fn();
-    const scope = { playerPreview: { open: true }, setCommandPaletteOpen, toggleAnnotationTool, hasPermission: () => true, workspaceMode: "live", commandPaletteOpen: false, shortPhone: false };
-    appKeyboardHandler("handlePaletteShortcut", scope)({ ...event({ key: "k", ctrlKey: true }), preventDefault: vi.fn() });
-    appKeyboardHandler("handleToolHotkeys", scope)({ ...event({ key: "d" }), preventDefault: vi.fn() });
-    expect(setCommandPaletteOpen).not.toHaveBeenCalled();
-    expect(toggleAnnotationTool).not.toHaveBeenCalled();
+    const preview = { previewOpen: true, workspaceMode: "live", commandPaletteOpen: false, canReadScene: true, canUpdateScene: true } as const;
+    expect(tableShortcut(event({ key: "k", ctrlKey: true }), preview)).toBeUndefined();
+    expect(tableShortcut(event({ key: "d" }), preview)).toBeUndefined();
+    expect(tableShortcut(event({ key: "k", ctrlKey: true }), { ...preview, previewOpen: false })).toBe("palette");
+    expect(tableShortcut(event({ key: "d" }), { ...preview, previewOpen: false })).toBe("drawing");
+  });
+});
+
+describe("modal shortcut isolation", () => {
+  const table = { previewOpen: false, workspaceMode: "live", commandPaletteOpen: false, canReadScene: true, canUpdateScene: true } as const;
+
+  it("does not run board mutations, overlays, map tools or focus changes behind a dialog", async () => {
+    const run = vi.fn(async () => undefined);
+    const commands = { "delete-selected": run, undo: run, redo: run, copy: run, paste: run, deleteOverlay: run };
+    const state = { previewOpen: false, modalOpen: true, selectedCount: 1, canDelete: true, canCopy: true, canPaste: true, undoCount: 1, redoCount: 1 };
+    const preventDefault = vi.fn();
+    const keys = [{ key: "Delete" }, ...["z", "y", "c", "v"].map((key) => ({ key, ctrlKey: true }))];
+    for (const input of keys) await dispatchBoardShortcut({ ...event(input), preventDefault }, state, commands);
+    await dispatchBoardShortcut({ ...event({ key: "Backspace" }), preventDefault }, { ...state, selectedCount: 0 }, commands);
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    for (const key of ["Escape", "?", "k", "r", "c", "o", "p", "d", "a", "v", "f"]) {
+      expect(tableShortcut(event({ key, ctrlKey: key === "k" }), { ...table, modal: "other" })).toBeUndefined();
+    }
+  });
+
+  it("allows a single palette or shortcut dialog to close with its own toggle", () => {
+    const dialogs: { classList: { contains(value: string): boolean } }[] = [];
+    const add = (name: string) => dialogs.push({ classList: { contains: (value) => value === name } });
+    vi.stubGlobal("document", { querySelectorAll: () => dialogs });
+    try {
+      expect(activeShortcutModal()).toBeUndefined();
+      add("shortcut-overlay");
+      expect(activeShortcutModal()).toBe("help");
+      expect(tableShortcut(event({ key: "?" }), { ...table, modal: activeShortcutModal() })).toBe("help");
+      add("command-palette");
+      expect(activeShortcutModal()).toBe("other");
+      dialogs.shift();
+      expect(activeShortcutModal()).toBe("palette");
+      expect(tableShortcut(event({ key: "k", metaKey: true }), { ...table, modal: activeShortcutModal() })).toBe("palette");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retains role, workspace, composition and text-entry checks", () => {
+    expect(tableShortcut(event({ key: "f" }), table)).toBe("focus");
+    expect(tableShortcut(event({ key: "c" }), table)).toBe("measure-circle");
+    expect(tableShortcut(event({ key: "c" }), { ...table, canReadScene: false })).toBeUndefined();
+    expect(tableShortcut(event({ key: "a" }), { ...table, canUpdateScene: false })).toBeUndefined();
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false })).toBeUndefined();
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false, canSketch: true })).toBe("drawing");
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false, canSketch: true, workspaceMode: "prep" })).toBeUndefined();
+    expect(tableShortcut(event({ key: "v" }), { ...table, workspaceMode: "manage" })).toBeUndefined();
+    expect(tableShortcut(event({ key: "r", target: { tagName: "INPUT" } }), table)).toBeUndefined();
+    expect(tableShortcut({ key: "r", isComposing: true }, table)).toBeUndefined();
+    expect(tableShortcut({ key: "r", defaultPrevented: true }, table)).toBeUndefined();
   });
 });

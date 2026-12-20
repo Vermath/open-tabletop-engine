@@ -8,6 +8,7 @@ import {
   OpenTabletopClient,
   type CombatEffectScheduleAdvanceResult,
   type Dnd5eSrdRulesPreviewResult,
+  type Dnd5eSrdTypedDamageRulesPreviewInput,
   type SystemActorRollResult,
 } from "./index.js";
 
@@ -31,6 +32,19 @@ function captureClient() {
 }
 
 describe("prepared D&D mutation client", () => {
+  it("prepares independent damage components without a conflicting top-level damage type", async () => {
+    const { client, requests } = captureClient();
+    const input = {
+      operation: "typed-damage" as const, prepare: true as const, targetActorIds: [targetActorId],
+      components: [{ amount: 7, damageType: "slashing" }, { amount: 3, damageType: "fire" }],
+      successfulConcentrationSaves: [{ actorId: targetActorId, expectedActorUpdatedAt: revision, damage: 10, dc: 10 }],
+    };
+    expectTypeOf(input).toMatchTypeOf<Dnd5eSrdTypedDamageRulesPreviewInput>();
+    expectTypeOf({ ...input, damageType: "force" }).not.toMatchTypeOf<Dnd5eSrdTypedDamageRulesPreviewInput>();
+    expectTypeOf({ ...input, targetDamages: [{ actorId, amount: 1 }] }).not.toMatchTypeOf<Dnd5eSrdTypedDamageRulesPreviewInput>();
+    await client.systemActorRulesPreview(campaignId, "dnd-5e-srd", actorId, input, "mixed-preview");
+    expect(JSON.parse(String(requests[0]?.init?.body))).toEqual(input);
+  });
   it("prepares multi-target typed damage and exposes the batch revision envelope", async () => {
     let captured: { url: URL; init?: RequestInit } | undefined;
     const client = new OpenTabletopClient("https://api.test", {

@@ -1,6 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { assetBlobUrl, type Snapshot } from "./api.js";
+import { readOfflineSheet } from "./offline-sheet.js";
+import { tableMount } from "./table-path.js";
 import "./workspace-states.css";
 
 export function EmptyState({ icon, text, action }: {
@@ -17,14 +19,17 @@ export function EmptyState({ icon, text, action }: {
 
 export function WorkspaceLoading({ status }: { status: string }) {
   const offline = status.startsWith("API offline");
-  const failed = offline || status.startsWith("Campaign load failed");
+  const unavailable = status.startsWith("Table unavailable.");
+  const canReadSheet = unavailable && !tableMount && !window.otteDesktop && readOfflineSheet();
+  const failed = unavailable || offline || status.startsWith("Campaign load failed");
   if (failed) return (
     <main className="auth-shell">
       <section className="reset-panel auth-panel" aria-labelledby="snapshot-loading-title">
         <div className="reset-mark"><RefreshCw size={22} /></div>
-        <div><div className="eyebrow">Connection</div><h1 id="snapshot-loading-title">{offline ? "API connection required" : "Campaign load failed"}</h1></div>
+        <div><div className="eyebrow">Connection</div><h1 id="snapshot-loading-title">{unavailable ? "Can’t reach the table" : offline ? "API connection required" : "Campaign load failed"}</h1></div>
         <div className="status reset-status connection-status" role="status" aria-live="polite">{status}</div>
         <button className="ghost-button wide" type="button" onClick={() => window.location.reload()}><RefreshCw size={16} /> Retry campaign load</button>
+        {canReadSheet && <a className="primary-button wide" href="/offline.html">Open saved sheet</a>}
       </section>
     </main>
   );
@@ -45,7 +50,9 @@ export function preloadWorkspaceScene(snapshot: Pick<Snapshot, "scenes" | "asset
   const scene = snapshot.scenes.find((item) => item.id === sceneId);
   if (!scene) throw new Error("This scene is no longer available.");
   const background = snapshot.assets.find((asset) => asset.id === scene.backgroundAssetId);
-  return preloadSceneImage(background ? assetBlobUrl(background) : undefined);
+  // Video maps fetch their own authenticated stream. Passing them through
+  // Image.decode first can download an entire video twice on a scene change.
+  return preloadSceneImage(background?.mimeType.startsWith("image/") ? assetBlobUrl(background) : undefined);
 }
 
 async function preloadSceneImage(url: string | undefined): Promise<void> {

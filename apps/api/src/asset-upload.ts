@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createTimestamped, nowIso, type MapAsset } from "@open-tabletop/core";
+import { createTimestamped, nowIso, UNIVERSAL_VTT_LIMITS, type EngineState, type MapAsset } from "@open-tabletop/core";
+import type { FastifyRequest } from "fastify";
+import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
+import sharp from "sharp";
 import { checksumForBuffer } from "./archive-operations.js";
 import { assetQuotaExceeded, defaultAssetLifecycle, isAssetDeliverable, scanUploadedAsset } from "./asset-operations.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildWarning } from "./asset-renditions.js";
@@ -13,6 +17,46 @@ export class AssetUploadError extends Error {
   }
 }
 
+export interface ImageImportDependencies extends CampaignRouteDependencies {
+  assetStorage: AssetStorage;
+  maxAssetBytes: number;
+  scannerTransport?: CampaignWebhookTransport;
+  currentUserId: CurrentUserId;
+  attachAssetTransaction(request: FastifyRequest, transaction: ArchiveAssetRestoreTransaction, snapshot: EngineState): void;
+}
+
+/** Track every new object before writing it. The durable response finalizer
+ * owns commit and restores the original campaign if persistence fails. */
+export function beginImageImport(dependencies: ImageImportDependencies, request: FastifyRequest) {
+  const { store, assetStorage } = dependencies;
+  const before = store.state;
+  const written: Array<Parameters<AssetStorage["delete"]>[0]> = [];
+  let settled = false;
+  const transaction: ArchiveAssetRestoreTransaction = {
+    get restoredFiles() { return written.length; },
+    async commit() { settled = true; written.length = 0; },
+    async rollback() {
+      if (settled) return;
+      const failures: unknown[] = [];
+      for (const object of [...written].reverse()) {
+        try { await assetStorage.delete(object); } catch (error) { failures.push(error); }
+      }
+      if (failures.length) throw new AggregateError(failures, "Image cleanup failed after a rolled-back import.");
+      settled = true;
+      written.length = 0;
+    },
+  };
+  dependencies.attachAssetTransaction(request, transaction, before);
+  return {
+    before,
+    upload: {
+      store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport,
+      beforeObjectWrite: (asset: MapAsset) => written.push(asset),
+    },
+    async rollback() { store.state = before; await transaction.rollback(); },
+  };
+}
+
 /** Uses the normal upload security, decoding, deduplication, and quota services. */
 export async function prepareUploadedAsset(input: {
   store: StateStore;
@@ -24,18 +68,52 @@ export async function prepareUploadedAsset(input: {
   mimeType: string;
   body: Buffer;
   requiredImageDimensions: { width: number; height: number };
+  transform?: { rotation: 0 | 90 | 180 | 270 };
+  pageClip?: boolean;
+  /** Independent visibility requires a fresh asset even for identical bytes. */
+  independent?: boolean;
+  /** Other assets staged by this same transaction, before store.replace. */
+  reservedBytes?: number;
   beforeObjectWrite(asset: MapAsset): void;
 }): Promise<{ asset: MapAsset; deduplicated: boolean; renditionWarnings: AssetRenditionBuildWarning[] }> {
-  const { store, storage, campaignId, name, mimeType, body } = input;
-  if (!body.length) throw new AssetUploadError(400, { error: "empty_upload", message: "Asset upload body is empty" });
-  if (body.length > input.maxAssetBytes) throw new AssetUploadError(413, { error: "asset_too_large", message: `Asset exceeds ${input.maxAssetBytes} bytes` });
-  const checksum = checksumForBuffer(body);
-  const duplicate = store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === body.length && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset) && asset.image?.width === input.requiredImageDimensions.width && asset.image?.height === input.requiredImageDimensions.height);
-  // Reject uploads that cannot fit before any external scanner sees the bytes.
-  const quotaPrecheck = duplicate ? undefined : assetQuotaExceeded(store, campaignId, body.length);
-  if (quotaPrecheck) throw new AssetUploadError(413, quotaPrecheck);
-  const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: input.scannerTransport });
-  if (scan.blocked) throw new AssetUploadError(422, { error: "asset_security_blocked", message: "Asset upload failed security scan", scanner: scan.scanner, findings: scan.findings });
+  const { store, storage, campaignId, name, mimeType } = input;
+  const { width, height } = input.requiredImageDimensions;
+  async function inspect(body: Buffer) {
+    if (!body.length) throw new AssetUploadError(400, { error: "empty_upload", message: "Asset upload body is empty" });
+    if (body.length > input.maxAssetBytes) throw new AssetUploadError(413, { error: "asset_too_large", message: `Map exceeds ${input.maxAssetBytes} bytes. Reduce the map scale before retrying.` });
+    const checksum = checksumForBuffer(body);
+    // A clipping has its own audience and name. Never borrow an older file's
+    // metadata, even when its pixels happen to match an already shared image.
+    const duplicate = input.pageClip || input.independent ? undefined : store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum &&
+      asset.sizeBytes === body.length && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" &&
+      asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) &&
+      isAssetDeliverable(asset) && asset.image?.width === width && asset.image.height === height);
+    // Reject uploads that cannot fit before any external scanner sees the bytes.
+    const quotaPrecheck = duplicate ? undefined : assetQuotaExceeded(store, campaignId, (input.reservedBytes ?? 0) + body.length);
+    if (quotaPrecheck) throw new AssetUploadError(413, quotaPrecheck);
+    const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: input.scannerTransport });
+    if (scan.blocked) throw new AssetUploadError(422, { error: "asset_security_blocked", message: "Asset upload failed security scan", scanner: scan.scanner, findings: scan.findings });
+    return { checksum, duplicate, scan };
+  }
+  let body = input.body;
+  if (input.transform || input.pageClip) {
+    // Scan the source before decoding and the final bytes before storage.
+    await inspect(body);
+    try {
+      const image = sharp(body, { failOn: "warning", limitInputPixels: UNIVERSAL_VTT_LIMITS.imagePixels, animated: false });
+      if (input.pageClip) {
+        // Flatten hidden alpha channels and strip metadata before publishing.
+        body = await image.flatten({ background: "white" }).png().toBuffer();
+      } else if (input.transform) {
+        image.autoOrient().rotate(input.transform.rotation).resize(width, height, { fit: "fill" });
+        body = await (mimeType === "image/png" ? image.png() : image.webp({ lossless: true })).toBuffer();
+      }
+    } catch {
+      if (input.pageClip) throw new AssetUploadError(400, { error: "invalid_clipping", message: "Cannot decode the clipping. Rebuild the preview and try again." });
+      throw new AssetUploadError(400, { error: "invalid_universal_vtt_image", message: "Cannot rotate or resize the embedded image. Check its format and dimensions." });
+    }
+  }
+  const { checksum, duplicate, scan } = await inspect(body);
   if (duplicate) {
     const original = await storage.read(duplicate);
     if (original?.equals(body)) return { asset: duplicate, deduplicated: true, renditionWarnings: [] };
@@ -44,7 +122,7 @@ export async function prepareUploadedAsset(input: {
   if (!built.image || !built.renditions.length || built.image.animated || built.image.width !== input.requiredImageDimensions.width || built.image.height !== input.requiredImageDimensions.height) {
     throw new AssetUploadError(400, { error: "invalid_universal_vtt_image", message: "Embedded map image must decode successfully and match the imported scene dimensions." });
   }
-  const quota = assetQuotaExceeded(store, campaignId, body.length + built.renditions.reduce((total, rendition) => total + rendition.sizeBytes, 0));
+  const quota = assetQuotaExceeded(store, campaignId, (input.reservedBytes ?? 0) + body.length + built.renditions.reduce((total, rendition) => total + rendition.sizeBytes, 0));
   if (quota) throw new AssetUploadError(413, quota);
   const asset: MapAsset = { ...createTimestamped("asset", { campaignId, name, url: "", mimeType, sizeBytes: body.length, checksum, tags: [], lifecycle: defaultAssetLifecycle(), security: scan.security, image: built.image }), id: `asset_${randomUUID()}` };
   const renditions = built.renditions.map((rendition) => ({ rendition, asset: { ...asset, id: `${asset.id}_${rendition.kind}`, name: `${asset.name} (${rendition.kind})`, mimeType: rendition.mimeType, sizeBytes: rendition.sizeBytes, checksum: rendition.checksum, image: { width: rendition.width, height: rendition.height } } satisfies MapAsset }));

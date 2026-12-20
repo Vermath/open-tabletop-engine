@@ -1,169 +1,161 @@
-import { SceneSettingsForm } from "./scene-settings-form.js";
+import { useProfilePreferences } from "./use-profile-preferences.js";
+import { useBoardSelection } from "./use-board-selection.js";
+import { campaignPluginActions } from "./campaign-plugin-actions.js";
+import { useActorActions } from "./use-actor-actions.js";
+import { useBoardHistory } from "./use-board-history.js";
+import { useBoardSync } from "./use-board-sync.js";
+import { useJournalActions } from "./use-journal-actions.js";
+import { useSoundboard } from "./use-soundboard.js";
+import { useTokenMutations } from "./use-token-mutations.js";
+import { useSceneTools } from "./use-scene-tools.js";
+import { useActorCompendium } from "./use-actor-compendium.js";
+import { supportsCharacterFiles } from "@open-tabletop/core";
+import { useCharacterCreation } from "./use-character-creation.js";
+import { useCharacterAdvancement } from "./use-character-advancement.js";
+import { useCombatSession } from "./use-combat-session.js";
+import { useActorRecords } from "./use-actor-records.js";
+import { useActorSheet } from "./use-actor-sheet.js";
+import { useInventoryActions } from "./use-inventory-actions.js";
+import { useSceneLibrary } from "./use-scene-library.js";
+import { useSceneEditor } from "./use-scene-editor.js";
+import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
+import { SceneMapUpload } from "./scene-manager-fields.js";
+import { useCampaignSettings } from "./use-campaign-settings.js";
+import { useCampaignSetup } from "./use-campaign-setup.js";
+import { useCampaignPeople } from "./use-campaign-people.js";
+import { useAccountSettings } from "./use-account-settings.js";
+import { apiOfflineStatus, type SessionEntry, type SessionLaunch } from "./use-session-entry.js";
+import { useCampaignArchives } from "./use-campaign-archives.js";
+import { useWorkspaceAdmin } from "./use-workspace-admin.js";
+import { useWorkspaceRequests } from "./use-workspace-requests.js";
 import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
-import { tokenRestorePayload } from "./token-restore.js";
-import { compendiumPlacementActions, type BoardAction, type PlacementAttempts } from "./compendium-placement-client.js";
+import { compendiumPlacementActions, type PlacementAttempts } from "./compendium-placement-client.js";
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
-import { resolveChatRecipientId } from "./chat-recipient.js";
-import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, EmailOutboxMessage, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, UserRole, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
-import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
-import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
-import { probabilityRange } from "@open-tabletop/dice-engine";
-import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Crosshair, Dices, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, LockKeyhole, Mail, Map as MapIcon, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
-import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { activateDeferredSession } from "./api.js";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
+import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { acceptInviteSession, ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, bootstrapOwnerSession, changePasswordSession, clearSession, confirmPasswordResetSession, confirmTotpMfa, consumeSsoRedirect, createAdminScimGroupRoleMapping, createOrganizationWorkspace, deleteAdminScimGroupRoleMapping, disableTotpMfa, enrollTotpMfa, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadAdminSnapshot, loadBootstrapStatus, loadMfaStatus, loadOidcConfig, loadOrganizationInvites, loadOrganizationMembers, loadSnapshot, loginPasswordSession, loginSession, logoutSession, registerSession, removeOrganizationMember, requestPasswordReset, revokeInvite, setStatelessDemoApiMode, startOidcLogin, storeSession, switchOrganization, transferCampaignOwnership, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type InviteCreateInfo, type MfaInfo, type OrganizationMemberInfo, type PluginReviewStatus, type PluginRuntimeInfo, type SessionLoginInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
-import { SessionCredentialCommitQueue } from "./session-credential-commit.js";
-import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
+import { ActorRailList } from "./actor-rail-list.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
-import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange } from "./board-history.js";
-import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
-import { scenePointFromClient } from "./board-geometry.js";
-import { boardKeyboardAction } from "./board-keyboard.js";
+import { applyActiveSceneIdentity, applySceneResponse } from "./active-scene-state.js";
+import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
+import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
-import { computeTokenMovements, formatGridDistance } from "./board-animation.js";
-import { AudioPlaybackLayer, AudioSoundboard, audioTrackNameFromFile } from "./audio-workspace.js";
-import { parseChatCommand } from "./chat-command.js";
-import { campaignRecordPaletteCommands, filterPaletteCommands, movePaletteIndex, paletteDiceFormula, type PaletteCommand } from "./command-palette.js";
+import { RailUtilityButton } from "./rail-utility-button.js";
+import { RailTools } from "./rail-tools.js";
+import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
+import { useTableChat } from "./use-table-chat.js";
+import { useDiceMacros } from "./use-dice-macros.js";
+import { workspaceCommands } from "./tool-commands.js";
+import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
-import { addDieToFormula, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
-import { dice3dStorageKey, diceCastPlan, dieShapeName, dieShapePoints, initialDice3dEnabled, newDiceCastRolls, type DiceCastPlan } from "./dice-3d.js";
-import { castPhysicsDiceWhenReady, clearPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
-import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
+import { useDiceReveal } from "./use-dice-reveal.js";
+import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
-import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
-import { boardCaptureRequestDecision, createRealtimeHandlers, workspaceSelectionMatches, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
+import { useLiveConnection } from "./use-live-connection.js";
+import { createSnapshotRequests } from "./snapshot-requests.js";
+import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
-import { changesRealtimeRecord, removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { applyHistoryChange, historyChange } from "./realtime-history.js";
+import { activeTableSeat } from "./table-seat.js";
+import { ChatCorrections, createChatCorrections, invalidatesEarlierHistory } from "./chat-corrections.js";
+import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
-import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
-import { settleWorkspaceBoundAction, type WorkspaceBoundRequest, type WorkspaceRequestIdentity } from "./workspace-bound-action.js";
-import { templateConePoints } from "./scene-annotations.js";
-import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, sceneSizePresets, type SceneSizePreset } from "./scene-size.js";
-import { sceneDeleteConfirmationMatches, sceneSelectionDestination } from "./scene-tabs.js";
-import { SceneManagerTabs } from "./scene-manager-tabs.js";
+import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
+import { sceneSelectionDestination } from "./scene-tabs.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
+import { useWorkspaceHistory } from "./use-workspace-history.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
-import { createPreparedSceneMap, newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, sceneMapNativeDimensions, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
+import { assetFileType, isMapBackground, readLocalMapVideo } from "./map-media.js";
+import { SceneAtmosphere } from "./scene-atmosphere.js";
+import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
 import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
-import { sceneBackgroundChangePlan, sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
-import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridFormSummary, sceneGridSummary } from "./scene-grid-fields.js";
+import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
+import { roomKeyPermissions } from "@open-tabletop/core";
+import { useDungeonBuilder } from "./dungeon/control.js";
+import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
-import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
-import { HpBar } from "./hp-bar.js";
+import { ProfilePreferences, resolvedUserPreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
-import { deleteJournalEntry, JournalPanel, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
+import { JournalPanel } from "./journal-panel.js";
+import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
-import { CampaignOwnershipTransfer, type CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
-import { campaignSurpriseEnabled, CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
+import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
-import { CampaignMembersPanel } from "./campaign-members-panel.js";
-import { campaignPeopleCount, reconcileInviteCreation } from "./campaign-people-state.js";
-import { OrganizationInviteRoster } from "./organization-invite-roster.js";
-import { combatRosterPatch, combatTurnCombatant, CombatPanel, nextCombatTurnPosition } from "./combat-panel.js";
-import { recordLegendaryActionSpend } from "./legendary-action-client.js";
-import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
-import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
-import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
-import type { AdvancementChoicePayload, AdvancementPreviewEnvelope } from "./advancement-flow.js";
-import { aiToolCallErrorCode, scimMappingLabel } from "./admin-panel-utils.js";
-import { cleanupAdminStoredAssets, migrateAdminStoredAssets, purgeAdminAssetCdnCache, quarantineAdminAssetIntegrityFailures } from "./admin-asset-client.js";
-import { failStaleAdminAiThreads, failStaleAdminAiToolCalls, rejectStaleAdminAiProposals, retryAdminAiToolCall as requestRetryAdminAiToolCall } from "./admin-ai-client.js";
-import { issueAdminPasswordReset as requestAdminPasswordReset, pruneExpiredPasswordResets as requestPruneExpiredPasswordResets, retryAdminEmail as requestRetryAdminEmail, retryAllAdminEmails as requestRetryAllAdminEmails, revokeAdminRiskSessions as requestRevokeAdminRiskSessions, revokeAdminSession as requestRevokeAdminSession, revokeAdminUserSessions as requestRevokeAdminUserSessions, updateAdminUser } from "./admin-identity-client.js";
-import { syncAdminPluginRegistry, syncCampaignPluginRegistry, updateAdminPluginReview } from "./admin-plugin-client.js";
-import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
+import { campaignPeopleCount } from "./campaign-people-state.js";
+import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, distanceBetween, isUsableImageAsset, nextTokenLayer, sceneGridOverlayVisible, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
-import { campaignPermissionTemplates, type CampaignPermissionTemplateId } from "./admin-data.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
-import { assetMatchesFolderFilter, campaignArchiveTargetId, contentImportEntityData, normalizeAssetFolderPath, summarizeImport, type ArchiveImportCollection, type ArchiveImportOperationSummary, type ArchiveImportRollbackPreview, type ArchiveImportRollbackResult, type ArchiveImportScope, type AssetLifecycleStatus, type CampaignImportResult, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { ArchiveImportRecovery, recoverDeletedArchiveImportWorkspace } from "./archive-import-recovery.js";
-import { downloadCampaignArchiveStream, isArchiveTransferAbort, isCampaignArchiveStreamFile, readCampaignArchiveStreamMetadata, uploadCampaignArchiveStream } from "./archive-stream-client.js";
-import { ArchiveTransferProgress, archiveTransferIsBusy, type ArchiveTransferState } from "./archive-transfer-progress.js";
-import type { ArchiveExportCollection, ArchiveExportScope } from "./archive-export-estimate.js";
-import { systemAdvancementOptionId, systemEncounterThreatId, systemRollId } from "./system-actions.js";
-import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
-import { CharacterImportDialog, type CharacterImportOutcome } from "./character-import-dialog.js";
-import type { CharacterImportPayload } from "./character-import.js";
+import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
-import type { CombatSetupSubmission } from "./combat-setup.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
-import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
-import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
-import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
-import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
-import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
-import { DeferredPanel, LazyArchiveExportWizard, LazyArchiveImportWizard, LazyPartyRollPanel, LazyActorPanel as ActorPanel, LazyAdminPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCampaignWebhooksPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
+import { TacticalMapAids } from "./tactical-map-aids.js";
+import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
+import { sessionCheckContext } from "./session-check-navigation.js";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
-import { sessionRecapJournalPayload } from "./session-recap.js";
-import { useModalAccessibility } from "./modal-accessibility.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, downloadJson, errorMessage, formatAdminList, formatCost, formatCurrency, formatDateTime, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, numericValue, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
-import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
-import { hasItemDropData, hasTokenDropData, readItemDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
+import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./actor-sheet-data.js";
+import { errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
+import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
-import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import { InspectorPanelContent, InterfaceSurface } from "./interface-surfaces.js";
 import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type FloatingPanelSize } from "./movable-panel.js";
-import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.js";
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
-import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
-import { campaignSetupDraftStorageKey, clearCampaignSetupDraft, defaultCampaignSetupDraft, loadCampaignSetupDraft, saveCampaignSetupDraft, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
-import { CampaignSetupSteps, FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
-import { InvitePreview } from "./invite-preview.js";
-import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { absoluteInviteUrl, clearJoinUrl, clearResetUrl, dice3dPreferenceEnvironment, initialInviteToken, initialResetMode, initialResetToken, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, mfaCredential, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
+import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
+import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
-import { useConsequenceReview } from "./consequence-review.js";
-import { isAdvancementCatalogVisible, useAdvancementCatalog } from "./advancement-catalog.js";
-import type { Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
+import { TableDisplayControls } from "./table-display-controls.js";
+import { saveForegroundTile } from "./scene-foreground-client.js";
+import { sceneLevelControls } from "./scene-level-client.js";
+import { doorControls } from "./door-client.js";
+import { useTokenLamp } from "./use-token-lamp.js";
+import { hasLampMotion } from "./scene-motion.js";
+import { cardDeckEventUpdate } from "./card-deck-actions.js";
+import { LiveTableActions } from "./live-table-actions.js";
+import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
 import { CampaignCallControl } from "./call-panel.js";
+import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ArchiveExportVersion, type ArchiveImportAttempt, type ArchiveImportMode, type ArchiveRedactionMode, type ChatExportFormat, type ChatModerationResolution, type CombatRewardRequestPayload, type FailedArchiveImport, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
-const apiBase = import.meta.env.VITE_API_URL ?? "";
-const boardHistoryLimit = 50;
-const pingAnnotationTtlSeconds = 5;
+import { baseUrl as apiBase } from "./api.js";
+import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
+import { VaultGuide, useVaultAdventure } from "./vault-guide.js";
+import "./table-styles.css";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
-const rollingDiceStatus = "Rolling dice...";
-export function hasUnmodeledMixedDamageType(value: string | undefined): boolean {
-  return (value ?? "").split(/[\/,]/).map((part) => part.trim()).filter(Boolean).length > 1;
-}
 
-function apiOfflineStatus(detail?: unknown): string {
-  const message = (typeof detail === "string" ? detail : detail instanceof Error ? detail.message : detail == null ? "" : String(detail)).trim();
-  const suffix = message ? `: ${message}` : "";
-  return `API offline at ${apiBase || "http://127.0.0.1:4000"}${suffix}. Start it with pnpm --filter @open-tabletop/api dev.`;
-}
+export { hasUnmodeledMixedDamageType } from "./use-scene-tools.js";
 
 type AiAgentApprovalMode = "manual" | "auto";
 type AiGenerationJobKind = "map" | "token" | "tokenBatch";
@@ -190,8 +182,6 @@ interface AiAgentCodexAuthPrompt extends CodexAuthStart {
   message: string;
   opened: boolean;
 }
-
-const annotationLayers: SceneAnnotationLayer[] = ["measurement", "effects", "drawings", "notes"];
 
 function aiAgentApprovalModeStorageKey(campaignId: string, userId: string | null): string {
   return `otte:aiAgentApprovalMode:${campaignId || "none"}:${userId ?? "anonymous"}`;
@@ -277,87 +267,30 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
   };
 }
 
-export function App() {
+export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLaunch }) {
   boardRenderCounts.app += 1;
-  const consequenceReview = useConsequenceReview();
   const sceneMapPreparation = useSceneMapPreparation();
-  const [snapshot, setSnapshot] = useState<Snapshot>({
-    campaigns: [],
-    organizations: [],
-    organizationMembers: [],
-    organizationInvites: [],
-    members: [],
-    presences: [],
-    eventSequence: 0,
-    realtimeRecovery: "refetch_snapshot_on_gap",
-    scenes: [],
-    worldRecords: [],
-    worldRelations: [],
-    fogPresets: [],
-    assets: [],
-    tokens: [],
-    actors: [],
-    calculationOverrides: [],
-    items: [],
-    journals: [],
-    chat: [],
-    rolls: [],
-    diceMacros: [],
-    audioTracks: [],
-    encounters: [],
-    combats: [],
-    combatAudit: [],
-    proposals: [],
-    contentImports: [],
-    memory: [],
-    aiThreads: [],
-    aiToolCalls: [],
-    plugins: [],
-    systems: [],
-    characterTemplates: []
-  });
+  const [snapshot, setSnapshot] = useState(createEmptySnapshot);
   const [currentUserId, setCurrentUserId] = useState(getSessionUserId());
-  const [sessionToken, setSessionToken] = useState(getSessionToken());
-  const [sessionTransportEpoch, setSessionTransportEpoch] = useState(getSessionTransportEpoch());
-  function syncSessionTransportState() {
-    setSessionToken(getSessionToken());
-    setSessionTransportEpoch(getSessionTransportEpoch());
-  }
+  const { credentials, status, setStatus } = entry;
+  const {
+    sessionToken, setSessionToken, sessionTransportEpoch, syncSessionTransportState,
+    sessionSwitchSeqRef, sessionSwitchAbortRef, sessionCredentialCommitQueueRef,
+    invalidatePendingSessionSwitch, commitDeferredCredential
+  } = credentials;
   const [snapshotReady, setSnapshotReady] = useState(false);
-  const [campaignId, setCampaignId] = useState(() => initialStoredId("otte:selectedCampaignId", "camp_demo"));
+  const [snapshotRequests] = useState(createSnapshotRequests);
+  const invalidateInFlightRefreshes = snapshotRequests.invalidate;
+  const [campaignId, setCampaignId] = useState(() => launch.campaignId ?? initialStoredId("otte:selectedCampaignId", "camp_demo"));
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
   const sceneSwitchRef = useRef<{ sceneId: string; worldId?: string }>(undefined);
-  const [sceneId, setSceneId] = useState(() => initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
-  const [selectedTokenId, setSelectedTokenIdState] = useState("tok_valen");
-  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>(["tok_valen"]);
-  const [selectedActorId, setSelectedActorId] = useState("");
-  const [selectedBoardAssetId, setSelectedBoardAssetId] = useState("");
-  const [activeTokenLayer, setActiveTokenLayer] = useState<TokenLayer>("player");
+  const [sceneId, setSceneId] = useState(() => launch.sceneId ?? initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
-  const boardUndoStack = useRef<BoardAction[]>([]);
-  const boardRedoStack = useRef<BoardAction[]>([]);
-  const [boardClipboardTokens, setBoardClipboardTokens] = useState<Token[]>([]);
-  const boardSyncQueueRef = useRef(Promise.resolve());
-  const [battleMapZoom, setBattleMapZoom] = useState(1);
-  const [fogBrushMode, setFogBrushMode] = useState<FogMode | null>(null);
-  const [annotationTool, setAnnotationTool] = useState<AnnotationTool>(null);
-  const [annotationPanelOpen, setAnnotationPanelOpen] = useState(false);
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
-  const [annotationLayer, setAnnotationLayer] = useState<SceneAnnotationLayer>("measurement");
-  const [annotationVisibility, setAnnotationVisibility] = useState<"public" | "gm">("public");
-  const [visibleAnnotationLayers, setVisibleAnnotationLayers] = useState<Record<SceneAnnotationLayer, boolean>>({ measurement: true, effects: true, drawings: true, notes: true });
-  const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
-  const [annotationGroupColor, setAnnotationGroupColor] = useState("#f97316");
-  const [templateShape, setTemplateShape] = useState<SceneTemplateShape>("circle");
-  const [templateSaveAbility, setTemplateSaveAbility] = useState("dexterity");
-  const [templateSaveDc, setTemplateSaveDc] = useState("");
-  const [templateDamageFormula, setTemplateDamageFormula] = useState("");
-  const [templateDamageType, setTemplateDamageType] = useState("");
-  const [annotationSnapToGrid, setAnnotationSnapToGrid] = useState(true);
   const [tab, setTab] = useState<InspectorTab>("actors");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("live");
-  const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility();
+  const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility(launch.kind === "vault");
   const [sceneManagementOpen, setSceneManagementOpen] = useState(false);
   const [worlds, setWorlds] = useState<WorldAtlasWorld[]>([]);
   const [handouts, setHandouts] = useState<HandoutLibraryItem[]>([]);
@@ -371,42 +304,28 @@ export function App() {
   const [manageCategory, setManageCategory] = useState<ManageCategoryId>("campaign");
   const [characterTransferRevision, setCharacterTransferRevision] = useState(0);
   const [characterTransferPendingCount, setCharacterTransferPendingCount] = useState(0);
-  const [status, setStatus] = useState("Loading campaign");
+  const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
+  const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
-  const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
   const [diceFormula, setDiceFormula] = useState("1d20+5");
   const [diceVisibility, setDiceVisibility] = useState<DiceRoll["visibility"]>("public");
-  const [savedDiceFormulas, setSavedDiceFormulas] = useState<string[]>(initialSavedDiceFormulas);
-  const [chatBody, setChatBody] = useState("");
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
-  const [uiTheme, setUiTheme] = useState<UiTheme>(() => initialUiTheme((key) => window.localStorage.getItem(key)));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [dice3dEnabled, setDice3dEnabled] = useState(() => initialDice3dEnabled((key) => window.localStorage.getItem(key), dice3dPreferenceEnvironment()));
-  const [activeDiceCasts, setActiveDiceCasts] = useState<DiceCastPlan[]>([]);
-  const [concealedRollIds, setConcealedRollIds] = useState<Set<string>>(() => new Set());
-  const seenCastRollIdsRef = useRef<Set<string> | null>(null);
-  const diceCastEpochRef = useRef(0);
-  const dice3dEnabledRef = useRef(dice3dEnabled);
-  const diceRevealTimersRef = useRef<Map<string, number>>(new Map());
-  const diceRevealStatusesRef = useRef<Map<string, string>>(new Map());
-  dice3dEnabledRef.current = dice3dEnabled;
   const [aiPrompt, setAiPrompt] = useState("Draft a balanced vault guardian encounter for this party.");
   const [aiMapPrompt, setAiMapPrompt] = useState("Generate a gridless top-down ember vault battlemap with broken pillars, lava-lit channels, and clear tactical lanes. Do not draw square grids, coordinates, tokens, labels, or UI overlays.");
   const [aiTokenPrompt, setAiTokenPrompt] = useState("Generate token art for this character with a clean silhouette, readable equipment, and no text.");
   const [aiGenerationJobs, setAiGenerationJobs] = useState<AiGenerationJob[]>([]);
   const aiGenerationLocksRef = useRef<Set<"map" | "token">>(new Set());
   const aiGenerationControllersRef = useRef<Map<string, AbortController>>(new Map());
-  const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());
   const [aiAgentOpen, setAiAgentOpen] = useState(false);
-  const [audioSoundboardOpen, setAudioSoundboardOpen] = useState(false);
   const [mapDockOpen, setMapDockOpen] = useState(() => initialStoredPanelFlag(mapDockOpenStorageKey, false));
   const [tableFocusMode, setTableFocusMode] = useState(false);
   const inspectorVisible = inspectorOpen && !tableFocusMode;
-  const chatPanelVisible = workspaceMode === "live" && tab === "chat" && inspectorVisible;
+  const liveLayout = useLiveLayout(workspaceMode === "live", tab);
+  const chatPanelVisible = workspaceMode === "live" && (tab === "chat" || liveLayout.docked) && inspectorVisible;
   const [quickCreateOpen, setQuickCreateOpen] = useState(() => initialStoredPanelFlag(quickCreateOpenStorageKey, false));
   const [shortcutOverlayOpen, setShortcutOverlayOpen] = useState(false);
-  const [selectedOverlay, setSelectedOverlay] = useState<{ type: "annotation" | "wall" | "light"; id: string } | null>(null);
   const toggleMapDock = () => {
     setMapDockOpen((open) => {
       const next = !open;
@@ -421,8 +340,6 @@ export function App() {
       return next;
     });
   };
-  const [audioMasterVolume, setAudioMasterVolume] = useState(0.8);
-  const [audioMuted, setAudioMuted] = useState(false);
   const [aiAgentPrompt, setAiAgentPrompt] = useState("");
   const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));
   const setAiAgentApprovalMode = (value: AiAgentApprovalMode) => {
@@ -438,16 +355,10 @@ export function App() {
   const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<AiAgentCodexAuthPrompt | null>(null);
   const [aiAgentHiddenProposalIds, setAiAgentHiddenProposalIds] = useState<Set<string>>(() => new Set());
   const aiAgentAbortRef = useRef<AbortController | null>(null);
-  const inviteAcceptAbortRef = useRef<AbortController | null>(null);
-  const inviteAcceptSequenceRef = useRef(0);
-  const inviteAcceptBusyRef = useRef(false);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
   const aiAgentPromptRef = useRef<HTMLTextAreaElement | null>(null);
-  const inviteLinkRef = useRef<HTMLInputElement | null>(null);
-  const focusInviteLinkAfterSetupRef = useRef(false);
-  const campaignSetupSubmitRef = useRef<HTMLButtonElement | null>(null);
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
   const blankCanvasAssetUrlsRef = useRef<Set<string>>(new Set());
   const aiAgentBusyRef = useRef(false);
@@ -456,89 +367,14 @@ export function App() {
   const aiAgentPendingAuthRequestRef = useRef<AiAgentPendingAuthRequest | null>(null);
   const aiAgentLiveThreadIdRef = useRef<string | null>(null);
   const aiAgentPendingAssistantIdRef = useRef<string | null>(null);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<UserRole>("player");
-  const [inviteToken, setInviteToken] = useState("");
-  const [inviteAcceptUrl, setInviteAcceptUrl] = useState("");
   const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [desktopShareBusy, setDesktopShareBusy] = useState(false);
-  const [joinToken, setJoinToken] = useState(initialInviteToken);
-  const [joinFormOpen, setJoinFormOpen] = useState(() => Boolean(initialInviteToken()));
-  const [joinEmail, setJoinEmail] = useState("");
-  const [joinName, setJoinName] = useState("");
-  const [joinPassword, setJoinPassword] = useState("");
-  const [joinMfaCode, setJoinMfaCode] = useState("");
-  const [joinMfaRequired, setJoinMfaRequired] = useState(false);
-  const [isAcceptingInvite, setIsAcceptingInvite] = useState(false);
-  const [ssoEnabled, setSsoEnabled] = useState(false);
-  const [authRequired, setAuthRequired] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [publicRegistration, setPublicRegistration] = useState(true);
-  const [blankCanvasDemoOpen, setBlankCanvasDemoOpen] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginMfaCode, setLoginMfaCode] = useState("");
-  const [registerEmail, setRegisterEmail] = useState("");
-  const [registerName, setRegisterName] = useState("");
-  const [registerPassword, setRegisterPassword] = useState("");
-  const [authStatus, setAuthStatus] = useState("Sign in required");
-  const [resetMode, setResetMode] = useState(initialResetMode());
-  const [resetEmail, setResetEmail] = useState("");
-  const [resetToken, setResetToken] = useState(initialResetToken());
-  const [resetPassword, setResetPassword] = useState("");
-  const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
-  const [resetStatus, setResetStatus] = useState("Ready");
-  const [bootstrapRequired, setBootstrapRequired] = useState(false);
-  const [bootstrapEmail, setBootstrapEmail] = useState("");
-  const [bootstrapName, setBootstrapName] = useState("");
-  const [bootstrapPassword, setBootstrapPassword] = useState("");
-  const [bootstrapCampaignName, setBootstrapCampaignName] = useState("First Campaign");
-  const [bootstrapStatus, setBootstrapStatus] = useState("Checking setup");
-  const [accountStatus, setAccountStatus] = useState("Account ready");
-  const [newWorkspaceName, setNewWorkspaceName] = useState("");
-  const [passwordCurrent, setPasswordCurrent] = useState("");
-  const [passwordNext, setPasswordNext] = useState("");
-  const [mfaInfo, setMfaInfo] = useState<MfaInfo>();
-  const [mfaPassword, setMfaPassword] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [mfaSecret, setMfaSecret] = useState("");
-  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
-  const [adminSnapshot, setAdminSnapshot] = useState<AdminSnapshot>();
-  const [adminStatus, setAdminStatus] = useState("Admin idle");
+  const blankCanvasDemoOpen = launch.kind === "blank" || launch.kind === "vault";
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
-  const [combatSetupOpen, setCombatSetupOpen] = useState(false);
-  const combatSetupEncounterRef = useRef<string | undefined>(undefined);
-  const [characterImportOpen, setCharacterImportOpen] = useState(false);
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
-  const [importedActor, setImportedActor] = useState<Actor>();
-  const [createdMonster, setCreatedMonster] = useState<Actor>();
-  const [importStatus, setImportStatus] = useState("No archive imported this session");
-  const [archiveImportMode, setArchiveImportMode] = useState<ArchiveImportMode>("upsert");
-  const [archiveImportScope, setArchiveImportScope] = useState<ArchiveImportScope>("all");
-  const [archiveImportCollections, setArchiveImportCollections] = useState<ArchiveImportCollection[]>(["assets"]);
-  const archiveImportModeRef = useRef<ArchiveImportMode>("upsert");
-  const archiveImportScopeRef = useRef<ArchiveImportScope>("all");
-  const archiveImportCollectionsRef = useRef<ArchiveImportCollection[]>(["assets"]);
-  const [archiveImportReport, setArchiveImportReport] = useState<CampaignImportResult>();
-  const [archiveImportReportFileName, setArchiveImportReportFileName] = useState("");
-  const [archiveImportOperations, setArchiveImportOperations] = useState<ArchiveImportOperationSummary[]>([]);
-  const [selectedArchiveImportOperationId, setSelectedArchiveImportOperationId] = useState("");
-  const [archiveImportRollbackPreview, setArchiveImportRollbackPreview] = useState<ArchiveImportRollbackPreview>();
-  const [archiveImportRecoveryBusy, setArchiveImportRecoveryBusy] = useState(false);
-  const [archiveExportScope, setArchiveExportScope] = useState<ArchiveExportScope>("campaign");
-  const [archiveExportWorldId, setArchiveExportWorldId] = useState("");
-  const [archiveExportCollections, setArchiveExportCollections] = useState<ArchiveExportCollection[]>(["actors", "items", "journals", "handouts"]);
-  const [archiveExportVersion, setArchiveExportVersion] = useState<ArchiveExportVersion>("0.2.0");
-  const [archiveRedactionMode, setArchiveRedactionMode] = useState<ArchiveRedactionMode>("portable");
-  const [archiveExportStatus, setArchiveExportStatus] = useState("No archive exported this session");
-  const [isImportingArchive, setIsImportingArchive] = useState(false);
-  const [failedArchiveImport, setFailedArchiveImport] = useState<FailedArchiveImport | undefined>();
-  const [archiveTransfer, setArchiveTransfer] = useState<ArchiveTransferState>();
-  const archiveTransferAbortRef = useRef<AbortController | null>(null);
-  const archiveTransferBusy = archiveTransferIsBusy(archiveTransfer);
   const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
   const [contentImportName, setContentImportName] = useState("");
   const [contentImportBody, setContentImportBody] = useState("");
@@ -553,107 +389,18 @@ export function App() {
   const [canvasAssetFolder, setCanvasAssetFolder] = useState("all");
   const [canvasAssetSearch, setCanvasAssetSearch] = useState("");
   const [canvasAssetPlacementCount, setCanvasAssetPlacementCount] = useState(1);
-  const [campaignSetupForm, setCampaignSetupForm] = useState<Omit<CampaignSetupDraftInput, "idempotencyKeys" | "progress">>(() => defaultCampaignSetupDraft());
-  const { name: newCampaignName, description: newCampaignDescription, systemId: newCampaignSystemId, visibility: newCampaignVisibility, starterContent: setupStarterContent, starterAdventure: setupStarterAdventure, sceneName: setupSceneName, sceneFolder: setupSceneFolder, sceneWidth: setupSceneWidth, sceneHeight: setupSceneHeight, sceneGridType: setupSceneGridType, sceneGridSize: setupSceneGridSize } = campaignSetupForm;
-  const { inviteEnabled: setupInviteEnabled, inviteEmail: setupInviteEmail, inviteRole: setupInviteRole, permissionTemplate: setupPermissionTemplate, onboardingTitle: setupOnboardingTitle, onboardingBody: setupOnboardingBody, route: campaignSetupRoute } = campaignSetupForm;
-  const [isCreatingCampaignSetup, setIsCreatingCampaignSetup] = useState(false);
-  const [campaignSetupRecoveryPending, setCampaignSetupRecoveryPending] = useState(false);
-  const [campaignSetupDraftNotice, setCampaignSetupDraftNotice] = useState("");
-  const [loadedCampaignSetupDraftKey, setLoadedCampaignSetupDraftKey] = useState("");
-  const [campaignSetupDirty, setCampaignSetupDirty] = useState(false);
-  const campaignSetupBusyRef = useRef(false);
-  const campaignSetupGenerationRef = useRef(0);
-  const campaignSetupAbortRef = useRef<AbortController | null>(null);
-  const campaignSetupIdempotencyRef = useRef<CampaignSetupIdempotencyKeys | null>(null);
-  const combatRewardAttemptRef = useRef<CombatRewardAttempt<CombatRewardRequestPayload> | null>(null);
-  const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
-  const campaignSetupProgressRef = useRef<CampaignSetupProgress | null>(null);
-  const setupDefaultsAppliedRef = useRef("");
-  const [campaignEditName, setCampaignEditName] = useState("");
-  const [campaignEditDescription, setCampaignEditDescription] = useState("");
-  const [campaignEditSystemId, setCampaignEditSystemId] = useState("dnd-5e-srd");
-  const [campaignEditVisibility, setCampaignEditVisibility] = useState<Campaign["visibility"]>("private");
-  const [campaignDuplicateName, setCampaignDuplicateName] = useState("");
-  const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
-  const [campaignDuplicateError, setCampaignDuplicateError] = useState("");
-  const [campaignDeleteConfirm, setCampaignDeleteConfirm] = useState("");
-  const [newSceneName, setNewSceneName] = useState("");
-  const [newSceneFolder, setNewSceneFolder] = useState("prep");
-  const [newSceneWidth, setNewSceneWidth] = useState(1200);
-  const [newSceneHeight, setNewSceneHeight] = useState(800);
-  const [newSceneGridType, setNewSceneGridType] = useState<GridType>("square");
-  const [newSceneGridSize, setNewSceneGridSize] = useState(50);
-  const [newSceneVisibilityMode, setNewSceneVisibilityMode] = useState<NonNullable<Scene["visibilityMode"]>>("fog");
-  const [newSceneActive, setNewSceneActive] = useState(false);
-  const [newSceneBackgroundAssetId, setNewSceneBackgroundAssetId] = useState("");
-  const [newSceneSizeCustomized, setNewSceneSizeCustomized] = useState(false);
-  const [sceneEditName, setSceneEditName] = useState("");
-  const [sceneEditFolder, setSceneEditFolder] = useState("");
-  const [sceneEditWidth, setSceneEditWidth] = useState(1200);
-  const [sceneEditHeight, setSceneEditHeight] = useState(800);
-  const [sceneEditGridType, setSceneEditGridType] = useState<GridType>("square");
-  const [sceneEditGridSize, setSceneEditGridSize] = useState(50);
-  const [sceneEditVisibilityMode, setSceneEditVisibilityMode] = useState<NonNullable<Scene["visibilityMode"]>>("fog");
-  const [sceneEditActive, setSceneEditActive] = useState(false);
-  const [sceneEditBackgroundAssetId, setSceneEditBackgroundAssetId] = useState("");
-  const [sceneEditGridOverlayVisible, setSceneEditGridOverlayVisible] = useState(true);
-  const [sceneEditDirty, setSceneEditDirty] = useState(false);
-  const [sceneDuplicateName, setSceneDuplicateName] = useState("");
-  const [sceneFolderFilter, setSceneFolderFilter] = useState("all");
-  const [sceneSearch, setSceneSearch] = useState("");
-  const [bulkSceneFolder, setBulkSceneFolder] = useState("");
-  const [selectedPrepSceneIds, setSelectedPrepSceneIds] = useState<string[]>([]);
-  const [sceneDuplicationReview, setSceneDuplicationReview] = useState<{ request: SceneDuplicationRequest; plan: SceneDuplicationPlan }>();
-  const [sceneDuplicationBusy, setSceneDuplicationBusy] = useState(false);
-  const newSceneCellSummary = sceneGridFormSummary(newSceneGridType, newSceneWidth, newSceneHeight, newSceneGridSize);
-  const sceneEditCellSummary = sceneGridFormSummary(sceneEditGridType, sceneEditWidth, sceneEditHeight, sceneEditGridSize);
-  const [sceneDeleteConfirm, setSceneDeleteConfirm] = useState("");
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenActorId, setNewTokenActorId] = useState("");
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
   const [newTokenFootprintCells, setNewTokenFootprintCells] = useState(1);
-  const [chatReplyToMessageId, setChatReplyToMessageId] = useState("");
-  const [chatSearch, setChatSearch] = useState("");
-  const [chatTypeFilter, setChatTypeFilter] = useState<MessageType | "all">("all");
-  const [chatVisibilityFilter, setChatVisibilityFilter] = useState<ChatMessage["visibility"] | "all">("all");
-  const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
-  const [compendiumEntries, setCompendiumEntries] = useState<RulesCompendiumEntry[]>([]);
-  const [compendiumSearch, setCompendiumSearch] = useState("");
-  const [compendiumStatus, setCompendiumStatus] = useState("No compendium entry imported this session");
-  const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
-  const [advancementModalOpen, setAdvancementModalOpen] = useState(false);
-  const [characterCreatorOpen, setCharacterCreatorOpen] = useState(false);
-  const [characterOrigins, setCharacterOrigins] = useState<CharacterOriginsInfo | undefined>(undefined);
-  const [fogPresetName, setFogPresetName] = useState("");
-  const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
-  const [visionSampleX, setVisionSampleX] = useState("");
-  const [visionSampleY, setVisionSampleY] = useState("");
-  const [toolReport, setToolReport] = useState("");
-  const [toolReportTitle, setToolReportTitle] = useState("Fog and vision");
-  const advancementModalRef = useModalAccessibility<HTMLDivElement>(() => setAdvancementModalOpen(false), { enabled: advancementModalOpen });
-  const fogToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 320, height: 240 }, { minWidth: 280, minHeight: 160 });
-  const annotationToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 312, height: 480 }, { minWidth: 280, minHeight: 280 });
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
-  const [partyDropTargetActorId, setPartyDropTargetActorId] = useState("");
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
   const realtimeSelectionRef = useRef({ campaignId, sceneId, userId: currentUserId });
-  const realtimeRefreshRef = useRef<() => Promise<unknown>>(() => Promise.resolve());
-  const realtimeReconcileRef = useRef<(scopes: RealtimeReconcileScope[]) => Promise<unknown>>(() => Promise.resolve());
-  const realtimeBoardCaptureHandlerRef = useRef<(data: unknown) => boolean>(() => false);
-  const realtimeApplyRef = useRef<(data: unknown) => RealtimeApplyResult>(() => "ignored");
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
   const [visionStore] = useState(createVisionReconciliation);
   const visionRequestRef = useRef(0);
-  const hpAdjustRef = useRef<Map<string, { current: number; max: number; timer: number; actor: Actor; request: WorkspaceBoundRequest }>>(new Map());
-  const actorConditionQueueRef = useRef<Map<string, Promise<Actor | undefined>>>(new Map());
-  const actorSheetMutationQueueRef = useRef(new KeyedMutationQueue());
-  const actorSheetAuthoritativeRef = useRef<Map<string, Actor>>(new Map());
-  const tokenMutationQueueRef = useRef(new KeyedMutationQueue());
-  const profilePreferenceQueueRef = useRef(new KeyedMutationQueue());
-  const savedProfileRef = useRef<User | undefined>(undefined);
-  const tokenAuthoritativeRef = useRef<Map<string, Token>>(new Map());
   const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   realtimeSelectionRef.current = { campaignId, sceneId, userId: currentUserId };
@@ -661,36 +408,56 @@ export function App() {
 
   const selectedCampaign = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
   const activeOrganizationId = snapshot.session?.organization?.id ?? snapshot.session?.session?.activeOrganizationId ?? snapshot.organizations[0]?.id ?? "";
-  const campaignSetupDraftScope = useMemo(() => activeOrganizationId && currentUserId ? { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaignId || "new" } satisfies CampaignSetupDraftScope : undefined, [activeOrganizationId, campaignId, currentUserId]);
-  const campaignSetupDraftKey = campaignSetupDraftScope ? campaignSetupDraftStorageKey(campaignSetupDraftScope) : "";
   const currentMember = snapshot.members.find((member) => member.user.id === currentUserId);
   const canManagePartyRolls = Boolean(currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && currentMember.permissions.includes("combat.manage"));
   const playerPresentation = usePlayerPresentation(snapshot, campaignId, currentUserId, sessionTransportEpoch, realtimeConnectionKey);
   const hasPermission = (permission: PermissionName) => currentMember?.permissions.includes(permission) ?? false;
-  const orderedScenes = [...snapshot.scenes].sort(compareScenesForDisplay);
-  const accessibleScenes = hasPermission("scene.update") ? orderedScenes : orderedScenes.filter((scene) => scene.active);
-  const sceneFolderOptions = useMemo(() => [...new Set(accessibleScenes.map((scene) => scene.folder?.trim()).filter((folder): folder is string => Boolean(folder)))].sort((left, right) => left.localeCompare(right)), [accessibleScenes]);
-  const sceneFolderCounts = accessibleScenes.reduce<Record<string, number>>((counts, scene) => {
-    const folder = scene.folder?.trim() || "Unfiled";
-    counts[folder] = (counts[folder] ?? 0) + 1;
-    return counts;
-  }, {});
-  const normalizedSceneSearch = sceneSearch.trim().toLocaleLowerCase();
-  const visibleScenes = accessibleScenes
-    .filter((scene) => workspaceMode !== "prep" || worldFilterMatchesScene(scene, selectedWorldId))
-    .filter((scene) => sceneFolderFilter === "all" || scene.folder === sceneFolderFilter)
-    .filter((scene) => !normalizedSceneSearch || [scene.name, scene.folder ?? "", scene.id].some((value) => value.toLocaleLowerCase().includes(normalizedSceneSearch)));
-  const selectedPrepScenes = visibleScenes.filter((scene) => selectedPrepSceneIds.includes(scene.id));
+  const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
+  const {
+    workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
+    beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest,
+    abortWorkspaceRequests, runWorkspaceBoundAction,
+    beginAppendMutation, completeAppendMutation, runSharedMutation
+  } = requests;
+
+  const orderedScenes = useMemo(() => [...snapshot.scenes].sort(compareScenesForDisplay), [snapshot.scenes]);
+  const canUpdateScenes = hasPermission("scene.update");
+  const accessibleScenes = useMemo(() => canUpdateScenes ? orderedScenes : orderedScenes.filter((scene) => scene.active || scene.occupiedLevel), [canUpdateScenes, orderedScenes]);
   const selectedScene = workspaceMode === "prep" && !sceneSwitchTarget
     ? selectedSceneForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
-    : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active);
+    : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
+  const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
+  const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
+  const sceneLibrary = useSceneLibrary({
+    campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
+    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
+  });
+  const {
+    visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
+    resetSceneFilters, renderSceneFilters
+  } = sceneLibrary;
+  const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
+    selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
+    library: sceneLibrary, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission,
+    applySceneToSnapshot, finishSceneBackgroundChange, setSceneId, setStatus,
+    onGridless() {
+      setGridCalibrationOpen(false);
+      setGridCalibrationPoints([]);
+    }
+  });
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
+  const deviceSeat = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open
+    ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const chatCorrections = useMemo(createChatCorrections, [
+    campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.createdAt,
+    deviceSeat?.role, deviceSeat?.updatedAt, deviceSeat?.permissions.join(","),
+  ]);
   const canonicalPrepSceneId = workspaceMode === "prep"
     ? canonicalSceneIdForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : sceneId;
-  const selectedSceneIndex = orderedScenes.findIndex((scene) => scene.id === selectedScene?.id);
-  const campaignImageAssets = snapshot.assets.filter(isUsableImageAsset).sort((left, right) => left.name.localeCompare(right.name));
+  const campaignMapAssets = snapshot.assets.filter(isMapBackground).sort((left, right) => left.name.localeCompare(right.name));
+  const campaignImageAssets = campaignMapAssets.filter(isUsableImageAsset);
   const canvasAssetFolderOptions = [...new Set(campaignImageAssets.map((asset) => normalizeAssetFolderPath(asset.folder)).filter(Boolean))].sort((left, right) => left.localeCompare(right));
   const normalizedCanvasAssetSearch = canvasAssetSearch.trim().toLocaleLowerCase();
   const visibleCanvasImageAssets = campaignImageAssets
@@ -698,70 +465,55 @@ export function App() {
     .filter((asset) => !normalizedCanvasAssetSearch || [asset.name, asset.folder ?? "", ...(asset.tags ?? [])].some((value) => value.toLocaleLowerCase().includes(normalizedCanvasAssetSearch)));
   const selectedMapAsset = snapshot.assets.find((asset) => asset.id === selectedScene?.backgroundAssetId);
   const selectedCanvasAsset = visibleCanvasImageAssets.find((asset) => asset.id === canvasAssetId);
-  const selectedToken = snapshot.tokens.find((token) => token.id === selectedTokenId && (!selectedScene || token.sceneId === selectedScene.id));
-  const selectedTokenIdSet = useMemo(() => new Set(selectedTokenIds), [selectedTokenIds]);
-  const selectedTokens = snapshot.tokens.filter((token) => selectedTokenIdSet.has(token.id) && (!selectedScene || token.sceneId === selectedScene.id));
-  const selectedBoardAsset = snapshot.assets.find((asset) => asset.id === selectedBoardAssetId && asset.campaignId === campaignId);
+  const {
+    selectedToken, selectedTokens, selectedSceneTokens, selectedTokenId, selectedTokenIds, selectedActorId,
+    selectedBoardAsset, selectedBoardAssetId, selectedOverlay, setSelectedOverlay, activeTokenLayer, setActiveTokenLayer,
+    battleMapZoom, zoomBattleMap, resetBattleMapZoom, selectSingleToken, selectActor, selectCanvasToken,
+    selectCanvasTokens, clearTokenSelection, selectBoardBackgroundAsset, reconcileBoardSelection, restoreSeededSelection
+  } = useBoardSelection({
+    campaignId, selectedScene, tokens: snapshot.tokens, assets: snapshot.assets, shortPhone,
+    setInspectorOpen, selectInspectorTab, setCanvasAssetId, setQuietStatus
+  });
   const aiAgentSelectedAssetId = selectedToken?.imageAssetId ?? selectedBoardAsset?.id ?? selectedCanvasAsset?.id ?? selectedMapAsset?.id;
   const selectedAiAgentReferenceAsset = aiAgentReferenceAssetId ? snapshot.assets.find((asset) => asset.id === aiAgentReferenceAssetId && isUsableImageAsset(asset)) : undefined;
   const canDeleteSelectedBoardTokens = hasPermission("token.delete");
-  const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
   const onlineParticipantLabel = `${formatNumber(snapshot.presences.length)} online${snapshot.presences.length > 0 ? `: ${snapshot.presences.map((presence) => presence.displayName).join(", ")}` : ""}`;
   const hasUnsavedSceneDraft = workspaceMode === "manage" && manageCategory === "scenes" && sceneEditDirty;
   const sceneDraftDirtyRef = useRef(hasUnsavedSceneDraft);
   useLayoutEffect(() => { sceneDraftDirtyRef.current = hasUnsavedSceneDraft; }, [hasUnsavedSceneDraft]);
   const activeSystemId = snapshot.systems.find((system) => system.active)?.id ?? selectedCampaign?.defaultSystemId;
   const selectedActor = actorForSelection(snapshot.actors, selectedActorId, selectedToken, activeSystemId);
-  const advancementCatalog = useAdvancementCatalog({ campaignId, actor: selectedActor, disabled: blankCanvasDemoOpen || !isAdvancementCatalogVisible({ advancementModalOpen, workspaceMode, inspectorVisible, tab }) });
-  const { options: advancementOptions, grantsFeat: advancementGrantsFeat, feats: advancementFeats, multiclassOptions, className: advancementClassName, nextClassLevel: advancementNextClassLevel, requiresSubclass: advancementRequiresSubclass, subclassOptions: advancementSubclassOptions, weaponMastery: advancementWeaponMastery, spellAdvancementPaths, pendingAdvancement, xp: xpProgress, loadState: advancementLoadState, loadError: advancementLoadError, setPendingAdvancement } = advancementCatalog;
-  const adversaryActors = adversaryActorsForSceneBoard(snapshot.actors, snapshot.tokens, selectedScene?.id);
-  const partyActors = snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
-  const journalLinkTargets = useMemo<JournalLinkTargetOption[]>(() => [
-    ...snapshot.actors.map((actor) => ({ type: "actor" as const, id: actor.id, label: actor.name })),
-    ...snapshot.scenes.map((scene) => ({ type: "scene" as const, id: scene.id, label: scene.name })),
-    ...snapshot.items.map((item) => ({ type: "item" as const, id: item.id, label: item.name })),
-    ...snapshot.journals.map((journal) => ({ type: "journal" as const, id: journal.id, label: journal.title })),
-    ...handouts.map((handout) => ({ type: "handout" as const, id: handout.id, label: handout.title })),
-    ...snapshot.encounters.map((encounter) => ({ type: "encounter" as const, id: encounter.id, label: encounter.name })),
-  ], [handouts, snapshot.actors, snapshot.encounters, snapshot.items, snapshot.journals, snapshot.scenes]);
+  const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
+    [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
+  const { partyActors, adversaryActors } = roster;
+  const {
+    journalLinkTargets, applyJournalToSnapshot, createJournal, updateJournal, deleteJournal, reviewJournalCanon, generateSessionRecap
+  } = useJournalActions({
+    handouts, snapshot, snapshotRef, setSnapshot, requests, invalidateInFlightRefreshes, setStatus
+  });
   const activeCombat = snapshot.combats.find((combat) => combat.active);
   const campaignSessions = snapshot.campaignSessions ?? [];
   const liveCampaignSession = campaignSessions.find((session) => session.status === "live");
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
-  const { settings: interfaceSounds, toggle: toggleInterfaceSounds, play: playInterfaceCue, applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion } = useInterfaceSounds({ preferences: snapshot.session?.user.preferences?.interfaceSounds, muted: audioMuted, masterVolume: audioMasterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant, tokens: snapshot.tokens, actors: snapshot.actors, onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save) });
+  const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
+    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: setQuietStatus,
+    canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneDraftDirty: sceneDraftDirtyRef
+  });
+  const {
+    uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
+    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
+  } = useProfilePreferences({
+    signedInUser: snapshot.session?.user, snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
+    sounds: {
+      muted: playback.muted, masterVolume: playback.masterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
+      tokens: snapshot.tokens, actors: snapshot.actors
+    }
+  });
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
-  const selectedPermissionTemplate = campaignPermissionTemplates.find((template) => template.id === setupPermissionTemplate) ?? campaignPermissionTemplates[0]!;
-  const chatRecipientOptions = snapshot.members.filter((member) => member.user.id !== currentUserId);
-  const chatReplyTarget = snapshot.chat.find((message) => message.id === chatReplyToMessageId);
-  const campaignDeleteImpact = selectedCampaign
-    ? {
-        scenes: snapshot.scenes.length,
-        assets: snapshot.assets.length,
-        actors: snapshot.actors.length,
-        journals: snapshot.journals.length,
-        chatMessages: snapshot.chat.length,
-        combats: snapshot.combats.length,
-        members: snapshot.members.length
-      }
-    : undefined;
-  const sceneDeleteImpact = selectedScene
-    ? {
-        tokens: snapshot.tokens.filter((token) => token.sceneId === selectedScene.id).length,
-        sceneChatMessages: snapshot.chat.filter((message) => message.sceneId === selectedScene.id).length,
-        fogRegions: selectedScene.fog.length,
-        walls: selectedScene.walls.length,
-        lights: selectedScene.lights.length
-      }
-    : undefined;
-  const sceneDeleteTarget = selectedScene;
-  const sceneDeleteConfirmed = sceneDeleteConfirmationMatches(sceneDeleteTarget?.name, sceneDeleteConfirm);
-  const sceneActivationHistory = [...(selectedScene?.activationHistory ?? [])].sort((left, right) => right.activatedAt.localeCompare(left.activatedAt));
-  const latestSceneActivation = sceneActivationHistory[0];
-  const activeScene = accessibleScenes.find((scene) => scene.active);
-  const activeMapAsset = snapshot.assets.find((asset) => asset.id === activeScene?.backgroundAssetId);
+  const activeScene = accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
   const comparedSceneAnnotations = useMemo<SceneAnnotation[]>(() => {
     const annotations = [...(selectedScene?.annotations ?? [])];
     if (activeScene && activeScene.id !== selectedScene?.id) annotations.push(...(activeScene.annotations ?? []));
@@ -769,11 +521,6 @@ export function App() {
   }, [activeScene?.annotations, activeScene?.id, selectedScene?.annotations, selectedScene?.id]);
   const annotationExpiryNow = useAnnotationExpiryClock(comparedSceneAnnotations);
   const selectedCurrentAnnotations = useMemo(() => activeSceneAnnotations(selectedScene?.annotations, annotationExpiryNow), [annotationExpiryNow, selectedScene?.annotations]);
-  const liveCurrentAnnotations = useMemo(() => activeSceneAnnotations(activeScene?.annotations, annotationExpiryNow), [activeScene?.annotations, annotationExpiryNow]);
-  const selectedSceneTokens = selectedScene ? snapshot.tokens.filter((token) => token.sceneId === selectedScene.id) : [];
-  const selectedSceneActiveLayerTokens = selectedSceneTokens.filter((token) => tokenLayer(token) === activeTokenLayer);
-  const selectedSceneActiveLayerTokenKey = selectedSceneActiveLayerTokens.map((token) => token.id).join("|");
-  const activeSceneTokens = activeScene ? snapshot.tokens.filter((token) => token.sceneId === activeScene.id) : [];
   const pendingTokenArtProposalTokenIds = useMemo(() => {
     const tokenIds = new Set<string>();
     for (const proposal of snapshot.proposals) {
@@ -789,78 +536,46 @@ export function App() {
   const selectedSceneTokensNeedingArt = selectedSceneTokens.filter((token) => !token.imageAssetId && !pendingTokenArtProposalTokenIds.has(token.id));
   const isAiGeneratingMap = aiGenerationJobs.some((job) => job.kind === "map");
   const isAiGeneratingTokenArt = aiGenerationJobs.some((job) => job.kind === "token" || job.kind === "tokenBatch");
-  const selectedSceneTokenNames = selectedSceneTokens.map((token) => token.name).sort((left, right) => left.localeCompare(right));
-  const activeSceneTokenNames = activeSceneTokens.map((token) => token.name).sort((left, right) => left.localeCompare(right));
-  const activeSceneTokenNameSet = new Set(activeSceneTokenNames);
-  const selectedSceneTokenNameSet = new Set(selectedSceneTokenNames);
-  const selectedOnlyTokenNames = selectedSceneTokenNames.filter((name) => !activeSceneTokenNameSet.has(name)).slice(0, 4);
-  const activeOnlyTokenNames = activeSceneTokenNames.filter((name) => !selectedSceneTokenNameSet.has(name)).slice(0, 4);
-  const sceneStateComparison =
-    selectedScene && activeScene
-      ? [
-          { label: "Dimensions", selected: sceneGridSummary(selectedScene), active: sceneGridSummary(activeScene) },
-          { label: "Tokens", selected: formatNumber(snapshot.tokens.filter((token) => token.sceneId === selectedScene.id).length), active: formatNumber(snapshot.tokens.filter((token) => token.sceneId === activeScene.id).length) },
-          { label: "Fog", selected: formatNumber(selectedScene.fog.length), active: formatNumber(activeScene.fog.length) },
-          { label: "Walls", selected: formatNumber(selectedScene.walls.length), active: formatNumber(activeScene.walls.length) },
-          { label: "Lights", selected: formatNumber(selectedScene.lights.length), active: formatNumber(activeScene.lights.length) },
-          { label: "Annotations", selected: formatNumber(selectedCurrentAnnotations.length), active: formatNumber(liveCurrentAnnotations.length) },
-          { label: "Background", selected: selectedScene.backgroundAssetId ? "set" : "none", active: activeScene.backgroundAssetId ? "set" : "none" }
-        ]
-      : [];
-  const sceneDiffDetails =
-    selectedScene && activeScene
-      ? [
-          {
-            label: "Active state",
-            detail: selectedScene.id === activeScene.id ? "Selected scene is live for players" : "Selected scene is prep-only until activated"
-          },
-          {
-            label: "Dimensions and grid",
-            detail:
-              selectedScene.width === activeScene.width && selectedScene.height === activeScene.height && selectedScene.gridType === activeScene.gridType && selectedScene.gridSize === activeScene.gridSize
-                ? "Matching dimensions and grid"
-                : `${sceneGridSummary(selectedScene)}; active ${sceneGridSummary(activeScene)}`
-          },
-          {
-            label: "Token roster",
-            detail:
-              selectedOnlyTokenNames.length === 0 && activeOnlyTokenNames.length === 0
-                ? "No token roster drift"
-                : `Selected-only ${selectedOnlyTokenNames.join(", ") || "none"}; active-only ${activeOnlyTokenNames.join(", ") || "none"}`
-          },
-          {
-            label: "Scene tools",
-            detail:
-              selectedScene.fog.length === activeScene.fog.length &&
-              selectedScene.walls.length === activeScene.walls.length &&
-              selectedScene.lights.length === activeScene.lights.length &&
-              selectedCurrentAnnotations.length === liveCurrentAnnotations.length
-                ? "Fog, walls, lights, and annotations match by count"
-                : `Fog ${selectedScene.fog.length}/${activeScene.fog.length}; walls ${selectedScene.walls.length}/${activeScene.walls.length}; lights ${selectedScene.lights.length}/${activeScene.lights.length}; annotations ${selectedCurrentAnnotations.length}/${liveCurrentAnnotations.length}`
-          },
-          {
-            label: "Background asset",
-            detail:
-              selectedScene.backgroundAssetId === activeScene.backgroundAssetId
-                ? `Matching background ${selectedMapAsset?.name ?? "none"}`
-                : `${selectedMapAsset?.name ?? "none"}; active ${activeMapAsset?.name ?? "none"}`
-          }
-        ]
-      : [];
-  const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const annotationLayerCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-    const layer = annotation.layer ?? defaultAnnotationLayer(annotation.kind);
-    counts[layer] = (counts[layer] ?? 0) + 1;
-    return counts;
-  }, {});
-  const annotationGroupCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-    const group = annotationGroupKey(annotation);
-    counts[group] = (counts[group] ?? 0) + 1;
-    return counts;
-  }, {});
-  const latestAreaTemplate = [...selectedCurrentAnnotations].reverse().find((annotation) => annotation.kind === "template");
-  const latestAreaTemplateHasMixedDamage = hasUnmodeledMixedDamageType(latestAreaTemplate?.templateDamageType);
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
+  const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
+  const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
+  const {
+    reviewDialog, controlledCreatureHandoff, setControlledCreatureHandoff, lastDndRulesUndo, setLastDndRulesUndo,
+    rollSystemCheck, commitActorAction, undoLastDndRulesMutation, endConcentration, applyTypedDamageResult, prepareAndApplyDndTypedDamage
+  } = useActorActions({
+    campaignId, currentUserId, selectedActor, diceVisibility, snapshotRef, setSnapshot, realtimeSelectionRef,
+    requests, records: actorRecords, notifications, refresh, selectInspectorTab, setStatus
+  });
+  const {
+    advancementFields, xpProgress, advancementReady, setAdvancementModalOpen, setPendingAdvancement,
+    resetAdvancementCatalog, previewSelectedActorAdvancement, advanceSelectedActor, cancelSelectedActorPendingAdvancement,
+    restSelectedActor, previewSelectedActorRest, renderAdvancementModal
+  } = useCharacterAdvancement({
+    campaignId, selectedActor, targetSceneId: selectedScene?.id ?? sceneId, blankCanvasDemoOpen, workspaceMode,
+    inspectorVisible, tab, realtimeSelectionRef, requests, refresh, applyActorToSnapshot, setStatus
+  });
+  const {
+    importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
+    createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
+  } = useCharacterCreation({
+    campaignId, currentUserId, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, selectInspectorTab, setStatus
+  });
+  const {
+    compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,
+    importCompendiumEntry, purchaseCompendiumEntry, clearCompendiumEntries
+  } = useActorCompendium({
+    campaignId, selectedActor, blankCanvasDemoOpen, tab, realtimeSelectionRef,
+    runWorkspaceBoundAction, refresh, reconcileStaleWriteConflict, setStatus
+  });
+  const {
+    combatSetupOpen, closeCombatSetup, openCombatSetup, openEncounterCombatSetup, startCombat,
+    advanceCombatTurn, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
+    spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
+  } = useCombatSession({
+    activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records: actorRecords,
+    refresh, invalidateInFlightRefreshes, hasPermission, selectInspectorTab, selectSingleToken,
+    setLastDndRulesUndo, setStatus, reportError
+  });
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
   const canManageCampaignSettings = hasPermission("campaign.update") || hasPermission("campaign.delete") || canManageActiveOrganization;
@@ -872,193 +587,16 @@ export function App() {
   const canUseAiAgent = hasPermission("ai.use");
 
   useEffect(() => {
-    const activeLayerTokenIds = new Set(selectedSceneActiveLayerTokenKey ? selectedSceneActiveLayerTokenKey.split("|") : []);
-    setSelectedTokenIds((current) => {
-      const next = current.filter((id) => activeLayerTokenIds.has(id));
-      if (next.length === current.length && next.every((id, index) => id === current[index])) return current;
-      return next;
-    });
-    setSelectedTokenIdState((current) => (current && activeLayerTokenIds.has(current) ? current : ""));
-  }, [activeTokenLayer, selectedScene?.id, selectedSceneActiveLayerTokenKey]);
-
-  useEffect(() => {
-    if (!selectedBoardAssetId) return;
-    const exists = snapshot.assets.some((asset) => asset.id === selectedBoardAssetId && asset.campaignId === campaignId && asset.lifecycle?.status !== "deleted");
-    const backgroundStillSelectable = activeTokenLayer === "map" && selectedScene?.backgroundAssetId === selectedBoardAssetId;
-    if (!exists || (!backgroundStillSelectable && selectedBoardAssetId === selectedScene?.backgroundAssetId)) setSelectedBoardAssetId("");
-  }, [activeTokenLayer, campaignId, selectedBoardAssetId, selectedScene?.backgroundAssetId, snapshot.assets]);
-
-  useEffect(() => {
     setSelectedOverlay(null);
-    setCombatSetupOpen(false);
+    closeCombatSetup();
     setGridCalibrationOpen(false);
     setGridCalibrationPoints([]);
   }, [selectedScene?.id]);
-
-  useEffect(() => {
-    if (activeCombat) setCombatSetupOpen(false);
-  }, [activeCombat?.id]);
-
-  useEffect(() => {
-    const handleBoardKeyboard = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedOverlay && selectedTokens.length === 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-        event.preventDefault();
-        const overlayTask =
-          selectedOverlay.type === "wall" ? deleteSceneWall(selectedOverlay.id) :
-          selectedOverlay.type === "light" ? deleteSceneLight(selectedOverlay.id) :
-          (() => {
-            const annotation = selectedCurrentAnnotations.find((item) => item.id === selectedOverlay.id);
-            return annotation ? deleteSceneAnnotation(annotation) : Promise.resolve();
-          })();
-        overlayTask.then(() => setSelectedOverlay(null)).catch((error) => reportError(error));
-        return;
-      }
-      const action = boardKeyboardAction(event, {
-        selectedCount: selectedTokens.length,
-        canDelete: canDeleteSelectedBoardTokens,
-        canCopy: selectedTokens.length > 0,
-        canPaste: boardClipboardTokens.length > 0 && hasPermission("token.create"),
-        undoCount: boardUndoStack.current.length,
-        redoCount: boardRedoStack.current.length
-      });
-      if (!action) return;
-      event.preventDefault();
-      const task =
-        action === "delete-selected" ? deleteSelectedBoardTokens() :
-        action === "undo" ? undoBoardAction() :
-        action === "redo" ? redoBoardAction() :
-        action === "copy" ? copySelectedBoardTokens() :
-        pasteBoardClipboardTokens();
-      task.catch((error) => reportError(error));
-    };
-    window.addEventListener("keydown", handleBoardKeyboard);
-    return () => window.removeEventListener("keydown", handleBoardKeyboard);
-  }, [blankCanvasDemoOpen, boardClipboardTokens, canDeleteSelectedBoardTokens, playerPreview.open, selectedCurrentAnnotations, selectedOverlay, selectedScene?.id, selectedScene?.gridSize, selectedTokens]);
-
-  const refreshSeqRef = useRef(0);
-  const sessionSwitchSeqRef = useRef(0);
-  const sessionSwitchAbortRef = useRef<AbortController | undefined>(undefined);
-  const sessionCredentialCommitQueueRef = useRef(new SessionCredentialCommitQueue());
 
   function blockUnsavedSceneDraft(action: string): boolean {
     if (!hasUnsavedSceneDraft) return false;
     setStatus(`Save or discard scene changes before ${action}`);
     return true;
-  }
-
-  function blockCampaignSetupNavigation(action: string): boolean {
-    const recoveryCampaign = campaignSetupProgressRef.current?.campaign.name;
-    if (!campaignSetupBusyRef.current && !recoveryCampaign) return false;
-    setStatus(campaignSetupBusyRef.current ? `Finish or cancel campaign setup before ${action}` : `Retry or keep ${recoveryCampaign} as-is before ${action}`);
-    return true;
-  }
-
-  function resetCampaignSetupDraft() {
-    setCampaignSetupForm(defaultCampaignSetupDraft());
-    setCampaignSetupDraftNotice("");
-    setCampaignSetupDirty(false);
-    setupDefaultsAppliedRef.current = "";
-  }
-
-  function currentCampaignSetupDraftScope(): CampaignSetupDraftScope | undefined {
-    return campaignSetupDraftScope;
-  }
-
-  function currentCampaignSetupDraft(progress = campaignSetupProgressRef.current, idempotencyKeys = campaignSetupIdempotencyRef.current): CampaignSetupDraftInput {
-    return {
-      ...campaignSetupForm,
-      ...(idempotencyKeys ? { idempotencyKeys } : {}),
-      ...(progress ? { progress: { campaignId: progress.campaign.id, ...(progress.draftScopeCampaignId ? { sourceCampaignId: progress.draftScopeCampaignId } : {}), ...(progress.scene ? { sceneId: progress.scene.id } : {}), onboardingCreated: progress.onboardingCreated, ...(progress.inviteEmail !== undefined ? { inviteEmail: progress.inviteEmail } : {}), ...(progress.inviteRole ? { inviteRole: progress.inviteRole } : {}), ...(progress.inviteRequestStarted ? { inviteRequestStarted: true } : {}), ...(progress.inviteCreatedWithoutLink ? { inviteCreatedWithoutLink: true } : {}) } } : {})
-    };
-  }
-
-  function persistCampaignSetupDraft(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (scope) saveCampaignSetupDraft(window.localStorage, scope, currentCampaignSetupDraft(progress));
-  }
-
-  function clearCampaignSetupDraftScopes(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (!scope) return;
-    for (const scopedCampaignId of new Set([scope.campaignId, progress?.draftScopeCampaignId, progress?.campaign.id].filter((value): value is string => Boolean(value)))) clearCampaignSetupDraft(window.localStorage, { ...scope, campaignId: scopedCampaignId });
-  }
-
-  function updateCampaignSetupDraft(patch: Partial<CampaignSetupDraftInput>) {
-    const { idempotencyKeys: _idempotencyKeys, progress: _progress, ...safePatch } = patch;
-    setCampaignSetupForm((current) => ({ ...current, ...safePatch }));
-    setCampaignSetupDirty(true);
-  }
-
-  function discardCampaignSetupDraft() {
-    clearCampaignSetupDraftScopes();
-    invalidateCampaignSetupProgress();
-    resetCampaignSetupDraft();
-    setCampaignSetupDirty(false);
-    setStatus("Campaign setup draft cleared");
-  }
-
-  function invalidateCampaignSetupProgress() {
-    campaignSetupAbortRef.current?.abort();
-    campaignSetupAbortRef.current = null;
-    campaignSetupGenerationRef.current += 1;
-    campaignSetupProgressRef.current = null;
-    campaignSetupIdempotencyRef.current = null;
-    campaignSetupBusyRef.current = false;
-    setIsCreatingCampaignSetup(false);
-    setCampaignSetupRecoveryPending(false);
-  }
-
-  function cancelCampaignSetup() {
-    const progress = campaignSetupProgressRef.current;
-    campaignSetupAbortRef.current?.abort();
-    campaignSetupAbortRef.current = null;
-    refreshSeqRef.current += 1;
-    campaignSetupGenerationRef.current += 1;
-    campaignSetupBusyRef.current = false;
-    setIsCreatingCampaignSetup(false);
-    if (progress) {
-      campaignSetupProgressRef.current = progress;
-      persistCampaignSetupDraft(progress);
-      setCampaignSetupRecoveryPending(true);
-      setStatus(`${progress.campaign.name} was kept; retry to finish its remaining setup`);
-      window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
-      return;
-    }
-    campaignSetupProgressRef.current = null;
-    setCampaignSetupRecoveryPending(false);
-    setStatus("Campaign setup canceled before confirmation; check the campaign list before trying again");
-    window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
-  }
-
-  async function keepCampaignSetupAsIs() {
-    const progress = campaignSetupProgressRef.current;
-    if (!progress) return;
-    clearCampaignSetupDraftScopes(progress);
-    const setupInvite = progress.invite;
-    const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
-    const targetSceneId = progress.scene?.id ?? "";
-    invalidateCampaignSetupProgress();
-    resetCampaignSetupDraft();
-    selectWorkspaceContext(progress.campaign.id, targetSceneId, currentUserId);
-    if (setupInvite) {
-      focusInviteLinkAfterSetupRef.current = true;
-      setInviteToken(setupInvite.token);
-      setInviteAcceptUrl(absoluteInviteUrl(setupInvite.acceptUrl));
-      setInviteEmail(progress.inviteEmail ?? "");
-      setInviteRole(progress.inviteRole ?? "player");
-    }
-    if (hasSetupInvite) {
-      setManageCategory("people");
-    } else {
-      setManageCategory("campaign");
-    }
-    setWorkspaceMode("manage");
-    await refresh(progress.campaign.id, targetSceneId, { syncStatus: false });
-    setStatus(progress.inviteCreatedWithoutLink ? `${progress.campaign.name} kept; revoke the existing invite and create a new one to get a fresh link` : `${progress.campaign.name} kept as-is`);
-    if (!setupInvite) window.requestAnimationFrame(() => workspaceModeButtonRefs.current.manage?.focus());
   }
 
   function selectInspectorTab(nextTab: InspectorTab) {
@@ -1073,6 +611,7 @@ export function App() {
       exitTableFocusMode();
       return;
     }
+    liveLayout.setFullPanel(false);
     setInspectorOpen((open) => !open);
   }
 
@@ -1104,49 +643,6 @@ export function App() {
     window.requestAnimationFrame(() => aiAgentToggleRef.current?.focus());
   }
 
-  function invalidatePendingSessionSwitch() {
-    sessionSwitchSeqRef.current += 1;
-    sessionSwitchAbortRef.current?.abort();
-    sessionSwitchAbortRef.current = undefined;
-    sessionCredentialCommitQueueRef.current.invalidate();
-  }
-
-  async function discardStaleCredentialActivation() {
-    try {
-      await logoutSession();
-    } catch {
-      clearSession();
-    }
-    syncSessionTransportState();
-  }
-
-  async function commitDeferredCredential(login: SessionLoginInfo, ticket: number, eligible: () => boolean, commit: () => void): Promise<boolean> {
-    const result = await sessionCredentialCommitQueueRef.current.run(ticket, async (credentialIsCurrent) => {
-      if (!credentialIsCurrent() || !eligible()) return false;
-      await activateDeferredSession(login, { persist: false });
-      if (!credentialIsCurrent() || !eligible()) {
-        await discardStaleCredentialActivation();
-        return false;
-      }
-      storeSession(login);
-      syncSessionTransportState();
-      commit();
-      return true;
-    });
-    return result === true;
-  }
-
-  function clearAccountSecurityState() {
-    setPasswordCurrent("");
-    setPasswordNext("");
-    setMfaInfo(undefined);
-    setMfaPassword("");
-    setMfaCode("");
-    setMfaSecret("");
-    setMfaRecoveryCodes([]);
-    setAccountStatus("Account ready");
-  }
-
   function cancelAiAgentForWorkspaceChange() {
     aiAgentPendingAuthRequestRef.current = null;
     if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
@@ -1163,42 +659,25 @@ export function App() {
     setAiAgentStatus("Agent ready");
   }
 
-  function cancelInviteAcceptance() {
-    inviteAcceptSequenceRef.current += 1;
-    inviteAcceptAbortRef.current?.abort();
-    inviteAcceptAbortRef.current = null;
-    inviteAcceptBusyRef.current = false;
-    setIsAcceptingInvite(false);
-  }
-
   function cancelWorkspaceBoundRequestsForChange() {
-    for (const controller of workspaceAbortControllersRef.current) controller.abort();
-    workspaceAbortControllersRef.current.clear();
-    for (const pending of hpAdjustRef.current.values()) window.clearTimeout(pending.timer);
-    hpAdjustRef.current.clear();
-    actorConditionQueueRef.current.clear();
-    actorSheetMutationQueueRef.current.clear();
-    actorSheetAuthoritativeRef.current.clear();
-    tokenMutationQueueRef.current.clear();
-    tokenAuthoritativeRef.current.clear();
+    abortWorkspaceRequests();
+    clearActorQueues();
+    clearTokenQueues();
     sceneSwitchRef.current = undefined; setSceneSwitchTarget("");
-    boardSyncQueueRef.current = Promise.resolve();
+    boardSync.reset();
     monsterPlacementAttempts.current.clear();
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
+    boardHistory.clear();
     aiGenerationControllersRef.current.clear();
     aiGenerationLocksRef.current.clear();
     setAiGenerationJobs([]);
     setAiAgentReferenceAssetId(undefined);
     setAiAgentReferenceUploadStatus("");
-    setAdminSnapshot(undefined);
-    setAdminStatus("Admin idle");
+    clearAdminState();
     setFailedAssetUpload(undefined);
     setAssetStatus("No asset action this session");
   }
 
-  function closeWorkspaceDialogs() { closeWorkspaceDialogState(() => setControlledCreatureHandoff(undefined), setCharacterCreatorOpen, setCharacterImportOpen, setUniversalVttImportOpen, setAdvancementModalOpen, setEncounterBuilderOpen, setCombatSetupOpen, setCommandPaletteOpen, setShortcutOverlayOpen, setAudioSoundboardOpen); }
+  function closeWorkspaceDialogs() { closeWorkspaceDialogState(() => setControlledCreatureHandoff(undefined), setCharacterCreatorOpen, setCharacterImportOpen, setUniversalVttImportOpen, setAdvancementModalOpen, setEncounterBuilderOpen, closeCombatSetup, setCommandPaletteOpen, setShortcutOverlayOpen, setAudioSoundboardOpen); }
 
   function clearLoreWorkspaceState() {
     loreRealtimeRefreshPendingRef.current = false;
@@ -1219,98 +698,20 @@ export function App() {
       setPendingAdvancement(undefined);
       playerPreview.close();
       cancelInviteAcceptance();
-      refreshSeqRef.current += 1;
+      snapshotRequests.cancel();
       invalidatePendingSessionSwitch();
       cancelAiAgentForWorkspaceChange();
       cancelWorkspaceBoundRequestsForChange();
       closeWorkspaceDialogs();
       clearLoreWorkspaceState();
       clearAccountSecurityState();
-      if (!options.preserveCampaignSetup) {
-        const hadCampaignSetupProgress = Boolean(campaignSetupProgressRef.current);
-        invalidateCampaignSetupProgress();
-        if (hadCampaignSetupProgress) resetCampaignSetupDraft();
-      }
-      setInviteToken("");
-      setInviteAcceptUrl("");
+      if (!options.preserveCampaignSetup) leaveCampaignSetup();
+      clearInviteLink();
     }
     realtimeSelectionRef.current = { campaignId: nextCampaignId, sceneId: nextSceneId, userId: nextUserId };
     setCampaignId(nextCampaignId);
     setSceneId(nextSceneId);
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
-  }
-
-  function workspaceRequestIsCurrent(requestCampaignId: string, requestUserId: string): boolean {
-    return workspaceSelectionMatches(
-      { campaignId: requestCampaignId, userId: requestUserId },
-      { campaignId: realtimeSelectionRef.current.campaignId, userId: realtimeSelectionRef.current.userId }
-    );
-  }
-
-  function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity {
-    return {
-      campaignId: realtimeSelectionRef.current.campaignId,
-      userId: realtimeSelectionRef.current.userId
-    };
-  }
-
-  function workspaceIdentityIsCurrent(request: WorkspaceRequestIdentity): boolean {
-    return workspaceRequestIsCurrent(request.campaignId, request.userId);
-  }
-
-  function beginWorkspaceBoundRequest(): WorkspaceBoundRequest {
-    const controller = new AbortController();
-    workspaceAbortControllersRef.current.add(controller);
-    return {
-      campaignId: realtimeSelectionRef.current.campaignId,
-      userId: realtimeSelectionRef.current.userId,
-      campaignUpdatedAt: snapshotRef.current.campaigns.find((candidate) => candidate.id === realtimeSelectionRef.current.campaignId)?.updatedAt ?? "",
-      controller
-    };
-  }
-
-  function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
-    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), scope, appendMutationFingerprint(intent), () => window.crypto.randomUUID());
-    appendMutationAttemptsRef.current.set(scope, attempt);
-    return attempt;
-  }
-
-  function completeAppendMutation(scope: string, attempt: AppendMutationAttempt) {
-    if (appendMutationAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) appendMutationAttemptsRef.current.delete(scope);
-  }
-
-  function workspaceBoundRequestIsCurrent(request: WorkspaceBoundRequest): boolean {
-    return !request.controller.signal.aborted && workspaceRequestIsCurrent(request.campaignId, request.userId);
-  }
-
-  function finishWorkspaceBoundRequest(request: WorkspaceBoundRequest) {
-    workspaceAbortControllersRef.current.delete(request.controller);
-  }
-
-  function cancelWorkspaceBoundRequest(request: WorkspaceBoundRequest) {
-    request.controller.abort();
-    finishWorkspaceBoundRequest(request);
-  }
-
-  async function runWorkspaceBoundAction<T>(task: (request: WorkspaceBoundRequest) => Promise<T>, onCurrentResult: (result: T, request: WorkspaceBoundRequest) => void | Promise<void>) {
-    const request = beginWorkspaceBoundRequest();
-    try {
-      await settleWorkspaceBoundAction(request, workspaceBoundRequestIsCurrent, task, onCurrentResult, finishWorkspaceBoundRequest);
-    } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(request.campaignId, request.userId)) throw error;
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
-    }
-  }
-
-  async function runSharedMutation<T>(task: () => Promise<T>, targetCampaignId = realtimeSelectionRef.current.campaignId, targetSceneId = realtimeSelectionRef.current.sceneId): Promise<T> {
-    try {
-      return await task();
-    } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(targetCampaignId, realtimeSelectionRef.current.userId)) throw error;
-      await refresh(targetCampaignId, targetSceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
-    }
   }
 
   async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
@@ -1322,17 +723,35 @@ export function App() {
     // Use the newest refresh when reconnect, explicit refresh, and realtime reconciliation overlap.
     const requestUserId = getSessionUserId();
     if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
-    const seq = ++refreshSeqRef.current;
+    const read = snapshotRequests.start();
+    const stillHere = () => workspaceRequestIsCurrent(nextCampaignId, requestUserId) && getSessionUserId() === requestUserId;
+    const canRetry = () => stillHere() && options.selectSceneOnLoad?.() !== false;
     let next: Snapshot;
     try {
-      next = await loadSnapshot(nextCampaignId, nextSceneId);
-      if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
-    } catch (error) {
-      if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
-      throw error;
+      for (;;) {
+        try {
+          next = await loadSnapshot(nextCampaignId, nextSceneId);
+          if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
+        } catch (error) {
+          if (!stillHere()) return snapshotRef.current;
+          if (read.current()) throw error;
+          if (await read.retryAfterWrite(canRetry)) continue;
+          return snapshotRef.current;
+        }
+        const merged = read.mergeHistory(snapshotRef.current, next, realtimeSequenceRef.current);
+        if (merged) {
+          next = merged;
+          break;
+        }
+        if (!await read.retryAfterWrite(canRetry)) return next;
+      }
+    } finally {
+      read.finish();
     }
-    if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId) || options.selectSceneOnLoad?.() === false) return next;
+    if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;
     visionRequestRef.current += 1;
+    // A bounded read can skip corrections to older records before the socket delivers them.
+    if (next.eventSequence > realtimeSequenceRef.current) chatCorrections.invalidate();
     realtimeSequenceRef.current = next.eventSequence;
     snapshotRef.current = next;
     setSnapshot(next);
@@ -1357,36 +776,17 @@ export function App() {
     const playerEntering = !snapshotReady && next.members.some((member) => member.user.id === requestUserId && member.role === "player");
     const ownedCharacter = playerEntering ? next.tokens.find((item) => item.sceneId === resolvedSceneId && !item.hidden && (item.layer ?? "player") === "player" && next.actors.some((actor) => actor.id === item.actorId && actor.type === "character" && actor.ownerUserId === requestUserId)) : undefined;
     const firstLoadToken = !snapshotReady && scene ? ownedCharacter ?? next.tokens.find((item) => item.sceneId === scene.id) : undefined;
-    if (ownedCharacter) setSelectedActorId(ownedCharacter.actorId ?? "");
-    setSelectedTokenIds((current) => {
-      if (ownedCharacter) return [ownedCharacter.id];
-      const valid = current.filter((id) => next.tokens.some((item) => item.id === id));
-      if (valid.length > 0) return valid.length === current.length ? current : valid;
-      return firstLoadToken ? [firstLoadToken.id] : valid;
-    });
-    setSelectedTokenIdState((current) => ownedCharacter?.id ?? (current && next.tokens.some((item) => item.id === current) ? current : firstLoadToken?.id ?? ""));
+    reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
     setSnapshotReady(true);
     if (options.syncStatus !== false) setStatus("Synced");
     return next;
   }
 
-  // A snapshot load that started BEFORE a mutation resolved would deliver
-  // pre-mutation state after we applied the authoritative response locally,
-  // making the action appear to revert. Bumping the sequence discards any
-  // in-flight load; the authoritative mutation response is already applied
-  // locally and its realtime event can request any narrower reconciliation.
-  function invalidateInFlightRefreshes() {
-    refreshSeqRef.current += 1;
-  }
-
   // Apply the mutation response immediately. Realtime reconciles derived vision in the background.
-  function applySceneToSnapshot(scene: Scene) {
+  function applySceneToSnapshot(scene: SceneCreationReceipt) {
     if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      scenes: applyAuthoritativeScene(current.scenes, scene)
-    }));
+    setSnapshot(current => applySceneResponse(current, scene));
   }
 
   function applyEncounterToSnapshot(encounter: Encounter) {
@@ -1400,30 +800,10 @@ export function App() {
     }));
   }
 
-  function applyTokensToSnapshot(nextTokens: Token[]) {
-    const activeSceneIds = new Set(snapshotRef.current.scenes.filter((scene) => scene.campaignId === realtimeSelectionRef.current.campaignId).map((scene) => scene.id));
-    const changed = nextTokens.filter((token) => activeSceneIds.has(token.sceneId) && changesRealtimeRecord(latestAuthoritativeToken(token.id), token));
-    if (changed.length === 0) return;
-    for (const token of changed) tokenAuthoritativeRef.current.set(token.id, token);
+  function applyTableTools(update: TableToolsUpdate) {
+    if (!workspaceRequestIsCurrent(update.campaignId, currentUserId)) return;
     invalidateInFlightRefreshes();
-    setSnapshot((current) => {
-      const tokens = upsertNewestRealtimeRecords(current.tokens, changed);
-      return tokens === current.tokens ? current : { ...current, tokens };
-    });
-  }
-
-  function latestAuthoritativeToken(tokenId: string, fallback?: Token): Token | undefined {
-    const snapshotToken = snapshotRef.current.tokens.find((candidate) => candidate.id === tokenId);
-    const queuedToken = tokenAuthoritativeRef.current.get(tokenId);
-    if (!queuedToken) return snapshotToken ?? fallback;
-    if (!snapshotToken || queuedToken.updatedAt >= snapshotToken.updatedAt) return queuedToken;
-    return snapshotToken;
-  }
-
-  function applyCombatToSnapshot(combat: Combat) {
-    if (combat.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, combats: upsertNewestRealtimeRecord(current.combats, combat) }));
+    setSnapshot((current) => withTableTools(current, update, currentUserId));
   }
 
   function removeEncounterFromSnapshot(encounter: Encounter) {
@@ -1432,15 +812,6 @@ export function App() {
     setSnapshot((current) => ({
       ...current,
       encounters: current.encounters.filter((item) => item.id !== encounter.id)
-    }));
-  }
-
-  function applyItemToSnapshot(item: Item) {
-    if (item.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      items: upsertNewestRealtimeRecord(current.items, item)
     }));
   }
 
@@ -1459,120 +830,7 @@ export function App() {
     setAuthStatus(message);
   }
 
-  async function refreshAdmin() {
-    setAdminStatus("Loading admin operations");
-    await runWorkspaceBoundAction(
-      (request) => loadAdminSnapshot({ signal: request.controller.signal }),
-      (next) => {
-        setAdminSnapshot(next);
-        setAdminStatus("Admin operations synced");
-      }
-    );
-  }
-
-  async function runWorkspaceAdminAction<T>(task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string, options: { refreshWorkspace?: boolean } = {}) {
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const result = await task(request);
-        const admin = await loadAdminSnapshot({ signal: request.controller.signal });
-        return { result, admin };
-      },
-      async ({ result, admin }, request) => {
-        setAdminSnapshot(admin);
-        setAdminStatus(successMessage(result));
-        if (options.refreshWorkspace) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    );
-  }
-
-  async function updateOrganizationWorkspaceDefaults(input: Partial<OrganizationWorkspace>) {
-    setAdminStatus("Saving workspace defaults");
-    await runWorkspaceBoundAction(
-      (request) => {
-        const workspace = snapshotRef.current.workspaceDefaults;
-        if (!workspace) throw new Error("Reload the workspace before changing its defaults.");
-        const payload = { ...input, expectedUpdatedAt: workspace.updatedAt };
-        return updateWorkspaceDefaults(payload, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization:update:${workspace.id}`, workspace.updatedAt, payload)
-        });
-      },
-      (next) => {
-        setSnapshot((current) => ({ ...current, workspaceDefaults: next, session: current.session ? { ...current.session, organization: next } : current.session }));
-        setAdminStatus("Workspace defaults saved");
-      }
-    );
-  }
-
-  async function addOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }) {
-    setAdminStatus("Adding organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const workspace = snapshotRef.current.workspaceDefaults;
-        if (!workspace) throw new Error("Reload the workspace before adding a member.");
-        const payload = { ...input, expectedOrganizationUpdatedAt: workspace.updatedAt };
-        const scope = `organization-member:create:${workspace.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        const member = await upsertOrganizationMember(payload, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        const [members, updatedWorkspace] = await Promise.all([
-          loadOrganizationMembers({ signal: request.controller.signal }),
-          apiGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults", { signal: request.controller.signal })
-        ]);
-        return { member, members, updatedWorkspace };
-      },
-      ({ member, members, updatedWorkspace }) => {
-        setSnapshot((current) => ({
-          ...current,
-          organizationMembers: members,
-          workspaceDefaults: updatedWorkspace,
-          session: current.session ? { ...current.session, organization: updatedWorkspace } : current.session
-        }));
-        setAdminStatus(`Organization member ${member.user.displayName} is ${member.role}`);
-      }
-    );
-  }
-
-  async function updateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">) {
-    setAdminStatus("Updating organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const latest = snapshotRef.current.organizationMembers.find((candidate) => candidate.id === member.id) ?? member;
-        const payload = { role, expectedUpdatedAt: latest.updatedAt };
-        const updated = await updateOrganizationMemberRole(member.id, role, latest.updatedAt, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization-member:update:${member.id}`, latest.updatedAt, payload)
-        });
-        const members = await loadOrganizationMembers({ signal: request.controller.signal });
-        return { updated, members };
-      },
-      ({ updated, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${updated.user.displayName} is ${updated.role}`);
-      }
-    );
-  }
-
-  async function deleteOrganizationMember(member: OrganizationMemberInfo) {
-    setAdminStatus("Removing organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const latest = snapshotRef.current.organizationMembers.find((candidate) => candidate.id === member.id) ?? member;
-        const result = await removeOrganizationMember(member.id, latest.updatedAt, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization-member:delete:${member.id}`, latest.updatedAt, {})
-        });
-        const members = await loadOrganizationMembers({ signal: request.controller.signal });
-        return { result, members };
-      },
-      ({ result, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${member.user.displayName} removed; ${result.removedCampaignMemberships} campaign memberships removed`);
-      }
-    );
-  }
-
-  realtimeRefreshRef.current = async () => {
+  const refreshLiveTable = async () => {
     const selection = realtimeSelectionRef.current;
     const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false });
     if (loreRealtimeRefreshPendingRef.current) {
@@ -1581,8 +839,8 @@ export function App() {
     }
     return next;
   };
-  realtimeReconcileRef.current = async (scopes) => {
-    if (scopes.includes("snapshot")) return realtimeRefreshRef.current();
+  const reconcileLiveTable = async (scopes: RealtimeReconcileScope[]) => {
+    if (scopes.includes("snapshot")) return refreshLiveTable();
     const selection = { ...realtimeSelectionRef.current };
     const visionSceneId = scopes.includes("vision") && snapshotRef.current.scenes.some((scene) => scene.id === selection.sceneId) ? selection.sceneId : undefined;
     const visionBase = snapshotRef.current.vision;
@@ -1606,7 +864,6 @@ export function App() {
     }
     return undefined;
   };
-  realtimeBoardCaptureHandlerRef.current = handleBoardCaptureRealtimeEvent;
   const applyAiAgentRealtimeEvent = (event: AiAgentRealtimeEvent) => {
     if (!aiAgentBusyRef.current || event.actorUserId !== currentUserId) return false;
     if (event.type !== "ai.message.delta" && event.type !== "ai.message.completed" && event.type !== "ai.reasoning.delta" && event.type !== "ai.reasoning.completed" && event.type !== "ai.activity.reported" && event.type !== "ai.tool.started" && event.type !== "ai.tool.completed") return false;
@@ -1657,7 +914,7 @@ export function App() {
     });
     return true;
   };
-  realtimeApplyRef.current = (data: unknown): RealtimeApplyResult => {
+  const applyRealtimeEvent = (data: unknown): RealtimeApplyResult => {
     let event: AiAgentRealtimeEvent;
     try {
       event = typeof data === "string" ? JSON.parse(data) : (data as typeof event);
@@ -1665,14 +922,31 @@ export function App() {
       return "ignored";
     }
     if (!event || typeof event.type !== "string" || event.campaignId !== campaignId) return "ignored";
+    if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
-    if (payload?.refreshRequired === true) { if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true; return "snapshot"; }
+    if (invalidatesEarlierHistory(event.type, payload?.refreshRequired === true)) chatCorrections.invalidate();
+    if (payload?.refreshRequired === true) {
+      invalidateInFlightRefreshes();
+      if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true;
+      return "snapshot";
+    }
     // Deleting a world detaches world-linked actors, journals, handouts, and
     // records. Reconcile that cascade from the authoritative snapshot.
     if (event.type === "world.deleted") return "snapshot";
     if (event.type.startsWith("world.") || event.type.startsWith("handout.")) {
       loreRealtimeRefreshPendingRef.current = true;
       return "lore";
+    }
+    if (event.type === "tableTools.updated" && isTableToolsUpdate(payload)) {
+      applyTableTools(payload);
+      return "applied";
+    }
+    if (event.type.startsWith("cardDeck.")) {
+      const update = cardDeckEventUpdate(event, currentUserId);
+      if (!update) return "snapshot";
+      invalidateInFlightRefreshes();
+      setSnapshot(update);
+      return "applied";
     }
     if (event.type === "partyRoll.updated" && payload && typeof payload.id === "string" && Array.isArray(payload.recipients)) {
       invalidateInFlightRefreshes();
@@ -1703,20 +977,17 @@ export function App() {
       if (event.type === "scene.activated") return "snapshot";
       return payload.id === realtimeSelectionRef.current.sceneId ? "vision" : "applied";
     }
-    if (event.type === "chat.message.created" || event.type === "chat.message.updated") {
-      if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
-      setSnapshot((current) => ({ ...current, chat: upsertBoundedRealtimeRecord(current.chat, payload as unknown as ChatMessage) }));
-      return "applied";
-    }
-    if (event.type === "chat.message.deleted") {
-      const messageId = typeof payload?.id === "string" ? payload.id : event.targetId;
-      if (!messageId) return "snapshot";
-      setSnapshot((current) => ({ ...current, chat: removeRealtimeRecord(current.chat, messageId) }));
-      return "applied";
-    }
-    if (event.type === "dice.roll.created") {
-      if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
-      setSnapshot((current) => ({ ...current, rolls: upsertBoundedRealtimeRecord(current.rolls, payload as unknown as DiceRoll) }));
+    const change = historyChange(event, campaignId);
+    if (change) {
+      chatCorrections.publish(change);
+      setSnapshot(current => applyHistoryChange(current, change));
+      // Linked deletes can revoke private roll access. Heroic Inspiration
+      // also revises a previous roll that is absent from the event.
+      if ((change.kind === "delete" && change.rollId) || (change.kind === "roll" && change.roll.heroicInspiration)) {
+        invalidateInFlightRefreshes();
+        return "snapshot";
+      }
+      snapshotRequests.recordHistory(change, recordValue(event).sequence);
       return "applied";
     }
     if (event.type === "item.created" || event.type === "item.updated") {
@@ -1727,6 +998,7 @@ export function App() {
     if (event.type === "item.deleted") {
       const itemId = typeof payload?.id === "string" ? payload.id : event.targetId;
       if (!itemId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, items: removeRealtimeRecord(current.items, itemId) }));
       return "applied";
     }
@@ -1744,100 +1016,50 @@ export function App() {
     }
     if (event.type === "journal.created" || event.type === "journal.updated") {
       if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, journals: upsertRealtimeRecord(current.journals, payload as unknown as JournalEntry) }));
       return "applied";
     }
     if (event.type === "journal.deleted") {
       const journalId = typeof payload?.id === "string" ? payload.id : event.targetId;
       if (!journalId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, journals: removeRealtimeRecord(current.journals, journalId) }));
       return "applied";
     }
     return "snapshot";
   };
 
-  useEffect(() => {
-    if (!snapshotReady || campaignSetupBusyRef.current || !campaignSetupDraftScope || !campaignSetupDraftKey || loadedCampaignSetupDraftKey === campaignSetupDraftKey) return;
-    const restored = loadCampaignSetupDraft(window.localStorage, campaignSetupDraftScope);
-    if (restored.status !== "ready") {
-      resetCampaignSetupDraft();
-      if (restored.status !== "missing") setCampaignSetupDraftNotice(restored.message);
-      setLoadedCampaignSetupDraftKey(campaignSetupDraftKey);
-      return;
+  const { inviteToken, showSetupInvite, clearInviteLink, renderCampaignPeople } = useCampaignPeople({
+    campaignId, currentUserId, canManageActiveOrganization, manageCategory, workspaceMode,
+    snapshot, snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, setStatus,
+    reportError: (error) => reportError(error)
+  });
+
+  const {
+    isCreatingCampaignSetup, campaignSetupRecoveryPending,
+    blockCampaignSetupNavigation, invalidateCampaignSetupProgress, resetCampaignSetupDraft,
+    leaveCampaignSetup, renderCampaignSetup
+  } = useCampaignSetup({
+    campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot, setSnapshot,
+    setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
+    setManageCategory, setWorkspaceMode, showSetupInvite,
+    focusWorkspace: (mode) => workspaceModeButtonRefs.current[mode]?.focus(),
+    selectStarterScene: (sceneId) => {
+      realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId };
+      setSceneId(sceneId);
     }
-    const draft = restored.draft;
-    const { idempotencyKeys, progress: storedProgress, ...form } = draft;
-    setCampaignSetupForm(form);
-    campaignSetupIdempotencyRef.current = idempotencyKeys ?? null;
-    const campaign = storedProgress ? snapshot.campaigns.find((candidate) => candidate.id === storedProgress.campaignId) : undefined;
-    if (storedProgress && campaign) {
-      campaignSetupProgressRef.current = { key: idempotencyKeys?.draftKey ?? JSON.stringify(draft), organizationId: campaignSetupDraftScope.organizationId, userId: campaignSetupDraftScope.userId, campaign, draftScopeCampaignId: storedProgress.sourceCampaignId ?? campaignSetupDraftScope.campaignId, scene: snapshot.scenes.find((scene) => scene.id === storedProgress.sceneId), onboardingCreated: storedProgress.onboardingCreated, inviteEmail: storedProgress.inviteEmail, inviteRole: storedProgress.inviteRole, inviteRequestStarted: storedProgress.inviteRequestStarted, inviteCreatedWithoutLink: storedProgress.inviteCreatedWithoutLink };
-      setCampaignSetupRecoveryPending(true);
-      setCampaignSetupDraftNotice(`Resumed ${campaign.name}; retry to finish its remaining setup or keep it as-is.`);
-    } else {
-      campaignSetupProgressRef.current = null;
-      setCampaignSetupRecoveryPending(false);
-      if (storedProgress) {
-        campaignSetupIdempotencyRef.current = null;
-        setCampaignSetupDraftNotice("The campaign recorded by this draft is no longer available. Its safe inputs were recovered; start fresh before creating it again.");
-      } else {
-        setCampaignSetupDraftNotice("Resumed the setup draft saved in this browser.");
-      }
-    }
-    if (snapshot.workspaceDefaults) setupDefaultsAppliedRef.current = `${snapshot.workspaceDefaults.id}:${snapshot.workspaceDefaults.updatedAt}`;
-    setCampaignSetupDirty(false);
-    setLoadedCampaignSetupDraftKey(campaignSetupDraftKey);
-  }, [campaignSetupDraftKey, campaignSetupDraftScope, isCreatingCampaignSetup, loadedCampaignSetupDraftKey, snapshot.campaigns, snapshot.scenes, snapshot.workspaceDefaults, snapshotReady]);
-
-  useEffect(() => {
-    if (!campaignSetupDirty || !campaignSetupDraftScope || loadedCampaignSetupDraftKey !== campaignSetupDraftKey) return;
-    persistCampaignSetupDraft();
-  }, [campaignSetupDirty, campaignSetupDraftKey, campaignSetupDraftScope, campaignSetupForm, loadedCampaignSetupDraftKey]);
-
-  useEffect(() => {
-    const defaults = snapshot.workspaceDefaults;
-    if (!defaults) return;
-    if (campaignSetupBusyRef.current || campaignSetupProgressRef.current) return;
-    const defaultsKey = `${defaults.id}:${defaults.updatedAt}`;
-    if (setupDefaultsAppliedRef.current === defaultsKey) return;
-    setCampaignSetupForm((current) => ({ ...current, systemId: defaults.defaultSystemId, visibility: defaults.defaultCampaignVisibility, sceneName: defaults.defaultSceneName, sceneFolder: defaults.defaultSceneFolder, sceneWidth: defaults.defaultSceneWidth, sceneHeight: defaults.defaultSceneHeight, sceneGridSize: defaults.defaultSceneGridSize, inviteRole: defaults.defaultInviteRole, permissionTemplate: defaults.defaultPermissionTemplate, onboardingTitle: defaults.onboardingTitle, onboardingBody: defaults.onboardingBody }));
-    setupDefaultsAppliedRef.current = defaultsKey;
-  }, [campaignSetupRecoveryPending, isCreatingCampaignSetup, snapshot.workspaceDefaults]);
-
-  useEffect(() => {
-    if (!focusInviteLinkAfterSetupRef.current || workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl) return;
-    const frame = window.requestAnimationFrame(() => {
-      const inviteLink = inviteLinkRef.current;
-      if (!inviteLink) return;
-      focusInviteLinkAfterSetupRef.current = false;
-      inviteLink.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [inviteAcceptUrl, manageCategory, workspaceMode]);
+  });
 
   useEffect(() => {
     if (blankCanvasDemoOpen) return;
     persistStoredId("otte:selectedCampaignId", campaignId);
   }, [blankCanvasDemoOpen, campaignId]);
 
-  useEffect(() => {
-    setSceneDuplicationReview(undefined);
-    setSceneDuplicationBusy(false);
-  }, [campaignId]);
-
-  useEffect(() => {
-    setArchiveImportRollbackPreview(undefined);
-    if (!snapshotReady || blankCanvasDemoOpen || !campaignId || !canManageArchives) {
-      setArchiveImportOperations([]);
-      setSelectedArchiveImportOperationId("");
-      return;
-    }
-    void loadArchiveImportOperations(campaignId).catch(() => {
-      if (realtimeSelectionRef.current.campaignId !== campaignId) return;
-      setArchiveImportOperations([]);
-      setSelectedArchiveImportOperationId("");
-    });
-  }, [blankCanvasDemoOpen, campaignId, canManageArchives, snapshotReady]);
+  const { renderArchivesPanel, archiveReportReady } = useCampaignArchives({
+    snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
+    worlds, blankCanvasDemoOpen, setStatus, realtimeSelectionRef, refresh, selectWorkspaceContext
+  });
 
   useEffect(() => {
     if (!snapshotReady || blankCanvasDemoOpen || !campaignId) {
@@ -1902,10 +1124,9 @@ export function App() {
   useEffect(() => () => {
     if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
     aiAgentAbortRef.current?.abort();
-    inviteAcceptAbortRef.current?.abort();
     revokeBlankCanvasAssetUrls();
-    for (const controller of workspaceAbortControllersRef.current) controller.abort();
-    workspaceAbortControllersRef.current.clear();
+    snapshotRequests.cancel();
+    abortWorkspaceRequests();
   }, []);
 
   useEffect(() => {
@@ -1913,54 +1134,43 @@ export function App() {
     persistStoredId("otte:selectedSceneId", sceneId);
   }, [blankCanvasDemoOpen, sceneId]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || resetMode) return;
-    let cancelled = false;
-    loadBootstrapStatus()
-      .then(async (bootstrap) => {
-        if (cancelled) return;
-        setBootstrapRequired(bootstrap.required);
-        setPublicRegistration(bootstrap.publicRegistration);
-        if (bootstrap.required) {
-          setStatus("Owner setup required");
-          setBootstrapStatus("Create the first owner account");
-          return;
-        }
-        loadOidcConfig()
-          .then((config) => setSsoEnabled(config.enabled))
-          .catch(() => setSsoEnabled(false));
-        const ssoUserId = await consumeSsoRedirect();
-        if (cancelled) return;
-        if (ssoUserId) {
-          selectWorkspaceContext(campaignId, sceneId, ssoUserId);
-          syncSessionTransportState();
-        }
-        if (!ssoUserId && !getSessionToken()) {
-          setAuthRequired(true);
-          setStatus("Sign in required");
-          setAuthStatus(bootstrap.publicRegistration ? "" : "Sign in or use an invite link to join the beta");
-          return;
-        }
-        refresh().catch((error) => {
-          const message = errorMessage(error);
-          if (isSessionAuthError(error)) {
-            requireInteractiveSignIn(bootstrap.publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
-            return;
-          }
-          setStatus(apiOfflineStatus(message));
-        });
-      })
-      .catch((error) => {
-        if (!cancelled) setStatus(apiOfflineStatus(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [blankCanvasDemoOpen, resetMode]);
+  const {
+    authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
+    ssoEnabled, startSso, cancelInviteAcceptance, screen: sessionEntry, renderJoinDrawer
+  } = entry;
 
-  useEffect(() => {
-    if (!publicRegistration && authMode === "register") setAuthMode("login");
-  }, [authMode, publicRegistration]);
+  // A single transition for sign-in, invitation, recovery and returning players.
+  // Live scene and identity changes go through the normal workspace selectors.
+  useLayoutEffect(() => {
+    if (launch.kind === "blank" || launch.kind === "vault") {
+      startBlankCanvasDemo();
+      return;
+    }
+    const nextCampaign = launch.campaignId ?? campaignId;
+    const nextScene = launch.sceneId ?? sceneId;
+    const userId = getSessionUserId();
+    if (launch.kind !== "restore") {
+      setSnapshotReady(false);
+      if (launch.kind === "bootstrap") resetWorkspaceNavigation("prep", "content");
+      else resetWorkspaceNavigation();
+      if (launch.kind === "demo") {
+        restoreSeededSelection();
+      }
+    }
+    selectWorkspaceContext(nextCampaign, nextScene, userId);
+    let cancelled = false;
+    void refresh(nextCampaign, nextScene).catch((error) => {
+      if (cancelled || !workspaceRequestIsCurrent(nextCampaign, userId)) return;
+      if (isSessionAuthError(error)) {
+        requireInteractiveSignIn(publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
+        return;
+      }
+      const message = errorMessage(error);
+      if (launch.kind === "restore") setStatus(apiOfflineStatus(message));
+      else setStatus(`Campaign load failed: ${message}`);
+    });
+    return () => { cancelled = true; };
+  }, [launch]);
 
   useEffect(() => {
     if (!desktopAvailable || !window.otteDesktop) return;
@@ -1983,147 +1193,25 @@ export function App() {
     };
   }, [desktopAvailable]);
 
-  useEffect(() => {
-    if (!realtimeConnectionKey) {
-      setRealtimeUiState("idle");
-      setStatus((current) => current.startsWith("Realtime") ? "Choose or create a campaign to open a live table" : current);
-      return;
-    }
-    let cancelled = false;
-    let resyncGeneration = 0;
-    let resyncRetryTimer: number | undefined;
-    let resyncing = false;
-    const queuedMessages: unknown[] = [];
-    setRealtimeUiState("connecting");
-    const realtimeHandlers = createRealtimeHandlers({
-      refresh: () => realtimeRefreshRef.current(),
-      reconcile: (scopes) => realtimeReconcileRef.current(scopes),
-      handleBoardCaptureEvent: (data) => realtimeBoardCaptureHandlerRef.current(data),
-      applyRealtimeEvent: (data) => realtimeApplyRef.current(data),
-      setStatus,
-      onRefreshError: () => setStatus("Realtime refresh failed")
-    });
-    const clearResyncRetry = () => {
-      if (resyncRetryTimer === undefined) return;
-      window.clearTimeout(resyncRetryTimer);
-      resyncRetryTimer = undefined;
-    };
-    const applyPresenceMessage = (data: unknown): boolean => {
-      const decision = realtimeSequenceDecision(data, realtimeSequenceRef.current);
-      if (decision.kind !== "presence") return false;
-      if (decision.envelope.campaignId !== realtimeSelectionRef.current.campaignId) return true;
-      setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, decision.envelope) }));
-      return true;
-    };
-    let startAuthoritativeResync: (reason: string) => void = () => {};
-    const dispatchDomainMessage = (data: unknown, recoverGap: boolean): void => {
-      const decision = realtimeSequenceDecision(data, realtimeSequenceRef.current);
-      if (decision.kind === "presence") {
-        if (decision.envelope.campaignId === realtimeSelectionRef.current.campaignId) {
-          setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, decision.envelope) }));
-        }
-        return;
-      }
-      if (decision.kind === "duplicate") return;
-      if (decision.kind === "gap") {
-        if (recoverGap) startAuthoritativeResync(`Realtime event gap detected (${decision.expectedSequence}-${decision.sequence - 1}) - refreshing shared table state`);
-        return;
-      }
-      if (decision.kind === "contiguous") realtimeSequenceRef.current = decision.sequence;
-      realtimeHandlers.onMessage(decision.event);
-    };
-    const reconcileReconnect = async (generation: number, retryAttempt: number): Promise<void> => {
-      try {
-        await realtimeHandlers.onOpen(true);
-        if (cancelled || generation !== resyncGeneration) return;
-        // Events can arrive while the snapshot request is in flight. Apply the
-        // permitted fast paths, then take one more authoritative snapshot so an
-        // event racing the first response cannot leave the table stale.
-        while (queuedMessages.length > 0) {
-          const messages = queuedMessages.splice(0);
-          for (const message of messages) dispatchDomainMessage(message, false);
-          await realtimeHandlers.onOpen(true);
-          if (cancelled || generation !== resyncGeneration) return;
-        }
-        resyncing = false;
-        setRealtimeUiState("connected");
-        setStatus("Realtime connected and synced");
-      } catch (error) {
-        if (cancelled || generation !== resyncGeneration) return;
-        const delayMs = realtimeReconnectDelayMs(retryAttempt);
-        setStatus(`Realtime refresh failed: ${errorMessage(error)}. Retrying in ${formatDuration(delayMs)}.`);
-        resyncRetryTimer = window.setTimeout(() => {
-          resyncRetryTimer = undefined;
-          void reconcileReconnect(generation, retryAttempt + 1);
-        }, delayMs);
-      }
-    };
-    startAuthoritativeResync = (reason: string) => {
-      clearResyncRetry();
-      const generation = ++resyncGeneration;
-      resyncing = true;
-      queuedMessages.length = 0;
-      setRealtimeUiState("syncing");
-      setStatus(reason);
-      void reconcileReconnect(generation, 0);
-    };
-    const stopRealtime = startRealtimeConnection({
-      apiBase,
-      origin: window.location.origin,
-      campaignId,
-      sessionToken,
-      activeSceneId: () => realtimeSelectionRef.current.sceneId || undefined,
-      onOpen: ({ reconnected, dismissPresentation: dismiss }) => {
-        if (cancelled) return;
-        playerPresentation.connect(dismiss);
-        clearResyncRetry();
-        const generation = ++resyncGeneration;
-        if (!reconnected) {
-          resyncing = false;
-          setRealtimeUiState("connected");
-          void realtimeHandlers.onOpen(false);
-          return;
-        }
-        resyncing = true;
-        queuedMessages.length = 0;
-        setRealtimeUiState("syncing");
-        setStatus("Realtime reconnected - refreshing shared table state");
-        void reconcileReconnect(generation, 0);
-      },
-      onMessage: (data) => {
-        if (cancelled) return;
-        const message = parseRealtimePayload(data);
-        if (playerPresentation.receive(message)) return;
-        if (applyPresenceMessage(message)) return;
-        if (resyncing) queuedMessages.push(message);
-        else dispatchDomainMessage(message, true);
-      },
-      onUnavailable: () => {
-        if (cancelled) return;
-        setRealtimeUiState("reconnecting");
-        playerPresentation.disconnect();
-        resyncGeneration += 1;
-        resyncing = false;
-        queuedMessages.length = 0;
-        clearResyncRetry();
-        setStatus("Realtime unavailable - reconnecting");
-      }
-    });
-    return () => {
-      cancelled = true;
-      resyncGeneration += 1;
-      clearResyncRetry();
-      queuedMessages.length = 0;
-      playerPresentation.disconnect();
-      realtimeHandlers.dispose();
-      stopRealtime();
-    };
-  }, [realtimeConnectionKey]);
+  const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
+    connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
+    selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
+    setSnapshot, setStatus, reconcile: reconcileLiveTable,
+    refresh: () => {
+      chatCorrections.invalidate();
+      return refreshLiveTable();
+    },
+    handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
+  });
+  const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || workspaceMode !== "manage" || manageCategory !== "serverAdmin" || !snapshot.session?.serverAdmin) return;
-    refreshAdmin().catch((error) => setAdminStatus(error instanceof Error ? error.message : String(error)));
-  }, [blankCanvasDemoOpen, campaignId, currentUserId, manageCategory, workspaceMode, snapshot.session?.serverAdmin]);
+  const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
+    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,
+    campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
+  });
+  const { installPlugin, syncPluginRegistries, installSystem, runPluginCommand } = campaignPluginActions({
+    registryRevision, requests, realtimeSelectionRef, refresh, setStatus
+  });
 
   useEffect(() => {
     if (workspaceMode === "live" && !isInspectorTabAllowed("live", tab)) setTab("actors");
@@ -2153,7 +1241,7 @@ export function App() {
 
   useEffect(() => {
     setTableFocusMode(false);
-    setInspectorOpen(true);
+    setInspectorOpen(launch.kind !== "vault" || !shortPhone);
     setPrepScenePreview(false);
     setSceneManagementOpen(false);
   }, [campaignId, currentUserId]);
@@ -2184,7 +1272,7 @@ export function App() {
   useEffect(() => {
     if (workspaceMode !== "manage") return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || activeShortcutModal()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (blockCampaignSetupNavigation("leaving campaign setup")) return;
@@ -2204,62 +1292,6 @@ export function App() {
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [campaignSetupRecoveryPending, hasUnsavedSceneDraft, isCreatingCampaignSetup]);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = uiTheme;
-    try {
-      window.localStorage.setItem(uiThemeStorageKey, uiTheme);
-    } catch {
-      /* storage unavailable */
-    }
-  }, [uiTheme]);
-
-  function applyPreferenceRuntime(user: User): void { applyProfilePreferences(user, setUiTheme, setDice3dEnabled); }
-  function applyAuthenticatedUser(user: User, soundToggleVersion?: number): void {
-    if (user.id !== realtimeSelectionRef.current.userId) return;
-    if (mostRecentProfileUser(user, savedProfileRef.current) !== user) return;
-    savedProfileRef.current = user;
-    if (soundToggleVersion !== undefined) applySavedInterfaceSounds(user.id, user.preferences?.interfaceSounds, soundToggleVersion);
-    applyPreferenceRuntime(user);
-    setSnapshot((current) => applyProfileUserToSnapshot(current, user));
-    setStatus("Profile preferences synced");
-  }
-  function saveProfilePreferences(input: ProfileUpdateInput): Promise<void> {
-    const soundToggleVersion = readSoundToggleVersion();
-    return profilePreferenceQueueRef.current.enqueue(input.user.id, async () => {
-      if (input.user.id !== realtimeSelectionRef.current.userId) throw new Error("The signed-in account changed before the profile could be saved.");
-      const user = mostRecentProfileUser(input.user, savedProfileRef.current);
-      const result = await updateUserProfile({ ...input, user, idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` });
-      applyAuthenticatedUser(result.user, soundToggleVersion);
-    });
-  }
-  function persistQuickPreferences(patch: Partial<NonNullable<User["preferences"]>>, label: string, save?: InterfaceSoundSave): void {
-    const signedIn = snapshotRef.current.session?.user;
-    if (!signedIn) return;
-    const { id } = signedIn;
-    const attemptKey = `profile-quick-preference:${id}:${globalThis.crypto.randomUUID()}`;
-    if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...resolvedUserPreferences(signedIn), ...patch } });
-    void campaignAction.runAction(label, () => profilePreferenceQueueRef.current.enqueue(id, async () => {
-      const active = snapshotRef.current.session?.user;
-      if (active?.id !== id || realtimeSelectionRef.current.userId !== id || (save && !save.isCurrent())) return;
-      const user = mostRecentProfileUser(active, savedProfileRef.current);
-      const previous = resolvedUserPreferences(user);
-      const preferences = { ...previous, ...patch };
-      if (save && patch.interfaceSounds) preferences.interfaceSounds = { ...(previous.interfaceSounds ?? patch.interfaceSounds), enabled: patch.interfaceSounds.enabled };
-      try {
-        const result = await updateUserProfile({ user, displayName: user.displayName, preferences, idempotencyKey: `${attemptKey}:${user.updatedAt}` });
-        applyAuthenticatedUser(result.user);
-        save?.onSaved();
-      } catch (failure) {
-        if (!save && realtimeSelectionRef.current.userId === id) applyPreferenceRuntime({ ...user, preferences: previous });
-        throw failure;
-      }
-    }));
-  }
-
-  useEffect(() => {
-    if (snapshot.session?.user) applyPreferenceRuntime(snapshot.session.user);
-  }, [snapshot.session?.user.id, snapshot.session?.user.updatedAt]);
 
   function enterTableFocusMode() {
     if (!window.matchMedia("(min-width: 1041px)").matches) return;
@@ -2292,160 +1324,175 @@ export function App() {
     return () => desktop.removeEventListener("change", handleViewportChange);
   }, [tableFocusMode]);
 
-  useEffect(() => {
-    const handlePaletteShortcut = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandPaletteOpen((open) => !open);
-      }
-    };
-    window.addEventListener("keydown", handlePaletteShortcut);
-    return () => window.removeEventListener("keydown", handlePaletteShortcut);
-  }, [playerPreview.open]);
-
-  useEffect(() => {
-    const handleToolHotkeys = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      if (event.key === "Escape") {
-        if (shortcutOverlayOpen) {
-          setShortcutOverlayOpen(false);
-          return;
-        }
-        if (commandPaletteOpen) return;
-        if (tableFocusMode) {
-          exitTableFocusMode();
-          return;
-        }
-        if ((workspaceMode === "live" || workspaceMode === "prep") && (annotationTool || fogBrushMode)) {
-          void Promise.resolve(selectCanvasTool()).catch((error) => reportError(error));
-        }
-        return;
-      }
-      if (event.key === "?") {
-        event.preventDefault();
-        setShortcutOverlayOpen((open) => !open);
-        return;
-      }
-      if (commandPaletteOpen || (workspaceMode !== "live" && workspaceMode !== "prep")) return;
-      const runTool = (action: () => void | Promise<void>) => {
-        event.preventDefault();
-        if (workspaceMode === "prep" || shortPhone) showScene();
-        void Promise.resolve(action()).catch((error) => reportError(error));
-      };
-      switch (event.key.toLowerCase()) {
-        case "f":
-          if (window.matchMedia("(min-width: 1041px)").matches) runTool(toggleTableFocusMode);
-          return;
-        case "v":
-          runTool(() => selectCanvasTool());
-          return;
-        case "r":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("ruler"));
-          return;
-        case "c":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("measure-circle"));
-          return;
-        case "o":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("measure-cone"));
-          return;
-        case "p":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("ping"));
-          return;
-        case "d":
-          if (hasPermission("scene.update")) runTool(() => toggleAnnotationTool("drawing"));
-          return;
-        case "a":
-          if (hasPermission("scene.update")) runTool(() => toggleAnnotationTool("template"));
-          return;
-        default:
-      }
-    };
-    window.addEventListener("keydown", handleToolHotkeys);
-    return () => window.removeEventListener("keydown", handleToolHotkeys);
-  });
-
   const inspectorWidth = useInspectorWidth();
-  const { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError } = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
+  const dungeon = useDungeonBuilder(`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`,
+    selectedCampaign && !playerPreview.open && hasPermission("scene.create") ? {
+      campaign: selectedCampaign, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
+      canWriteKey: roomKeyPermissions.every(hasPermission),
+      onCreated(result, localKey) {
+        if (result.scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
+        if (blankCanvasDemoOpen) {
+          blankCanvasAssetUrlsRef.current.add(result.asset.url);
+          if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
+        }
+        setSceneManagementOpen(false);
+        finishUniversalVttImport(result);
+        setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
+        if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
+      },
+    } : undefined);
+  const lampTools = useTokenLamp({
+    scene: selectedScene, userId: currentUserId, tokens: selectedSceneTokens, actors: snapshot.actors, requests, refresh,
+    hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId, setQuietStatus,
+    disabled: playerPreview.open || blankCanvasDemoOpen,
+  });
+  const geometry = useSceneGeometry({
+    canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
+    scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
+    canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
+    selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot, runWorkspaceBoundAction, setStatus
+  });
+  const {
+    objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
+    visibleAnnotationLayers, templateShape, templateBrush, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
+    deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
+    revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, openMapMemory, sampleVisionPoint,
+    saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
+  } = useSceneTools({
+    selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
+    localGeometry: geometry.localGeometry,
+    disableMapMemory: playerPreview.open || blankCanvasDemoOpen,
+    sketchTable: workspaceMode === "live" && !playerPreview.open && !blankCanvasDemoOpen && (selectedScene?.active || selectedScene?.occupiedLevel)
+      && hasPermission("scene.read") && hasPermission("chat.write") && hasPermission("chat.read") ? tableSignals : undefined,
+    snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
+    setQuietStatus, setStatus, reportError,
+    closeCalibration() { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
+  });
+  const {
+    currentSceneForMutation, patchSceneChildMutation, deleteSceneWall, deleteSceneLight, toggleScenePortal, setSceneLightAnimation
+  } = sceneObjects;
+  const {
+    applyTokensToSnapshot, latestAuthoritativeToken, clearTokenQueues, forgetToken,
+    updateSelectedTokenVision, updateSelectedToken, cycleTokenLayer, setTokenTarget, setTokenTargets
+  } = useTokenMutations({
+    selectedToken, targetSceneId: selectedScene?.id ?? sceneId, currentUserId, blankCanvasDemoOpen,
+    snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, invalidateInFlightRefreshes,
+    setStatus, setQuietStatus, setActiveTokenLayer, selectSingleToken
+  });
+  const boardSync = useBoardSync({
+    campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, reportError
+  });
+  const { persistSceneCanvasTokenResize } = boardSync;
+  const boardHistory = useBoardHistory({
+    sync: boardSync, snapshotRef, setSnapshot, status, setStatus, setQuietStatus, selectCanvasTokens,
+    clearTokenSelection, invalidateInFlightRefreshes,
+    changePlacement: (action, direction): Promise<boolean> => monsterPlacement.change(action, direction)
+  });
+  const { pushBoardHistoryAction, persistSceneCanvasTokenMove, recordTokenResizeAction } = boardHistory;
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(dice3dStorageKey, dice3dEnabled ? "on" : "off");
-    } catch {
-      /* storage unavailable */
-    }
-  }, [dice3dEnabled]);
+  async function deleteSelectedToken() {
+    if (selectedToken) await boardHistory.deleteTokens([selectedToken], "Token deleted");
+  }
 
-  useEffect(() => {
-    if (!dice3dEnabled || !snapshotReady) return;
-    if (dice3dPreferenceEnvironment().saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const preloadTimer = window.setTimeout(() => {
-      void primePhysicsDiceStage();
-    }, 100);
-    return () => window.clearTimeout(preloadTimer);
-  }, [dice3dEnabled, snapshotReady]);
-
-  useLayoutEffect(() => {
-    setActiveDiceCasts([]);
-    setConcealedRollIds(new Set());
-    return () => {
-      diceCastEpochRef.current += 1;
-      clearPhysicsDice();
-      for (const timerId of diceRevealTimersRef.current.values()) window.clearTimeout(timerId);
-      diceRevealTimersRef.current.clear();
-      diceRevealStatusesRef.current.clear();
-    };
-  }, [campaignId, currentUserId, dice3dEnabled]);
-
-  useLayoutEffect(() => {
-    if (!snapshotReady) return;
-    if (!seenCastRollIdsRef.current) {
-      seenCastRollIdsRef.current = new Set(snapshot.rolls.map((roll) => roll.id));
+  const handleBoardKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    const modal = activeShortcutModal();
+    const action = tableShortcut(event, {
+      previewOpen: playerPreview.open, modal, workspaceMode, commandPaletteOpen,
+      canReadScene: hasPermission("scene.read"), canUpdateScene: hasPermission("scene.update"), canSketch
+    });
+    if (action === "escape") {
+      if (shortcutOverlayOpen) setShortcutOverlayOpen(false);
+      else if (tableFocusMode) exitTableFocusMode();
+      else if ((workspaceMode === "live" || workspaceMode === "prep") && (annotationTool || fogBrushMode)) selectCanvasTool();
       return;
     }
-    const seen = seenCastRollIdsRef.current;
-    const fresh = newDiceCastRolls(snapshot.rolls, seen, Date.now());
-    for (const roll of snapshot.rolls) seen.add(roll.id);
-    if (fresh.length === 0) return;
-    const casts = dice3dEnabled ? fresh.slice(-2).map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length > 0) : [];
-    if (casts.length === 0) return playInterfaceCue("dice");
-    const reduceMotion = resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const castEpoch = diceCastEpochRef.current;
-    const castIsCurrent = () => castEpoch === diceCastEpochRef.current && dice3dEnabledRef.current && workspaceRequestIsCurrent(campaignId, currentUserId);
-    for (const cast of casts) {
-      if (reduceMotion || dice3dPreferenceEnvironment().saveData) {
-        playInterfaceCue("dice");
-        setActiveDiceCasts((current) => [...current.slice(-1), { ...cast, dice: [], settleMs: 0 }].slice(-2));
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== cast.rollId));
-        }, cast.ttlMs);
-        continue;
+    if (action) {
+      if (action === "focus" && !window.matchMedia("(min-width: 1041px)").matches) return;
+      event.preventDefault();
+      if (action === "palette") setCommandPaletteOpen((open) => !open);
+      else if (action === "help") setShortcutOverlayOpen((open) => !open);
+      else {
+        if (workspaceMode === "prep" || shortPhone) showScene();
+        if (action === "focus") toggleTableFocusMode();
+        else if (action === "select") selectCanvasTool();
+        else toggleAnnotationTool(action);
       }
-
-      markDiceCastResultPending(cast.rollId);
-      const lingerMs = physicsDiceLingerMs + (cast.highlight ? 400 : 0);
-      void castPhysicsDiceWhenReady(cast, lingerMs, undefined, castIsCurrent).then((physicsReady) => {
-        if (!castIsCurrent()) return;
-        const staged = physicsReady ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + lingerMs } : cast;
-        setActiveDiceCasts((current) => [...current.slice(-1), staged].slice(-2));
-        scheduleDiceCastResultReveal(staged);
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== staged.rollId));
-        }, staged.ttlMs);
-      }).catch((error) => {
-        if (!castIsCurrent()) return;
-        console.warn("3D dice roll startup failed; using the layered dice cast instead.", error);
-        setActiveDiceCasts((current) => [...current.slice(-1), cast].slice(-2));
-        scheduleDiceCastResultReveal(cast);
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== cast.rollId));
-        }, cast.ttlMs);
-      });
+      return;
     }
-  }, [dice3dEnabled, snapshot.rolls, snapshotReady]);
+
+    const canCreate = hasPermission("token.create");
+    dispatchBoardShortcut(event, {
+      previewOpen: playerPreview.open, modalOpen: Boolean(modal), selectedCount: selectedTokens.length,
+      canDelete: canDeleteSelectedBoardTokens, canCopy: selectedTokens.length > 0,
+      ...boardHistory.shortcuts(canCreate)
+    }, {
+      "delete-selected": () => boardHistory.deleteTokens(selectedTokens),
+      undo: boardHistory.undo,
+      redo: boardHistory.redo,
+      copy: () => boardHistory.copy(selectedTokens),
+      paste: () => boardHistory.paste(selectedScene, canCreate),
+      deleteOverlay: selectedOverlay ? async () => {
+        if (selectedOverlay.type === "wall") await deleteSceneWall(selectedOverlay.id);
+        else if (selectedOverlay.type === "light") await deleteSceneLight(selectedOverlay.id);
+        else {
+          const annotation = selectedCurrentAnnotations.find((item) => item.id === selectedOverlay.id);
+          if (annotation) await deleteSceneAnnotation(annotation);
+        }
+        setSelectedOverlay(null);
+      } : undefined
+    }).catch(reportError);
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", handleBoardKeyboard);
+    return () => window.removeEventListener("keydown", handleBoardKeyboard);
+  }, []);
+
+  const {
+    clearActorQueues, adjustActorHp, updateActorHp, updateActorData, awardActorXp,
+    toggleActorCondition, adjustCombatVitals, deleteActor
+  } = useActorSheet({
+    localDemo: blankCanvasDemoOpen,
+    snapshotRef, realtimeSelectionRef, requests, records: actorRecords, refresh, selectedActor,
+    nextLevelXp: xpProgress?.nextLevelXp, setLastDndRulesUndo, setStatus, reportError,
+    onDeleted: (nextActorId) => selectSingleToken("", nextActorId)
+  });
+  const inventory = useInventoryActions({
+    snapshot, snapshotRef, selectedActor, canUpdateSelectedActor, hasPermission,
+    runWorkspaceBoundAction, records: actorRecords, setStatus, reportError
+  });
+
+  const { updateItemData, changeActorAttunement, assignItemToActor } = inventory;
+  const refreshTable = (syncStatus = false) => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus });
+  const outbox = useTableOutbox({
+    campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
+    ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
+    connected: realtimeUiState === "connected",
+    isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
+    refresh: refreshTable,
+  });
+  const { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal } = useDiceReveal({
+    identity: JSON.stringify([campaignId, currentUserId, sessionTransportEpoch]),
+    rolls: snapshot.rolls, ready: snapshotReady, enabled: dice3dEnabled,
+    reducedMotion: Boolean(resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion),
+    canReadGmRolls: hasPermission("chat.moderate") || hasPermission("journal.readSecret") || hasPermission("ai.readGmMemory"),
+    isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
+    playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
+  });
+  const macroDesk = useDiceMacros({
+    enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
+    campaignId, userId: currentUserId, snapshot, selectedActorId: selectedActor?.id, diceFormula, diceVisibility,
+    outbox, workspaceRequestIsCurrent, beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction,
+    setStatus, setRollStatusAfterDiceReveal,
+    refresh: refreshTable,
+  });
+  const { rail: chatActions, rollDice, resetComposer, exportChatHistory } = useTableChat({
+    campaignId, currentUserId, messages: snapshot.chat, diceFormula, diceVisibility, requests,
+    snapshotRef, setSnapshot, outbox, macroDesk, refreshTable, invalidateInFlightRefreshes,
+    demo: blankCanvasDemoOpen ? { sceneId: selectedScene?.id, nextId: nextBlankCanvasDemoId } : undefined,
+    setStatus, setRollStatusAfterDiceReveal
+  });
+  const { savedDiceFormulas, onTableMutation: mutateRollableTable } = chatActions;
 
   useEffect(() => {
     if (!snapshotReady) return;
@@ -2493,74 +1540,31 @@ export function App() {
     if (manageCategory === "serverAdmin" && !snapshot.session.serverAdmin) setManageCategory("account");
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || !selectedActor || tab !== "actors") return;
-    let cancelled = false;
-    apiGet<{ entries: RulesCompendiumEntry[] }>(`/api/v1/campaigns/${campaignId}/systems/${selectedActor.systemId}/compendium`)
-      .then((result) => {
-        if (!cancelled) setCompendiumEntries(result.entries);
-      })
-      .catch((error) => {
-        if (!cancelled) setCompendiumStatus(`Compendium unavailable: ${errorMessage(error)}`);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [blankCanvasDemoOpen, campaignId, selectedActor?.id, selectedActor?.systemId, tab]);
+  const { renderCampaignSettings } = useCampaignSettings({
+    selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
+    refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
+  });
 
-  useEffect(() => {
-    if (!selectedCampaign) return;
-    setCampaignEditName(selectedCampaign.name);
-    setCampaignEditDescription(selectedCampaign.description);
-    setCampaignEditSystemId(selectedCampaign.defaultSystemId);
-    setCampaignEditVisibility(selectedCampaign.visibility);
-    setCampaignDuplicateName(`${selectedCampaign.name} Copy`);
-    setCampaignDuplicateError("");
-    setCampaignDeleteConfirm("");
-  }, [selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
+  const { createScene, renderSceneCreation } = useSceneCreation({
+    selectedCampaignId: selectedCampaign?.id, sceneId, orderedScenes, snapshotRef, sceneEditDirty,
+    requests, refresh, blankCanvasDemoOpen, createDemoScene, setStatus,
+    onCreated(scene) {
+      if (!workspaceRequestIsCurrent(scene.campaignId, currentUserId)) return;
+      // The URL follows the rendered scene. Selecting an unknown id first would
+      // bookmark the previously active scene until the next snapshot arrives.
+      if (scene.campaignUpdatedAt || !snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
+      if (realtimeSelectionRef.current.sceneId !== sceneId || sceneSwitchRef.current || sceneDraftDirtyRef.current) return;
+      realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: scene.id };
+      setSceneId(scene.id);
+      setSelectedWorldId((world) => worldFilterMatchesScene(scene, world) ? world : "all");
+      if (workspaceMode === "prep" || shortPhone) showScene();
+    }
+  });
 
-  useEffect(() => {
-    setNewSceneActive(false);
-    setNewSceneGridType("square");
-    setNewSceneVisibilityMode("fog");
-  }, [selectedCampaign?.id]);
-
-  // Hydrate clean fields before the browser can deliver another edit.
-  useLayoutEffect(() => {
-    if (!selectedScene) return;
-    if (sceneEditDirty) return;
-    setSceneEditName(selectedScene.name);
-    setSceneEditFolder(selectedScene.folder ?? "");
-    setSceneEditWidth(selectedScene.width);
-    setSceneEditHeight(selectedScene.height);
-    setSceneEditGridType(normalizeSceneGridType(selectedScene.gridType));
-    setSceneEditGridSize(selectedScene.gridSize);
-    setSceneEditVisibilityMode(normalizeSceneVisibilityMode(selectedScene.visibilityMode));
-    setSceneEditActive(selectedScene.active);
-    setSceneEditBackgroundAssetId(selectedScene.backgroundAssetId ?? "");
-    setSceneEditGridOverlayVisible(sceneGridOverlayVisible(selectedScene));
-    setSceneDuplicateName(`${selectedScene.name} Copy`);
-    if (selectedScene.gridType === "gridless") { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
-  }, [sceneEditDirty, selectedScene?.id, selectedScene?.name, selectedScene?.folder, selectedScene?.width, selectedScene?.height, selectedScene?.gridType, selectedScene?.gridSize, selectedScene?.visibilityMode, selectedScene?.active, selectedScene?.backgroundAssetId, selectedScene?.metadata]);
-
-  useEffect(() => {
-    setSceneEditDirty(false);
-    setSceneDeleteConfirm("");
-  }, [selectedScene?.id]);
-
-  useEffect(() => {
-    if (sceneFolderFilter === "all") return;
-    if (!sceneFolderOptions.includes(sceneFolderFilter)) setSceneFolderFilter("all");
-  }, [sceneFolderFilter, sceneFolderOptions]);
-
-  useEffect(() => {
-    if (blankCanvasDemoOpen || authRequired || !sessionToken || !snapshot.session?.user.id) return;
-    runWorkspaceBoundAction(
-      (request) => loadMfaStatus({ signal: request.controller.signal }),
-      (info) => setMfaInfo(info)
-    )
-      .catch(() => setMfaInfo(undefined));
-  }, [blankCanvasDemoOpen, authRequired, sessionToken, snapshot.session?.user.id]);
+  const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
+    credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
+  });
 
   async function switchSession(userId: string) {
     if (blockCampaignSetupNavigation("switching sessions")) return;
@@ -2598,186 +1602,51 @@ export function App() {
     if (sessionSwitchAbortRef.current === controller) sessionSwitchAbortRef.current = undefined;
   }
 
-  async function switchActiveOrganization(organizationId: string) {
-    if (blockCampaignSetupNavigation("switching workspaces")) return;
-    if (blockUnsavedSceneDraft("switching workspaces")) return;
-    cancelInviteAcceptance();
-    const organization = snapshot.organizations.find((item) => item.id === organizationId);
-    setStatus(`Switching to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Switching workspace to ${organization?.name ?? organizationId}`);
-    await switchOrganization(organizationId);
-    selectWorkspaceContext("", "");
-    await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
-  }
-
-  async function createWorkspace() {
-    if (blockCampaignSetupNavigation("creating a workspace")) return;
-    cancelInviteAcceptance();
-    const name = newWorkspaceName.trim();
-    setStatus(`Creating workspace ${name}`);
-    setAccountStatus(`Creating workspace ${name}`);
-    const scope = "organization:create";
-    const attempt = beginAppendMutation(scope, { name });
-    const result = await createOrganizationWorkspace({ name }, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setSnapshot((current) => ({
-      ...current,
-      session: current.session ? { ...current.session, organization: result.organization, session: result.session, organizations: result.organizations } : current.session,
-      organizations: result.organizations,
-      workspaceDefaults: result.organization
-    }));
-    setNewWorkspaceName("");
-    selectWorkspaceContext("", "");
-    await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace created: ${result.organization.name}`);
-    setAccountStatus(`Workspace created: ${result.organization.name}`);
-  }
-
   function nextBlankCanvasDemoId(prefix: string): string {
     blankCanvasDemoIdRef.current += 1;
     return `${prefix}_${blankCanvasDemoIdRef.current}`;
   }
 
   function startBlankCanvasDemo() {
-    cancelInviteAcceptance();
-    sessionCredentialCommitQueueRef.current.invalidate();
     revokeBlankCanvasAssetUrls();
-    const snapshot = createBlankCanvasDemoSnapshot();
+    const trial = launch.kind === "vault";
+    const snapshot = trial ? createVaultDemoSnapshot() : createBlankCanvasDemoSnapshot();
     blankCanvasDemoIdRef.current = 0;
-    clearSession();
     setStatelessDemoApiMode(true);
     setSnapshot(snapshot);
     setSessionToken("");
     setSnapshotReady(true);
     selectWorkspaceContext(blankCanvasDemoCampaignId, blankCanvasDemoSceneId, blankCanvasDemoUserId);
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId("");
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
+    clearTokenSelection();
+    boardHistory.clear();
     setActiveTokenLayer("player");
-    setBattleMapZoom(1);
+    resetBattleMapZoom();
     setFogBrushMode(null);
     setAnnotationTool(null);
-    resetWorkspaceNavigation("prep", "content");
-    setCompendiumEntries([]);
-    advancementCatalog.reset();
+    if (trial) {
+      resetWorkspaceNavigation();
+      const lead = snapshot.tokens[0]!;
+      selectSingleToken(lead.id, lead.actorId);
+    } else {
+      resetWorkspaceNavigation("prep", "content");
+    }
+    clearCompendiumEntries();
+    resetAdvancementCatalog();
     setAiAgentOpen(false);
     setAiAgentApprovalModeState("manual");
     setAiAgentMessages([]);
     setAiAgentHiddenProposalIds(new Set());
     setAiAgentHistoryKey(aiAgentHistoryStorageKey(blankCanvasDemoCampaignId, blankCanvasDemoUserId));
-    setChatBody("");
-    setChatReplyToMessageId("");
+    resetComposer();
     setAuthRequired(false);
     setBootstrapRequired(false);
-    setBlankCanvasDemoOpen(true);
     setStatus(blankCanvasDemoNotice);
-    setAuthStatus("Blank canvas demo");
+    setAuthStatus(trial ? "Ember Vault demo" : "Blank canvas demo");
   }
 
   function exitBlankCanvasDemo() {
-    sessionCredentialCommitQueueRef.current.invalidate();
-    revokeBlankCanvasAssetUrls();
     setStatelessDemoApiMode(false);
-    setBlankCanvasDemoOpen(false);
-    setSnapshotReady(false);
-    setAuthRequired(true);
-    const restoredUserId = getSessionUserId();
-    const restoredCampaignId = initialStoredId("otte:selectedCampaignId", "camp_demo");
-    const restoredSceneId = initialStoredId("otte:selectedSceneId", "scn_vault_entry");
-    syncSessionTransportState();
-    selectWorkspaceContext(restoredCampaignId, restoredSceneId, restoredUserId);
-    setSelectedTokenIdState("tok_valen");
-    setSelectedTokenIds(["tok_valen"]);
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
-    resetWorkspaceNavigation();
-    setAiAgentMessages(initialAiAgentMessages(aiAgentHistoryStorageKey(restoredCampaignId, restoredUserId)));
-    setStatus("Sign in required");
-    setAuthStatus(publicRegistration ? "" : "Sign in or use an invite link to join the beta");
-  }
-
-  async function startDemoGmSession() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginSession("usr_demo_gm", { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      setStatelessDemoApiMode(false);
-      setBlankCanvasDemoOpen(false);
-      resetWorkspaceNavigation();
-      selectWorkspaceContext("camp_demo", "scn_vault_entry", login.user.id);
-      setAuthRequired(false);
-      setAuthStatus("Seeded demo signed in");
-      setSnapshotReady(false);
-      setSelectedTokenIdState("tok_valen");
-      setSelectedTokenIds(["tok_valen"]);
-      setStatus("Seeded demo signed in");
-    });
-    if (!committed) return;
-    try {
-      await refresh("camp_demo");
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
-
-  async function submitLogin() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginPasswordSession({
-      email: loginEmail.trim(),
-      password: loginPassword,
-      ...mfaCredential(loginMfaCode)
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setAuthRequired(false);
-      setLoginPassword("");
-      setLoginMfaCode("");
-      setAuthStatus("Signed in");
-      setSnapshotReady(false);
-      setStatus("Signed in");
-    });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
-
-  async function submitRegister() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await registerSession({
-      email: registerEmail.trim(),
-      displayName: registerName.trim(),
-      password: registerPassword
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setAuthRequired(false);
-      setRegisterPassword("");
-      setAuthStatus("Account created");
-      setSnapshotReady(false);
-      setStatus("Account created");
-    });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
+    entry.leaveLocalDemo();
   }
 
   async function submitLogout() {
@@ -2799,188 +1668,13 @@ export function App() {
       setSessionToken("");
       setAuthRequired(true);
       setSnapshotReady(false);
-      setInviteToken("");
-      setInviteAcceptUrl("");
+      clearInviteLink();
       resetWorkspaceNavigation();
       setSnapshot((current) => ({ ...current, session: undefined }));
-      setAdminSnapshot(undefined);
+      clearAdminSnapshot();
       setStatus(remoteLogoutFailed ? "Signed out locally; the server could not be reached" : "Signed out");
       setAuthStatus(remoteLogoutFailed ? "Signed out locally" : "Signed out");
     });
-  }
-
-  async function submitPasswordChange() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    await runWorkspaceBoundAction(
-      (request) => changePasswordSession({
-        currentPassword: passwordCurrent,
-        newPassword: passwordNext
-      }, { persist: false, signal: request.controller.signal }),
-      async (login, request) => {
-        if (login.user.id !== request.userId) throw new Error("Password change returned a different user");
-        const committed = await commitDeferredCredential(login, credentialTicket, () => workspaceBoundRequestIsCurrent(request), () => {
-          setPasswordCurrent("");
-          setPasswordNext("");
-          setAccountStatus("Password changed");
-        });
-        if (!committed) return;
-        await refresh(request.campaignId, sceneId);
-      }
-    );
-  }
-
-  async function startMfaEnrollment() {
-    await runWorkspaceBoundAction(
-      (request) => enrollTotpMfa({ currentPassword: mfaPassword }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaSecret(result.secret);
-        setMfaRecoveryCodes([]);
-        setAccountStatus("Scan or enter the TOTP secret, then confirm");
-      }
-    );
-  }
-
-  async function confirmMfaEnrollment() {
-    await runWorkspaceBoundAction(
-      (request) => confirmTotpMfa({ code: mfaCode.trim() }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaRecoveryCodes(result.recoveryCodes ?? []);
-        setMfaPassword("");
-        setMfaCode("");
-        setMfaSecret("");
-        setAccountStatus("MFA enabled");
-      }
-    );
-  }
-
-  async function disableMfa() {
-    await runWorkspaceBoundAction(
-      (request) => disableTotpMfa({
-        currentPassword: mfaPassword,
-        ...mfaCredential(mfaCode)
-      }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaPassword("");
-        setMfaCode("");
-        setMfaSecret("");
-        setMfaRecoveryCodes([]);
-        setAccountStatus("MFA disabled");
-      }
-    );
-  }
-
-  async function startSso() {
-    const login = await startOidcLogin();
-    window.location.href = login.authorizationUrl;
-  }
-
-  async function submitResetRequest() {
-    await requestPasswordReset(resetEmail.trim());
-    setResetStatus("Reset email queued");
-  }
-
-  async function submitResetConfirm() {
-    if (resetPassword !== resetPasswordConfirm) {
-      setResetStatus("Passwords do not match");
-      return;
-    }
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await confirmPasswordResetSession({
-      token: resetToken.trim(),
-      password: resetPassword
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setResetToken("");
-      setResetPassword("");
-      setResetPasswordConfirm("");
-      setResetMode(false);
-      setAuthRequired(false);
-      clearResetUrl();
-      setSnapshotReady(false);
-      setStatus("Password reset complete");
-    });
-    if (!committed) return;
-    await refresh();
-  }
-
-  async function submitBootstrapOwner() {
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await bootstrapOwnerSession({
-      email: bootstrapEmail.trim(),
-      displayName: bootstrapName.trim(),
-      password: bootstrapPassword,
-      campaignName: bootstrapCampaignName.trim(),
-      defaultSystemId: newCampaignSystemId
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation("prep", "content");
-      selectWorkspaceContext(login.campaign.id, login.scene.id, login.user.id);
-      setBootstrapPassword("");
-      setBootstrapRequired(false);
-      setAuthRequired(false);
-      setSnapshotReady(false);
-      setBootstrapStatus("Owner account ready");
-      setStatus("Owner setup complete");
-    });
-    if (!committed) return;
-    await refresh(login.campaign.id, login.scene.id);
-  }
-
-  async function createInvite() {
-    const latestCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!latestCampaign) throw new Error("Reload the campaign before creating an invite.");
-    const path = canManageActiveOrganization ? "/api/v1/organization/invites" : `/api/v1/campaigns/${campaignId}/invites`;
-    const payload = {
-      ...(canManageActiveOrganization ? { campaignId, expectedCampaignUpdatedAt: latestCampaign.updatedAt } : {}),
-      email: inviteEmail.trim() || undefined,
-      role: inviteRole
-    };
-    const scope = `campaign-invite:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, { path, payload });
-    const result = await apiPost<InviteCreateInfo>(path, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setInviteToken(result.token);
-    setInviteAcceptUrl(absoluteInviteUrl(result.acceptUrl));
-    const invites = await loadOrganizationInvites().catch(() => snapshotRef.current.organizationInvites);
-    const nextSnapshot = reconcileInviteCreation(snapshotRef.current, campaignId, result, invites);
-    snapshotRef.current = nextSnapshot;
-    setSnapshot(nextSnapshot);
-    setStatus("Invite link ready to copy");
-  }
-
-  async function transferSelectedCampaignOwnership(input: CampaignOwnershipTransferInput, idempotencyKey: string) {
-    const reviewedCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!reviewedCampaign) throw new Error("Campaign not found");
-    if (reviewedCampaign.ownerUserId !== currentUserId) throw new Error("Only the current campaign owner can transfer ownership");
-    try {
-      await runWorkspaceBoundAction(
-        (request) => transferCampaignOwnership(reviewedCampaign.id, input, idempotencyKey, { signal: request.controller.signal }),
-        async (result, request) => {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-          if (!workspaceBoundRequestIsCurrent(request)) return;
-          setStatus(`Campaign ownership transferred to ${result.newOwner.user.displayName}`);
-        }
-      );
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 409) && workspaceRequestIsCurrent(reviewedCampaign.id, currentUserId)) {
-        await refresh(reviewedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-        if (workspaceRequestIsCurrent(reviewedCampaign.id, currentUserId)) reportError(error);
-      }
-      throw error;
-    }
-  }
-
-  async function copyInviteLink() {
-    if (!inviteAcceptUrl) return;
-    if (!navigator.clipboard) throw new Error("Clipboard access is unavailable; select and copy the link instead.");
-    await navigator.clipboard.writeText(inviteAcceptUrl);
-    setStatus("Invite link copied");
   }
 
   async function startDesktopInternetShare() {
@@ -3024,24 +1718,11 @@ export function App() {
     setStatus(`Logs exported to ${exportPath}`);
   }
 
-  async function revokeOrganizationInvite(inviteId: string) {
-    const currentInvite = snapshotRef.current.organizationInvites.find((item) => item.id === inviteId);
-    if (!currentInvite) throw new Error("Reload invites before revoking this link.");
-    const invite = await revokeInvite(inviteId, currentInvite.updatedAt, {
-      idempotencyKey: sharedMutationIdempotencyKey(`campaign-invite:revoke:${inviteId}`, currentInvite.updatedAt, {})
-    });
-    const invites = await loadOrganizationInvites().catch(() => snapshot.organizationInvites.map((item) => item.id === invite.id ? { ...item, ...invite } : item));
-    setSnapshot((current) => ({ ...current, organizationInvites: invites }));
-    setInviteToken("");
-    setInviteAcceptUrl("");
-    setStatus("Invite revoked");
-  }
-
   async function chooseCharacter(option: CharacterClaimOption, idempotencyKey: string, managing: boolean) {
     await runWorkspaceBoundAction((request) => submitCharacterChoice(request.campaignId, option, managing, idempotencyKey, request.controller.signal), async (claim, request) => {
-      const next = await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
+      await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      if (claim && next.tokens.some((token) => token.id === claim.tokenId && token.actorId === claim.actorId && token.ownerUserIds?.includes(request.userId))) {
+      if (claim && realtimeSelectionRef.current.sceneId === claim.sceneId && snapshotRef.current.tokens.some((token) => token.id === claim.tokenId && token.actorId === claim.actorId && token.ownerUserIds?.includes(request.userId))) {
         setActiveTokenLayer("player");
         selectSingleToken(claim.tokenId, claim.actorId);
         resetWorkspaceNavigation("live", "actors");
@@ -3051,350 +1732,7 @@ export function App() {
     });
   }
 
-  async function acceptInvite() {
-    if (inviteAcceptBusyRef.current) return;
-    cancelInviteAcceptance();
-    const requestSequence = inviteAcceptSequenceRef.current;
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const controller = new AbortController();
-    inviteAcceptAbortRef.current = controller;
-    inviteAcceptBusyRef.current = true;
-    setIsAcceptingInvite(true);
-    try {
-      let result: Awaited<ReturnType<typeof acceptInviteSession>>;
-      try {
-        const payload = {
-          token: joinToken.trim(),
-          email: joinEmail.trim(),
-          displayName: joinName.trim() || undefined,
-          password: joinPassword,
-          ...mfaCredential(joinMfaCode)
-        };
-        const scope = "campaign-invite:accept";
-        const attempt = beginAppendMutation(scope, payload);
-        result = await acceptInviteSession(payload, { persist: false, signal: controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-      } catch (error) {
-        if (controller.signal.aborted || requestSequence !== inviteAcceptSequenceRef.current) return;
-        const body = error instanceof ApiError && typeof error.body === "object" && error.body !== null ? error.body as { mfaRequired?: unknown } : undefined;
-        if (body?.mfaRequired === true) {
-          setJoinMfaRequired(true);
-          setAuthStatus("Enter your MFA or recovery code to accept this invite");
-          setStatus("Enter your MFA or recovery code to accept this invite");
-          return;
-        }
-        throw error;
-      }
-      if (requestSequence !== inviteAcceptSequenceRef.current) return;
-      const committed = await commitDeferredCredential(result, credentialTicket, () => !controller.signal.aborted && requestSequence === inviteAcceptSequenceRef.current, () => {
-        resetWorkspaceNavigation();
-        selectWorkspaceContext(result.campaign.id, "", result.user.id);
-        setAuthRequired(false);
-        setJoinToken("");
-        setJoinFormOpen(false);
-        setJoinEmail("");
-        setJoinName("");
-        setJoinPassword("");
-        setJoinMfaCode("");
-        setJoinMfaRequired(false);
-        clearJoinUrl();
-        setSnapshotReady(false);
-        setStatus("Invite accepted");
-      });
-      if (!committed) return;
-      await refresh(result.campaign.id, "");
-    } finally {
-      if (inviteAcceptAbortRef.current === controller) inviteAcceptAbortRef.current = null;
-      if (requestSequence === inviteAcceptSequenceRef.current) {
-        inviteAcceptBusyRef.current = false;
-        setIsAcceptingInvite(false);
-      }
-    }
-  }
-
-  async function createCampaignFromSetup() {
-    const name = newCampaignName.trim();
-    if (!name || campaignSetupBusyRef.current) return;
-    campaignSetupBusyRef.current = true;
-    const requestGeneration = ++campaignSetupGenerationRef.current;
-    const controller = new AbortController();
-    campaignSetupAbortRef.current = controller;
-    const setupRequestIsCurrent = () => campaignSetupGenerationRef.current === requestGeneration;
-    setIsCreatingCampaignSetup(true);
-    setCampaignSetupRecoveryPending(false);
-    const sceneName = setupSceneName.trim() || "Opening Scene";
-    const progressKey = JSON.stringify({
-      organizationId: activeOrganizationId,
-      userId: currentUserId,
-      name,
-      description: newCampaignDescription.trim(),
-      systemId: newCampaignSystemId,
-      visibility: newCampaignVisibility,
-      permissionTemplate: setupPermissionTemplate,
-      starterContent: setupStarterContent,
-      ...(setupStarterAdventure ? { starterAdventure: setupStarterAdventure } : {}),
-      sceneName,
-      sceneFolder: setupSceneFolder.trim(),
-      sceneWidth: Math.max(200, setupSceneWidth),
-      sceneHeight: Math.max(200, setupSceneHeight),
-      sceneGridType: setupSceneGridType,
-      sceneGridSize: Math.max(10, setupSceneGridSize),
-      onboardingTitle: setupOnboardingTitle.trim(),
-      onboardingBody: setupOnboardingBody.trim()
-    });
-    const existingIdempotencyKeys = campaignSetupIdempotencyRef.current;
-    const setupIdempotencyKeys = existingIdempotencyKeys?.draftKey === progressKey ? existingIdempotencyKeys : {
-      draftKey: progressKey,
-      campaign: `campaign-setup:${window.crypto.randomUUID()}:campaign`,
-      scene: `campaign-setup:${window.crypto.randomUUID()}:scene`,
-      journal: `campaign-setup:${window.crypto.randomUUID()}:journal`,
-      invite: `campaign-setup:${window.crypto.randomUUID()}:invite`
-    };
-    campaignSetupIdempotencyRef.current = setupIdempotencyKeys;
-    persistCampaignSetupDraft();
-    try {
-      const storedProgress = campaignSetupProgressRef.current;
-      let progress = storedProgress?.organizationId === activeOrganizationId && storedProgress.userId === currentUserId ? storedProgress : null;
-      if (!progress) {
-        const campaign = await apiPost<Campaign>("/api/v1/campaigns", {
-          name,
-          description: newCampaignDescription.trim(),
-          defaultSystemId: newCampaignSystemId,
-          visibility: newCampaignVisibility,
-          permissionTemplate: setupPermissionTemplate,
-          starterContent: setupStarterContent,
-          ...(setupStarterAdventure ? { starterAdventure: setupStarterAdventure } : {})
-        }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.campaign });
-        if (!setupRequestIsCurrent()) return;
-        progress = { key: progressKey, organizationId: activeOrganizationId, userId: currentUserId, campaign, draftScopeCampaignId: currentCampaignSetupDraftScope()?.campaignId, onboardingCreated: setupStarterContent };
-        campaignSetupProgressRef.current = progress;
-        persistCampaignSetupDraft(progress);
-      } else {
-        setStatus(`Continuing ${progress.campaign.name} setup`);
-      }
-      const campaign = progress.campaign;
-      if (!setupStarterContent && !progress.scene) {
-        const scenePayload = {
-          name: sceneName,
-          folder: setupSceneFolder.trim() || undefined,
-          width: Math.max(200, setupSceneWidth),
-          height: Math.max(200, setupSceneHeight),
-          gridType: setupSceneGridType,
-          ...(setupSceneGridType === "square" ? { gridSize: Math.max(10, setupSceneGridSize) } : {}),
-          active: true,
-          sortOrder: 1,
-          expectedUpdatedAt: campaign.updatedAt
-        };
-        const scene = await apiPost<Scene>(`/api/v1/campaigns/${campaign.id}/scenes`, scenePayload, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.scene });
-        if (!setupRequestIsCurrent()) return;
-        progress.scene = scene;
-        progress.campaign = await apiGet<Campaign>(`/api/v1/campaigns/${campaign.id}`, { signal: controller.signal });
-        persistCampaignSetupDraft(progress);
-      }
-      const onboardingBody = setupOnboardingBody.trim();
-      if (!setupStarterContent && !progress.onboardingCreated) {
-        if (onboardingBody) {
-          await apiPost<JournalEntry>(`/api/v1/campaigns/${campaign.id}/journal`, {
-            title: setupOnboardingTitle.trim() || "Welcome to the Table",
-            body: onboardingBody,
-            visibility: "public",
-            tags: ["onboarding", "setup"]
-          }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.journal });
-          if (!setupRequestIsCurrent()) return;
-        }
-        progress.onboardingCreated = true;
-        persistCampaignSetupDraft(progress);
-      }
-      if (setupInviteEnabled && !progress.invite) {
-        const inviteEmailDraft = setupInviteEmail.trim();
-        const inviteRoleDraft = setupInviteRole;
-        progress.inviteEmail = inviteEmailDraft;
-        progress.inviteRole = inviteRoleDraft;
-        persistCampaignSetupDraft(progress);
-        if (progress.inviteRequestStarted) {
-          const invites = await loadOrganizationInvites();
-          if (!setupRequestIsCurrent()) return;
-          setSnapshot((current) => ({ ...current, organizationInvites: invites }));
-          progress.inviteCreatedWithoutLink = invites.some((invite) => (
-            invite.campaign.id === campaign.id
-            && invite.status === "pending"
-            && (invite.email ?? "") === inviteEmailDraft.trim().toLowerCase()
-            && invite.role === inviteRoleDraft
-            && invite.createdAt >= campaign.createdAt
-          ));
-          persistCampaignSetupDraft(progress);
-        }
-        if (!progress.inviteCreatedWithoutLink) {
-          progress.inviteRequestStarted = true;
-          persistCampaignSetupDraft(progress);
-          const invite = await apiPost<InviteCreateInfo>(`/api/v1/campaigns/${campaign.id}/invites`, {
-            email: inviteEmailDraft || undefined,
-            role: inviteRoleDraft
-          }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.invite });
-          if (!setupRequestIsCurrent()) return;
-          progress.invite = invite;
-          persistCampaignSetupDraft(progress);
-        }
-      }
-      const setupInvite = progress.invite;
-      const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
-      const targetDraftScope = { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaign.id } satisfies CampaignSetupDraftScope;
-      saveCampaignSetupDraft(window.localStorage, targetDraftScope, currentCampaignSetupDraft(progress));
-      selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });
-      campaignSetupProgressRef.current = progress;
-      if (setupInvite) {
-        focusInviteLinkAfterSetupRef.current = true;
-        setInviteToken(setupInvite.token);
-        setInviteAcceptUrl(absoluteInviteUrl(setupInvite.acceptUrl));
-        setInviteEmail(progress.inviteEmail ?? "");
-        setInviteRole(progress.inviteRole ?? "player");
-      }
-      const refreshed = await refresh(campaign.id, progress.scene?.id ?? "", { syncStatus: false });
-      if (!setupRequestIsCurrent()) return;
-      const starterScene = setupStarterContent ? refreshed.scenes.find((scene) => scene.name === "First Session" && scene.active) ?? refreshed.scenes.find((scene) => scene.active) : progress.scene;
-      if (starterScene) {
-        realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: starterScene.id };
-        setSceneId(starterScene.id);
-      }
-      if (hasSetupInvite) {
-        setManageCategory("people");
-        setWorkspaceMode("manage");
-      } else if (setupStarterAdventure) {
-        resetWorkspaceNavigation("live", "combat");
-      } else {
-        resetWorkspaceNavigation("prep", setupStarterContent ? "sessions" : "content");
-      }
-      clearCampaignSetupDraftScopes(progress);
-      campaignSetupProgressRef.current = null;
-      campaignSetupIdempotencyRef.current = null;
-      resetCampaignSetupDraft();
-      setCampaignSetupDirty(false);
-      const permissionSummary = setupPermissionTemplate === "standard" ? "" : `; ${selectedPermissionTemplate.label} permissions applied`;
-      const createdWith = starterScene ? ` with ${starterScene.name}` : "";
-      setStatus(progress.inviteCreatedWithoutLink
-        ? `${campaign.name} created${createdWith}; invite exists but its one-time link could not be recovered - revoke it and create a new invite${permissionSummary}`
-        : setupInvite
-          ? `${campaign.name} created${createdWith}; invite link ready to copy${permissionSummary}`
-          : `${campaign.name} created${createdWith}; opened ${setupStarterAdventure ? "live table" : "session prep"}${permissionSummary}`);
-      if (!setupInvite) window.requestAnimationFrame(() => workspaceModeButtonRefs.current[hasSetupInvite ? "manage" : setupStarterAdventure ? "live" : "prep"]?.focus());
-    } catch (error) {
-      if (isAbortError(error)) return;
-      throw error;
-    } finally {
-      if (campaignSetupAbortRef.current === controller) campaignSetupAbortRef.current = null;
-      if (campaignSetupGenerationRef.current === requestGeneration) {
-        campaignSetupBusyRef.current = false;
-        setIsCreatingCampaignSetup(false);
-        setCampaignSetupRecoveryPending(Boolean(campaignSetupProgressRef.current));
-      }
-    }
-  }
-
-  async function saveCampaignSettings() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = {
-      name: campaignEditName.trim() || targetCampaign.name,
-      description: campaignEditDescription.trim(),
-      defaultSystemId: campaignEditSystemId,
-      visibility: campaignEditVisibility,
-      expectedUpdatedAt: targetCampaign.updatedAt
-    };
-    const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} updated`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function archiveSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = { reason: "Archived from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/archive`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:archive:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} archived`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function restoreSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = { reason: "Restored from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/restore`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:restore:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} restored`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function duplicateSelectedCampaign(idempotencyKey: string): Promise<void> {
-    if (!selectedCampaign || campaignDuplicateBusy) return;
-    const duplicateName = campaignDuplicateName.trim();
-    if (!duplicateName) {
-      setCampaignDuplicateError("Enter a name for the duplicated campaign.");
-      return;
-    }
-    const sourceCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    setCampaignDuplicateBusy(true);
-    setCampaignDuplicateError("");
-    setStatus(`Duplicating ${sourceCampaign.name}`);
-    try {
-      const result = await apiPost<{ campaign: Campaign }>(`/api/v1/campaigns/${sourceCampaign.id}/duplicate`, {
-        name: duplicateName,
-        expectedUpdatedAt: sourceCampaign.updatedAt
-      }, { idempotencyKey });
-      const duplicatedCampaignId = result.campaign.id;
-      selectWorkspaceContext(duplicatedCampaignId, "");
-      await refresh(duplicatedCampaignId, "", { syncStatus: false });
-      setWorkspaceMode("prep");
-      selectInspectorTab("sessions");
-      setStatus(`${duplicateName} duplicated and opened in Prep`);
-    } catch (failure) {
-      const message = errorMessage(failure);
-      setCampaignDuplicateError(message);
-      setStatus(`Campaign duplication failed: ${message}`);
-      throw failure;
-    } finally {
-      setCampaignDuplicateBusy(false);
-    }
-  }
-
-  async function deleteSelectedCampaign() {
-    if (!selectedCampaign || campaignDeleteConfirm !== selectedCampaign.name) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const nextCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id !== targetCampaign.id);
-    await runSharedMutation(() => apiDelete<Campaign>(`/api/v1/campaigns/${targetCampaign.id}?expectedUpdatedAt=${encodeURIComponent(targetCampaign.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:delete:${targetCampaign.id}`, targetCampaign.updatedAt, {}) }), targetCampaign.id, sceneId);
-    setCampaignDeleteConfirm("");
-    setStatus(`${selectedCampaign.name} deleted; audit logged`);
-    selectWorkspaceContext(nextCampaign?.id ?? "", "");
-    await refresh(nextCampaign?.id ?? "", "");
-  }
-
-  function applyNewSceneSizePreset(preset: SceneSizePreset): void {
-    const gridSize = normalizeSceneGridSize(newSceneGridSize, 50);
-    const dimensions = sceneDimensionsFromCells(preset, gridSize);
-    setNewSceneWidth(dimensions.width);
-    setNewSceneHeight(dimensions.height);
-    setNewSceneSizeCustomized(true);
-  }
-
-  function applySceneEditSizePreset(preset: SceneSizePreset): void {
-    const gridSize = normalizeSceneGridSize(sceneEditGridSize, selectedScene?.gridSize ?? 50);
-    const dimensions = sceneDimensionsFromCells(preset, gridSize);
-    setSceneEditDirty(true);
-    setSceneEditWidth(dimensions.width);
-    setSceneEditHeight(dimensions.height);
-  }
-
-  function sceneFormValue(form: HTMLFormElement | undefined, name: string, fallback: string): string {
-    const field = form?.elements.namedItem(name) as { value?: unknown } | null;
-    if (typeof field?.value === "string") return field.value;
-    return fallback;
-  }
-
-  function sceneFormChecked(form: HTMLFormElement | undefined, name: string, fallback: boolean): boolean {
-    const field = form?.elements.namedItem(name) as { checked?: unknown } | null;
-    if (typeof field?.checked === "boolean") return field.checked;
-    return fallback;
-  }
-
-  function createDemoScene(input: Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "active" | "metadata"> & Partial<Pick<Scene, "worldId" | "folder" | "backgroundAssetId" | "sortOrder" | "gridOrigin">>): Scene {
+  function createDemoScene(input: DemoSceneInput): Scene {
     const timestamp = new Date().toISOString();
     return { ...input, id: nextBlankCanvasDemoId("scn_demo"), campaignId, sortOrder: input.sortOrder ?? (Math.max(0, ...snapshotRef.current.scenes.map((scene) => scene.sortOrder)) + 1), walls: [], lights: [], fog: [], annotations: [], createdAt: timestamp, updatedAt: timestamp };
   }
@@ -3404,8 +1742,7 @@ export function App() {
     invalidateInFlightRefreshes();
     setSnapshot((current) => ({ ...current, ...mergeUniversalVttImportResult(current, result) }));
     setUniversalVttImportOpen(false);
-    setSceneFolderFilter("all");
-    setSceneSearch("");
+    resetSceneFilters();
     setSelectedWorldId("all");
     realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: result.scene.id };
     setSceneId(result.scene.id);
@@ -3414,148 +1751,14 @@ export function App() {
     setStatus(`${result.scene.name} ${result.deduplicated ? "import confirmed" : "imported"}; ready in preparation${result.warnings.length ? ` · ${result.warnings.length} import notes reviewed` : ""}`);
   }
 
-  async function createScene(options: { insertBeforeScene?: Scene; active?: boolean } = {}) {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before creating another scene");
-      return;
-    }
-    const request = currentWorkspaceRequestIdentity();
-    const submittedName = newSceneName;
-    const name = submittedName.trim();
-    const gridSize = normalizeSceneGridSize(newSceneGridSize, 50);
-    const backgroundAsset = snapshotRef.current.assets.find((asset) => asset.id === newSceneBackgroundAssetId);
-    const imageDimensions = backgroundAsset && !newSceneSizeCustomized ? await readSceneMapDimensions(backgroundAsset) : undefined;
-    if (!workspaceIdentityIsCurrent(request)) return;
-    const insertBeforeScene = options.insertBeforeScene;
-    const insertBeforeIndex = insertBeforeScene ? orderedScenes.findIndex((scene) => scene.id === insertBeforeScene.id) : -1;
-    const previousScene = insertBeforeIndex > 0 ? orderedScenes[insertBeforeIndex - 1] : undefined;
-    const sortOrder = insertBeforeScene && insertBeforeIndex >= 0
-      ? previousScene && previousScene.sortOrder < insertBeforeScene.sortOrder
-        ? previousScene.sortOrder + (insertBeforeScene.sortOrder - previousScene.sortOrder) / 2
-        : insertBeforeScene.sortOrder - 1
-      : (orderedScenes.at(-1)?.sortOrder ?? 0) + 1;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === request.campaignId);
-    if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
-    const payload = {
-      name: name || `Scene ${snapshot.scenes.length + 1}`,
-      folder: newSceneFolder.trim() || undefined,
-      width: imageDimensions?.width ?? Math.max(newSceneBackgroundAssetId ? 1 : 200, normalizeSceneSizeValue(newSceneWidth, 1200)),
-      height: imageDimensions?.height ?? Math.max(newSceneBackgroundAssetId ? 1 : 200, normalizeSceneSizeValue(newSceneHeight, 800)),
-      gridType: newSceneGridType,
-      visibilityMode: newSceneVisibilityMode,
-      ...(newSceneGridType === "square" ? { gridSize } : {}),
-      backgroundAssetId: newSceneBackgroundAssetId || undefined,
-      active: (options.active ?? newSceneActive) || snapshot.scenes.length === 0,
-      sortOrder,
-      expectedUpdatedAt: targetCampaign.updatedAt
-    };
-    const scene = blankCanvasDemoOpen
-      ? createDemoScene({ ...payload, gridSize, metadata: { gridOverlayVisible: true, mapCalibrationComplete: newSceneGridType === "gridless" && Boolean(newSceneBackgroundAssetId), mapCalibrationCompletedAt: null } })
-      : await runSharedMutation(() => apiPost<Scene>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    if (blankCanvasDemoOpen) applySceneToSnapshot(scene);
-    setSceneId(scene.id);
-    if (workspaceMode === "prep" || shortPhone) showScene();
-    setNewSceneName((current) => current === submittedName ? "" : current);
-    setNewSceneActive(false);
-    setStatus(`${scene.name} created`);
-    await refresh(request.campaignId, scene.id);
-  }
-
-  async function saveSceneSettings(form?: HTMLFormElement) {
-    if (!selectedScene) return;
-    const targetScene = selectedScene;
-    const draftName = sceneFormValue(form, "sceneEditName", sceneEditName);
-    const draftFolder = sceneFormValue(form, "sceneEditFolder", sceneEditFolder);
-    const draftWidth = Number(sceneFormValue(form, "sceneEditWidth", String(sceneEditWidth)));
-    const draftHeight = Number(sceneFormValue(form, "sceneEditHeight", String(sceneEditHeight)));
-    const draftGridType = normalizeSceneGridType(sceneFormValue(form, "sceneEditGridType", sceneEditGridType));
-    const draftGridSize = Number(sceneFormValue(form, "sceneEditGridSize", String(sceneEditGridSize)));
-    const draftVisibilityMode = normalizeSceneVisibilityMode(sceneFormValue(form, "sceneEditVisibilityMode", sceneEditVisibilityMode));
-    const draftBackgroundAssetId = sceneFormValue(form, "sceneEditBackgroundAssetId", sceneEditBackgroundAssetId);
-    const draftActive = sceneFormChecked(form, "sceneEditActive", sceneEditActive);
-    const draftGridOverlayVisible = sceneFormChecked(form, "sceneEditGridOverlayVisible", sceneEditGridOverlayVisible);
-    const normalizedDraftGridSize = normalizeSceneGridSize(draftGridSize, targetScene.gridSize);
-    const mapConfiguration = { backgroundAssetId: draftBackgroundAssetId || null, gridType: draftGridType, gridSize: normalizedDraftGridSize, width: Math.max(1, normalizeSceneSizeValue(draftWidth, targetScene.width)), height: Math.max(1, normalizeSceneSizeValue(draftHeight, targetScene.height)) };
-    const backgroundChanged = Boolean(draftBackgroundAssetId && draftBackgroundAssetId !== targetScene.backgroundAssetId);
-    const scope = `scene-settings-map:${targetScene.id}`;
-    const attempt = beginAppendMutation(scope, { sceneId: targetScene.id, assetId: draftBackgroundAssetId });
-    await runWorkspaceBoundAction(
-      async (request) => {
-        let gridOrigin: Scene["gridOrigin"];
-        if (backgroundChanged) {
-          const asset = snapshotRef.current.assets.find((candidate) => candidate.id === draftBackgroundAssetId);
-          if (!asset) throw new Error("Reload the selected background asset before saving scene settings.");
-          const input = { scene: targetScene, tokens: snapshotRef.current.tokens, asset, canCreateScene: hasPermission("scene.create"), signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey, review: sceneMapPreparation.review };
-          const preparation = await reviewSceneMapPreparation(input);
-          if (preparation.choice === "cancel") return undefined;
-          if (preparation.choice === "new-scene") {
-            if (!input.canCreateScene || !preparation.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable image dimensions.");
-            const scene = blankCanvasDemoOpen ? createDemoScene(newPreparedSceneMapPayload(targetScene, asset, preparation.dimensions, attempt.idempotencyKey)) : await createPreparedSceneMap({ ...input, dimensions: preparation.dimensions });
-            return { scene, created: true };
-          }
-          const dimensions = preparation.prepared ? targetScene : preparation.dimensions;
-          if (dimensions) { mapConfiguration.width = dimensions.width; mapConfiguration.height = dimensions.height; }
-          if (!preparation.prepared) gridOrigin = { x: 0, y: 0 };
-        }
-        const payload = {
-          name: draftName.trim() || targetScene.name,
-          folder: draftFolder.trim() || null,
-          width: mapConfiguration.width,
-          height: mapConfiguration.height,
-          gridType: draftGridType,
-          visibilityMode: draftVisibilityMode,
-          ...(draftGridType === "square" ? { gridSize: normalizedDraftGridSize } : {}),
-          ...(gridOrigin ? { gridOrigin } : {}),
-          backgroundAssetId: draftBackgroundAssetId || null,
-          active: draftActive,
-          metadata: sceneMapConfigurationMetadata(targetScene, mapConfiguration, draftGridOverlayVisible),
-          expectedUpdatedAt: targetScene.updatedAt
-        };
-        if (blankCanvasDemoOpen) {
-          const { expectedUpdatedAt: _revision, ...changes } = payload;
-          return { scene: { ...targetScene, ...changes, folder: changes.folder ?? undefined, backgroundAssetId: changes.backgroundAssetId ?? undefined, updatedAt: new Date().toISOString() }, created: false };
-        }
-        return { scene: await apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:update:${targetScene.id}`, targetScene.updatedAt, payload) }), created: false };
-      },
-      async (result, request) => {
-        completeAppendMutation(scope, attempt);
-        if (!result) { setStatus("The image is kept in the library. Scene settings are still unsaved."); return; }
-        const scene = result.scene;
-        if (result.created) {
-          applySceneToSnapshot(scene);
-          await refresh(request.campaignId, targetScene.id, { syncStatus: false });
-          setStatus(`${scene.name} created at image size. Your existing scene settings are still unsaved.`);
-          return;
-        }
-        applySceneToSnapshot(scene);
-        setSceneEditDirty(false);
-        setSceneId(scene.id);
-        setSceneEditName(scene.name);
-        setSceneEditFolder(scene.folder ?? "");
-        setSceneEditWidth(scene.width);
-        setSceneEditHeight(scene.height);
-        setSceneEditGridType(normalizeSceneGridType(scene.gridType));
-        setSceneEditGridSize(scene.gridSize);
-        setSceneEditVisibilityMode(normalizeSceneVisibilityMode(scene.visibilityMode));
-        setSceneEditActive(scene.active);
-        setSceneEditBackgroundAssetId(scene.backgroundAssetId ?? "");
-        setSceneEditGridOverlayVisible(sceneGridOverlayVisible(scene));
-        setSceneDuplicateName(`${scene.name} Copy`);
-        if (sceneMapConfigurationChanged(targetScene, mapConfiguration)) finishSceneBackgroundChange(scene, snapshotRef.current.assets.find((asset) => asset.id === scene.backgroundAssetId)?.name ?? "Scene map", { navigateToPrep: false }); else setStatus(`${scene.name} updated`);
-        await refresh(request.campaignId, scene.id, { syncStatus: false });
-      }
-    );
-  }
-
   async function applySceneGridCalibration(calibration: GridCalibrationResult): Promise<void> {
     if (!selectedScene) throw new Error("Select a scene before calibrating its grid.");
     const targetScene = currentSceneForMutation(selectedScene);
-    if (targetScene.gridType === "gridless") throw new Error("Grid calibration is only available for square-grid scenes.");
+    if (targetScene.gridType === "gridless") throw new Error("Gridless scenes cannot be calibrated.");
     await runWorkspaceBoundAction(
       (request) => {
         const payload = {
-        gridType: "square",
+        gridType: targetScene.gridType,
         gridSize: calibration.gridSize,
         gridOrigin: calibration.gridOrigin,
         metadata: {
@@ -3566,6 +1769,10 @@ export function App() {
         },
         expectedUpdatedAt: targetScene.updatedAt
         };
+        if (blankCanvasDemoOpen) {
+          const { expectedUpdatedAt: _revision, ...updates } = payload;
+          return Promise.resolve({ ...targetScene, ...updates, updatedAt: new Date().toISOString() });
+        }
         return apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:grid-calibration:${targetScene.id}`, targetScene.updatedAt, payload) });
       },
       (scene) => {
@@ -3574,267 +1781,6 @@ export function App() {
         setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
       }
     );
-  }
-
-  function discardSceneEdits() {
-    if (!selectedScene) return;
-    setSceneEditName(selectedScene.name);
-    setSceneEditFolder(selectedScene.folder ?? "");
-    setSceneEditWidth(selectedScene.width);
-    setSceneEditHeight(selectedScene.height);
-    setSceneEditGridType(normalizeSceneGridType(selectedScene.gridType));
-    setSceneEditGridSize(selectedScene.gridSize);
-    setSceneEditActive(selectedScene.active);
-    setSceneEditBackgroundAssetId(selectedScene.backgroundAssetId ?? "");
-    setSceneEditGridOverlayVisible(sceneGridOverlayVisible(selectedScene));
-    setSceneEditDirty(false);
-    setStatus("Unsaved scene changes discarded");
-  }
-
-  async function moveVisibleScenesToFolder() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before moving scenes");
-      return;
-    }
-    if (visibleScenes.length === 0) {
-      setStatus("No visible scenes to move");
-      return;
-    }
-    const folder = bulkSceneFolder.trim();
-    const nextSceneId = selectedScene?.id ?? visibleScenes[0]?.id ?? "";
-    for (const scene of visibleScenes) {
-      const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
-      await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) }), scene.campaignId, scene.id);
-    }
-    setSceneFolderFilter(folder || "all");
-    setSceneSearch("");
-    setStatus(`Moved ${visibleScenes.length} visible scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId);
-  }
-
-  function togglePrepSceneSelection(sceneIdToToggle: string, checked: boolean) {
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds((current) => {
-      if (checked) return current.includes(sceneIdToToggle) ? current : [...current, sceneIdToToggle];
-      return current.filter((id) => id !== sceneIdToToggle);
-    });
-  }
-
-  function selectVisiblePrepScenes() {
-    const nextIds = visibleScenes.map((scene) => scene.id);
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds(nextIds);
-    setStatus(`Selected ${nextIds.length} visible scenes`);
-  }
-
-  function clearPrepSceneSelection() {
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds([]);
-    setStatus("Cleared scene selection");
-  }
-
-  async function moveSelectedPrepScenesToFolder() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before moving scenes");
-      return;
-    }
-    if (selectedPrepScenes.length === 0) {
-      setStatus("No selected scenes to move");
-      return;
-    }
-    const folder = bulkSceneFolder.trim();
-    const nextSceneId = selectedScene?.id ?? selectedPrepScenes[0]?.id ?? "";
-    for (const scene of selectedPrepScenes) {
-      const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
-      await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) }), scene.campaignId, scene.id);
-    }
-    setSceneFolderFilter(folder || "all");
-    setSceneSearch("");
-    setSelectedPrepSceneIds(selectedPrepScenes.map((scene) => scene.id));
-    setStatus(`Moved ${selectedPrepScenes.length} selected scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId);
-  }
-
-  async function duplicateSelectedPrepScenes() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before duplicating scenes");
-      return;
-    }
-    if (selectedPrepScenes.length === 0) {
-      setStatus("No selected scenes to duplicate");
-      return;
-    }
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
-    const currentSources = selectedPrepScenes.map((scene) => snapshotRef.current.scenes.find((candidate) => candidate.id === scene.id && candidate.campaignId === campaignId));
-    if (currentSources.some((scene) => !scene)) throw new Error("A selected scene is unavailable. Refresh and try again.");
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
-    const request: SceneDuplicationRequest = {
-      operationId,
-      expectedUpdatedAt: targetCampaign.updatedAt,
-      sources: currentSources.map((scene) => ({ sceneId: scene!.id, expectedUpdatedAt: scene!.updatedAt })),
-    };
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: true }, { idempotencyKey: `${operationId}:preview` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      setSceneDuplicationReview({ request, plan: result.plan });
-      setStatus(`Reviewed ${result.plan.counts.scenes} scene copies and ${result.plan.skippedReferences.length} skipped references`);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  async function confirmSelectedPrepSceneDuplication() {
-    if (!sceneDuplicationReview || sceneDuplicationBusy) return;
-    const { request } = sceneDuplicationReview;
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: false }, { idempotencyKey: `${request.operationId}:commit` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      const nextScene = result.scenes.at(-1);
-      setSceneFolderFilter("all");
-      setSceneSearch("");
-      setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
-      setSceneDuplicationReview(undefined);
-      if (nextScene) setSceneId(nextScene.id);
-      setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
-      await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  function renderSceneDuplicationReview() {
-    if (!sceneDuplicationReview) return null;
-    const sceneCopies = sceneDuplicationReview.plan.copies.filter((copy) => copy.collection === "scenes");
-    return (
-      <section className="asset-pressure-list" aria-label="Scene duplication review">
-        <div className="operator-row tool-call-row">
-          <span>Atomic copy plan</span>
-          <strong>{formatNumber(sceneDuplicationReview.plan.counts.scenes)} scenes / {formatNumber(sceneDuplicationReview.plan.counts.tokens)} tokens / {formatNumber(sceneDuplicationReview.plan.counts.actors)} actors</strong>
-        </div>
-        <ul aria-label="Planned scene copies">
-          {sceneCopies.map((copy) => <li key={copy.targetId}>{copy.sourceName ?? copy.sourceId} to {copy.targetName ?? copy.targetId}</li>)}
-        </ul>
-        {sceneDuplicationReview.plan.skippedReferences.length > 0 && (
-          <>
-            <p className="account-summary">Skipped references are left unchanged:</p>
-            <ul aria-label="Skipped scene duplication references">
-              {sceneDuplicationReview.plan.skippedReferences.map((reference) => <li key={`${reference.collection}:${reference.id}`}>{reference.collection} {reference.id}: {reference.reason.replaceAll("_", " ")}</li>)}
-            </ul>
-          </>
-        )}
-        <div className="button-row">
-          <button className="ghost-button" type="button" disabled={sceneDuplicationBusy} onClick={() => confirmSelectedPrepSceneDuplication().catch((error) => reportError(error))}>
-            Confirm duplicate selected scenes
-          </button>
-          <button className="ghost-button" type="button" disabled={sceneDuplicationBusy} onClick={() => setSceneDuplicationReview(undefined)}>
-            Cancel duplication
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  async function moveSelectedScene(direction: "up" | "down") {
-    if (!selectedScene) return;
-    const currentIndex = orderedScenes.findIndex((scene) => scene.id === selectedScene.id);
-    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-    const targetScene = orderedScenes[targetIndex];
-    if (currentIndex < 0 || !targetScene) return;
-    const targetPayload = { sortOrder: currentIndex + 1, expectedUpdatedAt: targetScene.updatedAt };
-    await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, targetPayload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${targetScene.id}`, targetScene.updatedAt, targetPayload) }), campaignId, targetScene.id);
-    const selectedPayload = { sortOrder: targetIndex + 1, expectedUpdatedAt: selectedScene.updatedAt };
-    const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, selectedPayload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${selectedScene.id}`, selectedScene.updatedAt, selectedPayload) }), campaignId, selectedScene.id);
-    setStatus(`${scene.name} moved ${direction}`);
-    await refresh(campaignId, scene.id);
-  }
-
-  async function activateSelectedScene() {
-    if (!selectedScene) return;
-    const payload = { active: true, expectedUpdatedAt: selectedScene.updatedAt };
-    const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:activate:${selectedScene.id}`, selectedScene.updatedAt, payload) }), campaignId, selectedScene.id);
-    applySceneToSnapshot(scene);
-    setSceneId(scene.id);
-    setSceneEditActive(true);
-    setStatus(`${scene.name} activated`);
-    await refresh(campaignId, scene.id);
-  }
-
-  async function duplicateSelectedScene() {
-    if (!selectedScene || sceneDuplicationBusy) return;
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before duplicating this scene");
-      return;
-    }
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedScene.campaignId);
-    if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
-    const sourceScene = snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene;
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
-    const request: SceneDuplicationRequest = {
-      operationId,
-      expectedUpdatedAt: targetCampaign.updatedAt,
-      sources: [{
-        sceneId: sourceScene.id,
-        expectedUpdatedAt: sourceScene.updatedAt,
-        name: sceneDuplicateName.trim() || `${sourceScene.name} Copy`,
-      }],
-    };
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${sourceScene.campaignId}/scene-duplications`, request, { idempotencyKey: `${operationId}:commit` }),
-        campaignId,
-        sourceScene.id,
-      );
-      const scene = result.scenes[0];
-      if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
-      setSceneId(scene.id);
-      setSceneDuplicateName(`${scene.name} Copy`);
-      setStatus(`${scene.name} duplicated with its scene graph`);
-      await refresh(campaignId, scene.id);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  async function deleteScene(targetScene: Scene) {
-    const previousSceneId = sceneId;
-    const deletingSelectedScene = targetScene.id === selectedScene?.id || targetScene.id === sceneId;
-    const nextScene = accessibleScenes.find((scene) => scene.id !== targetScene.id);
-    const nextSceneId = deletingSelectedScene ? nextScene?.id ?? "" : previousSceneId;
-    setSceneDeleteConfirm("");
-    if (deletingSelectedScene) setSceneEditDirty(false);
-    setSelectedPrepSceneIds((current) => current.filter((id) => id !== targetScene.id));
-    setSceneId(nextSceneId);
-    if (deletingSelectedScene && nextScene) {
-      setSceneEditName(nextScene.name);
-      setSceneEditFolder(nextScene.folder ?? "");
-      setSceneEditWidth(nextScene.width);
-      setSceneEditHeight(nextScene.height);
-      setSceneEditGridType(normalizeSceneGridType(nextScene.gridType));
-      setSceneEditGridSize(nextScene.gridSize);
-      setSceneEditActive(nextScene.active);
-      setSceneEditBackgroundAssetId(nextScene.backgroundAssetId ?? "");
-      setSceneEditGridOverlayVisible(sceneGridOverlayVisible(nextScene));
-      setSceneDuplicateName(`${nextScene.name} Copy`);
-    }
-    try {
-      await runSharedMutation(() => apiDelete<Scene>(`/api/v1/scenes/${targetScene.id}?expectedUpdatedAt=${encodeURIComponent(targetScene.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`scene:delete:${targetScene.id}`, targetScene.updatedAt, {}) }), campaignId, targetScene.id);
-      await refresh(campaignId, nextSceneId, { syncStatus: false });
-      setStatus(targetScene.active && nextScene ? `${targetScene.name} deleted; ${nextScene.name} is now live` : `${targetScene.name} deleted; audit logged`);
-    } catch (error) {
-      setSceneId(previousSceneId);
-      await refresh(campaignId, previousSceneId, { syncStatus: false }).catch(() => undefined);
-      throw error;
-    }
   }
 
   function openSceneDeleteReview(targetScene: Scene) {
@@ -3847,7 +1793,7 @@ export function App() {
       return;
     }
     setSceneId(targetScene.id);
-    setSceneDeleteConfirm("");
+    clearSceneDeleteConfirm();
     setManageCategory("scenes");
     setWorkspaceMode("manage");
     setStatus(`Review ${targetScene.name} before deleting it`);
@@ -3954,18 +1900,15 @@ export function App() {
       applyActorToSnapshot(actor);
       applyTokensToSnapshot([token]);
       setActiveTokenLayer("player");
-      selectSingleToken(token.id);
-      setSelectedActorId(actor.id);
+      selectSingleToken(token.id, actor.id);
     },
     removePair: (actorId, tokenId) => {
-      actorSheetAuthoritativeRef.current.delete(actorId);
-      tokenAuthoritativeRef.current.delete(tokenId);
+      actorRecords.forgetActor(actorId);
+      forgetToken(tokenId);
       setSnapshot((current) => ({ ...current, actors: current.actors.filter((actor) => actor.id !== actorId), tokens: current.tokens.filter((token) => token.id !== tokenId) }));
       selectSingleToken("");
     },
-    remember: (action) => {
-      if (!boardUndoStack.current.some((entry) => entry.kind === "monster.place" && entry.placementId === action.placementId)) pushBoardHistoryAction(action);
-    },
+    remember: boardHistory.rememberPlacement,
   });
 
   async function createTokenFromDrop(payload: TokenDropPayload, point: VisionPoint) {
@@ -4122,641 +2065,6 @@ export function App() {
     );
   }
 
-  function updateArchiveImportMode(value: ArchiveImportMode) {
-    archiveImportModeRef.current = value;
-    setArchiveImportMode(value);
-  }
-
-  function updateArchiveImportScope(value: ArchiveImportScope) {
-    archiveImportScopeRef.current = value;
-    setArchiveImportScope(value);
-  }
-
-  function updateArchiveImportCollection(collection: ArchiveImportCollection, checked: boolean) {
-    const current = archiveImportCollectionsRef.current;
-    const next = checked ? [...new Set([...current, collection])] : current.filter((item) => item !== collection);
-    const safeNext = next.length > 0 ? next : current;
-    archiveImportCollectionsRef.current = safeNext;
-    setArchiveImportCollections(safeNext);
-  }
-
-  function updateArchiveExportCollection(collection: ArchiveExportCollection, checked: boolean) {
-    setArchiveExportCollections((current) => {
-      const next = checked ? [...new Set([...current, collection])] : current.filter((item) => item !== collection);
-      return next.length > 0 ? next : current;
-    });
-  }
-
-  async function loadArchiveImportOperations(targetCampaignId = campaignId) {
-    if (!targetCampaignId || blankCanvasDemoOpen) return;
-    const result = await apiGet<{ items: ArchiveImportOperationSummary[] }>(`/api/v1/campaigns/${targetCampaignId}/archive-import-operations`);
-    if (realtimeSelectionRef.current.campaignId !== targetCampaignId) return;
-    setArchiveImportOperations(result.items);
-    setSelectedArchiveImportOperationId((current) => result.items.some((operation) => operation.id === current) ? current : (result.items[0]?.id ?? ""));
-  }
-
-  async function previewArchiveImportRollback(operationId: string) {
-    if (!campaignId || !operationId) return;
-    setArchiveImportRecoveryBusy(true);
-    try {
-      const preview = await apiGet<ArchiveImportRollbackPreview>(`/api/v1/campaigns/${campaignId}/archive-import-operations/${operationId}/preview`);
-      setArchiveImportRollbackPreview(preview);
-      setStatus(preview.conflicts.length > 0 ? `Rollback review preserves ${preview.conflicts.length} changed records` : "Archive rollback review ready");
-    } finally {
-      setArchiveImportRecoveryBusy(false);
-    }
-  }
-
-  async function rollbackArchiveImport(operationId: string) {
-    const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === campaignId);
-    if (!campaign) throw new Error("Campaign is no longer available for rollback");
-    const fallbackCampaignId = snapshotRef.current.campaigns.find((candidate) => candidate.id !== campaign.id)?.id;
-    setArchiveImportRecoveryBusy(true);
-    try {
-      const result = await apiPost<ArchiveImportRollbackResult>(
-        `/api/v1/campaigns/${campaign.id}/archive-import-operations/${operationId}/rollback`,
-        { expectedUpdatedAt: campaign.updatedAt, confirmOperationId: operationId },
-        { idempotencyKey: `archive-import-rollback:${operationId}:${window.crypto.randomUUID()}` }
-      );
-      setArchiveImportRollbackPreview(undefined);
-      setStatus(result.conflicts.length > 0 ? `Rollback preserved ${result.conflicts.length} changed records` : "Archive import rolled back");
-      if (result.campaignUpdatedAt) {
-        await refresh(campaign.id);
-        await loadArchiveImportOperations(campaign.id);
-      } else {
-        await recoverDeletedArchiveImportWorkspace({ fallbackCampaignId, clearRecoveryState: () => { setArchiveImportOperations([]); setSelectedArchiveImportOperationId(""); }, selectWorkspaceContext, refreshWorkspace: (targetCampaignId, targetSceneId) => refresh(targetCampaignId, targetSceneId, { syncStatus: false }) });
-      }
-    } finally {
-      setArchiveImportRecoveryBusy(false);
-    }
-  }
-
-  async function importCampaignArchive(file: File, input?: HTMLInputElement, retryAttempt?: ArchiveImportAttempt) {
-    setIsImportingArchive(true);
-    setImportStatus(`Importing ${file.name}`);
-    setStatus("Importing archive");
-    const attempt: ArchiveImportAttempt = retryAttempt ?? {
-      idempotencyKey: `archive-import:${window.crypto.randomUUID()}`,
-      mode: archiveImportModeRef.current,
-      scope: archiveImportScopeRef.current,
-      collections: [...archiveImportCollectionsRef.current],
-      transport: isCampaignArchiveStreamFile(file) ? "stream" : "json"
-    };
-    let controller: AbortController | undefined;
-    let serverAccepted = false;
-    if (attempt.transport === "stream") {
-      setArchiveTransfer({ direction: "import", phase: "preparing", fileName: file.name, loadedBytes: 0, totalBytes: file.size });
-    } else {
-      setArchiveTransfer(undefined);
-    }
-    try {
-      const currentImportMode = attempt.mode;
-      const currentImportScope = attempt.scope;
-      const currentImportCollections = attempt.collections;
-      let result: CampaignImportResult;
-      if (attempt.transport === "stream") {
-        const metadata = await readCampaignArchiveStreamMetadata(file);
-        const archiveCampaignId = campaignArchiveTargetId(metadata);
-        const existingCampaign = archiveCampaignId
-          ? snapshotRef.current.campaigns.find((candidate) => candidate.id === archiveCampaignId)
-          : undefined;
-        const params = new URLSearchParams({ mode: currentImportMode, scope: currentImportScope });
-        if (currentImportScope === "selected_collections") params.set("collections", currentImportCollections.join(","));
-        if (existingCampaign) params.set("expectedUpdatedAt", existingCampaign.updatedAt);
-        controller = new AbortController();
-        archiveTransferAbortRef.current = controller;
-        setArchiveTransfer({ direction: "import", phase: "transferring", fileName: file.name, loadedBytes: 0, totalBytes: file.size });
-        result = await uploadCampaignArchiveStream<CampaignImportResult>({
-          url: `${apiBase}/api/v1/import/campaign/stream?${params.toString()}`,
-          file,
-          token: getSessionToken(),
-          idempotencyKey: attempt.idempotencyKey,
-          signal: controller.signal,
-          onProgress: (progress) => setArchiveTransfer({
-            direction: "import",
-            phase: progress.phase,
-            fileName: file.name,
-            loadedBytes: progress.loadedBytes,
-            totalBytes: progress.totalBytes ?? file.size
-          })
-        });
-      } else {
-        const archive = JSON.parse(await file.text()) as unknown;
-        const archiveCampaignId = campaignArchiveTargetId(archive);
-        const existingCampaign = archiveCampaignId
-          ? snapshotRef.current.campaigns.find((candidate) => candidate.id === archiveCampaignId)
-          : undefined;
-        result = await apiPost<CampaignImportResult>(
-          "/api/v1/import/campaign",
-          currentImportMode === "upsert" && currentImportScope === "all" && !existingCampaign
-            ? archive
-            : {
-                archive,
-                mode: currentImportMode,
-                scope: currentImportScope,
-                collections: currentImportScope === "selected_collections" ? currentImportCollections : undefined,
-                ...(existingCampaign ? { expectedUpdatedAt: existingCampaign.updatedAt } : {})
-              },
-          { idempotencyKey: attempt.idempotencyKey }
-        );
-      }
-      serverAccepted = true;
-      if (attempt.transport === "stream") {
-        setArchiveTransfer({ direction: "import", phase: "complete", fileName: file.name, loadedBytes: file.size, totalBytes: file.size });
-      }
-      setArchiveImportReport(result);
-      setArchiveImportReportFileName(file.name);
-      if (result.dryRun) {
-        setFailedArchiveImport(undefined);
-        setImportStatus(`${file.name}: dry run ${summarizeImport(result)}; ${result.conflicts.length} conflicts`);
-        setStatus(result.conflicts.length > 0 ? `Archive dry run found ${result.conflicts.length} conflicts` : "Archive dry run passed");
-        return;
-      }
-      const nextCampaignId = result.importedCampaignIds[0] ?? campaignId;
-      setFailedArchiveImport(undefined);
-      const skippedConflicts = result.skippedConflicts?.length ?? 0;
-      const importOutcome = skippedConflicts > 0 ? `Imported non-conflicting records; skipped ${skippedConflicts} conflicts` : result.conflicts.length > 0 ? `Imported with ${result.conflicts.length} conflicts` : "Archive imported";
-      setImportStatus(`${file.name}: ${summarizeImport(result)}; ${importOutcome}`);
-      setStatus(importOutcome);
-      await refresh(nextCampaignId);
-      await loadArchiveImportOperations(nextCampaignId);
-      if (result.operation) setSelectedArchiveImportOperationId(result.operation.id);
-    } catch (error) {
-      const cancelled = attempt.transport === "stream" && isArchiveTransferAbort(error);
-      const detail = error instanceof Error ? error.message : String(error);
-      const message = cancelled
-        ? "Import cancelled before the atomic response commit"
-        : serverAccepted
-          ? `Import committed, but the workspace refresh failed: ${detail}`
-          : detail;
-      if (serverAccepted) {
-        setFailedArchiveImport(undefined);
-        setImportStatus(`${file.name}: ${message}`);
-        setStatus("Archive imported; refresh the workspace to load the committed state");
-      } else {
-        setFailedArchiveImport({ file, message, attempt });
-        setImportStatus(`${file.name}: ${message}`);
-        setStatus(cancelled ? "Archive import cancelled" : "Archive import failed");
-      }
-      if (attempt.transport === "stream") {
-        setArchiveTransfer({
-          direction: "import",
-          phase: cancelled ? "cancelled" : serverAccepted ? "complete" : "failed",
-          fileName: file.name,
-          loadedBytes: serverAccepted ? file.size : archiveTransfer?.loadedBytes ?? 0,
-          totalBytes: file.size,
-          ...(!cancelled && !serverAccepted ? { error: detail } : {})
-        });
-      }
-    } finally {
-      if (archiveTransferAbortRef.current === controller) archiveTransferAbortRef.current = null;
-      setIsImportingArchive(false);
-      if (input) input.value = "";
-    }
-  }
-
-  async function retryArchiveImport() {
-    if (!failedArchiveImport) return;
-    await importCampaignArchive(failedArchiveImport.file, undefined, failedArchiveImport.attempt);
-  }
-
-  function dismissArchiveImportFailure() {
-    setFailedArchiveImport(undefined);
-    setImportStatus("Archive import failure dismissed");
-  }
-
-  function cancelArchiveTransfer() {
-    if (!archiveTransfer || (archiveTransfer.phase !== "transferring" && archiveTransfer.phase !== "validating")) return;
-    archiveTransferAbortRef.current?.abort();
-  }
-
-  async function updateSelectedTokenVision(patch: TokenVisionPatch) {
-    if (!selectedToken) return false;
-    try {
-      if (blankCanvasDemoOpen) {
-        const normalizedPatch: Partial<Token> = {};
-        if (patch.visionEnabled !== undefined) normalizedPatch.visionEnabled = patch.visionEnabled;
-        if (patch.visionRadius !== undefined) normalizedPatch.visionRadius = patch.visionRadius;
-        if (patch.dimVisionRadius !== undefined) normalizedPatch.dimVisionRadius = patch.dimVisionRadius ?? undefined;
-        if (patch.brightVisionRadius !== undefined) normalizedPatch.brightVisionRadius = patch.brightVisionRadius ?? undefined;
-        setSnapshot((current) => ({
-          ...current,
-          tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...normalizedPatch, updatedAt: new Date().toISOString() } : token))
-        }));
-        setStatus("Token vision updated for this demo tab");
-        return true;
-      }
-      const tokenId = selectedToken.id;
-      const requestSceneId = selectedScene?.id ?? sceneId;
-      let applied = false;
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.tokens.find((token) => token.id === tokenId) ?? selectedToken;
-          const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-          return apiPatch<Token>(`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:vision:${tokenId}`, latest.updatedAt, payload) });
-        },
-        (updated, request) => {
-          if (updated.id !== tokenId) return;
-          applyTokensToSnapshot([updated]);
-          void refresh(request.campaignId, requestSceneId, { syncStatus: false });
-          applied = true;
-        }
-      );
-      return applied;
-    } catch (error) {
-      setStatus(`Token vision update failed: ${errorMessage(error)}`);
-      return false;
-    }
-  }
-
-  async function updateSelectedToken(patch: Partial<Token>) {
-    if (!selectedToken) return;
-    const targetToken = selectedToken;
-    const statusLabel = "Token updated";
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...patch, id: token.id, sceneId: token.sceneId, updatedAt: new Date().toISOString() } : token))
-      }));
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await tokenMutationQueueRef.current.enqueue(targetToken.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const latest = latestAuthoritativeToken(targetToken.id, targetToken)!;
-            const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-            return apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:update:${targetToken.id}`, latest.updatedAt, payload) });
-          },
-          (updated) => {
-            applyTokensToSnapshot([updated]);
-            setQuietStatus(statusLabel);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) setStatus(`Token update failed: ${errorMessage(error)}`);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function cycleTokenLayer(token: Token) {
-    const nextLayer = nextTokenLayer(tokenLayer(token));
-    const statusLabel = `${token.name} moved to ${tokenLayerLabel(nextLayer)}`;
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((item) => (item.id === token.id ? { ...item, layer: nextLayer, updatedAt: new Date().toISOString() } : item))
-      }));
-      setActiveTokenLayer(nextLayer);
-      selectSingleToken(token.id);
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
-        const payload = { layer: nextLayer, expectedUpdatedAt: latest.updatedAt };
-        return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:layer:${token.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyTokensToSnapshot([updated]);
-        setActiveTokenLayer(nextLayer);
-        selectSingleToken(updated.id);
-        setStatus(statusLabel);
-      }
-    );
-  }
-
-  function pushBoardHistoryAction(action: BoardAction) {
-    const size = action.kind === "monster.place" ? 1 : action.kind === "tokens.move" || action.kind === "tokens.resize" ? action.changes.length : action.tokens.length;
-    if (size === 0) return;
-    boardUndoStack.current = [...boardUndoStack.current, action].slice(-boardHistoryLimit);
-    boardRedoStack.current = [];
-  }
-
-
-  async function persistSceneCanvasTokenMove(changes: TokenMovePersistenceChange[]) {
-    if (changes.length === 0) return;
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      const positions = new Map(changes.map(({ token, position }) => [token.id, position]));
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          const position = positions.get(token.id);
-          return position ? { ...token, ...position, updatedAt: timestamp } : token;
-        })
-      }));
-      recordTokenMoveAction(changes);
-      return;
-    }
-    if (changes.some(({ token }) => !latestAuthoritativeToken(token.id, token)?.updatedAt)) await boardSyncQueueRef.current;
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    const sceneId = changes[0]!.token.sceneId;
-    const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
-    if (!scene) throw new Error("Scene is unavailable for token movement");
-    const payload: TokenMoveBatchRequest = {
-      expectedSceneUpdatedAt: scene.updatedAt,
-      changes: changes.map(({ token, position }) => {
-        const latest = latestAuthoritativeToken(token.id, token)!;
-        return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
-      }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
-    };
-    const aggregateRevision = `${payload.expectedSceneUpdatedAt}|${payload.changes.map((change) => `${change.tokenId}:${change.expectedUpdatedAt}`).join("|")}`;
-
-    await runWorkspaceBoundAction(
-      (request) => apiPost<TokenMoveBatchResult>(
-        `/api/v1/scenes/${sceneId}/tokens/move`,
-        payload,
-        {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`token:move-batch:${sceneId}`, aggregateRevision, payload)
-        }
-      ),
-      (result) => {
-        applyTokensToSnapshot(result.tokens);
-        recordTokenMoveAction(changes);
-      }
-    );
-  }
-
-  async function persistSceneCanvasTokenResize(token: Token, frame: TokenFrame) {
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((item) => (item.id === token.id ? { ...item, ...frame, updatedAt: timestamp } : item))
-      }));
-      return;
-    }
-
-    await runWorkspaceBoundAction(
-      async (request) => {
-        if (!latestAuthoritativeToken(token.id, token)?.updatedAt) await boardSyncQueueRef.current;
-        const latest = latestAuthoritativeToken(token.id, token)!;
-        const payload = { ...frame, expectedUpdatedAt: latest.updatedAt };
-        return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:resize:${token.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => applyTokensToSnapshot([updated])
-    );
-  }
-
-  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
-    const sceneRevisions = new Map<string, Scene>();
-    for (const token of tokens) {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const scene = sceneRevisions.get(token.sceneId) ?? await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      const payload = { ...tokenRestorePayload(token), expectedUpdatedAt: scene.updatedAt };
-      const created = await apiPost<Token>(`/api/v1/scenes/${token.sceneId}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:restore:${token.id}`, scene.updatedAt, payload) });
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      applyTokensToSnapshot([created]);
-      const updatedScene = await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      sceneRevisions.set(token.sceneId, updatedScene);
-      if (workspaceBoundRequestIsCurrent(request) && updatedScene.updatedAt > (snapshotRef.current.scenes.find((item) => item.id === updatedScene.id)?.updatedAt ?? "")) applySceneToSnapshot(updatedScene);
-    }
-  }
-
-  async function deleteTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
-    for (const token of tokens) {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
-      await apiDelete<Token>(`/api/v1/tokens/${token.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:delete:${token.id}`, latest.updatedAt, {}) });
-    }
-  }
-
-  function enqueueBoardSync(task: (request: WorkspaceBoundRequest) => Promise<void>) {
-    const request = beginWorkspaceBoundRequest();
-    const previous = boardSyncQueueRef.current;
-    const run = previous.then(async () => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      await task(request);
-    }, async () => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      await task(request);
-    });
-    boardSyncQueueRef.current = run.catch((error) => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
-      refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-    }).finally(() => finishWorkspaceBoundRequest(request));
-  }
-
-  async function persistBoardHistoryAction(action: BoardHistoryAction, direction: BoardHistoryDirection, request: WorkspaceBoundRequest) {
-    if (action.kind === "tokens.move" || action.kind === "tokens.resize") {
-      const target = direction === "undo" ? "before" : "after";
-      for (const change of action.changes) {
-        if (!workspaceBoundRequestIsCurrent(request)) return;
-        const latest = snapshotRef.current.tokens.find((token) => token.id === change.tokenId);
-        if (!latest) throw new Error("The token no longer exists. The board will refresh.");
-        const payload = { ...change[target], expectedUpdatedAt: latest.updatedAt };
-        const updated = await apiPatch<Token>(`/api/v1/tokens/${change.tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:history:${direction}:${change.tokenId}`, latest.updatedAt, payload) });
-        applyTokensToSnapshot([updated]);
-      }
-      return;
-    }
-
-    const shouldDeleteTokens = action.kind === "tokens.create" ? direction === "undo" : direction === "redo";
-    if (shouldDeleteTokens) {
-      await deleteTokensOnServer(action.tokens, request);
-      return;
-    }
-
-    await createTokensOnServer(action.tokens, request);
-  }
-
-  function applyLocalBoardHistory(action: BoardHistoryAction, direction: BoardHistoryDirection) {
-    const result = applyLocalBoardHistoryAction(snapshot.tokens, action, direction);
-    setSnapshot((current) => ({
-      ...current,
-      tokens: applyLocalBoardHistoryAction(current.tokens, action, direction).tokens
-    }));
-    selectCanvasTokens(result.selectedTokenIds);
-    setStatus(boardHistoryStatus(action, direction));
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => persistBoardHistoryAction(action, direction, request));
-  }
-
-  async function deleteTokens(tokensToDelete: Token[], options: { recordHistory: boolean; statusLabel?: string }) {
-    if (tokensToDelete.length === 0) {
-      setStatus("No selected token to delete");
-      return;
-    }
-    const ids = new Set(tokensToDelete.map((token) => token.id));
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, tokens: current.tokens.filter((token) => !ids.has(token.id)) }));
-    if (options.recordHistory) pushBoardHistoryAction({ kind: "tokens.delete", tokens: tokensToDelete });
-    clearTokenSelection();
-    setStatus(options.statusLabel ?? `${formatNumber(tokensToDelete.length)} token${tokensToDelete.length === 1 ? "" : "s"} deleted`);
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => deleteTokensOnServer(tokensToDelete, request));
-  }
-
-  async function deleteSelectedToken() {
-    if (!selectedToken) return;
-    await deleteTokens([selectedToken], { recordHistory: true, statusLabel: "Token deleted" });
-  }
-
-  async function deleteSelectedBoardTokens() {
-    await deleteTokens(selectedTokens, { recordHistory: true });
-  }
-
-  function recordTokenMoveAction(changes: TokenMovePersistenceChange[]) {
-    const positions = changes.map(({ token, position }) => ({ tokenId: token.id, before: { x: token.x, y: token.y }, after: position }));
-    pushBoardHistoryAction({ kind: "tokens.move", changes: positions });
-    const label = `${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} moved`;
-    if (status !== label) setQuietStatus(label);
-  }
-
-  function recordTokenResizeAction(changes: BoardTokenFrameChange[]) {
-    pushBoardHistoryAction({ kind: "tokens.resize", changes });
-    setQuietStatus(`${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} resized`);
-  }
-
-  function selectCombatantToken(combatant?: Combat["combatants"][number]) {
-    if (!combatant?.tokenId) return;
-    selectSingleToken(combatant.tokenId);
-  }
-
-  async function changeBoardHistory(direction: BoardHistoryDirection) {
-    const from = direction === "undo" ? boardUndoStack : boardRedoStack;
-    const to = direction === "undo" ? boardRedoStack : boardUndoStack;
-    const action = from.current.at(-1);
-    if (!action) return setStatus("Nothing to " + direction);
-    if (action.kind === "monster.place") {
-      await boardSyncQueueRef.current;
-      if (from.current.at(-1) !== action || !await monsterPlacement.change(action, direction)) return;
-    } else {
-      applyLocalBoardHistory(action, direction);
-    }
-    const wasLast = from.current.at(-1) === action;
-    from.current = from.current.filter((entry) => entry !== action);
-    if (wasLast) to.current = [...to.current, action].slice(-boardHistoryLimit);
-  }
-  function undoBoardAction() { return changeBoardHistory("undo"); }
-  function redoBoardAction() { return changeBoardHistory("redo"); }
-
-  async function copySelectedBoardTokens() {
-    if (selectedTokens.length === 0) {
-      setStatus("No selected token to copy");
-      return;
-    }
-    setBoardClipboardTokens(selectedTokens);
-    setStatus(`${formatNumber(selectedTokens.length)} token${selectedTokens.length === 1 ? "" : "s"} copied`);
-  }
-
-  async function pasteBoardClipboardTokens() {
-    if (!selectedScene) return;
-    if (boardClipboardTokens.length === 0) {
-      setStatus("No copied token to paste");
-      return;
-    }
-    if (!hasPermission("token.create")) {
-      setStatus("Missing token.create permission");
-      return;
-    }
-    const pasteSources = boardClipboardTokens.map((token) => ({ ...token, sceneId: selectedScene.id }));
-    const pastedTokens = createTokenCopies(pasteSources, { scene: selectedScene, offset: Math.max(16, Math.round(selectedScene.gridSize / 2)), pendingServerRevision: !blankCanvasDemoOpen });
-    setSnapshot((current) => ({ ...current, tokens: [...current.tokens, ...pastedTokens] }));
-    selectCanvasTokens(pastedTokens.map((token) => token.id));
-    pushBoardHistoryAction({ kind: "tokens.create", tokens: pastedTokens });
-    setQuietStatus(`${formatNumber(pastedTokens.length)} token${pastedTokens.length === 1 ? "" : "s"} pasted`);
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => createTokensOnServer(pastedTokens, request));
-  }
-
-  async function setTokenTarget(tokenId: string, targeted: boolean) {
-    const statusLabel = targeted ? "Token targeted" : "Token untargeted";
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          if (token.id !== tokenId) return token;
-          const targetedBy = new Set(token.targetedByUserIds ?? []);
-          if (targeted) targetedBy.add(currentUserId);
-          else targetedBy.delete(currentUserId);
-          return { ...token, targetedByUserIds: [...targetedBy], updatedAt: timestamp };
-        })
-      }));
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await tokenMutationQueueRef.current.enqueue(tokenId, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const token = latestAuthoritativeToken(tokenId);
-            if (!token) throw new Error("The token no longer exists.");
-            const payload = { targeted, expectedUpdatedAt: token.updatedAt };
-            return apiPost<Token>(`/api/v1/tokens/${tokenId}/target`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:target:${tokenId}`, token.updatedAt, payload) });
-          },
-          async (updated, request) => {
-            applyTokensToSnapshot([updated]);
-            await refresh(request.campaignId, targetSceneId, { syncStatus: false });
-            if (workspaceBoundRequestIsCurrent(request)) setStatus(statusLabel);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) setStatus(`Token target update failed: ${errorMessage(error)}`);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function setTokenTargets(tokenIds: string[], targeted: boolean) {
-    const uniqueTokenIds = [...new Set(tokenIds.filter(Boolean))];
-    if (uniqueTokenIds.length === 0) {
-      setStatus(targeted ? "No tokens to target" : "No targets to clear");
-      return;
-    }
-    if (blankCanvasDemoOpen) {
-      const targetIds = new Set(uniqueTokenIds);
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          if (!targetIds.has(token.id)) return token;
-          const targetedBy = new Set(token.targetedByUserIds ?? []);
-          if (targeted) targetedBy.add(currentUserId);
-          else targetedBy.delete(currentUserId);
-          return { ...token, targetedByUserIds: [...targetedBy], updatedAt: timestamp };
-        })
-      }));
-      setStatus(targeted ? `Targeted ${uniqueTokenIds.length} tokens for this demo tab` : `Cleared ${uniqueTokenIds.length} demo targets`);
-      return;
-    }
-    const statusLabel = targeted ? `Targeted ${uniqueTokenIds.length} tokens` : `Cleared ${uniqueTokenIds.length} targets`;
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    try {
-      await runWorkspaceBoundAction(
-        async (request) => {
-          for (const tokenId of uniqueTokenIds) {
-            if (!workspaceBoundRequestIsCurrent(request)) return;
-            await tokenMutationQueueRef.current.enqueue(tokenId, async () => {
-              if (!workspaceBoundRequestIsCurrent(request)) return;
-              const token = latestAuthoritativeToken(tokenId);
-              if (!token) return;
-              const payload = { targeted, expectedUpdatedAt: token.updatedAt };
-              const updated = await apiPost<Token>(`/api/v1/tokens/${tokenId}/target`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:target:${tokenId}`, token.updatedAt, payload) });
-              applyTokensToSnapshot([updated]);
-            });
-          }
-        },
-        async (_result, request) => {
-          await refresh(request.campaignId, targetSceneId, { syncStatus: false });
-          if (workspaceBoundRequestIsCurrent(request)) setStatus(statusLabel);
-        }
-      );
-    } catch (error) {
-      setStatus(`Token target update failed: ${errorMessage(error)}`);
-    }
-  }
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {
     applySceneToSnapshot(scene);
@@ -4868,20 +2176,29 @@ export function App() {
     setAssetStatus(`Uploading ${file.name}...`);
     if (blankCanvasDemoOpen) {
       const timestamp = new Date().toISOString();
+      const mimeType = assetFileType(file);
       const url = URL.createObjectURL(file);
       blankCanvasAssetUrlsRef.current.add(url);
       const asset = createBlankCanvasDemoAsset({
         id: nextBlankCanvasDemoId("asset_demo"),
         name: file.name,
         url,
-        mimeType: file.type || "application/octet-stream",
+        mimeType,
         sizeBytes: file.size,
         folder: folder.trim() || undefined,
         tags: assetTagsFromInput(tags),
         timestamp
       });
       const demoRequest = currentWorkspaceRequestIdentity();
-      asset.image = await readSceneMapDimensions(asset, file);
+      if (mimeType.startsWith("video/")) {
+        try { asset.video = await readLocalMapVideo(url); }
+        catch (error) {
+          blankCanvasAssetUrlsRef.current.delete(url);
+          URL.revokeObjectURL(url);
+          if (workspaceIdentityIsCurrent(demoRequest)) setAssetStatus(errorMessage(error));
+          throw error;
+        }
+      } else asset.image = await readSceneMapDimensions(asset, file);
       if (!workspaceIdentityIsCurrent(demoRequest)) return;
       setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
       setCanvasAssetId(asset.id);
@@ -4971,7 +2288,7 @@ export function App() {
         if (preparation.choice === "cancel") return { asset };
         const timestamp = new Date().toISOString();
         if (preparation.choice === "new-scene") {
-          if (!input.canCreateScene || !preparation.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable image dimensions.");
+          if (!input.canCreateScene || !preparation.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable map dimensions.");
           const scene = createDemoScene(newPreparedSceneMapPayload(targetScene, asset, preparation.dimensions, attempt.idempotencyKey));
           return { asset, scene };
         }
@@ -5040,89 +2357,6 @@ export function App() {
     );
   }
 
-  function currentSceneForMutation(scene: Scene): Scene {
-    const candidate = snapshotRef.current.scenes.find((item) => item.id === scene.id);
-    return candidate && candidate.updatedAt > scene.updatedAt ? candidate : scene;
-  }
-
-  async function postSceneMutation(scene: Scene, path: string, input: Record<string, unknown>, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const payload = { ...input, expectedUpdatedAt: latest.updatedAt };
-    return runSharedMutation(() => apiPost<Scene>(path, payload, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, payload) }), latest.campaignId, latest.id);
-  }
-
-  async function patchSceneChildMutation(scene: Scene, path: string, input: Record<string, unknown>, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const payload = { ...input, expectedUpdatedAt: latest.updatedAt };
-    return runSharedMutation(() => apiPatch<Scene>(path, payload, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, payload) }), latest.campaignId, latest.id);
-  }
-
-  async function deleteSceneChildMutation(scene: Scene, path: string, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const separator = path.includes("?") ? "&" : "?";
-    return runSharedMutation(() => apiDelete<Scene>(`${path}${separator}expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, {}) }), latest.campaignId, latest.id);
-  }
-
-  async function revealFog() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      x: center.x,
-      y: center.y,
-      radius: 160,
-      mode: "reveal",
-      hidden: false
-    }, "scene:fog:reveal");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog updated");
-    await refresh();
-  }
-
-  async function hideFog() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      x: center.x,
-      y: center.y,
-      radius: 95,
-      mode: "hide",
-      hidden: false
-    }, "scene:fog:hide");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog hidden");
-    await refresh();
-  }
-
-  async function revealFogPolygon() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const radius = selectedScene.gridSize * 3;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      shape: "polygon",
-      mode: "reveal",
-      points: [
-        { x: center.x, y: center.y - radius },
-        { x: center.x + radius, y: center.y },
-        { x: center.x, y: center.y + radius },
-        { x: center.x - radius, y: center.y }
-      ]
-    }, "scene:fog:polygon");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog polygon revealed");
-    await refresh();
-  }
-
-  function toggleFogBrush(mode: FogMode) {
-    setGridCalibrationOpen(false); setGridCalibrationPoints([]);
-    setAnnotationTool(null);
-    setAnnotationPanelOpen(false);
-    setFogBrushMode((current) => {
-      const next = current === mode ? null : mode;
-      setQuietStatus(next ? `${next === "hide" ? "Hide" : "Reveal"} smooth fog brush active` : "Fog brush inactive");
-      return next;
-    });
-  }
-
   function selectCanvasTool() {
     setFogBrushMode(null);
     setAnnotationTool(null);
@@ -5138,1003 +2372,6 @@ export function App() {
     setQuietStatus(`${tokenLayerLabel(layer)} active`);
   }
 
-  function zoomBattleMap(delta: number) {
-    setBattleMapZoom((current) => clampBattleMapZoom(current + delta));
-  }
-
-  function resetBattleMapZoom() {
-    setBattleMapZoom(1);
-  }
-
-  function selectSingleToken(tokenId: string, actorId = snapshot.tokens.find((token) => token.id === tokenId)?.actorId ?? "") {
-    if (tokenId && !shortPhone) setInspectorOpen(true);
-    setSelectedBoardAssetId("");
-    setSelectedTokenIdState(tokenId);
-    setSelectedTokenIds(tokenId ? [tokenId] : []);
-    setSelectedActorId(actorId);
-  }
-
-  function selectActor(actorId: string) {
-    setSelectedActorId(actorId);
-    const token = snapshot.tokens.find((item) => item.actorId === actorId && item.sceneId === selectedScene?.id);
-    if (token) selectSingleToken(token.id);
-    else {
-      setSelectedTokenIdState("");
-      setSelectedTokenIds([]);
-      setSelectedBoardAssetId("");
-    }
-    selectInspectorTab("actors");
-  }
-
-  function selectCanvasToken(tokenId: string, options: TokenSelectionOptions = {}) {
-    if (tokenId && !shortPhone && !inspectorOpen) setInspectorOpen(true);
-    if (selectedBoardAssetId) setSelectedBoardAssetId("");
-    if (options.additive) {
-      setSelectedTokenIds((current) => {
-        const alreadySelected = current.includes(tokenId);
-        const next = alreadySelected ? current.filter((id) => id !== tokenId) : [...current, tokenId];
-        setSelectedTokenIdState(alreadySelected ? next[next.length - 1] ?? "" : tokenId);
-        setSelectedActorId(snapshot.tokens.find((token) => token.id === (alreadySelected ? next[next.length - 1] : tokenId))?.actorId ?? "");
-        return next;
-      });
-      return;
-    }
-    if (options.preserveExisting) {
-      if (selectedTokenId !== tokenId) setSelectedTokenIdState(tokenId);
-      const actorId = snapshot.tokens.find((token) => token.id === tokenId)?.actorId ?? "";
-      if (selectedActorId !== actorId) setSelectedActorId(actorId);
-      if (!selectedTokenIds.includes(tokenId)) setSelectedTokenIds((current) => (current.includes(tokenId) ? current : [...current, tokenId]));
-      return;
-    }
-    selectSingleToken(tokenId);
-  }
-  function selectCanvasTokens(tokenIds: string[], options: TokenSelectionOptions = {}) {
-    setSelectedBoardAssetId("");
-    const uniqueTokenIds = [...new Set(tokenIds.filter(Boolean))];
-    if (uniqueTokenIds.length > 0 && !shortPhone) setInspectorOpen(true);
-    if (options.additive) {
-      if (uniqueTokenIds.length === 0) return;
-      setSelectedTokenIds((current) => {
-        const next = [...current];
-        for (const tokenId of uniqueTokenIds) {
-          if (!next.includes(tokenId)) next.push(tokenId);
-        }
-        setSelectedTokenIdState(uniqueTokenIds.at(-1) ?? next.at(-1) ?? "");
-        setSelectedActorId(snapshot.tokens.find((token) => token.id === (uniqueTokenIds.at(-1) ?? next.at(-1)))?.actorId ?? "");
-        return next;
-      });
-      return;
-    }
-    setSelectedTokenIds(uniqueTokenIds);
-    setSelectedTokenIdState(uniqueTokenIds.at(-1) ?? "");
-    setSelectedActorId(snapshot.tokens.find((token) => token.id === uniqueTokenIds.at(-1))?.actorId ?? "");
-  }
-
-  function clearTokenSelection() {
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId("");
-    setSelectedOverlay(null);
-  }
-
-  function selectBoardBackgroundAsset(assetId: string) {
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId(assetId);
-    setCanvasAssetId(assetId);
-    const asset = snapshot.assets.find((item) => item.id === assetId);
-    setQuietStatus(`${asset?.name ?? "Map"} selected`);
-  }
-
-  function setAnnotationLayerVisible(layer: SceneAnnotationLayer, visible: boolean) {
-    setVisibleAnnotationLayers((current) => ({ ...current, [layer]: visible }));
-    setQuietStatus(`${titleCaseLabel(layer)} annotations ${visible ? "shown" : "hidden"}`);
-  }
-
-  function toggleAnnotationTool(kind: ActiveAnnotationTool) {
-    setGridCalibrationOpen(false); setGridCalibrationPoints([]);
-    setFogBrushMode(null);
-    setToolReport("");
-    setToolReportTitle("Fog and vision");
-    const next = annotationTool === kind ? null : kind;
-    setAnnotationTool(next);
-    setAnnotationPanelOpen(Boolean(next && annotationToolShowsSettings(next)));
-    setQuietStatus(next ? `${annotationToolLabel(next)} tool active` : "Annotation tool inactive");
-  }
-
-  async function createSceneAnnotation(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number) {
-    if (!selectedScene || points.length === 0) return;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, {
-      kind,
-      points,
-      radius,
-      color: annotationColor(kind),
-      label: annotationToolLabel(kind),
-      layer: annotationLayer,
-      visibility: hasPermission("token.reveal") ? annotationVisibility : "public",
-      groupLabel: annotationGroupLabel.trim() || undefined,
-      templateShape: kind === "template" ? templateShape : undefined,
-      templateSaveAbility: kind === "template" && templateSaveAbility !== "none" ? templateSaveAbility : undefined,
-      templateSaveDc: kind === "template" && templateSaveDc.trim() ? Number(templateSaveDc) : undefined,
-      templateDamageFormula: kind === "template" ? templateDamageFormula.trim() || undefined : undefined,
-      templateDamageType: kind === "template" ? templateDamageType.trim() || undefined : undefined,
-      snapToGrid: selectedScene.gridType !== "gridless" && kind !== "ruler" ? annotationSnapToGrid : false,
-      expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined
-    }, `scene:annotation:create:${kind}`);
-    // Pings render locally the instant they are placed; skip the reconcile.
-    if (kind === "ping") {
-      setQuietStatus("Ping sent");
-      return;
-    }
-    applySceneToSnapshot(scene);
-    setQuietStatus(`${annotationToolLabel(kind)} added`);
-  }
-
-  async function deleteLatestAnnotation() {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations;
-    const annotation = annotations.at(-1);
-    if (!annotation) {
-      setStatus("No annotation to delete");
-      return;
-    }
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`));
-    setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
-  }
-
-  async function deleteAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await deleteSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Deleted ${annotations.length} annotations in ${group}`);
-  }
-
-  async function nudgeAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    const delta = Math.max(1, selectedScene.gridSize || 25);
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await patchSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, {
-        points: annotation.points.map((point) => ({ x: point.x + delta, y: point.y }))
-      }, `scene:annotation:nudge:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Moved ${annotations.length} annotations in ${group}`);
-  }
-
-  async function recolorAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await patchSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, { color: annotationGroupColor }, `scene:annotation:recolor:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Recolored ${annotations.length} annotations in ${group}`);
-  }
-
-  async function setSceneAnnotationVisibility(annotation: SceneAnnotation, visibility: "public" | "gm") {
-    if (!selectedScene || !hasPermission("token.reveal")) return;
-    applySceneToSnapshot(await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, { visibility }, `scene:annotation:visibility:${annotation.id}`));
-    setStatus(`${annotationToolLabel(annotation.kind)} is now visible to ${visibility === "gm" ? "the GM only" : "everyone at the table"}`);
-  }
-
-  async function deleteSceneAnnotation(annotation: SceneAnnotation) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`));
-    setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
-  }
-
-  async function deleteSceneWall(wallId: string) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls/${wallId}`, `scene:wall:delete:${wallId}`));
-    setQuietStatus("Wall deleted");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function toggleScenePortal(wall: Scene["walls"][number], toggleLock = false) {
-    if (!selectedScene || !hasPermission("scene.update") || (wall.kind !== "door" && wall.kind !== "window")) return;
-    if (toggleLock ? wall.kind !== "door" : wall.locked) return;
-    const patch = toggleLock ? { locked: !wall.locked } : { open: !wall.open };
-    const updated = await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls/${wall.id}`, patch, `scene:wall:toggle:${wall.id}`).catch((error: unknown) => { reportError(error); return undefined; });
-    if (!updated) return;
-    applySceneToSnapshot(updated);
-    setQuietStatus(`${wall.kind === "door" ? "Door" : "Window"} ${toggleLock ? (patch.locked ? "locked" : "unlocked") : (patch.open ? "opened" : "closed")}`);
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function deleteSceneLight(lightId: string) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights/${lightId}`, `scene:light:delete:${lightId}`));
-    setQuietStatus("Light deleted");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function moveSceneAnnotation(annotation: SceneAnnotation, points: VisionPoint[]) {
-    if (!selectedScene || points.length === 0) return;
-    const patch: { points: VisionPoint[]; radius?: number } = { points };
-    if (annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points)) {
-      patch.radius = Math.round(distanceBetween(points[0]!, points[1]!));
-    }
-    applySceneToSnapshot(await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, patch, `scene:annotation:move:${annotation.id}`));
-    setQuietStatus(`Moved ${annotationToolLabel(annotation.kind)} annotation`);
-  }
-
-  async function paintFogStroke(mode: FogMode, points: VisionPoint[]) {
-    if (!selectedScene || points.length === 0) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      shape: "brush",
-      mode,
-      brushRadius: Math.max(28, Math.min(110, selectedScene.gridSize * 1.35)),
-      points
-    }, `scene:fog:brush:${mode}`));
-    setQuietStatus(`${mode === "hide" ? "Hide" : "Reveal"} fog brush applied`);
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function undoFog() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/undo`, {}, "scene:fog:undo"));
-    setStatus("Fog change undone");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function undoSceneEdit() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo"));
-    setStatus("Scene edit undone");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  function closeFogToolPanel() {
-    setToolReport("");
-    setToolReportTitle("Fog and vision");
-    setFogBrushMode(null);
-    setQuietStatus("Fog tools closed");
-  }
-
-  async function showFogHistory() {
-    if (!selectedScene) return;
-    setAnnotationPanelOpen(false);
-    setAnnotationTool(null);
-    const history = await apiGet<FogHistoryEntry[]>(`/api/v1/scenes/${selectedScene.id}/fog/history`);
-    const recent = history.slice(-8).reverse();
-    setToolReportTitle("Fog history");
-    setToolReport(recent.length ? recent.map(formatFogHistoryEntry).join("\n") : "No fog history for this scene.");
-    setStatus("Fog history loaded");
-  }
-
-  async function sampleVisionPoint() {
-    if (!selectedScene) return;
-    setAnnotationPanelOpen(false);
-    setAnnotationTool(null);
-    const fallbackPoint = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const point = {
-      x: visionSampleX.trim() ? Number(visionSampleX) : fallbackPoint.x,
-      y: visionSampleY.trim() ? Number(visionSampleY) : fallbackPoint.y
-    };
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.y < 0 || point.x > selectedScene.width || point.y > selectedScene.height) {
-      setToolReportTitle("Vision sample");
-      setToolReport(`Point must be inside 0,0 to ${selectedScene.width},${selectedScene.height}.`);
-      return;
-    }
-    const sample = await apiGet<VisionPointSample>(`/api/v1/scenes/${selectedScene.id}/vision/sample?x=${Math.round(point.x)}&y=${Math.round(point.y)}`);
-    setToolReportTitle("Vision sample");
-    setToolReport(formatVisionPointSample(sample));
-    setStatus("Vision sample loaded");
-  }
-
-  async function saveFogPreset() {
-    if (!selectedScene) return;
-    const request = currentWorkspaceRequestIdentity();
-    const submittedName = fogPresetName;
-    const name = submittedName.trim() || `${selectedScene.name} fog preset`;
-    const payload = {
-      name,
-      sceneId: selectedScene.id,
-      expectedSceneUpdatedAt: (snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene).updatedAt
-    };
-    const attemptScope = `fog-preset:${selectedScene.id}`;
-    const attempt = beginAppendMutation(attemptScope, payload);
-    await apiPost(`/api/v1/campaigns/${request.campaignId}/fog-presets`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(attemptScope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setFogPresetName((current) => current === submittedName ? "" : current);
-    setStatus("Fog preset saved");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function applyFogPreset() {
-    if (!selectedScene) return;
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/apply-preset`, {
-      presetId: preset.id,
-      mode: fogPresetMode
-    }, `scene:fog:preset:${preset.id}`);
-    applySceneToSnapshot(scene);
-    setStatus(`${fogPresetMode === "append" ? "Appended" : "Applied"} ${preset.name}`);
-    await refresh();
-  }
-
-  async function deleteFogPreset() {
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const latest = snapshotRef.current.fogPresets.find((candidate) => candidate.id === preset.id) ?? preset;
-    await runSharedMutation(() => apiDelete(`/api/v1/campaigns/${campaignId}/fog-presets/${preset.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`fog-preset:delete:${preset.id}`, latest.updatedAt, {})
-    }));
-    setStatus(`Deleted ${preset.name}`);
-    await refresh();
-  }
-
-  async function addWall() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.25),
-      y1: Math.round(selectedScene.height * 0.28),
-      x2: Math.round(selectedScene.width * 0.75),
-      y2: Math.round(selectedScene.height * 0.28),
-      blocksVision: true
-    }, "scene:wall:add"));
-    setQuietStatus("Wall added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addTerrainWall() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.28),
-      y1: Math.round(selectedScene.height * 0.42),
-      x2: Math.round(selectedScene.width * 0.72),
-      y2: Math.round(selectedScene.height * 0.42),
-      blocksVision: true,
-      blocksMovement: false,
-      kind: "terrain"
-    }, "scene:wall:add-terrain"));
-    setQuietStatus("Terrain wall added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addDoor() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.42),
-      y1: Math.round(selectedScene.height * 0.34),
-      x2: Math.round(selectedScene.width * 0.58),
-      y2: Math.round(selectedScene.height * 0.34),
-      kind: "door",
-      open: false
-    }, "scene:wall:add-door"));
-    setStatus("Closed door added; double-click its handle to open it");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function addWindow() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.42),
-      y1: Math.round(selectedScene.height * 0.5),
-      x2: Math.round(selectedScene.width * 0.58),
-      y2: Math.round(selectedScene.height * 0.5),
-      kind: "window",
-      open: false
-    }, "scene:wall:add-window"));
-    setStatus("Closed window added; double-click its handle to open it");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function addLight() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights`, {
-      x: selectedToken ? selectedToken.x + selectedToken.width / 2 : selectedScene.width / 2,
-      y: selectedToken ? selectedToken.y + selectedToken.height / 2 : selectedScene.height / 2,
-      radius: 210,
-      brightRadius: 80,
-      dimRadius: 210,
-      color: "#38bdf8",
-      intensity: 0.32
-    }, "scene:light:add"));
-    setStatus("Dual-zone light added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addDarkness() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights`, {
-      x: selectedToken ? selectedToken.x + selectedToken.width / 2 : selectedScene.width / 2,
-      y: selectedToken ? selectedToken.y + selectedToken.height / 2 : selectedScene.height / 2,
-      radius: 180,
-      color: "#111827",
-      intensity: 0.86,
-      kind: "darkness",
-      magical: true
-    }, "scene:light:add-darkness"));
-    setQuietStatus("Magical darkness added");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  function applyActorToSnapshot(actor: Actor) {
-    if (actor.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    const queuedActor = actorSheetAuthoritativeRef.current.get(actor.id);
-    const snapshotActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id);
-    const knownActor = queuedActor && snapshotActor
-      ? (queuedActor.updatedAt >= snapshotActor.updatedAt ? queuedActor : snapshotActor)
-      : queuedActor ?? snapshotActor;
-    if (!changesRealtimeRecord(knownActor, actor)) return;
-    actorSheetAuthoritativeRef.current.set(actor.id, actor);
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => {
-      const actors = upsertNewestRealtimeRecord(current.actors, actor);
-      return actors === current.actors ? current : { ...current, actors };
-    });
-  }
-
-  function latestAuthoritativeActor(actor: Actor): Actor {
-    const snapshotActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id && candidate.campaignId === actor.campaignId);
-    const queuedActor = actorSheetAuthoritativeRef.current.get(actor.id);
-    if (!queuedActor || queuedActor.campaignId !== actor.campaignId) return snapshotActor ?? actor;
-    if (!snapshotActor || queuedActor.updatedAt >= snapshotActor.updatedAt) return queuedActor;
-    return snapshotActor;
-  }
-
-  function reconcileStaleWriteConflict(error: unknown): boolean {
-    if (!(error instanceof ApiError) || error.status !== 409) return false;
-    const body = recordValue(error.body);
-    if (body.code !== "stale_write") return false;
-    const current = recordValue(body.current);
-    if (body.resourceType === "actor" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string") {
-      applyActorToSnapshot(current as unknown as Actor);
-    } else if (body.resourceType === "item" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string") {
-      applyItemToSnapshot(current as unknown as Item);
-    } else if (body.resourceType === "combat" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string" && Array.isArray(current.combatants)) {
-      const combat = current as unknown as Combat;
-      if (combat.campaignId === realtimeSelectionRef.current.campaignId) {
-        invalidateInFlightRefreshes();
-        setSnapshot((snapshot) => ({
-          ...snapshot,
-          combats: snapshot.combats.some((item) => item.id === combat.id)
-            ? snapshot.combats.map((item) => (item.id === combat.id ? combat : item))
-            : [...snapshot.combats, combat]
-        }));
-      }
-    }
-    setStatus(`${error.message} Latest state loaded; review and retry.`);
-    return true;
-  }
-
-  function applyActorHpToSnapshot(actorId: string, hp: { current: number; max: number }) {
-    if (!snapshotRef.current.actors.some((actor) => actor.id === actorId && actor.campaignId === realtimeSelectionRef.current.campaignId)) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      actors: current.actors.map((item) => (item.id === actorId ? { ...item, data: { ...item.data, hp } } : item))
-    }));
-  }
-
-  async function persistActorHp(actor: Actor, hp: { current: number; max: number }, request: WorkspaceBoundRequest) {
-    try {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = latestAuthoritativeActor(actor);
-      if (latest.systemId === "dnd-5e-srd") {
-        const current = actorHitPoints(latest)?.current ?? 0;
-        if (hp.current < current) throw new Error("D&D damage is rules-managed. Open Stats, then use Reviewed typed damage to review damage type, defenses, temporary HP, death saves, and combat state before applying it.");
-        if (hp.current > current) await commitDndCombatVitals(latest, "healing", hp.current - current, undefined, request.controller.signal);
-        return;
-      }
-      const payload = {
-        data: { ...latest.data, hp },
-        expectedUpdatedAt: latest.updatedAt
-      };
-      const updated = await apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:hp:${actor.id}`, latest.updatedAt, payload) });
-      if (workspaceBoundRequestIsCurrent(request)) applyActorToSnapshot(updated);
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) {
-        if (!reconcileStaleWriteConflict(error)) reportError(error);
-        void refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    } finally {
-      if (hpAdjustRef.current.get(actor.id)?.request === request) hpAdjustRef.current.delete(actor.id);
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  // Steppers accumulate a running total in a ref (so rapid clicks add up even
-  // before React re-renders), apply optimistically for instant feedback, and
-  // debounce a single PATCH instead of one blocking full refresh per click.
-  function adjustActorHp(actor: Actor, delta: number) {
-    if (actor.systemId === "dnd-5e-srd" && delta < 0) { setStatus("D&D damage is rules-managed. Open Stats, then use Reviewed typed damage."); return; }
-    const pending = hpAdjustRef.current.get(actor.id);
-    const base = pending ?? actorHitPoints(actor) ?? { current: 0, max: 0 };
-    const max = base.max > 0 ? base.max : Number.MAX_SAFE_INTEGER;
-    const nextCurrent = Math.max(0, Math.min(max, base.current + delta));
-    const next = { current: nextCurrent, max: base.max };
-    if (actor.systemId !== "dnd-5e-srd") applyActorHpToSnapshot(actor.id, next);
-    if (pending) {
-      window.clearTimeout(pending.timer);
-      cancelWorkspaceBoundRequest(pending.request);
-    }
-    const request = beginWorkspaceBoundRequest();
-    const timer = window.setTimeout(() => {
-      void actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(request)) return;
-        await persistActorHp(actor, next, request);
-      }).finally(() => {
-        if (hpAdjustRef.current.get(actor.id)?.request === request) hpAdjustRef.current.delete(actor.id);
-        finishWorkspaceBoundRequest(request);
-      });
-    }, 220);
-    hpAdjustRef.current.set(actor.id, { ...next, timer, actor, request });
-  }
-
-  async function updateActorHp(actor: Actor, current: number) {
-    // Clearing the number input yields Number("")/Number("-") === NaN; ignore
-    // non-finite values so we never persist a null hit-point total.
-    if (!Number.isFinite(current)) return;
-    const hp = actorHitPoints(actor);
-    const safeCurrent = Math.max(0, Math.floor(current));
-    const next = { current: safeCurrent, max: hp?.max ?? safeCurrent };
-    if (actor.systemId !== "dnd-5e-srd") applyActorHpToSnapshot(actor.id, next);
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await persistActorHp(actor, next, beginWorkspaceBoundRequest());
-      });
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function updateActorData(actor: Actor, patch: Record<string, unknown>) {
-    // Apply the authoritative response immediately so sheet edits (conditions,
-    // attributes) reflect on the board without waiting on a snapshot reload.
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const latest = latestAuthoritativeActor(actor);
-            const payload = {
-              data: { ...latest.data, ...patch },
-              expectedUpdatedAt: latest.updatedAt,
-              ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet state correction" } : {})
-            };
-            return apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:data:${actor.id}`, latest.updatedAt, payload) });
-          },
-          (updated) => {
-            applyActorToSnapshot(updated);
-            setStatus(`${actor.name} sheet updated`);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) reportError(error);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function awardActorXp(actor: Actor, amount: number) {
-    if (!Number.isFinite(amount) || amount === 0) return;
-    const latestActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-    const currentXp = Math.max(0, Math.floor(numericValue(latestActor.data.xp, 0)));
-    const nextXp = Math.max(0, currentXp + Math.floor(amount));
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? latestActor;
-        const payload = {
-          data: { ...latest.data, xp: nextXp },
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet XP adjustment" } : {})
-        };
-        return apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:xp:${actor.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyActorToSnapshot(updated);
-        if (actor.id === selectedActor?.id && xpProgress?.nextLevelXp !== undefined && nextXp >= xpProgress.nextLevelXp) {
-          setStatus(`${actor.name} has enough XP to level up!`);
-        } else {
-          setStatus(`${actor.name} ${amount > 0 ? "gained" : "lost"} ${formatNumber(Math.abs(Math.floor(amount)))} XP`);
-        }
-      }
-    );
-  }
-
-  async function awardCombatRewards(input: { totalXp?: number; totalGp?: number; loot?: string[]; note?: string }) {
-    const current = snapshotRef.current;
-    const combat = current.combats.find((candidate) => candidate.active);
-    if (!combat) throw new Error("Start combat before recording encounter rewards");
-    const party = current.actors.filter((actor) => !isAdversaryActor(actor, current.tokens));
-    const awardsCurrency = (input.totalXp ?? 0) > 0 || (input.totalGp ?? 0) > 0;
-    if (awardsCurrency && party.length === 0) throw new Error("No party actors to award rewards");
-    const actorRevisions = party.map((actor): [string, string] => [actor.id, actor.updatedAt]);
-    const fingerprint = combatRewardIntentFingerprint({
-      combatId: combat.id,
-      recipientActorIds: party.map((actor) => actor.id),
-      ...input
-    });
-    const attempt = combatRewardAttemptForIntent(combatRewardAttemptRef.current, fingerprint, () => window.crypto.randomUUID(), () => ({
-      recipientActorIds: party.map((actor) => actor.id),
-      totalXp: input.totalXp,
-      totalGp: input.totalGp,
-      loot: input.loot,
-      note: input.note,
-      expectedUpdatedAt: combat.updatedAt,
-      expectedActorUpdatedAt: Object.fromEntries(actorRevisions)
-    }));
-    combatRewardAttemptRef.current = attempt;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ combat: Combat; actors: Actor[]; reward: NonNullable<Combat["rewards"]>[number] }>(`/api/v1/combats/${combat.id}/rewards`, attempt.request, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-        (result) => {
-          invalidateInFlightRefreshes();
-          const actorsById = new Map(result.actors.map((actor) => [actor.id, actor]));
-          setSnapshot((snapshot) => ({
-            ...snapshot,
-            actors: snapshot.actors.map((actor) => actorsById.get(actor.id) ?? actor),
-            combats: snapshot.combats.map((candidate) => (candidate.id === result.combat.id ? result.combat : candidate))
-          }));
-          const parts = [
-            result.reward.totalXp > 0 ? `${formatNumber(result.reward.totalXp)} XP (${formatNumber(result.reward.xpPerActor)} each)` : "",
-            result.reward.totalGp > 0 ? `${formatNumber(result.reward.totalGp)} gp (${formatNumber(result.reward.gpPerActor)} each)` : "",
-            result.reward.loot.length > 0 ? `${formatNumber(result.reward.loot.length)} loot ${result.reward.loot.length === 1 ? "entry" : "entries"}` : ""
-          ].filter(Boolean);
-          setStatus(`Encounter rewards recorded: ${parts.join(", ")}`);
-          if (combatRewardAttemptRef.current?.idempotencyKey === attempt.idempotencyKey) combatRewardAttemptRef.current = null;
-        }
-      );
-    } catch (error) {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && combatRewardAttemptRef.current?.idempotencyKey === attempt.idempotencyKey) {
-        combatRewardAttemptRef.current = null;
-      }
-      if (!reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-
-  function awardPartyXp(total: number): Promise<void> {
-    if (!Number.isFinite(total) || total <= 0) return Promise.reject(new Error("XP award must be greater than zero"));
-    return awardCombatRewards({ totalXp: Math.floor(total) });
-  }
-
-  function awardPartyGold(totalGp: number): Promise<void> {
-    if (!Number.isFinite(totalGp) || totalGp <= 0) return Promise.reject(new Error("Gold award must be greater than zero"));
-    return awardCombatRewards({ totalGp: Math.floor(totalGp) });
-  }
-
-  function recordCombatLoot(loot: string, note?: string): Promise<void> {
-    const entries = loot.split(/\r?\n|,/).map((entry) => entry.trim()).filter(Boolean);
-    if (entries.length === 0) return Promise.reject(new Error("Enter at least one loot item"));
-    return awardCombatRewards({ loot: entries, note: note?.trim() || undefined });
-  }
-
-  // Condition toggles queue per actor and recompute from the latest known
-  // actor revision at execution time. Applications use a stable retry key;
-  // removals carry the same optimistic revision in the query string.
-  function toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }) {
-    const previous = actorConditionQueueRef.current.get(actor.id) ?? Promise.resolve(undefined);
-    const request = beginWorkspaceBoundRequest();
-    const run = previous.then(async (previousActor) => {
-      if (!workspaceBoundRequestIsCurrent(request)) return undefined;
-      const latest = previousActor ?? snapshotRef.current.actors.find((item) => item.id === actor.id) ?? actor;
-      const active = parseActorConditions(formatActorConditions(latest));
-      const removing = active.includes(conditionId);
-      const conditionPath = `/api/v1/campaigns/${latest.campaignId}/systems/${latest.systemId}/actors/${latest.id}/conditions`;
-      const idempotencyKey = `condition:${latest.id}:${conditionId}:${removing ? "remove" : options?.overrideReason ? "override" : "apply"}:${latest.updatedAt}`;
-      const result = removing
-        ? await apiDelete<{ actor: Actor }>(`${conditionPath}/${encodeURIComponent(conditionId)}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey })
-        : await apiPost<{ actor: Actor }>(conditionPath, {
-            conditionId,
-            expectedUpdatedAt: latest.updatedAt,
-            ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-          }, { signal: request.controller.signal, idempotencyKey });
-      const updated = result.actor;
-      if (!workspaceBoundRequestIsCurrent(request)) return undefined;
-      applyActorToSnapshot(updated);
-      setStatus(`${updated.name} conditions updated`);
-      return updated;
-    });
-    const settled = run.catch((error) => {
-      if (workspaceBoundRequestIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      return undefined;
-    }).finally(() => {
-      finishWorkspaceBoundRequest(request);
-      if (actorConditionQueueRef.current.get(actor.id) === settled) actorConditionQueueRef.current.delete(actor.id);
-    });
-    actorConditionQueueRef.current.set(actor.id, settled);
-  }
-
-  async function updateItemData(item: Item, patch: Record<string, unknown>) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.items.find((candidate) => candidate.id === item.id) ?? item;
-        const payload = {
-          data: { ...latest.data, ...patch },
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet item state correction" } : {})
-        };
-        return apiPatch<Item>(`/api/v1/items/${item.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`item:data:${item.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyItemToSnapshot(updated);
-        setStatus(`${item.name} updated`);
-      }
-    );
-  }
-
-  async function changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: { breakCurse?: boolean; overrideReason?: string }) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-        return apiPost<{ actor: Actor; item: Item }>(`/api/v1/campaigns/${request.campaignId}/systems/${latest.systemId}/actors/${latest.id}/attunement`, {
-          itemId: item.id,
-          attuned,
-          expectedUpdatedAt: latest.updatedAt,
-          ...(options?.breakCurse ? { breakCurse: true } : {}),
-          ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-        }, {
-          signal: request.controller.signal,
-          idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`
-        });
-      },
-      (updated) => {
-        applyActorToSnapshot(updated.actor);
-        applyItemToSnapshot(updated.item);
-        setStatus(`${item.name} ${attuned ? "attuned" : options?.breakCurse ? "curse broken and unattuned" : "unattuned"}`);
-      }
-    );
-  }
-
-  async function assignItemToActor(item: Item, actor: Actor) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.items.find((candidate) => candidate.id === item.id) ?? item;
-        const payload = {
-          actorId: actor.id,
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual inventory reassignment" } : {})
-        };
-        return apiPatch<Item>(`/api/v1/items/${item.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`item:assign:${item.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyItemToSnapshot(updated);
-        setStatus(`Gave ${item.name} to ${actor.name}`);
-      }
-    );
-  }
-
-  function canAssignItemFromSheet(item: Item) {
-    return hasPermission("actor.update") || (item.actorId === selectedActor?.id && canUpdateSelectedActor);
-  }
-
-  function handleRailItemDragOver(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    if (!hasItemDropData(event.dataTransfer)) return;
-    const itemId = readItemDropData(event.dataTransfer);
-    const item = snapshot.items.find((candidate) => candidate.id === itemId);
-    if (!item) return;
-    if (!canAssignItemFromSheet(item)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setPartyDropTargetActorId(actor.id);
-  }
-
-  function handleRailItemDragLeave(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    if (partyDropTargetActorId !== actor.id) return;
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setPartyDropTargetActorId("");
-  }
-
-  function giveDroppedItemToActor(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    setPartyDropTargetActorId("");
-    const itemId = readItemDropData(event.dataTransfer);
-    const item = snapshot.items.find((candidate) => candidate.id === itemId);
-    if (!item || !canAssignItemFromSheet(item)) return;
-    event.preventDefault();
-    void assignItemToActor(item, actor).catch((error) => reportError(error));
-  }
-
-  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
-    const attemptScope = "audio-track:url";
-    const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-        async (_track, request) => {
-          completeAppendMutation(attemptScope, attempt);
-          setStatus(`Added ${input.name} to the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
-  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
-    const name = input.name?.trim() || audioTrackNameFromFile(file);
-    const uploadScope = "asset-audio";
-    const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, kind: input.kind });
-    const trackScope = "audio-track:upload";
-    let trackAttempt: AppendMutationAttempt | undefined;
-    try {
-      setStatus(`Uploading ${file.name} to the soundboard...`);
-      await runWorkspaceBoundAction(
-        async (request) => {
-          const result = await apiUploadAsset({
-            campaignId: request.campaignId,
-            file,
-            folder: "audio",
-            tags: ["audio", input.kind]
-          }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
-          const payload = {
-            name,
-            url: result.asset.url,
-            kind: input.kind,
-            loop: input.loop
-          };
-          trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
-          return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
-        },
-        async (_track, request) => {
-          completeAppendMutation(uploadScope, uploadAttempt);
-          if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-          setStatus(`Uploaded ${name} to the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      setStatus(`Audio upload failed: ${errorMessage(error)}`);
-    }
-  }
-
-  async function toggleAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.audioTracks.find((candidate) => candidate.id === track.id) ?? track;
-          const payload = { playing: !latest.playing, expectedUpdatedAt: latest.updatedAt };
-          return apiPatch<AudioTrack>(`/api/v1/audio/${track.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:toggle:${track.id}`, latest.updatedAt, payload) });
-        },
-        async (_updated, request) => {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
-  async function deleteAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.audioTracks.find((candidate) => candidate.id === track.id) ?? track;
-          return apiDelete<AudioTrack>(`/api/v1/audio/${track.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:delete:${track.id}`, latest.updatedAt, {}) });
-        },
-        async (_deleted, request) => {
-          setStatus(`Removed ${track.name} from the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
-  function createBlankCanvasDemoRoll(formula: string, visibility: DiceRoll["visibility"], label: string): DiceRoll {
-    return blankCanvasTableRoll({ id: nextBlankCanvasDemoId("roll_demo"), campaignId, userId: currentUserId }, formula, visibility, label);
-  }
-
-  function createBlankCanvasDemoChatMessage(input: Parameters<typeof blankCanvasChatMessage>[1]): ChatMessage {
-    return blankCanvasChatMessage({ id: nextBlankCanvasDemoId("chat_demo"), campaignId, sceneId: selectedScene?.id, userId: currentUserId }, input);
-  }
-
-  function shouldDelayDiceResult(roll: DiceRoll): boolean {
-    if (!dice3dEnabled || dice3dPreferenceEnvironment().saveData) return false;
-    if (resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-    // A GM-only roll made by a player is returned to the caller once, but the
-    // permission-filtered snapshot intentionally omits it. The 3D scheduler is
-    // driven by snapshot rolls, so waiting for that hidden roll would leave the
-    // live status stuck at "Rolling dice..." forever.
-    if (
-      roll.visibility === "gm_only" &&
-      !hasPermission("chat.moderate") &&
-      !hasPermission("journal.readSecret") &&
-      !hasPermission("ai.readGmMemory")
-    ) {
-      return false;
-    }
-    return diceCastPlan(roll, () => 0.5).dice.length > 0;
-  }
-
-  function setRollStatusAfterDiceReveal(roll: DiceRoll, revealedStatus: string) {
-    if (!shouldDelayDiceResult(roll)) {
-      diceRevealStatusesRef.current.delete(roll.id);
-      setStatus(revealedStatus);
-      return;
-    }
-    diceRevealStatusesRef.current.set(roll.id, revealedStatus);
-    setQuietStatus(rollingDiceStatus);
-  }
-
-  function markDiceCastResultPending(rollId: string) {
-    setConcealedRollIds((current) => {
-      if (current.has(rollId)) return current;
-      const next = new Set(current);
-      next.add(rollId);
-      return next;
-    });
-  }
-
-  function scheduleDiceCastResultReveal(cast: Pick<DiceCastPlan, "rollId" | "settleMs">) {
-    const existingTimer = diceRevealTimersRef.current.get(cast.rollId);
-    if (existingTimer !== undefined) window.clearTimeout(existingTimer);
-    const timerId = window.setTimeout(() => {
-      playInterfaceCue("dice");
-      diceRevealTimersRef.current.delete(cast.rollId);
-      const revealedStatus = diceRevealStatusesRef.current.get(cast.rollId);
-      diceRevealStatusesRef.current.delete(cast.rollId);
-      setConcealedRollIds((current) => {
-        if (!current.has(cast.rollId)) return current;
-        const next = new Set(current);
-        next.delete(cast.rollId);
-        return next;
-      });
-      if (revealedStatus && diceRevealStatusesRef.current.size === 0) {
-        setStatus((current) => (current === rollingDiceStatus || current === "Synced" ? revealedStatus : current));
-      }
-    }, cast.settleMs);
-    diceRevealTimersRef.current.set(cast.rollId, timerId);
-  }
-
-  function mutateRollableTable(mutation: TableMutation) {
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return Promise.reject(new Error("The active campaign or account changed. Reopen the table."));
-    return runWorkspaceBoundAction(
-      (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-      (update) => { invalidateInFlightRefreshes(); setSnapshot(update); },
-    );
-  }
-
-  async function rollDice(formulaOverride?: string) {
-    const formula = typeof formulaOverride === "string" && formulaOverride.trim() ? formulaOverride.trim() : diceFormula;
-    if (blankCanvasDemoOpen) {
-      const roll = createBlankCanvasDemoRoll(formula, diceVisibility, "Table roll");
-      const message = createBlankCanvasDemoChatMessage({ body: formula, type: "roll", visibility: diceVisibility, recipientUserIds: [], rollId: roll.id });
-      setSnapshot((current) => ({ ...current, rolls: [...current.rolls, roll], chat: [...current.chat, message] }));
-      setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
-      return;
-    }
-    await runWorkspaceBoundAction(
-      (request) => postDiceRoll("table", { campaignId: request.campaignId, formula, visibility: diceVisibility, label: "Table roll" }, request.controller.signal),
-      async (roll, request) => {
-        setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    );
-  }
-
   async function rollTemplateDamage(annotation: SceneAnnotation) {
     if (!annotation.templateDamageFormula) {
       setStatus("No template damage formula");
@@ -6144,44 +2381,11 @@ export function App() {
     const roll = await postDiceRoll(`template:${annotation.id}`, {
       campaignId,
       formula: annotation.templateDamageFormula,
-      visibility: diceVisibility,
+      visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
       label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel} damage`
     });
     setRollStatusAfterDiceReveal(roll, `Template damage ${roll.total}`);
     await refresh(campaignId, sceneId, { syncStatus: false });
-  }
-
-  async function prepareAndApplyDndTypedDamage(targets: Actor[], amount: number, damageType: string | undefined, reviewLabel: string, request: WorkspaceBoundRequest, targetAmounts?: Map<string, number>): Promise<TypedDamageApplyResult | undefined> {
-    const uniqueTargets = [...new Map(targets.map((actor) => [actor.id, actor])).values()];
-    const primary = uniqueTargets[0];
-    if (!primary) return undefined;
-    const path = `/api/v1/campaigns/${request.campaignId}/systems/dnd-5e-srd/actors/${primary.id}`;
-    const prepared = await apiPost<PreparedTypedDamageResponse>(`${path}/rules-preview`, {
-      operation: "typed-damage",
-      prepare: true,
-      amount,
-      damageType: damageType?.trim() || "untyped",
-      targetActorIds: uniqueTargets.slice(1).map((actor) => actor.id),
-      ...(targetAmounts ? { targetDamages: uniqueTargets.map((actor) => ({ actorId: actor.id, amount: targetAmounts.get(actor.id) ?? amount })) } : {})
-    }, {
-      signal: request.controller.signal,
-      idempotencyKey: `template-damage-preview:${globalThis.crypto.randomUUID()}`
-    });
-    if (prepared.status !== "ready" || !prepared.preparation) throw new Error(prepared.blockers[0]?.message ?? "Template damage is not ready to apply.");
-    if (!await consequenceReview.review(typedDamageConsequenceReview({ label: reviewLabel, damageType: damageType?.trim() || "untyped", amount, prepared, ...(targetAmounts ? { targetAmounts } : {}) }))) {
-      throw new Error("Template damage cancelled after review.");
-    }
-    const applied = await apiPost<TypedDamageApplyResult>(`${path}/typed-damage/apply`, {
-      preparedPreviewKey: prepared.preparation.preparedPreviewKey,
-      expectedActorUpdatedAt: prepared.preparation.actorUpdatedAt,
-      expectedItemUpdatedAt: prepared.preparation.itemUpdatedAt,
-      ...(prepared.preparation.combatUpdatedAt ? { expectedCombatUpdatedAt: prepared.preparation.combatUpdatedAt } : {})
-    }, {
-      signal: request.controller.signal,
-      idempotencyKey: `template-damage-commit:${globalThis.crypto.randomUUID()}`
-    });
-    if (workspaceBoundRequestIsCurrent(request)) applyTypedDamageResult(applied);
-    return applied;
   }
 
   async function applyDamageToAffectedToken(token: Token, amount: number, damageType: string | undefined, outcomeLabel: string | undefined, actorOverrides: Map<string, Actor>, request: WorkspaceBoundRequest): Promise<boolean> {
@@ -6251,7 +2455,7 @@ export function App() {
         const roll = await postDiceRoll(`template-damage:${annotation.id}`, {
           campaignId: request.campaignId,
           formula: damageFormula,
-          visibility: diceVisibility,
+          visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
           label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel} damage`
         }, request.controller.signal);
         let appliedCount = 0;
@@ -6260,7 +2464,9 @@ export function App() {
           const actor = token.actorId ? snapshot.actors.find((candidate) => candidate.id === token.actorId) : undefined;
           return actor?.systemId === "dnd-5e-srd" && hasPermission("actor.update") ? [actor] : [];
         });
-        const dndResult = await prepareAndApplyDndTypedDamage(dndTargets, roll.total, annotation.templateDamageType, `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel}`, request);
+        const dndResult = await prepareAndApplyDndTypedDamage({
+          annotation, tokens: affectedTokens, targets: dndTargets, roll, label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel}`
+        }, request);
         const appliedDndActorIds = new Set(dndResult?.actors.map((actor) => actor.id) ?? []);
         for (const actor of dndResult?.actors ?? []) actorOverrides.set(actor.id, actor);
         for (const token of affectedTokens) {
@@ -6273,7 +2479,7 @@ export function App() {
         return appliedCount;
       },
       (appliedCount, request) => {
-        setStatus(`Applied template damage to ${appliedCount} tokens`);
+        setStatus(`Applied template damage to ${appliedCount} token${appliedCount === 1 ? "" : "s"}`);
         void refresh(request.campaignId, targetSceneId, { syncStatus: false });
       }
     );
@@ -6306,37 +2512,42 @@ export function App() {
         const damageRoll = await postDiceRoll(`template-save-damage:${annotation.id}`, {
           campaignId: request.campaignId,
           formula: damageFormula,
-          visibility: diceVisibility,
+          visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
           label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template save damage`
         }, request.controller.signal);
         const resolvedTokens: Array<{ token: Token; actor?: Actor; damage: number; outcomeLabel: string }> = [];
+        const sharedSaves = new Map<string, { damage: number; outcomeLabel: string }>();
+        const dndTargets: Actor[] = [];
         for (const token of affectedTokens) {
           if (!workspaceBoundRequestIsCurrent(request)) break;
           const actor = token.actorId ? snapshot.actors.find((item) => item.id === token.actorId) : undefined;
+          const prior = actor && sharedSaves.get(actor.id);
+          if (prior) {
+            resolvedTokens.push({ token, actor, ...prior });
+            continue;
+          }
           const saveRoll = await postDiceRoll(`template-save:${annotation.id}:${token.id}`, {
             campaignId: request.campaignId,
             formula: actorSaveFormula(actor, saveAbility),
-            visibility: diceVisibility,
+            // A named save can identify a figure hidden by fog or a roof.
+            visibility: "gm_only",
             label: `${token.name} ${titleCaseLabel(saveAbility)} save`
           }, request.controller.signal);
           const success = saveRoll.total >= saveDc;
           const damage = success ? Math.floor(damageRoll.total / 2) : damageRoll.total;
           const outcomeLabel = `${success ? "Saved" : "Failed"} ${titleCaseLabel(saveAbility)} ${saveRoll.total} vs DC ${saveDc}`;
-          resolvedTokens.push({ token, ...(actor ? { actor } : {}), damage, outcomeLabel });
-        }
-        const dndTargets: Actor[] = [];
-        const dndTargetAmounts = new Map<string, number>();
-        const groupedDndActorIds = new Set<string>();
-        for (const result of resolvedTokens) {
-          if (result.actor?.systemId !== "dnd-5e-srd" || !hasPermission("actor.update")) continue;
-          if (groupedDndActorIds.has(result.actor.id)) continue;
-          groupedDndActorIds.add(result.actor.id);
-          dndTargets.push(result.actor);
-          dndTargetAmounts.set(result.actor.id, result.damage);
+          resolvedTokens.push({ token, actor, damage, outcomeLabel });
+          if (actor?.systemId === "dnd-5e-srd" && hasPermission("actor.update")) {
+            sharedSaves.set(actor.id, { damage, outcomeLabel });
+            dndTargets.push(actor);
+          }
         }
         const actorOverrides = new Map<string, Actor>();
         const appliedDndActorIds = new Set<string>();
-        const appliedDnd = await prepareAndApplyDndTypedDamage(dndTargets, damageRoll.total, annotation.templateDamageType, `${titleCaseLabel(saveAbility)} save damage`, request, dndTargetAmounts);
+        const appliedDnd = await prepareAndApplyDndTypedDamage({
+          annotation, tokens: affectedTokens, targets: dndTargets, roll: damageRoll,
+          label: `${titleCaseLabel(saveAbility)} save damage`, saves: sharedSaves
+        }, request);
         for (const actor of appliedDnd?.actors ?? []) {
           actorOverrides.set(actor.id, actor);
           appliedDndActorIds.add(actor.id);
@@ -6352,485 +2563,10 @@ export function App() {
         return appliedCount;
       },
       (appliedCount, request) => {
-        setStatus(`Resolved saves for ${appliedCount} tokens`);
+        setStatus(`Resolved saves for ${appliedCount} token${appliedCount === 1 ? "" : "s"}`);
         void refresh(request.campaignId, targetSceneId, { syncStatus: false });
       }
     );
-  }
-
-  async function saveCurrentDiceFormula() {
-    const formula = diceFormula.trim();
-    if (!formula) return;
-    if (blankCanvasDemoOpen) {
-      const next = [formula, ...savedDiceFormulas.filter((item) => item !== formula)].slice(0, 12);
-      setSavedDiceFormulas(next);
-      setStatus(`Saved ${formula} for this demo tab`);
-      return;
-    }
-    if (hasPermission("campaign.update")) {
-      const existing = snapshot.diceMacros.find((macro) => macro.formula === formula);
-      if (existing) {
-        setStatus(`Campaign macro already saved: ${existing.name}`);
-        return;
-      }
-      const payload = {
-        name: formula,
-        formula,
-        visibility: "public"
-      };
-      const attemptScope = "dice-macro:create";
-      const attempt = beginAppendMutation(attemptScope, { campaignId, ...payload });
-      await apiPost(`/api/v1/campaigns/${campaignId}/dice-macros`, payload, { idempotencyKey: attempt.idempotencyKey });
-      completeAppendMutation(attemptScope, attempt);
-      setStatus(`Shared campaign macro ${formula}`);
-      await refresh();
-      return;
-    }
-    const next = [formula, ...savedDiceFormulas.filter((item) => item !== formula)].slice(0, 12);
-    setSavedDiceFormulas(next);
-    persistSavedDiceFormulas(next);
-    setStatus(`Saved ${formula}`);
-  }
-
-  function resolveChatRecipient(query?: string): string | undefined {
-    return resolveChatRecipientId(chatRecipientOptions, query);
-  }
-
-  async function submitChatCommand() {
-    const submittedBody = chatBody;
-    const submittedReplyToMessageId = chatReplyToMessageId;
-    const submittedReplyTargetId = chatReplyTarget?.id;
-    const parsed = parseChatCommand(submittedBody);
-    if (!parsed) return;
-    if (parsed.kind === "error") {
-      setStatus(parsed.message);
-      return;
-    }
-    if (parsed.kind === "roll") {
-      if (blankCanvasDemoOpen) {
-        const roll = createBlankCanvasDemoRoll(parsed.formula, parsed.visibility, "Table roll");
-        const message = createBlankCanvasDemoChatMessage({ body: parsed.formula, type: "roll", visibility: parsed.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: chatReplyTarget?.id });
-        setSnapshot((current) => ({ ...current, rolls: [...current.rolls, roll], chat: [...current.chat, message] }));
-        setChatBody("");
-        setChatReplyToMessageId("");
-        setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
-        return;
-      }
-      const request = currentWorkspaceRequestIdentity();
-      const roll = await postDiceRoll("chat-command", {
-        campaignId: request.campaignId,
-        formula: parsed.formula,
-        visibility: parsed.visibility,
-        label: "Table roll"
-      });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setChatBody((current) => current === submittedBody ? "" : current);
-      setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
-      setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      return;
-    }
-
-    const recipientUserId = parsed.visibility === "whisper" ? resolveChatRecipient(parsed.recipientQuery) : undefined;
-    if (parsed.visibility === "whisper" && !recipientUserId) {
-      setStatus(parsed.recipientQuery ? `No whisper recipient matched "${parsed.recipientQuery}"` : "Use /w name message to whisper");
-      return;
-    }
-    if (blankCanvasDemoOpen) {
-      const message = createBlankCanvasDemoChatMessage({
-        body: parsed.body,
-        type: parsed.messageType,
-        visibility: parsed.visibility,
-        recipientUserIds: recipientUserId ? [recipientUserId] : [],
-        replyToMessageId: chatReplyTarget?.id
-      });
-      setSnapshot((current) => ({ ...current, chat: [...current.chat, message] }));
-      setChatBody("");
-      setChatReplyToMessageId("");
-      setStatus("Message added for this demo tab");
-      return;
-    }
-    const request = currentWorkspaceRequestIdentity();
-    const payload = {
-      campaignId: request.campaignId,
-      body: parsed.body,
-      type: parsed.messageType,
-      visibility: parsed.visibility,
-      recipientUserIds: recipientUserId ? [recipientUserId] : [],
-      replyToMessageId: submittedReplyTargetId
-    };
-    const attemptScope = "chat:create";
-    const attempt = beginAppendMutation(attemptScope, payload);
-    await apiPost<ChatMessage>("/api/v1/chat/messages", payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(attemptScope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setChatBody((current) => current === submittedBody ? "" : current);
-    setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function editChatMessage(message: ChatMessage, body: string) {
-    if (message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      const editedAt = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        chat: current.chat.map((item) => item.id === message.id ? { ...item, body, editedAt, editedByUserId: currentUserId, updatedAt: editedAt } : item)
-      }));
-      setStatus("Demo message edited locally");
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    const payload = { body, expectedUpdatedAt: latest.updatedAt };
-    const updated = await runSharedMutation(() => apiPatch<ChatMessage>(`/api/v1/chat/messages/${message.id}`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:edit:${message.id}`, latest.updatedAt, payload)
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setSnapshot((current) => ({ ...current, chat: current.chat.map((item) => item.id === updated.id ? updated : item) }));
-    setStatus("Message edited");
-  }
-
-  async function deleteChatMessage(message: ChatMessage) {
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({ ...current, chat: current.chat.filter((item) => item.id !== message.id) }));
-      setStatus("Demo message deleted locally");
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    await runSharedMutation(() => apiDelete<ChatMessage>(`/api/v1/chat/messages/${message.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:delete:${message.id}`, latest.updatedAt, {})
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus("Chat message deleted");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function moderateChatMessage(message: ChatMessage, moderationStatus: ChatModerationResolution) {
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      const moderatedAt = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        chat: current.chat.map((item) => item.id === message.id ? { ...item, moderationStatus, moderatedByUserId: currentUserId, moderatedAt, updatedAt: moderatedAt } : item)
-      }));
-      setStatus(`Demo message marked ${titleCaseLabel(moderationStatus)}`);
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    const payload = { moderationStatus, expectedUpdatedAt: latest.updatedAt };
-    await runSharedMutation(() => apiPatch<ChatMessage>(`/api/v1/chat/messages/${message.id}/moderation`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:moderate:${message.id}`, latest.updatedAt, payload)
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`Chat message marked ${titleCaseLabel(moderationStatus)}`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-
-  async function exportChatHistory(format: ChatExportFormat) {
-    const response = await fetch(`${apiBase}/api/v1/campaigns/${campaignId}/chat/export?format=${format}`, {
-      headers: { authorization: `Bearer ${getSessionToken()}` },
-      credentials: "include"
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const body = await response.text();
-    const payload = format === "json" ? JSON.stringify(JSON.parse(body), null, 2) : body;
-    const blob = new Blob([payload], { type: format === "json" ? "application/json" : "application/x-ndjson" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `chat-${campaignId}-${new Date().toISOString().slice(0, 10)}.${format}`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setStatus(`Exported chat history as ${format}`);
-  }
-
-  function applyJournalToSnapshot(journal: JournalEntry) {
-    if (journal.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, journals: upsertNewestPrependedRealtimeRecord(current.journals, journal) }));
-  }
-
-  async function createJournal(options: JournalCreateOptions) {
-    const request = currentWorkspaceRequestIdentity();
-    const title = options.title.trim();
-    const actorOwnerUserIds = options.visibleToActorIds
-      .map((actorId) => snapshotRef.current.actors.find((actor) => actor.id === actorId)?.ownerUserId)
-      .filter((userId): userId is string => Boolean(userId));
-    const visibleToUserIds = [...new Set([...options.visibleToUserIds, ...actorOwnerUserIds])];
-    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`, {
-      kind: options.kind,
-      parentId: options.parentId,
-      title: title || "New Journal Entry",
-      body: options.body.trim(),
-      visibility: options.visibility,
-      visibleToUserIds,
-      visibleToActorIds: options.visibleToActorIds,
-      tags: options.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-      links: options.links,
-    }, { idempotencyKey: options.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(journal);
-    setStatus("Journal entry created");
-  }
-
-  async function updateJournal(journal: JournalEntry, input: JournalDraft) {
-    const request = currentWorkspaceRequestIdentity();
-    const updated = await updateJournalEntry(journal.id, input);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(updated);
-    setStatus(`${updated.title} updated`);
-  }
-
-  async function deleteJournal(journal: JournalEntry, idempotencyKey: string) {
-    const request = currentWorkspaceRequestIdentity();
-    await deleteJournalEntry(journal.id, journal.updatedAt, idempotencyKey);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, journals: current.journals.filter((candidate) => candidate.id !== journal.id) }));
-    setStatus(`${journal.title} deleted`);
-  }
-
-  async function reviewJournalCanon(journal: JournalEntry, canonStatus: JournalCanonStatus, note: string, idempotencyKey: string) {
-    const request = currentWorkspaceRequestIdentity();
-    const reviewed = await apiPost<JournalEntry>(`/api/v1/journal/${journal.id}/canon-review`, {
-      status: canonStatus,
-      note: note.trim() || undefined,
-      expectedUpdatedAt: journal.updatedAt,
-    }, { idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(reviewed);
-    setStatus(`${reviewed.title} canon review: ${(reviewed.canonStatus ?? "draft").replace("_", " ")}`);
-  }
-
-  async function generateSessionRecap(visibility: Visibility, idempotencyKey: string, sessionId?: string) {
-    const request = currentWorkspaceRequestIdentity();
-    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`, sessionRecapJournalPayload(snapshot, visibility, new Date(), sessionId), { idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(journal);
-    setStatus("Session recap added to the journal");
-  }
-
-  async function openCombatSetup() {
-    if (activeCombat) {
-      selectInspectorTab("combat");
-      setStatus("End the active combat before starting another");
-      return;
-    }
-    if (!selectedScene) {
-      setStatus("Select a scene before starting combat");
-      return;
-    }
-    selectInspectorTab("combat");
-    combatSetupEncounterRef.current = undefined;
-    setCombatSetupOpen(true);
-  }
-
-  async function startCombat(input: CombatSetupSubmission) {
-    const request = currentWorkspaceRequestIdentity();
-    const requestSceneId = realtimeSelectionRef.current.sceneId;
-    const latest = await refresh(request.campaignId, requestSceneId, { syncStatus: false });
-    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) {
-      throw new Error("The active scene changed. Review combatants again.");
-    }
-    const requestedTokenIds = new Set(input.tokenIds);
-    const participantTokens = latest.tokens.filter((token) => token.sceneId === requestSceneId && token.layer !== "map" && requestedTokenIds.has(token.id));
-    if (participantTokens.length !== requestedTokenIds.size) {
-      throw new Error("One or more selected tokens changed. Review combatants again.");
-    }
-    const tokenById = new Map(participantTokens.map((token) => [token.id, token]));
-    const surprisedTokenIds = new Set(input.surprisedTokenIds);
-    const participants = input.tokenIds.map((tokenId) => {
-      const initiative = input.manualInitiatives[tokenId];
-      if (Number.isFinite(initiative)) return { tokenId, initiativeMode: "manual" as const, initiative, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
-      if (!input.rollNpcInitiative) throw new Error(`Initiative is required for ${tokenById.get(tokenId)?.name ?? tokenId}.`);
-      return { tokenId, initiativeMode: "server" as const, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
-    });
-    const campaign = latest.campaigns.find((candidate) => candidate.id === request.campaignId);
-    if (!campaign) throw new Error("Campaign changed while combat setup was open. Review and retry.");
-    const combatPayload = {
-      sceneId: requestSceneId,
-      ...(combatSetupEncounterRef.current ? { encounterId: combatSetupEncounterRef.current } : {}),
-      participants,
-      manualTurnOrder: input.manualTurnOrder,
-      expectedUpdatedAt: campaign.updatedAt
-    };
-    const result = await apiPost<{ combat: Combat; rolls: DiceRoll[]; chatMessages: ChatMessage[] }>(`/api/v1/campaigns/${request.campaignId}/combats/start`, combatPayload, { idempotencyKey: input.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    const startedCombat = result.combat;
-    setCombatSetupOpen(false);
-    selectInspectorTab("combat");
-    try {
-      await refresh(request.campaignId, requestSceneId, { syncStatus: false });
-    } catch (error) {
-      setStatus(`Combat started; refresh failed: ${errorMessage(error)}`);
-      return;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`Combat started with ${formatNumber(startedCombat.combatants.length)} confirmed combatants`);
-    selectCombatantToken(startedCombat.combatants[startedCombat.turnIndex] ?? startedCombat.combatants[0]);
-  }
-
-  async function updateCombat(combat: Combat, patch: Partial<Combat>) {
-    const request = currentWorkspaceRequestIdentity();
-    try {
-      const snapshotCombat = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id);
-      // Prefer whichever revision is newer: a stale-write retry passes a combat
-      // fresher than the snapshot, which only reconciles after the next render.
-      const latest = snapshotCombat && snapshotCombat.updatedAt > combat.updatedAt ? snapshotCombat : combat;
-      const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-      const updated = await apiPatch<Combat>(`/api/v1/combats/${combat.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`combat:update:${combat.id}`, latest.updatedAt, payload) });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      applyCombatToSnapshot(updated);
-      setStatus("Combat updated");
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      selectCombatantToken(updated.combatants[updated.turnIndex] ?? updated.combatants[0]);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-  async function advanceCombatTurn(combat: Combat, direction: 1 | -1) {
-    if (combat.combatants.length === 0) return;
-    const snapshotCombat = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id);
-    const attempted = snapshotCombat && snapshotCombat.updatedAt > combat.updatedAt ? snapshotCombat : combat;
-    const next = nextCombatTurnPosition(attempted, direction);
-    try {
-      await updateCombat(attempted, {
-        turnIndex: next.turnIndex,
-        round: next.round
-      });
-    } catch (error) {
-      // A concurrent server write (rules progression, sheet sync, another
-      // client) can bump the combat revision without moving the turn. Rebase
-      // on the authoritative state from the structured conflict and retry the
-      // advance exactly once when the turn position is unchanged; any other
-      // conflict keeps the reconciled state for explicit review.
-      const refreshed = staleWriteCurrentCombat(error, combat.id);
-      if (!refreshed || !combatTurnAdvanceRetryIsSafe(attempted, refreshed)) throw error;
-      const retryNext = nextCombatTurnPosition(refreshed, direction);
-      await updateCombat(refreshed, {
-        turnIndex: retryNext.turnIndex,
-        round: retryNext.round
-      });
-    }
-  }
-
-  async function updateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>) {
-    const request = currentWorkspaceRequestIdentity();
-    const combatant = combat.combatants.find((candidate) => candidate.id === combatantId);
-    const syncActorSheet = Boolean(
-      combatant?.actorId &&
-        hasPermission("actor.update") &&
-        (patch.readiness !== undefined || patch.defeated !== undefined || patch.conditions !== undefined || patch.deathSaveSuccesses !== undefined || patch.deathSaveFailures !== undefined || patch.resourceUsed !== undefined)
-    );
-    try {
-      const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-      const actor = combatant?.actorId ? snapshotRef.current.actors.find((candidate) => candidate.id === combatant.actorId) : undefined;
-      const payload = { ...patch, syncActorSheet, expectedUpdatedAt: latest.updatedAt, ...(syncActorSheet && actor ? { expectedActorUpdatedAt: actor.updatedAt } : {}) };
-      const updated = await apiPatch<Combat | Dnd5eSrdCombatantSyncMutationResult>(`/api/v1/combats/${combat.id}/combatants/${combatantId}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`combat:combatant:${combat.id}:${combatantId}`, latest.updatedAt, payload) });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      const updatedCombat = "combat" in updated ? updated.combat : updated;
-      applyCombatToSnapshot(updatedCombat);
-      if ("combat" in updated) { applyActorToSnapshot(updated.actor); setLastDndRulesUndo(updated.undo); }
-      setStatus("Combatant updated");
-      selectCombatantToken(updatedCombat.combatants.find((candidate) => candidate.id === combatantId));
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-
-  async function deleteActor(actor: Actor) { const request = currentWorkspaceRequestIdentity(); await import("./actor-lifecycle-client.js").then(({ deleteCampaignActor }) => deleteCampaignActor({ actor, actors: snapshotRef.current.actors, sceneId: realtimeSelectionRef.current.sceneId, runMutation: runSharedMutation, isCurrent: () => workspaceIdentityIsCurrent(request), onDeleted: (nextActorId) => { actorSheetAuthoritativeRef.current.delete(actor.id); setSelectedActorId(nextActorId); setSelectedTokenIdState(""); setSelectedTokenIds([]); setSelectedBoardAssetId(""); setStatus(`${actor.name} deleted; linked records cleaned up`); }, onError: (error) => reportError(error), refresh: () => refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }) })); }
-  async function commitDndCombatVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat?: Combat, signal?: AbortSignal): Promise<Dnd5eSrdCombatVitalsMutationResult> {
-    const latestActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-    const latestCombat = snapshotRef.current.combats.find((candidate) => candidate.active && candidate.combatants.some((entry) => entry.actorId === actor.id)) ?? combat;
-    const payload = { kind, amount, expectedActorUpdatedAt: latestActor.updatedAt, ...(latestCombat ? { expectedCombatUpdatedAt: latestCombat.updatedAt } : {}) };
-    const result = await apiPost<Dnd5eSrdCombatVitalsMutationResult>(`/api/v1/campaigns/${latestActor.campaignId}/systems/${latestActor.systemId}/actors/${latestActor.id}/combat-vitals`, payload, { idempotencyKey: `combat-vitals:${window.crypto.randomUUID()}`, signal });
-    applyActorToSnapshot(result.actor);
-    if (result.combat) applyCombatToSnapshot(result.combat);
-    setLastDndRulesUndo(result.undo);
-    return result;
-  }
-  async function adjustCombatVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void> {
-    const request = currentWorkspaceRequestIdentity();
-    try {
-      const result = await commitDndCombatVitals(actor, kind, amount, combat);
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setStatus(kind === "healing" ? `${actor.name} healed ${formatNumber(result.adjustment.appliedAmount)} HP` : `${actor.name} temporary HP set to ${formatNumber(result.adjustment.after)}`);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) setStatus(`Combat vitals failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
-  async function addCombatantToActiveCombat(combat: Combat, token: Token, initiative: number): Promise<void> {
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    if (latest.combatants.some((combatant) => combatant.tokenId === token.id)) return;
-    const actor = token.actorId ? snapshotRef.current.actors.find((candidate) => candidate.id === token.actorId) : undefined;
-    const combatant: Combat["combatants"][number] = { id: `cmbt_${window.crypto.randomUUID()}`, tokenId: token.id, ...(actor ? { actorId: actor.id } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: [] };
-    await updateCombat(latest, combatRosterPatch(latest, [...latest.combatants, combatant]));
-  }
-  async function removeCombatantFromActiveCombat(combat: Combat, combatantId: string): Promise<void> {
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    if (!latest.combatants.some((combatant) => combatant.id === combatantId)) return;
-    await updateCombat(latest, combatRosterPatch(latest, latest.combatants.filter((combatant) => combatant.id !== combatantId)));
-  }
-  async function spendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void> {
-    const request = currentWorkspaceRequestIdentity();
-    await recordLegendaryActionSpend({
-      snapshot: snapshotRef.current, combat, prompt, optionName, cost,
-      isCurrent: () => workspaceIdentityIsCurrent(request),
-      onApplied: (result, status) => { applyActorToSnapshot(result.actor); applyCombatToSnapshot(result.combat); setStatus(status); },
-      onError: (error) => { if (!reconcileStaleWriteConflict(error)) setStatus(`Legendary action failed: ${errorMessage(error)}`); }
-    });
-  }
-  async function endCombat(combat: Combat) {
-    const request = currentWorkspaceRequestIdentity();
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    await runSharedMutation(() => apiDelete<Combat>(`/api/v1/combats/${combat.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`combat:end:${combat.id}`, latest.updatedAt, {}) }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus("Combat ended");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-  async function confirmCombatAction(combat: Combat, action: CombatAction) {
-    const request = currentWorkspaceRequestIdentity();
-    if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !action.expectedActorUpdatedAt || !action.expectedItemUpdatedAt) {
-      setStatus("This legacy pending action must be reviewed and prepared again before it can be confirmed.");
-      return;
-    }
-    try {
-      const result = await apiPost<CommittedActorActionResponse>(`/api/v1/combats/${combat.id}/actions/${action.id}/confirm`, {
-        expectedUpdatedAt: action.expectedCombatUpdatedAt,
-        expectedActorUpdatedAt: action.expectedActorUpdatedAt,
-        expectedItemUpdatedAt: action.expectedItemUpdatedAt
-      }, { idempotencyKey: `pending-action-confirm:${action.id}` });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      if (result.undo) setLastDndRulesUndo(result.undo);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`${action.actionLabel} confirmed`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-  async function rejectCombatAction(combat: Combat, action: CombatAction) {
-    const request = currentWorkspaceRequestIdentity();
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    const payload = { expectedUpdatedAt: latest.updatedAt };
-    try {
-      await apiPost(`/api/v1/combats/${combat.id}/actions/${action.id}/reject`, payload, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat-action:reject:${combat.id}:${action.id}`, latest.updatedAt, payload)
-      });
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`${action.actionLabel} rejected`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
@@ -7569,494 +3305,6 @@ export function App() {
     await refresh();
   }
 
-  async function installPlugin(plugin: PluginRuntimeInfo, version: string, permissions: string[]) {
-    const action = plugin.installed ? (version === plugin.distribution.latestVersion ? "upgraded" : "rolled back") : "installed";
-    await runWorkspaceBoundAction(
-      (request) => {
-        const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === request.campaignId);
-        if (!campaign) throw new Error("Reload the campaign before installing a plugin.");
-        const payload = { permissions, version, expectedUpdatedAt: campaign.updatedAt };
-        const scope = `plugin:install:${campaign.id}:${plugin.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        const successStatus = `${plugin.name} ${action}`;
-        setStatus(successStatus);
-        try {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-        } catch (refreshError) {
-          if (workspaceBoundRequestIsCurrent(request)) {
-            setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile plugin state.`);
-          }
-        }
-      }
-    );
-  }
-
-  async function syncPluginRegistries() {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const expectedRegistryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
-          if (!expectedRegistryRevision) throw new Error("Refresh server administration before synchronizing plugin registries.");
-          return syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal);
-        },
-        async (result, request) => {
-          setStatus(`Plugin registries synced: ${result.registries.length} registries, ${result.plugins.length} packages`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      setStatus(`Plugin registry sync failed: ${errorMessage(error)}`);
-    }
-  }
-
-  async function installSystem(system: SystemRuntimeInfo) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === request.campaignId);
-        if (!campaign) throw new Error("Reload the campaign before activating a rules system.");
-        const payload = { expectedUpdatedAt: campaign.updatedAt };
-        const scope = `system:install:${campaign.id}:${system.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/install`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        setStatus(`${system.name} activated`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
-  }
-
-  async function runPluginCommand(plugin: PluginRuntimeInfo, command: string) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const payload = { command, args: "from the browser tabletop" };
-        const scope = `plugin-command:${request.campaignId}:${plugin.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost<{ proposal?: Proposal; approvalRequired: boolean }>(`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/chat-command`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (result, request) => {
-        setStatus(result.approvalRequired ? `${plugin.name} command awaiting approval` : `${plugin.name} command ran`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
-  }
-
-  async function rollSystemCheck() {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    await runWorkspaceBoundAction(
-      (request) => {
-        const payload = { rollId: systemRollId(actor.systemId) };
-        const scope = `system-roll:${request.campaignId}:${actor.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        setStatus("System roll posted");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
-  }
-  async function useActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
-    if (!actor) return;
-    const consumeResources = options.consumeResources ?? true;
-    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use);
-    const actionRequest = actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility);
-    let committedWithoutReview = false;
-    try {
-      await runWorkspaceBoundAction(
-        async (request): Promise<CommittedActorActionResponse | { cancelled: true } | { handoff: DndControlledCreatureActionHandoff }> => {
-          const path = `/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
-          let consequentialDndAction = initiallyConsequentialDndAction;
-          if (actor.systemId === "dnd-5e-srd" && !consequentialDndAction) {
-            const preview = await apiPost<{ resolution?: { action?: { kind?: "action" | "bonusAction" | "reaction" | "free" } } }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
-            consequentialDndAction = preview.resolution?.action?.kind !== "free";
-          }
-          if (!consequentialDndAction) {
-            return apiPost<CommittedActorActionResponse>(path, actionRequest, { signal: request.controller.signal });
-          }
-          const prepared = await apiPost<PreparedActorActionResponse>(path, {
-            ...actionRequest,
-            prepare: true,
-            commit: false
-          }, {
-            signal: request.controller.signal,
-            idempotencyKey: `dnd-action-preview:${window.crypto.randomUUID()}`
-          });
-          if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };
-          const review = actorActionConsequenceReview(actor.name, prepared, { actorNames: new Map(snapshotRef.current.actors.map((candidate) => [candidate.id, options.reviewActorNames?.[candidate.id] ?? candidate.name])), applyEffect: Boolean(options.applyEffect || options.weaponMastery?.use) });
-          committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
-          if (!committedWithoutReview) {
-            setStatus(`${actor.name}: final exact-action review open; nothing committed yet`);
-            if (!await consequenceReview.review(review)) return { cancelled: true };
-          }
-          return apiPost<CommittedActorActionResponse>(path, {
-            preparedPreviewKey: prepared.preparation.preparedPreviewKey,
-            expectedUpdatedAt: actor.updatedAt
-          }, {
-            signal: request.controller.signal,
-            idempotencyKey: `dnd-action-commit:${window.crypto.randomUUID()}`
-          });
-        },
-        async (used, request) => {
-          if ("handoff" in used) { setControlledCreatureHandoff(used.handoff); selectInspectorTab("compendium"); setStatus(`${actor.name} action ready for controlled-creature review; nothing spent yet`); return; }
-          if ("cancelled" in used) {
-            setStatus(`${actor.name} action cancelled after review`);
-            return;
-          }
-          if (used.combatAction?.status === "pending_gm") {
-            if (used.undo) setLastDndRulesUndo(used.undo);
-            setStatus(`${actor.name} action pending GM confirmation`);
-            await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-            return;
-          }
-          const updatedActors = used.updatedActors && used.updatedActors.length > 0 ? used.updatedActors : used.actor ? [used.actor] : [];
-          if (updatedActors.length > 0) {
-            const updates = new Map(updatedActors.map((updatedActor) => [updatedActor.id, updatedActor]));
-            setSnapshot((current) => ({ ...current, actors: current.actors.map((currentActor) => updates.get(currentActor.id) ?? currentActor) }));
-          }
-          const undo = used.undo;
-          if (undo) setLastDndRulesUndo(undo);
-          const committedStatus = committedActionStatus(actor.name, used, deathSaveStatusText);
-          if (committedWithoutReview && undo) {
-            setQuietStatus(committedStatus);
-            pushToast(committedStatus, "info", 12000, { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) });
-          } else setStatus(committedStatus);
-        }
-      );
-    } catch (error) {
-      if (!reconcileStaleWriteConflict(error)) reportError(error);
-    }
-  }
-
-  async function undoLastDndRulesMutation(undo = lastDndRulesUndo) {
-    if (!undo || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    try {
-      const result = await apiPost<DndRulesMutationUndoResult>(`/api/v1/campaigns/${campaignId}/dnd/rules-mutations/${undo.mutationId}/undo`, {
-        expectedActorUpdatedAt: undo.expectedActorUpdatedAt,
-        expectedItemUpdatedAt: undo.expectedItemUpdatedAt,
-        ...(undo.expectedCombatUpdatedAt ? { expectedCombatUpdatedAt: undo.expectedCombatUpdatedAt } : {})
-      }, { idempotencyKey: `dnd-rules-undo:${undo.mutationId}` });
-      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; dismissToastAction(undo.mutationId);
-      const actors = new Map(result.actors.map((actor) => [actor.id, actor]));
-      const items = new Map(result.items.map((item) => [item.id, item]));
-      setSnapshot((current) => ({
-        ...current,
-        actors: current.actors.map((actor) => actors.get(actor.id) ?? actor),
-        items: current.items.map((item) => items.get(item.id) ?? item),
-        combats: result.combat ? current.combats.map((combat) => combat.id === result.combat!.id ? result.combat! : combat) : current.combats
-      }));
-      setLastDndRulesUndo((current) => current?.mutationId === undo.mutationId ? undefined : current);
-      setStatus("Last D&D rules change undone");
-    } catch (error) {
-      if (workspaceRequestIsCurrent(campaignId, currentUserId) && !reconcileStaleWriteConflict(error)) setStatus(`Undo blocked: ${errorMessage(error)}`);
-    }
-  }
-
-  function applyTypedDamageResult(result: TypedDamageApplyResult) {
-    for (const actor of result.actors) applyActorToSnapshot(actor);
-    if (result.combat) applyCombatToSnapshot(result.combat);
-    setLastDndRulesUndo(result.undo);
-    setStatus(`Typed damage applied atomically to ${formatNumber(result.actors.length)} actor${result.actors.length === 1 ? "" : "s"}`);
-  }
-
-  async function importCompendiumEntry(entry: RulesCompendiumEntry) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ entry: RulesCompendiumEntry; item?: Item; actor: Actor; resolution: string }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/compendium`, {
-          entryId: entry.id,
-          expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-import:${window.crypto.randomUUID()}` }),
-        async (imported, request) => {
-          setCompendiumStatus(`${imported.entry.name} ${imported.item ? "added to sheet" : "applied to actor"}`);
-          setStatus(`${imported.entry.name} imported`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      if (reconcileStaleWriteConflict(error)) return;
-      const message = `${errorMessage(error)} Open the standalone Compendium tab to review duplicate or version choices.`;
-      setCompendiumStatus(message);
-      setStatus(message);
-    }
-  }
-
-  async function purchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ entry: RulesCompendiumEntry; purchase: { totalCostGp: number; currency: Record<string, number> }; item: Item; actor: Actor; resolution: string }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/purchase`, {
-          entryId: entry.id,
-          quantity,
-          expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-purchase:${window.crypto.randomUUID()}` }),
-        async (purchased, request) => {
-          setCompendiumStatus(`${purchased.entry.name} purchased for ${formatGp(purchased.purchase.totalCostGp)}; ${formatCurrency(purchased.purchase.currency)} remaining`);
-          setStatus(`${purchased.entry.name} purchased`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      if (reconcileStaleWriteConflict(error)) return;
-      const message = `${errorMessage(error)} Open the standalone Compendium tab to review duplicate or version choices.`;
-      setCompendiumStatus(message);
-      setStatus(message);
-    }
-  }
-
-  async function createCharacterFromTemplate(template: CharacterTemplateInfo) {
-    const payload = {
-      templateId: template.id,
-      name: template.name,
-      ownerUserId: currentUserId
-    };
-    const scope = `system-character:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setStatus(`${created.actor.name} created`);
-    await refresh();
-  }
-
-  async function openCharacterCreator() {
-    // Resolve origins BEFORE opening so the step list never reshuffles under
-    // the user. Origin catalogs exist only for the D&D SRD runtime; other
-    // systems get the simple name-and-template flow.
-    const request = currentWorkspaceRequestIdentity();
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    if (system) {
-      try {
-        const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
-        if (!workspaceIdentityIsCurrent(request)) return;
-        setCharacterOrigins(origins);
-      } catch {
-        if (workspaceIdentityIsCurrent(request)) setCharacterOrigins(undefined);
-      }
-    } else {
-      setCharacterOrigins(undefined);
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setCharacterCreatorOpen(true);
-  }
-
-  async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput) {
-    const request = currentWorkspaceRequestIdentity();
-    const payload = {
-      templateId: template.id,
-      ...input,
-      name: input.name.trim() || template.name
-    };
-    const scope = `system-character:create:${request.campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    const successStatus = `${created.actor.name} joined the party`;
-    try {
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setStatus(successStatus);
-    } catch (refreshError) {
-      if (!workspaceIdentityIsCurrent(request)) return;
-      applyActorToSnapshot(created.actor);
-      setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
-    }
-    setCharacterCreatorOpen(false);
-    selectInspectorTab("actors");
-  }
-
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview> {
-    const request = currentWorkspaceRequestIdentity();
-    const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
-      `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
-      { templateId: template.id, ...input }
-    );
-    if (!workspaceIdentityIsCurrent(request)) throw new Error("Campaign changed while the character preview was loading.");
-    return result.preview;
-  }
-
-  async function importSystemCharacter(input: CharacterImportPayload & { ownerUserId: string }): Promise<CharacterImportOutcome> {
-    const request = beginWorkspaceBoundRequest();
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    try {
-      if (!system) throw new Error("Choose an active rules system before importing a character.");
-      const scope = `system-character:import:${request.campaignId}`;
-      const attempt = beginAppendMutation(scope, input);
-      const imported = await apiPost<{ import: { warnings: string[] }; actor: Actor; items: Item[] }>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/characters/import`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-      completeAppendMutation(scope, attempt);
-      const warnings = imported.import.warnings ?? [];
-      const outcome = { actor: imported.actor, warnings, importedItemCount: imported.items.length };
-      if (!workspaceBoundRequestIsCurrent(request)) return outcome;
-      applyActorToSnapshot(imported.actor);
-      imported.items.forEach(applyItemToSnapshot);
-      setImportedActor(imported.actor);
-      const importSuccessStatus = warnings.length > 0 ? `${imported.actor.name} imported with ${warnings.length} normalization warning${warnings.length === 1 ? "" : "s"}` : `${imported.actor.name} imported`;
-      setStatus(importSuccessStatus);
-      try {
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      } catch (refreshError) {
-        if (workspaceBoundRequestIsCurrent(request)) setStatus(`${importSuccessStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
-      }
-      return outcome;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  async function createSystemMonster() {
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    if (!system) return;
-    const payload = {
-      threatId: systemEncounterThreatId(system.id)
-    };
-    const scope = `system-monster:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${system.id}/monsters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setCreatedMonster(created.actor);
-    setStatus(`${created.actor.name} monster created`);
-    await refresh();
-  }
-
-  async function previewSelectedActorAdvancement(optionId: string | undefined, choices: AdvancementChoicePayload, idempotencyKey: string): Promise<AdvancementPreviewEnvelope> {
-    if (!selectedActor) throw new Error("Select an actor before reviewing advancement.");
-    const actor = selectedActor;
-    const request = beginWorkspaceBoundRequest();
-    try {
-      const preview = await apiPost<AdvancementPreviewEnvelope>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rules-preview`, {
-        operation: "advancement",
-        prepare: true,
-        optionId: optionId || advancementOptions[0]?.id || systemAdvancementOptionId(actor.systemId),
-        ...(choices.featId ? { featId: choices.featId } : {}),
-        ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
-        ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
-        ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
-        ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),
-        ...(choices.wizardSpellbookAdditions ? { wizardSpellbookAdditions: choices.wizardSpellbookAdditions } : {}),
-        ...(choices.classPreparedSpellChoices ? { classPreparedSpellChoices: choices.classPreparedSpellChoices } : {}),
-        ...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})
-      }, { signal: request.controller.signal, idempotencyKey });
-      if (!workspaceBoundRequestIsCurrent(request)) throw new Error("The selected campaign changed while advancement was being reviewed.");
-      setPendingAdvancement(preview.preparation?.pendingAdvancement ?? preview.draft?.pendingAdvancement);
-      return preview;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  async function advanceSelectedActor(optionId?: string, choices: AdvancementChoicePayload = {}) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    const selectedOptionId = optionId || advancementOptions[0]?.id || systemAdvancementOptionId(actor.systemId);
-    const { idempotencyKey, preparedPreviewKey, ...directChoices } = choices;
-    if (actor.systemId === "dnd-5e-srd" && (!preparedPreviewKey || !idempotencyKey)) {
-      throw new Error("Review and prepare the exact D&D advancement before committing it.");
-    }
-    await runWorkspaceBoundAction(
-      (request) => apiPost<{ advancement: { name: string }; actor?: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/advance`, {
-        expectedUpdatedAt: actor.updatedAt,
-        ...(preparedPreviewKey ? { preparedPreviewKey } : {
-          optionId: selectedOptionId,
-          ...(directChoices.featId ? { featId: directChoices.featId } : {}),
-          ...(directChoices.abilityChoices ? { abilityChoices: directChoices.abilityChoices } : {}),
-          ...(directChoices.multiclassInto ? { multiclassInto: directChoices.multiclassInto } : {}),
-          ...(directChoices.subclassId ? { subclassId: directChoices.subclassId } : {}),
-          ...(directChoices.weaponMasteryChoices ? { weaponMasteryChoices: directChoices.weaponMasteryChoices } : {}),
-          ...(directChoices.hitPointMode ? { hitPointMode: directChoices.hitPointMode } : {})
-        })
-      }, { signal: request.controller.signal, idempotencyKey }),
-      (advanced, request) => {
-        if (advanced.actor) applyActorToSnapshot(advanced.actor);
-        if (actor.systemId === "dnd-5e-srd") setPendingAdvancement(undefined);
-        setStatus(choices.multiclassInto ? `${actor.name} gained a level of ${choices.multiclassInto}` : `${actor.name} advanced to ${advanced.advancement.name}`);
-        void refresh(request.campaignId, targetSceneId, { syncStatus: false });
-      }
-    );
-  }
-
-  async function restSelectedActor(restType: "short" | "long", options: ActorRestOptions = {}) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    const { idempotencyKey, preparedPreviewKey, ...restOptions } = options;
-    if (actor.systemId === "dnd-5e-srd" && (!preparedPreviewKey || !idempotencyKey)) {
-      throw new Error("Review and prepare the exact D&D rest before committing it.");
-    }
-    await runWorkspaceBoundAction(
-      (request) => apiPost<{ rest: { summary: string }; actor?: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rest`, {
-        expectedUpdatedAt: actor.updatedAt,
-        ...(preparedPreviewKey ? { preparedPreviewKey } : { restType, ...restOptions })
-      }, { signal: request.controller.signal, idempotencyKey }),
-      (rested) => {
-        if (rested.actor) applyActorToSnapshot(rested.actor);
-        setStatus(rested.rest.summary);
-      }
-    );
-  }
-
-  async function cancelSelectedActorPendingAdvancement(pending: Dnd5eSrdPendingAdvancement) {
-    if (!selectedActor || selectedActor.id !== pending.actorId) throw new Error("The saved advancement belongs to a different actor.");
-    const actor = selectedActor;
-    const cancelled = await apiDelete<{ cancelled: true; actorId: string; pendingAdvancementId: string }>(
-      `/api/v1/campaigns/${campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement/pending`,
-      {
-        body: { pendingAdvancementId: pending.id, expectedUpdatedAt: actor.updatedAt },
-        idempotencyKey: `advancement-cancel:${window.crypto.randomUUID()}`
-      }
-    );
-    if (cancelled.pendingAdvancementId === pending.id) setPendingAdvancement(undefined);
-    setStatus(`${actor.name}'s saved advancement cancelled`);
-  }
-
-  async function previewSelectedActorRest(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope> {
-    if (!selectedActor) throw new Error("Select an actor before reviewing a rest.");
-    const actor = selectedActor;
-    const request = beginWorkspaceBoundRequest();
-    try {
-      const preview = await apiPost<RestPreviewEnvelope>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rules-preview`, {
-        operation: "rest",
-        prepare: true,
-        restType,
-        ...(restType === "short" && options.hitDice ? { hitDice: options.hitDice } : {}),
-        ...(options.arcaneRecovery ? { arcaneRecovery: options.arcaneRecovery } : {})
-      }, { signal: request.controller.signal, idempotencyKey });
-      if (!workspaceBoundRequestIsCurrent(request)) throw new Error("The selected campaign changed while the rest was being reviewed.");
-      return preview;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
     setSnapshot((current) => ({ ...current, campaignSessions: nextSessions }));
   }
@@ -8184,247 +3432,8 @@ export function App() {
     const tokenIds = [...new Set([...partyTokens.flatMap((token) => token ? [token.id] : []), ...placedTokens.map((token) => token.id)])];
     selectCanvasTokens(tokenIds);
     setEncounterBuilderOpen(false);
-    selectInspectorTab("combat");
-    combatSetupEncounterRef.current = encounterId;
-    setCombatSetupOpen(true);
+    openEncounterCombatSetup(encounterId);
     setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
-  }
-
-  async function disableAdminUser(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { disabled: true, disabledReason: "Disabled from admin console" }, request.controller.signal),
-      () => `${user.displayName} disabled`
-    );
-  }
-
-  async function enableAdminUser(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { disabled: false }, request.controller.signal),
-      () => `${user.displayName} enabled`
-    );
-  }
-
-  async function requireAdminPasswordReset(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { passwordResetRequired: true }, request.controller.signal),
-      () => `${user.displayName} must reset password`
-    );
-  }
-
-  async function issueAdminPasswordReset(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestAdminPasswordReset(user, `${window.location.origin}/reset-password`, request.controller.signal),
-      (reset) => `Queued ${reset.email.status} reset email for ${reset.email.to}`
-    );
-  }
-
-  async function revokeAdminUserSessions(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminUserSessions(user, request.controller.signal),
-      (result) => `Revoked ${result.revoked} sessions for ${user.displayName}`
-    );
-  }
-
-  async function revokeAdminSession(session: AdminSessionInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminSession(session, request.controller.signal),
-      () => `Revoked session for ${session.user.displayName}`
-    );
-  }
-
-  async function revokeAdminRiskSessions() {
-    const staleDays = adminSnapshot?.authOperations.sessions.staleDays ?? 30;
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminRiskSessions(staleDays, request.controller.signal),
-      (result) => `Revoked ${result.revoked} of ${result.matched} risk sessions; ${result.remainingRiskSessionCount} remain`
-    );
-  }
-
-  async function pruneExpiredPasswordResets() {
-    await runWorkspaceAdminAction(
-      (request) => requestPruneExpiredPasswordResets(request.controller.signal),
-      (result) => `Pruned ${result.pruned} of ${result.matched} expired password resets; ${result.expiredRemaining} remain`
-    );
-  }
-
-  async function retryAdminEmail(email: EmailOutboxMessage) {
-    await runWorkspaceAdminAction(
-      (request) => requestRetryAdminEmail(email, request.controller.signal),
-      (retried) => `Email to ${retried.to} is ${retried.status}`
-    );
-  }
-
-  async function retryAllAdminEmails() {
-    await runWorkspaceAdminAction(
-      (request) => requestRetryAllAdminEmails(request.controller.signal),
-      (result) => `Retried ${result.retried} emails; ${result.delivered} delivered, ${result.failed} failed, ${result.skipped} skipped`
-    );
-  }
-
-  async function retryAdminAiToolCall(toolCallId: string, toolName: string) {
-    await runWorkspaceAdminAction((request) => requestRetryAdminAiToolCall(toolCallId, request.controller.signal), (result) => `Retried ${result.retried} ${toolName} call; ${result.completed} completed, ${result.failed} failed, ${result.skipped} skipped`);
-  }
-
-  async function failStaleAiThreads() {
-    await runWorkspaceAdminAction((request) => failStaleAdminAiThreads(request.controller.signal), (result) => `Marked ${result.updated} of ${result.matched} stale AI threads failed`);
-  }
-
-  async function failStaleAiToolCalls() {
-    await runWorkspaceAdminAction((request) => failStaleAdminAiToolCalls(request.controller.signal), (result) => `Marked ${result.updated} of ${result.matched} stale AI tool calls failed`);
-  }
-
-  async function rejectStaleAiProposals(includeApproved = false) {
-    await runWorkspaceAdminAction((request) => rejectStaleAdminAiProposals(includeApproved, request.controller.signal), (result) => `Rejected ${result.updated} of ${result.matched} stale ${includeApproved ? "approved" : "pending"} AI proposals`);
-  }
-
-  async function cleanupStoredAssetBytes() {
-    await runWorkspaceAdminAction(
-      (request) => cleanupAdminStoredAssets(request.controller.signal),
-      (result) => `Cleaned ${result.deleted} asset objects, marked ${result.missingMarked} missing, skipped ${result.skipped}, failed ${result.failed}`
-    );
-  }
-
-  async function migrateStoredAssetBytes() {
-    await runWorkspaceAdminAction(
-      (request) => migrateAdminStoredAssets(request.controller.signal),
-      (result) => `Migrated ${result.migrated} assets to ${result.targetProvider}, skipped ${result.skipped}, failed ${result.failed}`
-    );
-  }
-
-  async function purgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string) {
-    await runWorkspaceAdminAction(
-      (request) => purgeAdminAssetCdnCache(
-        { assetId, updatedAt: assetUpdatedAt },
-        "Purged from admin console",
-        request.controller.signal
-      ),
-      (result) => `${assetName} CDN purge ${result.status}`
-    );
-  }
-
-  async function quarantineAssetIntegrityFailures() {
-    await runWorkspaceAdminAction(
-      (request) => quarantineAdminAssetIntegrityFailures("Archived from admin integrity console", request.controller.signal),
-      (result) => `Archived ${result.archived} broken assets, skipped ${result.skipped}, failed ${result.failed}`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function updatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminPluginReview(review, status, request.controller.signal),
-      () => `${review.plugin.name} ${status}`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function syncAdminPluginRegistries() {
-    const expectedRegistryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
-    if (!expectedRegistryRevision) throw new Error("Refresh server administration before synchronizing plugin registries.");
-    await runWorkspaceAdminAction(
-      (request) => syncAdminPluginRegistry(expectedRegistryRevision, request.controller.signal),
-      (result) => `Synced ${result.registries.length} registries and imported ${result.plugins.length} plugin packages`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function createScimGroupRoleMapping(input: AdminScimGroupRoleMappingInput) {
-    const scope = `admin-scim-mapping:create:${input.campaignId}`;
-    const attempt = beginAppendMutation(scope, input);
-    await runWorkspaceAdminAction(
-      async (request) => {
-        const result = await createAdminScimGroupRoleMapping(input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        return result;
-      },
-      (result) => `Mapped ${scimMappingLabel(result.mapping)} with ${result.sync.createdMemberships} created, ${result.sync.updatedMemberships} updated`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function deleteScimGroupRoleMapping(mapping: AdminScimGroupRoleMapping) {
-    const scope = `admin-scim-mapping:delete:${mapping.id}`;
-    const attempt = beginAppendMutation(scope, { expectedUpdatedAt: mapping.updatedAt, preparedTargetSetHash: mapping.targetSetHash });
-    await runWorkspaceAdminAction(
-      async (request) => {
-        const result = await deleteAdminScimGroupRoleMapping(mapping, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        return result;
-      },
-      (result) => `Removed ${scimMappingLabel(mapping)} and ${result.removedMemberships} sourced memberships`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  function archiveExportScopeLabel() {
-    return archiveExportScope === "world"
-      ? worlds.find((world) => world.id === archiveExportWorldId)?.name ?? "world"
-      : archiveExportScope === "selected_collections"
-        ? "selected-records"
-        : "campaign";
-  }
-
-  function archiveExportParams() {
-    const params = new URLSearchParams({
-      scope: archiveExportScope,
-      version: archiveExportVersion,
-      redaction: archiveRedactionMode
-    });
-    if (archiveExportScope === "world") params.set("scopeId", archiveExportWorldId);
-    if (archiveExportScope === "selected_collections") params.set("collections", archiveExportCollections.join(","));
-    return params;
-  }
-
-  async function exportCampaignStream() {
-    if (archiveTransferBusy) return;
-    const params = archiveExportParams();
-    const scopeLabel = archiveExportScopeLabel();
-    const safeCampaignName = (selectedCampaign?.name ?? "campaign").replace(/[<>:"/\\|?*]/g, "-").trim() || "campaign";
-    const fileName = `${safeCampaignName}-${scopeLabel}.ottx`;
-    const controller = new AbortController();
-    archiveTransferAbortRef.current = controller;
-    setArchiveExportStatus("Choose where to save the large archive");
-    setArchiveTransfer({ direction: "export", phase: "choosing", fileName, loadedBytes: 0 });
-    try {
-      const result = await downloadCampaignArchiveStream({
-        url: `${apiBase}/api/v1/campaigns/${campaignId}/export/stream?${params.toString()}`,
-        fileName,
-        token: getSessionToken(),
-        signal: controller.signal,
-        onProgress: (progress) => setArchiveTransfer({
-          direction: "export",
-          phase: "transferring",
-          fileName,
-          loadedBytes: progress.loadedBytes,
-          totalBytes: progress.totalBytes
-        })
-      });
-      setArchiveTransfer({ direction: "export", phase: "complete", fileName, loadedBytes: result.bytesWritten, totalBytes: result.bytesWritten });
-      setArchiveExportStatus(`${scopeLabel} archive streamed directly to disk as ${archiveExportVersion}`);
-    } catch (error) {
-      const cancelled = isArchiveTransferAbort(error);
-      const message = error instanceof Error ? error.message : String(error);
-      setArchiveTransfer({ direction: "export", phase: cancelled ? "cancelled" : "failed", fileName, loadedBytes: 0, ...(!cancelled ? { error: message } : {}) });
-      setArchiveExportStatus(cancelled ? "Archive export cancelled" : message);
-    } finally {
-      if (archiveTransferAbortRef.current === controller) archiveTransferAbortRef.current = null;
-    }
-  }
-
-  async function exportCampaignJson() {
-    setArchiveTransfer(undefined);
-    setArchiveExportStatus("Preparing small JSON archive export");
-    const params = archiveExportParams();
-    const archive = await apiGet<object>(`/api/v1/campaigns/${campaignId}/export?${params.toString()}`);
-    const scopeLabel = archiveExportScopeLabel();
-    downloadJson(`${selectedCampaign?.name ?? "campaign"}-${scopeLabel}.ottx.json`, archive);
-    setArchiveExportStatus(`${scopeLabel} archive exported as legacy JSON ${archiveExportVersion}`);
-  }
-
-  async function exportDogfoodReportBundle() {
-    const report = await apiGet<object>(`/api/v1/campaigns/${campaignId}/dogfood-report-bundle`);
-    downloadJson(`${selectedCampaign?.name ?? "campaign"}-dogfood-report-bundle.json`, report);
-    setStatus("Dogfood report bundle exported");
   }
 
   async function previewContentImport(entities?: ContentImportDraftEntity[], source?: ContentImportPreviewSource) {
@@ -8444,7 +3453,7 @@ export function App() {
         kind: entity.kind,
         name: entity.name,
         selectedByDefault: true,
-        data: contentImportEntityData(entity.kind, entity.body)
+        data: entity.data ?? contentImportEntityData(entity.kind, entity.body)
       }))
     };
     const scope = `content-import:preview:${campaignId}`;
@@ -8502,288 +3511,60 @@ export function App() {
     await refresh(campaignId, sceneId);
   }
 
-  if (resetMode) {
-    return (
-      <main className="auth-shell">
-        <section className="reset-panel" aria-labelledby="reset-title">
-          <div className="reset-mark">
-            <LockKeyhole size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">Account</div>
-            <h1 id="reset-title">Reset Password</h1>
-          </div>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitResetRequest().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Email</span>
-              <input aria-label="Reset email" type="email" autoComplete="email" required value={resetEmail} placeholder="player@example.com" onChange={(event) => setResetEmail(event.target.value)} />
-            </label>
-            <button className="ghost-button wide" type="submit" disabled={!resetEmail.trim()}>
-              <Send size={16} /> Send
-            </button>
-          </form>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitResetConfirm().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Token</span>
-              <input aria-label="Reset token" autoComplete="one-time-code" required value={resetToken} placeholder="opr_..." onChange={(event) => setResetToken(event.target.value)} />
-            </label>
-            <label>
-              <span>New Password</span>
-              <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} required value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} />
-            </label>
-            <label>
-              <span>Confirm Password</span>
-              <input aria-label="Confirm password" type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
-            </label>
-            <button className="primary-button wide" type="submit" disabled={!resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
-              <Check size={16} /> Reset
-            </button>
-          </form>
-          <div className="status reset-status">{resetStatus}</div>
-          <button
-            className="ghost-button wide"
-            type="button"
-            onClick={() => {
-              setResetMode(false);
-              setResetStatus("Ready");
-              clearResetUrl();
-            }}
-          >
-            <ChevronLeft size={16} /> Back to sign in
-          </button>
-        </section>
-      </main>
-    );
-  }
-
-  if (bootstrapRequired) {
-    return (
-      <main className="auth-shell">
-        <section className="reset-panel" aria-labelledby="bootstrap-title">
-          <div className="reset-mark">
-            <Shield size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">First Run</div>
-            <h1 id="bootstrap-title">Create Owner</h1>
-          </div>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitBootstrapOwner().catch((error) => setBootstrapStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Email</span>
-              <input aria-label="Owner email" type="email" autoComplete="email" required value={bootstrapEmail} placeholder="gm@example.com" onChange={(event) => setBootstrapEmail(event.target.value)} />
-            </label>
-            <label>
-              <span>Name</span>
-              <input aria-label="Owner display name" autoComplete="name" required value={bootstrapName} placeholder="Game Master" onChange={(event) => setBootstrapName(event.target.value)} />
-            </label>
-            <label>
-              <span>Password</span>
-              <input aria-label="Owner password" type="password" autoComplete="new-password" minLength={8} required value={bootstrapPassword} onChange={(event) => setBootstrapPassword(event.target.value)} />
-            </label>
-            <label>
-              <span>Campaign</span>
-              <input aria-label="Initial campaign name" required value={bootstrapCampaignName} onChange={(event) => setBootstrapCampaignName(event.target.value)} />
-            </label>
-            <button className="primary-button wide" type="submit" disabled={!bootstrapEmail.trim() || !bootstrapName.trim() || bootstrapPassword.length < 8 || !bootstrapCampaignName.trim()}>
-              <Check size={16} /> Create
-            </button>
-          </form>
-          <div className="status reset-status">{bootstrapStatus}</div>
-        </section>
-      </main>
-    );
-  }
-
-  if (authRequired) {
-    return (
-      <main className="auth-shell entry-shell">
-        <div className="entry-brand">
-          <div className="entry-eyebrow"><Dices size={22} aria-hidden="true" /> OpenTabletop</div>
-          <h2>Your table, ready to play.</h2>
-          <p>Build your world, gather your party, and bring the next session to life.</p>
-        </div>
-        <section className="reset-panel auth-panel" aria-labelledby="auth-title">
-          <div className="reset-mark">
-            <KeyRound size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">Account</div>
-            <h1 id="auth-title">{joinFormOpen ? "Accept Invite" : authMode === "login" || !publicRegistration ? "Sign In" : "Register"}</h1>
-          </div>
-          {!joinFormOpen && (
-            <button className="ghost-button wide invite-entry-toggle" type="button" onClick={() => setJoinFormOpen(true)}>
-              <UserPlus size={16} /> Have an invite token?
-            </button>
-          )}
-          {joinFormOpen && (
-            <form
-              className="reset-form invite-accept-form"
-              aria-busy={isAcceptingInvite}
-              onSubmit={(event) => {
-                event.preventDefault();
-                acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <InvitePreview token={joinToken} />
-              <label>
-                <span>Invite Token</span>
-                <input aria-label="Public invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-              </label>
-              <label>
-                <span>Email</span>
-                <input aria-label="Join email" type="email" autoComplete="email" required value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Name <small>(new accounts)</small></span>
-                <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Defaults to your email name" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Join password" type="password" autoComplete="current-password" minLength={8} required value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-              </label>
-              {(joinMfaRequired || joinMfaCode) && (
-                <label>
-                  <span>MFA or Recovery Code</span>
-                  <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-                </label>
-              )}
-              <button className="primary-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-                <UserPlus size={16} /> {isAcceptingInvite ? "Accepting Invite..." : "Accept Invite"}
-              </button>
-              <button className="ghost-button wide" type="button" onClick={() => { cancelInviteAcceptance(); setJoinFormOpen(false); setJoinMfaRequired(false); setJoinMfaCode(""); }}>
-                <ChevronLeft size={16} /> Use sign in instead
-              </button>
-            </form>
-          )}
-          {!joinFormOpen && (
-            <>
-          <div className="auth-mode-tabs" role="group" aria-label="Account mode">
-            <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => setAuthMode("login")}>
-              <KeyRound size={15} /> Login
-            </button>
-            {publicRegistration && (
-              <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => setAuthMode("register")}>
-                <UserPlus size={15} /> Register
-              </button>
-            )}
-          </div>
-          {authMode === "login" || !publicRegistration ? (
-            <form
-              className="reset-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitLogin().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <label>
-                <span>Email</span>
-                <input aria-label="Login email" type="email" autoComplete="email" required value={loginEmail} placeholder="player@example.com" onChange={(event) => setLoginEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Login password" type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
-              </label>
-              {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
-                <label>
-                  <span>MFA or Recovery Code</span>
-                  <input aria-label="Login MFA code or recovery code" autoComplete="one-time-code" value={loginMfaCode} placeholder="6-digit code or recovery code" onChange={(event) => setLoginMfaCode(event.target.value)} />
-                </label>
-              )}
-              <button className="primary-button wide" type="submit" disabled={!loginEmail.trim() || !loginPassword}>
-                <KeyRound size={16} /> Login
-              </button>
-            </form>
-          ) : (
-            <form
-              className="reset-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitRegister().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <label>
-                <span>Email</span>
-                <input aria-label="Register email" type="email" autoComplete="email" required value={registerEmail} placeholder="player@example.com" onChange={(event) => setRegisterEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Name</span>
-                <input aria-label="Register display name" autoComplete="name" required value={registerName} placeholder="Display name" onChange={(event) => setRegisterName(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Register password" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
-              </label>
-              <button className="primary-button wide" type="submit" disabled={!registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
-                <UserPlus size={16} /> Register
-              </button>
-            </form>
-          )}
-          <div className="auth-actions">
-            <div className="auth-actions-heading">Explore without setup</div>
-            {import.meta.env.DEV && (
-              <button className="ghost-button wide" type="button" aria-label={["Demo", "GM"].join(" ")} hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoGmSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
-                <Users size={16} /> Explore demo
-              </button>
-            )}
-            <button className="ghost-button wide" type="button" onClick={startBlankCanvasDemo}>
-              <MapIcon size={16} /> Try Blank Canvas
-            </button>
-            <div className="auth-actions-heading">Account help</div>
-            {ssoEnabled && (
-              <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
-                <Shield size={16} /> SSO
-              </button>
-            )}
-            <button
-              className="ghost-button wide"
-              type="button"
-              onClick={() => {
-                setResetMode(true);
-                setResetStatus("Ready");
-              }}
-            >
-              <Mail size={16} /> Forgot password?
-            </button>
-          </div>
-            </>
-          )}
-          {authStatus && <div className="status reset-status">{authStatus}</div>}
-        </section>
-      </main>
-    );
-  }
-
+  const { selectedJournalId, selectJournal } = useWorkspaceHistory({
+    ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
+    snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
+    actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
+    accessibleScenes, canUsePrepWorkspace, canUseAiStudioWorkspace,
+    blocked: () => blockCampaignSetupNavigation("following a link") || blockUnsavedSceneDraft("following a link"),
+    denied: () => pushToast("This link is unavailable or you don’t have access.", "error"),
+    selectCampaign(next) {
+      selectWorkspaceContext(next);
+      void refresh(next, "").catch(() => {
+        if (workspaceRequestIsCurrent(next, currentUserId)) selectWorkspaceContext(campaignId, sceneId);
+      });
+    },
+    selectScene(id) { resetSceneFilters(); selectScene(id, "all"); },
+    openRoute({ workspace, target }, restoring) {
+      playerPreview.close();
+      setWorkspaceMode(workspace);
+      if (workspace !== "live" && workspace !== "prep") return;
+      if (target?.kind === "actor") selectActor(target.id);
+      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : "journal");
+      else {
+        if (restoring && selectedActorId) selectSingleToken("");
+        liveLayout.setFullPanel(false);
+        setTab("actors");
+        if (workspace === "prep" || shortPhone) showScene();
+      }
+    }
+  });
+  if (sessionEntry) return sessionEntry;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
+  const characterTransferPanel = (
+    <CharacterTransferPanel
+      campaignId={campaignId}
+      currentUserId={currentUserId}
+      actors={snapshot.actors}
+      members={snapshot.members}
+      canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
+      canShareCharacters={hasPermission("actor.update")}
+      refreshSignal={characterTransferRevision}
+      onActorUpdated={applyActorToSnapshot}
+      onPendingCount={setCharacterTransferPendingCount}
+    />
+  );
   const manageCategories = [
     { id: "account", label: "Account", description: "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
     { id: "campaign", label: "Campaign", description: "Create, edit, archive, and permissions", icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
     { id: "people", label: "People", description: "Members, invites, and table joining", icon: <UserPlus size={16} />, visible: canManagePeople, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
     { id: "scenes", label: "Scenes", description: "Scene creation, ordering, maps, and activation", icon: <MapPin size={16} />, visible: canManageScenes, badge: formatNumber(accessibleScenes.length) },
-    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives, badge: archiveImportReport ? "ready" : undefined },
-    { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSnapshot ? "synced" : undefined }
+    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives, badge: archiveReportReady ? "ready" : undefined },
+    { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSynced ? "synced" : undefined }
   ] satisfies Array<{ id: ManageCategoryId; label: string; description: string; icon: React.ReactNode; badge?: string; visible?: boolean }>;
   const visibleManageCategories = manageCategories.filter((category) => category.visible !== false);
   const activeManageCategory = visibleManageCategories.some((category) => category.id === manageCategory) ? manageCategory : (visibleManageCategories[0]?.id ?? "account");
-  const adminPanel = snapshot.session?.serverAdmin ? <DeferredPanel label="server administration"><LazyAdminPanel admin={adminSnapshot} campaigns={snapshot.campaigns} systems={snapshot.systems} workspaceDefaults={snapshot.workspaceDefaults} organizationMembers={snapshot.organizationMembers} currentUserId={currentUserId} workspaceKey={`${campaignId}:${currentUserId}`} status={adminStatus} onRefresh={refreshAdmin} onDisableUser={disableAdminUser} onEnableUser={enableAdminUser} onRequireReset={requireAdminPasswordReset} onIssueReset={issueAdminPasswordReset} onRevokeUserSessions={revokeAdminUserSessions} onRevokeSession={revokeAdminSession} onRevokeRiskSessions={revokeAdminRiskSessions} onPruneExpiredPasswordResets={pruneExpiredPasswordResets} onRetryEmail={retryAdminEmail} onRetryAllEmails={retryAllAdminEmails} onRetryAiToolCall={retryAdminAiToolCall} onFailStaleAiThreads={failStaleAiThreads} onFailStaleAiToolCalls={failStaleAiToolCalls} onRejectStaleAiProposals={rejectStaleAiProposals} onCleanupStoredAssetBytes={cleanupStoredAssetBytes} onMigrateStoredAssetBytes={migrateStoredAssetBytes} onQuarantineAssetIntegrityFailures={quarantineAssetIntegrityFailures} onPurgeAssetCdnCache={purgeAssetCdnCache} onUpdatePluginReview={updatePluginReview} onSyncPluginRegistries={syncAdminPluginRegistries} onUpdateWorkspaceDefaults={updateOrganizationWorkspaceDefaults} onAddOrganizationMember={addOrganizationMember} onUpdateOrganizationMember={updateOrganizationMember} onRemoveOrganizationMember={deleteOrganizationMember} onCreateScimMapping={createScimGroupRoleMapping} onDeleteScimMapping={deleteScimGroupRoleMapping} /></DeferredPanel> : null;
   const accountOnlyManageMode = visibleManageCategories.length === 1 && visibleManageCategories[0]?.id === "account";
   const manageWorkspaceEyebrow = accountOnlyManageMode ? "Account" : "Manage";
   const manageWorkspaceHeading = accountOnlyManageMode ? (snapshot.session?.user.displayName ?? "Account settings") : (selectedCampaign?.name ?? "Workspace settings");
@@ -8892,6 +3673,8 @@ export function App() {
         return;
       }
       selectActor(targetActor.id);
+    } else if (result.type === "journal") {
+      selectJournal(result.id);
     } else if (result.type === "compendium") {
       setCompendiumSearch(result.title);
     }
@@ -8916,110 +3699,87 @@ export function App() {
     }
     setStatus(result.type === "item" && !itemActorId ? `Opened loose item ${result.title} in the loadout assignment control` : `Opened ${result.title} from campaign search`);
   };
-  const buildPaletteCommands = (): PaletteCommand[] => {
-    const commands: PaletteCommand[] = [];
-    for (const mode of workspaceModeOptions) {
-      commands.push({ id: `workspace:${mode.id}`, label: `Go to ${mode.label}`, section: "Workspace", keywords: "workspace mode switch view" });
-    }
-    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help" });
-    commands.push({ id: "action:campaign-search", label: "Search this campaign", section: "Actions", keywords: "find anything world scene actor item journal handout encounter canon chat roll" });
-    if (hasPermission("combat.manage")) commands.push({ id: "action:encounter-builder", label: "Open Encounter Builder", section: "Actions", keywords: "prep combat monsters difficulty initiative" });
-    commands.push({ id: "action:theme", label: `Switch theme to ${uiThemeLabel(nextUiTheme(uiTheme))}`, section: "Actions", keywords: "appearance midnight ember dark colors look" });
-    commands.push({ id: "action:dice3d", label: dice3dEnabled ? "Use text-only dice" : "Enable 3D dice", section: "Actions", keywords: "dice animation roll tray three text only" });
-    for (const scene of accessibleScenes) {
-      commands.push({ id: `scene:${scene.id}`, label: `Open scene: ${scene.name}`, section: "Scenes", hint: scene.folder || undefined, keywords: "map board jump" });
-    }
-    commands.push(...campaignRecordPaletteCommands({ actors: snapshot.actors, journals: snapshot.journals, includeJournals: canUsePrepWorkspace }));
-    for (const campaign of snapshot.campaigns) {
-      if (campaign.id !== campaignId) commands.push({ id: `campaign:${campaign.id}`, label: `Switch campaign: ${campaign.name}`, section: "Campaigns", keywords: "game world table" });
-    }
-    if (hasPermission("dice.roll")) {
-      const formulas = [...new Set([...snapshot.diceMacros.map((macro) => macro.formula), ...savedDiceFormulas])];
-      for (const formula of formulas) {
-        commands.push({ id: `roll:${formula}`, label: `Roll ${formula}`, section: "Dice", keywords: "dice roll" });
-      }
-    }
+  const rollAudience = hasPermission("dice.roll") && diceVisibility !== "whisper"
+    ? diceVisibility === "public" ? "Public" : "GM only" : undefined;
+  const openMapTool = (open?: () => void) => open && (() => {
+    if (workspaceMode !== "live" && workspaceMode !== "prep" && !selectWorkspaceMode("prep")) return;
+    showScene();
+    open();
+  });
+  function buildPaletteCommands() {
+    const commands = workspaceCommands({
+      mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission, campaignId, snapshot,
+      scenes: accessibleScenes, workspaces: workspaceModeOptions, switchMode: selectWorkspaceMode,
+      themeActionLabel, toggleTheme, dice3dActionLabel, toggleDice3d, focused: tableFocusMode,
+      focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
+      shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
+      tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
+      dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory),
+      createCharacter: () => void openCharacterCreator(),
+      importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
+      importMap: () => setUniversalVttImportOpen(true),
+      macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
+      runMacro: (id) => void macroDesk.runPalette(id).catch(reportError),
+      showPanel(mode, next) {
+        if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
+        liveLayout.setFullPanel(false);
+        selectInspectorTab(next);
+      },
+      openScene(id) {
+        const destination = sceneSelectionDestination(workspaceMode, canManageScenes);
+        if (!selectScene(id)) return;
+        if (destination.manageCategory) setManageCategory(destination.manageCategory);
+        if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
+      },
+      switchCampaign(id) {
+        selectWorkspaceContext(id, "");
+        if (!blankCanvasDemoOpen) void refresh(id, "").catch(reportError);
+      },
+      openActor(id) {
+        if (workspaceMode !== "live" && workspaceMode !== "prep") setWorkspaceMode("live");
+        selectActor(id);
+      },
+      openJournal(id) {
+        setWorkspaceMode(canUsePrepWorkspace ? "prep" : "live");
+        selectJournal(id);
+        selectInspectorTab("journal");
+      },
+      openEncounter() {
+        if (canUsePrepWorkspace) setWorkspaceMode("prep");
+        setCampaignSearchFocus(undefined);
+        setEncounterBuilderOpen(true);
+      },
+    });
+    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help", open: () => setAiAgentOpen((open) => !open) });
     return commands;
-  };
+  }
   const paletteCommands = commandPaletteOpen ? buildPaletteCommands() : [];
-  const runPaletteCommand = (commandId: string) => {
+  const runPaletteCommand = (command: PaletteCommand) => {
     setCommandPaletteOpen(false);
-    if (blockCampaignSetupNavigation("using another workspace command")) return;
-    if (commandId.startsWith("workspace:")) {
-      selectWorkspaceMode(commandId.slice("workspace:".length) as WorkspaceMode);
-      return;
-    }
-    if (commandId.startsWith("scene:")) {
-      const destination = sceneSelectionDestination(workspaceMode, canManageScenes);
-      if (!selectScene(commandId.slice("scene:".length))) return;
-      if (destination.manageCategory) setManageCategory(destination.manageCategory);
-      if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
-      return;
-    }
-    if (commandId.startsWith("campaign:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      const nextCampaignId = commandId.slice("campaign:".length);
-      selectWorkspaceContext(nextCampaignId, "");
-      if (!blankCanvasDemoOpen) refresh(nextCampaignId, "").catch((error) => reportError(error));
-      return;
-    }
-    if (commandId.startsWith("roll:")) {
-      const formula = commandId.slice("roll:".length);
-      setDiceFormula(formula);
-      rollDice(formula).catch((error) => reportError(error));
-      return;
-    }
-    if (commandId.startsWith("actor:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      const actorId = commandId.slice("actor:".length);
-      const token = snapshot.tokens.find((item) => item.actorId === actorId && item.sceneId === selectedScene?.id) ?? snapshot.tokens.find((item) => item.actorId === actorId);
-      if (token) {
-        if (token.sceneId !== sceneId) setSceneId(token.sceneId);
-        selectSingleToken(token.id);
-      } else selectActor(actorId);
-      if (workspaceMode === "manage") setWorkspaceMode("live");
-      selectInspectorTab("actors");
-      return;
-    }
-    if (commandId.startsWith("journal:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      if (workspaceMode !== "prep") setWorkspaceMode("prep");
-      selectInspectorTab("journal");
-      return;
-    }
-    if (commandId === "action:ai-agent") {
-      if (!canUseAiAgent) return;
-      setAiAgentOpen((open) => !open);
-      return;
-    }
-    if (commandId === "action:campaign-search") {
-      if (workspaceMode !== "live" && workspaceMode !== "prep") setWorkspaceMode("live");
-      selectInspectorTab("search");
-      return;
-    }
-    if (commandId === "action:encounter-builder") {
-      if (canUsePrepWorkspace) setWorkspaceMode("prep");
-      setCampaignSearchFocus(undefined);
-      setEncounterBuilderOpen(true);
-      return;
-    }
-    if (commandId === "action:dice3d") {
-      persistQuickPreferences({ dice3dEnabled: !dice3dEnabled }, dice3dEnabled ? "Use text-only dice" : "Enable 3D dice");
-      return;
-    }
-    if (commandId === "action:theme") {
-      const nextTheme = nextUiTheme(uiTheme);
-      persistQuickPreferences({ theme: nextTheme }, `Switch theme to ${uiThemeLabel(nextTheme)}`);
-    }
+    if (blockCampaignSetupNavigation("using another workspace command") || (command.navigates && sceneEditorNavigationBlocked())) return;
+    if (rollAudience && command.formula) {
+      setDiceFormula(command.formula);
+      void rollDice(command.formula).catch(reportError);
+    } else command.open?.();
   };
   const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
-  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "prep" ? "Prep" : workspaceMode === "manage" ? manageWorkspaceEyebrow : campaignSystemName;
-  const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading) : workspaceMode === "live" ? (selectedScene?.name ?? "Your live table") : workspaceMode === "prep" ? inspectorPanelNames[tab] : "AI Studio";
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
-  const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone) && inspectorVisible;
-  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden;
+  const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
+  const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
+  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
+  const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
+  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
+    : workspaceMode === "prep" ? ["Prep", prepOnMap ? inspectorVisible && inspectorPanelNames[tab] : selectedScene?.name].filter(Boolean).join(" · ") : campaignSystemName;
+  const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading)
+    : workspaceMode === "ai" ? "AI Studio" : workspaceMode === "live" ? selectedScene?.name ?? "Your live table"
+    : prepOnMap ? prepOnMap.name : inspectorPanelNames[tab];
+  const rosterControls = {
+    roster, inventory, selectActor, selectedId: selectedActor?.id, turnActorId: currentTurnCombatant?.actorId, viewerId: currentUserId,
+    manageCombat: hasPermission("combat.manage"),
+    allowPlacement: Boolean(selectedScene && !sceneWorkspaceHidden && !playerPreview.open && !gridCalibrationOpen && !annotationTool && !fogBrushMode && hasPermission("token.create")),
+  };
   const showSceneSelectionControls = (workspaceMode === "prep" && sceneManagementOpen) || (workspaceMode === "manage" && activeManageCategory === "scenes");
   const canSelectPrepScenes = showSceneSelectionControls && hasPermission("scene.update");
   const canQuickCreateScene = workspaceMode === "prep" && hasPermission("scene.create");
@@ -9029,11 +3789,27 @@ export function App() {
   const desktopRelay = desktopStatus?.relay;
   const desktopRelayState = desktopRelay?.state ?? "stopped";
   const desktopInviteUrl = desktopRelay?.inviteUrl ?? desktopRelay?.publicUrl ?? "";
-  const inspectorTabs: InspectorTab[] = workspaceMode === "live"
-    ? ["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]
-    : workspaceMode === "prep"
-      ? ["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]
-      : ["actors", "compendium", "journal", "content", "plugins"];
+  const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
+  const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
+    snapshot.session?.user.id === currentUserId ? currentMember : undefined;
+  const chatElement = <ChatRail {...chatActions}
+    outbox={liveMember ? outbox : undefined}
+    onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
+    cardDecks={liveMember ? snapshot.cardDecks : undefined}
+    macroTools={macroDesk.controls}
+    docked={liveLayout.docked}
+    onPin={liveLayout.canPin ? () => {
+      liveLayout.togglePin();
+      selectInspectorTab(liveLayout.docked ? "chat" : "actors");
+      window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".chat-pin:not([inert] *)")?.focus());
+    } : undefined}
+    campaignId={campaignId} currentUserId={currentUserId} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds}
+    members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes}
+    diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility}
+    tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
+    canManageTables={hasPermission("campaign.update")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
+    dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications}
+    connectionState={realtimeUiState} />
   const aiPanelElement = (
     <DeferredPanel label="AI Studio"><LazyAiPanel
       campaignId={selectedCampaign?.id}
@@ -9088,11 +3864,37 @@ export function App() {
 
 
 
+  const accountOpen = workspaceMode === "manage" && activeManageCategory === "account";
+  const demoSessionPicker = import.meta.env.DEV && snapshot.members.some((member) => member.user.id.startsWith("usr_demo_")) && (
+    <label className="session-switcher">
+      <span>Session user</span>
+      <select aria-label="Session user" value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch(reportError)}>
+        {snapshot.members.map((member) => (
+          <option key={member.id} value={member.user.id}>
+            {member.user.displayName} - {member.role}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const quickActions = (
+    <div className="rail-quick-actions">
+      {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
+      <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
+        <Search size={15} />
+      </button>
+      <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
+        {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
+      </button>
+    </div>
+  );
+
   return (
-    <>
-    {consequenceReview.dialog}
+    <ChatCorrections.Provider value={chatCorrections.subscribe}>
+    {reviewDialog}
     {sceneMapPreparation.dialog}
     {playerPresentation.dialog}
+    {lampTools.dialog}
     <RetryableActionNotice
       operation={campaignAction.operation}
       onRetry={campaignAction.retryAction ? () => void campaignAction.retryAction?.() : undefined}
@@ -9105,15 +3907,7 @@ export function App() {
           <div>
             <div className="brand">OpenTabletop</div>
           </div>
-          <div className="rail-quick-actions">
-            {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
-            <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
-              <Search size={15} />
-            </button>
-            <button className="icon-button" type="button" title={`Theme: ${uiThemeLabel(uiTheme)} - switch to ${uiThemeLabel(nextUiTheme(uiTheme))}`} aria-label="Switch color theme" onClick={() => { const nextTheme = nextUiTheme(uiTheme); persistQuickPreferences({ theme: nextTheme }, `Switch theme to ${uiThemeLabel(nextTheme)}`); }}>
-              {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
-            </button>
-          </div>
+          {quickActions}
         </div>
         {blankCanvasDemoOpen && (
           <section className="demo-mode-banner" aria-label="Demo mode">
@@ -9133,26 +3927,21 @@ export function App() {
             if (!blankCanvasDemoOpen) void refresh(campaign.id, "").catch((error) => setStatus(`Could not load ${campaign.name}: ${errorMessage(error)}. Select the campaign again to retry.`));
           }}
         />
-        {import.meta.env.DEV && snapshot.members.some((member) => member.user.id.startsWith("usr_demo_")) && <label className="session-switcher">
-          <span>Session</span>
-          <select aria-label="Session user" value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch((error) => reportError(error))}>
-            {snapshot.members.length === 0 ? (
-              <option value={currentUserId}>{currentUserId}</option>
-            ) : (
-              snapshot.members.map((member) => (
-                <option key={member.id} value={member.user.id}>
-                  {member.user.displayName} - {member.role}
-                </option>
-              ))
-            )}
-          </select>
-        </label>}
+        {!accountOpen && demoSessionPicker}
         <div className="rail-mode workspace-mode-switcher" role="group" aria-label="Workspace mode">
           {workspaceModeOptions.map((mode) => (
             <button ref={(element) => { workspaceModeButtonRefs.current[mode.id] = element; }} className={workspaceMode === mode.id ? "ghost-button active" : "ghost-button"} key={mode.id} type="button" aria-label={mode.label} aria-pressed={workspaceMode === mode.id} title={mode.label} onClick={() => selectWorkspaceMode(mode.id)}>
-              {mode.icon} {mode.label}
+              {mode.icon}
+              {(mode.id === "live" || mode.id === "ai") ? <>
+                <span className="rail-utility-label-full">{mode.label}</span>
+                <span className="rail-utility-label-compact" aria-hidden="true">{mode.id === "live" ? "Live" : "AI"}</span>
+              </> : mode.label}
             </button>
           ))}
+          {workspaceMode === "live" && workspaceModeOptions.length === 2 && (
+            <PhonePanels focused={(shortPhone || phonePanel) && inspectorVisible ? tab : undefined} short={shortPhone}
+              choose={(next, full) => { liveLayout.setFullPanel(full); selectInspectorTab(next); }} />
+          )}
         </div>
         <div className="rail-utilities-heading" aria-hidden="true">Utilities</div>
         {desktopAvailable && (
@@ -9190,29 +3979,33 @@ export function App() {
             {desktopRelay?.lastError && <p className="desktop-host-error">{desktopRelay.lastError}</p>}
           </section>
         )}
-        {canUseAiAgent && (
-          <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
-            <Bot size={16} />
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-full">AI Agent</span>
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
-              AI
-            </span>
-          </button>
-        )}
-        {!blankCanvasDemoOpen && hasPermission("scene.update") && (
-          <button className={audioSoundboardOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => setAudioSoundboardOpen((open) => !open)} aria-label="Soundboard" title="Soundboard" aria-expanded={audioSoundboardOpen}>
-            <Music size={16} />
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-full">Soundboard</span>
-          <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
-              Audio
-          </span>
-          </button>
-        )}
-        <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
+        {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
+          title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
+        <RailTools quickActions={quickActions}>
+          {canUseAiAgent && (
+            <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
+              <Bot size={16} />
+              <span className="ai-agent-toggle-label ai-agent-toggle-label-full">AI Agent</span>
+              <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
+                AI
+              </span>
+            </button>
+          )}
+          {!blankCanvasDemoOpen && canPreviewPlayer && hasPermission("scene.update") && (
+            <TableDisplayControls campaignId={campaignId} viewerId={currentUserId} revision={snapshot} visible={showTableWorkspace && !playerPreview.open} />
+          )}
+          <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
+          {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
+            <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+          )}
+        </RailTools>
         {showTableWorkspace && <>
         <section className="party-rail" aria-label="Party">
           <div className="operator-heading">
             <div className="section-title">Party</div>
+            {!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read") && (
+              <button className="icon-button" type="button" aria-label="Import character" title="Import character" onClick={() => setCharacterImportOpen(true)}><Upload size={14} /></button>
+            )}
             {hasPermission("actor.create") ? (
               <button className="icon-button" type="button" aria-label="Open character creator" title="Create a character" onClick={() => void openCharacterCreator()}>
                 <UserPlus size={14} />
@@ -9221,63 +4014,25 @@ export function App() {
               <span>{formatNumber(partyActors.length)} actors</span>
             )}
           </div>
-          <div className="party-list">
-            {partyActors.map((actor) => (
-              <button
-                className={`${actor.id === selectedActor?.id ? "party-row selected" : "party-row"}${partyDropTargetActorId === actor.id ? " drop-target" : ""}`}
-                key={actor.id}
-                type="button"
-                onDragEnter={(event) => handleRailItemDragOver(event, actor)}
-                onDragOver={(event) => handleRailItemDragOver(event, actor)}
-                onDragLeave={(event) => handleRailItemDragLeave(event, actor)}
-                onDrop={(event) => giveDroppedItemToActor(event, actor)}
-                onClick={() => selectActor(actor.id)}
-              >
-                <span className="party-avatar">{actor.name.slice(0, 2).toUpperCase()}</span>
-                <span>
-                  <strong>{actor.name}</strong>
-                  <small>{actorRailSubtitle(actor)}</small>
-                </span>
-              </button>
-            ))}
-            {partyActors.length === 0 && (
-              <div className="party-empty-state">
-                <p className="account-summary">No party actors yet.</p>
-                {hasPermission("actor.create") && (
-                  <button className="ghost-button small" type="button" aria-label="Open character creator from party rail" onClick={() => void openCharacterCreator()}>
-                    <UserPlus size={14} /> Open character creator
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          <ActorRailList {...rosterControls}>
+            <div className="party-empty-state">
+              <p className="account-summary">No party actors yet.</p>
+              {hasPermission("actor.create") && (
+                <button className="ghost-button small" type="button" aria-label="Open character creator from party rail" onClick={() => void openCharacterCreator()}>
+                  <UserPlus size={14} /> Open character creator
+                </button>
+              )}
+            </div>
+          </ActorRailList>
         </section>
         <section className="party-rail adversary-rail" aria-label="Adversaries">
           <div className="operator-heading">
             <div className="section-title">Adversaries</div>
             <span>{formatNumber(adversaryActors.length)} actors</span>
           </div>
-          <div className="party-list">
-            {adversaryActors.map((actor) => (
-              <button
-                className={`${actor.id === selectedActor?.id ? "party-row selected adversary" : "party-row adversary"}${partyDropTargetActorId === actor.id ? " drop-target" : ""}`}
-                key={actor.id}
-                type="button"
-                onDragEnter={(event) => handleRailItemDragOver(event, actor)}
-                onDragOver={(event) => handleRailItemDragOver(event, actor)}
-                onDragLeave={(event) => handleRailItemDragLeave(event, actor)}
-                onDrop={(event) => giveDroppedItemToActor(event, actor)}
-                onClick={() => selectActor(actor.id)}
-              >
-                <span className="party-avatar adversary-avatar">{actor.name.slice(0, 2).toUpperCase()}</span>
-                <span>
-                  <strong>{actor.name}</strong>
-                  <small>{actorRailSubtitle(actor)}</small>
-                </span>
-              </button>
-            ))}
-            {adversaryActors.length === 0 && <EmptyState icon={<Swords size={17} />} text="No adversaries yet." action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />}
-          </div>
+          <ActorRailList {...rosterControls} adversaries>
+            <EmptyState icon={<Swords size={17} />} text={hasPermission("actor.create") ? "No adversaries yet." : "No visible adversaries."} action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />
+          </ActorRailList>
         </section>
         </>}
         <section className="rail-admin" hidden={workspaceMode !== "manage"} aria-label="Manage workspace panel">
@@ -9312,706 +4067,57 @@ export function App() {
           <div className="manage-category-content">
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
-        {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
-        <CharacterTransferPanel
-          campaignId={campaignId}
-          currentUserId={currentUserId}
-          actors={snapshot.actors}
-          members={snapshot.members}
-          canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
-          canShareCharacters={hasPermission("actor.update")}
-          refreshSignal={characterTransferRevision}
-          onActorUpdated={applyActorToSnapshot}
-          onPendingCount={setCharacterTransferPendingCount}
-        />
-        {ssoEnabled && (
-          <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
-            <Shield size={16} /> SSO
-          </button>
-        )}
-        <section className="account-box">
-          <div className="section-title">Account</div>
-          <div className="account-summary">
-            <strong>{snapshot.session?.user.displayName ?? currentUserId}</strong>
-            <span>{snapshot.session?.user.email ?? currentUserId}</span>
-            {snapshot.session?.serverAdmin && <span>Server admin</span>}
-          </div>
-          {snapshot.organizations.length > 0 && (
-            <label className="mini-form">
-              <span>Workspace</span>
-              <select aria-label="Active organization workspace" value={activeOrganizationId} onChange={(event) => switchActiveOrganization(event.target.value).catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)))}>
-                {snapshot.organizations.map((organization) => (
-                  <option key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-              {activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}
-            </label>
-          )}
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createWorkspace().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <input aria-label="New workspace name" value={newWorkspaceName} placeholder="New workspace" onChange={(event) => setNewWorkspaceName(event.target.value)} />
-            <button className="ghost-button wide" type="submit" disabled={!newWorkspaceName.trim()}>
-              <Plus size={16} /> Workspace
-            </button>
-          </form>
-          <button className="ghost-button wide" type="button" onClick={() => submitLogout().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)))}>
-            <UserX size={16} /> Logout
-          </button>
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitPasswordChange().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <input aria-label="Current password" type="password" autoComplete="current-password" value={passwordCurrent} placeholder="Current password" onChange={(event) => setPasswordCurrent(event.target.value)} />
-            <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} value={passwordNext} placeholder="New password" onChange={(event) => setPasswordNext(event.target.value)} />
-            <button className="ghost-button wide" type="submit" disabled={!passwordCurrent || passwordNext.length < 8}>
-              <KeyRound size={16} /> Password
-            </button>
-          </form>
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (mfaInfo?.totpEnabled) {
-                disableMfa().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              } else if (mfaInfo?.totpPending || Boolean(mfaSecret)) {
-                confirmMfaEnrollment().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              } else {
-                startMfaEnrollment().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              }
-            }}
-          >
-            <div className="account-summary">
-              <span>MFA {mfaInfo?.totpEnabled ? "enabled" : mfaInfo?.totpPending || mfaSecret ? "pending" : "off"}</span>
-              {mfaInfo?.recoveryCodeCount ? <span>{mfaInfo.recoveryCodeCount} recovery codes</span> : null}
-            </div>
-            <input aria-label="MFA password" type="password" autoComplete="current-password" value={mfaPassword} placeholder="Current password" onChange={(event) => setMfaPassword(event.target.value)} />
-            {(mfaInfo?.totpEnabled || mfaInfo?.totpPending || Boolean(mfaSecret)) && <input aria-label={mfaInfo?.totpEnabled ? "MFA code or recovery code" : "MFA code"} inputMode={mfaInfo?.totpEnabled ? undefined : "numeric"} autoComplete="one-time-code" value={mfaCode} placeholder={mfaInfo?.totpEnabled ? "6-digit code or recovery code" : "6-digit MFA code"} onChange={(event) => setMfaCode(event.target.value)} />}
-            {mfaSecret && <input aria-label="MFA secret" readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
-            <button className="ghost-button wide" type="submit" disabled={!mfaPassword || ((mfaInfo?.totpEnabled || mfaInfo?.totpPending || Boolean(mfaSecret)) && !mfaCode.trim())}>
-              <Shield size={16} /> {mfaInfo?.totpEnabled ? "Disable MFA" : mfaInfo?.totpPending || mfaSecret ? "Confirm MFA" : "Enable MFA"}
-            </button>
-            {mfaRecoveryCodes.length > 0 && <textarea aria-label="MFA recovery codes" readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
-          </form>
-          <div className="status">{accountStatus}</div>
-        </section>
-        {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {accountOpen && demoSessionPicker}
+                {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
+                {characterTransferPanel}
+                {ssoEnabled && (
+                  <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
+                    <Shield size={16} /> SSO
+                  </button>
+                )}
+                {renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
+                {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
-        <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined}>
-          <summary><Plus size={15} /> New campaign</summary>
-          <CampaignSetupSteps draft={currentCampaignSetupDraft()} systems={snapshot.systems} busy={isCreatingCampaignSetup} recoveryPending={campaignSetupRecoveryPending} draftNotice={campaignSetupDraftNotice} submitButtonRef={campaignSetupSubmitRef} onChange={updateCampaignSetupDraft} onSubmit={() => createCampaignFromSetup().catch((error) => reportError(error))} onCancel={cancelCampaignSetup} onKeep={() => keepCampaignSetupAsIs().catch((error) => reportError(error))} onDiscardDraft={discardCampaignSetupDraft} />
-        </details>
-        {selectedCampaign && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <form
-            className="account-box campaign-settings"
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveCampaignSettings().catch((error) => reportError(error));
-            }}
-          >
-            <div className="section-title">Campaign Settings</div>
-            <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
-            <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
-            <select aria-label="Edit campaign rules system" value={campaignEditSystemId} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
-              {snapshot.systems.length === 0 ? (
-                <option value="dnd-5e-srd">D&D 5.5e SRD</option>
-              ) : (
-                snapshot.systems.map((system) => (
-                  <option key={system.id} value={system.id}>
-                    {system.name}
-                  </option>
-                ))
-              )}
-            </select>
-            <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
-              <option value="private">Private</option>
-              <option value="invite_only">Invite only</option>
-              <option value="public">Public</option>
-            </select>
-            <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim()}>
-              <Check size={16} /> Save Campaign
-            </button>
-            <p className="account-summary">
-              Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}
-            </p>
-            <button className="ghost-button wide" type="button" onClick={() => (selectedCampaign.archivedAt ? restoreSelectedCampaign() : archiveSelectedCampaign()).catch((error) => reportError(error))}>
-              <Boxes size={16} /> {selectedCampaign.archivedAt ? "Restore Campaign" : "Archive Campaign"}
-            </button>
-            {hasPermission("campaign.delete") && (
-              <div className="danger-zone">
-                {campaignDeleteImpact && (
-                  <p className="account-summary">
-                    Delete is audited and removes {formatNumber(campaignDeleteImpact.scenes)} scenes, {formatNumber(campaignDeleteImpact.assets)} assets, {formatNumber(campaignDeleteImpact.actors)} actors, {formatNumber(campaignDeleteImpact.journals)} journals, {formatNumber(campaignDeleteImpact.chatMessages)} chat messages, {formatNumber(campaignDeleteImpact.combats)} combats, and {formatNumber(campaignDeleteImpact.members)} memberships.
-                  </p>
-                )}
-                <input aria-label="Confirm campaign delete" value={campaignDeleteConfirm} placeholder={`Type ${selectedCampaign.name} to delete`} onChange={(event) => setCampaignDeleteConfirm(event.target.value)} />
-                <button className="ghost-button wide danger-button" type="button" disabled={campaignDeleteConfirm !== selectedCampaign.name} onClick={() => deleteSelectedCampaign().catch((error) => reportError(error))}>
-                  <UserX size={16} /> Delete Campaign
-                </button>
-              </div>
-            )}
-          </form>
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <details className="account-box campaign-duplicate-card">
-            <summary><Copy size={15} /> Duplicate campaign</summary>
-            <form className="content-import-form" onSubmit={(event) => {
-              event.preventDefault();
-              const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${globalThis.crypto.randomUUID()}`;
-              void campaignAction.runAction(`Duplicate ${selectedCampaign.name}`, () => duplicateSelectedCampaign(idempotencyKey));
-            }}>
-              <p className="account-summary">Copies playable campaign content, scenes, maps, actors, journals, sessions, encounters, and settings. The copy opens in Prep with you as its owner; invitations and user-specific grants are intentionally reset.</p>
-              <label>
-                <span>New campaign name</span>
-                <input aria-label="Duplicate campaign name" value={campaignDuplicateName} disabled={campaignDuplicateBusy} onChange={(event) => { setCampaignDuplicateName(event.target.value); setCampaignDuplicateError(""); }} />
-              </label>
-              {campaignDuplicateError && <p className="creator-error" role="alert">Duplication failed: {campaignDuplicateError}</p>}
-              <button className="primary-button wide" type="submit" disabled={campaignDuplicateBusy || !campaignDuplicateName.trim()}>
-                {campaignDuplicateBusy ? <RefreshCw className="spin" size={15} /> : <Copy size={15} />} {campaignDuplicateBusy ? "Duplicating..." : "Duplicate and open copy"}
-              </button>
-            </form>
-          </details>
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <CampaignRulesProfilePanel
-            campaign={selectedCampaign}
-            onSaved={(updated) => {
-              setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
-              setStatus("Campaign rules profile saved");
-            }}
-            onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-          />
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <DeferredPanel label="campaign webhooks">
-          <LazyCampaignWebhooksPanel
-            key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}
-            campaignId={selectedCampaign.id}
-            campaignUpdatedAt={selectedCampaign.updatedAt}
-            onCampaignUpdatedAt={(updatedAt) => {
-              setSnapshot((current) => ({
-                ...current,
-                campaigns: current.campaigns.map((campaign) =>
-                  campaign.id === selectedCampaign.id ? { ...campaign, updatedAt } : campaign,
-                ),
-              }));
-            }}
-            onStatus={setStatus}
-          />
-          </DeferredPanel>
-        )}
+                {renderCampaignSetup(selectedCampaign, reportError)}
+                {selectedCampaign && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
             {activeManageCategory === "people" && (
               <div className="manage-card-grid">
-        {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
-        <CharacterTransferPanel
-          campaignId={campaignId}
-          currentUserId={currentUserId}
-          actors={snapshot.actors}
-          members={snapshot.members}
-          canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
-          canShareCharacters={hasPermission("actor.update")}
-          refreshSignal={characterTransferRevision}
-          onActorUpdated={applyActorToSnapshot}
-          onPendingCount={setCharacterTransferPendingCount}
-        />
-        <CampaignMembersPanel campaignId={campaignId} currentUserId={currentUserId} members={snapshot.members} canManage={hasPermission("campaign.update")} onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))} onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} />
-        {(hasPermission("campaign.update") || canManageActiveOrganization) && (
-          <form
-            className="account-box"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createInvite().catch((error) => reportError(error));
-            }}
-          >
-          <div className="section-title">Invites</div>
-            <input aria-label="Invite email" type="email" autoComplete="email" value={inviteEmail} placeholder="player@example.com" onChange={(event) => setInviteEmail(event.target.value)} />
-            <select aria-label="Invite role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as UserRole)}>
-              <option value="player">Player</option>
-              <option value="observer">Observer</option>
-              <option value="assistant_gm">Assistant GM</option>
-              <option value="gm">GM</option>
-            </select>
-            <button className="ghost-button wide" type="submit">
-              <UserPlus size={16} /> Invite
-            </button>
-            {inviteAcceptUrl && (
-              <div className="invite-link-row">
-                <input ref={inviteLinkRef} aria-label="Invite link" readOnly value={inviteAcceptUrl} onFocus={(event) => event.currentTarget.select()} />
-                <button className="primary-button" type="button" onClick={() => copyInviteLink().catch((error) => reportError(error))}>
-                  <Copy size={16} /> Copy link
-                </button>
-              </div>
-            )}
-            {inviteToken && <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />}
-            <OrganizationInviteRoster invites={snapshot.organizationInvites} onRevoke={(invite) => { void revokeOrganizationInvite(invite.id).catch((error) => reportError(error)); }} />
-          </form>
-        )}
-        {selectedCampaign && (
-          <CampaignOwnershipTransfer
-            campaign={selectedCampaign}
-            members={snapshot.members}
-            currentUserId={currentUserId}
-            onTransfer={transferSelectedCampaignOwnership}
-          />
-        )}
-        <details className="account-box create-drawer">
-          <summary><UserPlus size={15} /> Join with an invite token</summary>
-        <form
-          className="create-drawer-form"
-          aria-busy={isAcceptingInvite}
-          onSubmit={(event) => {
-            event.preventDefault();
-            acceptInvite().catch((error) => reportError(error));
-          }}
-        >
-          <div className="section-title">Join</div>
-          <input aria-label="Invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-          <input aria-label="Join email" type="email" autoComplete="email" value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-          <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Name for new accounts (optional)" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-          <input aria-label="Password" type="password" autoComplete="current-password" minLength={8} value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-          {(joinMfaRequired || joinMfaCode) && (
-            <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-          )}
-          <button className="ghost-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-            <ChevronRight size={16} /> {isAcceptingInvite ? "Joining..." : "Join"}
-          </button>
-        </form>
-        </details>
+                {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
+                {characterTransferPanel}
+                {renderCampaignPeople({ selectedCampaign, hasPermission })}
+                {renderJoinDrawer(reportError)}
               </div>
             )}
             {activeManageCategory === "scenes" && (
               <div className="manage-card-grid">
-        <div className="scene-filter-panel manage-scene-filter-panel" aria-label="Scene prep filters">
-          {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
-          <select
-            aria-label="Scene folder filter"
-            value={sceneFolderFilter}
-            onChange={(event) => {
-              if (sceneEditDirty) {
-                setStatus("Save or discard scene changes before changing scene filters");
-                return;
-              }
-              const nextFolder = event.target.value;
-              setSceneFolderFilter(nextFolder);
-              const nextScene = nextFolder === "all" ? orderedScenes[0] : orderedScenes.find((scene) => scene.folder === nextFolder);
-              if (nextScene && (nextFolder !== "all" || !selectedScene)) selectScene(nextScene.id);
-            }}
-          >
-            <option value="all">All scenes ({formatNumber(accessibleScenes.length)})</option>
-            {sceneFolderOptions.map((folder) => (
-              <option key={folder} value={folder}>
-                {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
-              </option>
-            ))}
-          </select>
-          <input aria-label="Scene search" value={sceneSearch} placeholder="Search scenes" onChange={(event) => setSceneSearch(event.target.value)} />
-          <span role="status" aria-label="Scene filter summary">{formatNumber(visibleScenes.length)} of {formatNumber(accessibleScenes.length)} scenes</span>
-          <span role="status" aria-label="Scene selection summary">{formatNumber(selectedPrepScenes.length)} selected</span>
-          {workspaceMode === "manage" && <SceneManagerTabs assets={snapshot.assets} canSelectScenes={canSelectPrepScenes} scenes={visibleScenes} selectedSceneId={sceneId} selectedSceneIds={selectedPrepSceneIds} onSelectScene={selectScene} onToggleSceneSelection={togglePrepSceneSelection} />}
-          {(hasPermission("scene.update") || hasPermission("scene.create")) && (
-            <div className="button-row">
-              {hasPermission("scene.update") && <input aria-label="Bulk scene folder" value={bulkSceneFolder} placeholder="Move visible to folder" onChange={(event) => setBulkSceneFolder(event.target.value)} />}
-              {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || visibleScenes.length === 0} onClick={() => moveVisibleScenesToFolder().catch((error) => reportError(error))}>
-                Move visible scenes
-              </button>}
-              <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={selectVisiblePrepScenes}>
-                Select visible scenes
-              </button>
-              <button className="ghost-button" type="button" disabled={selectedPrepScenes.length === 0} onClick={clearPrepSceneSelection}>
-                Clear selected scenes
-              </button>
-              {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedPrepScenes.length === 0} onClick={() => moveSelectedPrepScenesToFolder().catch((error) => reportError(error))}>
-                Move selected scenes
-              </button>}
-              {hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || selectedPrepScenes.length === 0} onClick={() => duplicateSelectedPrepScenes().catch((error) => reportError(error))}>
-                Duplicate selected scenes
-              </button>}
-            </div>
-          )}
-          {renderSceneDuplicationReview()}
-        </div>
-        {hasPermission("scene.create") && (
-          <details className="account-box create-drawer">
-            <summary><Plus size={15} /> New scene</summary>
-          <form
-            className="create-drawer-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createScene().catch((error) => reportError(error));
-            }}
-          >
-            <div className="section-title">Scene Setup</div>
-            <div className="admin-form-grid scene-field-grid">
-              <label className="span-full">
-                <span>Name</span>
-                <input aria-label="Scene name" value={newSceneName} placeholder="Scene name" onChange={(event) => setNewSceneName(event.target.value)} />
-              </label>
-              <label>
-                <span>Folder</span>
-                <input aria-label="Scene folder" value={newSceneFolder} placeholder="prep" onChange={(event) => setNewSceneFolder(event.target.value)} />
-              </label>
-              <label>
-                <span>Width</span>
-                <input aria-label="Scene width" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneWidth} onChange={(event) => { setNewSceneSizeCustomized(true); setNewSceneWidth(Number(event.target.value)); }} />
-              </label>
-              <label>
-                <span>Height</span>
-                <input aria-label="Scene height" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneHeight} onChange={(event) => { setNewSceneSizeCustomized(true); setNewSceneHeight(Number(event.target.value)); }} />
-              </label>
-              <SceneGridFields mode="create" gridType={newSceneGridType} gridSize={newSceneGridSize} onGridTypeChange={setNewSceneGridType} onGridSizeChange={setNewSceneGridSize} />
-              <SceneVisibilityField mode="create" value={newSceneVisibilityMode} onChange={setNewSceneVisibilityMode} />
-              <label className="span-full">
-                <span>Background</span>
-                <select aria-label="Scene background asset" value={newSceneBackgroundAssetId} onChange={(event) => {
-                  setNewSceneBackgroundAssetId(event.target.value);
-                  setNewSceneSizeCustomized(false);
-                  const asset = campaignImageAssets.find((candidate) => candidate.id === event.target.value);
-                  const dimensions = asset ? sceneMapNativeDimensions(asset) : undefined;
-                  if (dimensions) { setNewSceneWidth(dimensions.width); setNewSceneHeight(dimensions.height); }
-                }}>
-                  <option value="">No background</option>
-                  {campaignImageAssets.map((asset) => (
-                    <option key={asset.id} value={asset.id}>
-                      {asset.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="scene-size-panel" aria-label="Scene size presets">
-              <div className="scene-size-summary">
-                <span>Map size</span>
-                <strong>{newSceneCellSummary}</strong>
-              </div>
-              {newSceneGridType === "square" && <div className="scene-size-presets">
-                {sceneSizePresets.map((preset) => (
-                  <button className="ghost-button" type="button" key={preset.id} onClick={() => applyNewSceneSizePreset(preset)}>
-                    {preset.description} {preset.label}
-                  </button>
-                ))}
-              </div>}
-            </div>
-            <label className="inline-check">
-              <input type="checkbox" checked={newSceneActive} onChange={(event) => setNewSceneActive(event.target.checked)} />
-              <span>Activate for players</span>
-            </label>
-            <button className="ghost-button wide" type="submit">
-              <Plus size={16} /> Add Scene
-            </button>
-          </form>
-          </details>
-        )}
-        {selectedScene && hasPermission("scene.update") && (
-          <SceneSettingsForm sceneName={selectedScene.name} onSave={saveSceneSettings} onError={reportError}>
-            <div className="section-title">Scene Manager</div>
-            <div className="scene-background-preview">
-              {selectedMapAsset ? <img src={assetThumbnailUrl(selectedMapAsset)} alt="" /> : <FileText size={24} />}
-              <div>
-                <strong>{selectedMapAsset?.name ?? "No background"}</strong>
-                <span>{sceneGridSummary(selectedScene)}</span>
-              </div>
-            </div>
-            <div className="admin-form-grid scene-field-grid">
-              <label className="span-full">
-                <span>Name</span>
-                <input
-                  aria-label="Edit scene name"
-                  name="sceneEditName"
-                  value={sceneEditName}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditName(event.target.value);
-                  }}
-                />
-              </label>
-              <label>
-                <span>Folder</span>
-                <input
-                  aria-label="Edit scene folder"
-                  name="sceneEditFolder"
-                  value={sceneEditFolder}
-                  placeholder="folder"
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditFolder(event.target.value);
-                  }}
-                />
-              </label>
-              <label>
-                <span>Width</span>
-                <input
-                  aria-label="Edit scene width"
-                  name="sceneEditWidth"
-                  type="number"
-                  min={1}
-                  value={sceneEditWidth}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditWidth(Number(event.target.value));
-                  }}
-                />
-              </label>
-              <label>
-                <span>Height</span>
-                <input
-                  aria-label="Edit scene height"
-                  name="sceneEditHeight"
-                  type="number"
-                  min={1}
-                  value={sceneEditHeight}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditHeight(Number(event.target.value));
-                  }}
-                />
-              </label>
-              <SceneGridFields mode="edit" gridType={sceneEditGridType} gridSize={sceneEditGridSize} overlayVisible={sceneEditGridOverlayVisible} onGridTypeChange={(gridType) => { setSceneEditDirty(true); setSceneEditGridType(gridType); }} onGridSizeChange={(gridSize) => { setSceneEditDirty(true); setSceneEditGridSize(gridSize); }} onOverlayVisibleChange={(visible) => { setSceneEditDirty(true); setSceneEditGridOverlayVisible(visible); }} />
-              <SceneVisibilityField mode="edit" value={sceneEditVisibilityMode} onChange={(mode) => { setSceneEditDirty(true); setSceneEditVisibilityMode(mode); }} />
-              <label className="span-full">
-                <span>Background</span>
-                <select
-                  aria-label="Edit scene background asset"
-                  name="sceneEditBackgroundAssetId"
-                  value={sceneEditBackgroundAssetId}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditBackgroundAssetId(event.target.value);
-                  }}
-                >
-                  <option value="">No background</option>
-                  {campaignImageAssets.map((asset) => (
-                    <option key={asset.id} value={asset.id}>
-                      {asset.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="scene-size-panel" aria-label="Edit scene size presets">
-              <div className="scene-size-summary">
-                <span>Map size</span>
-                <strong>{sceneEditCellSummary}</strong>
-              </div>
-              {sceneEditGridType === "square" && <div className="scene-size-presets">
-                {sceneSizePresets.map((preset) => (
-                  <button className="ghost-button" type="button" key={preset.id} onClick={() => applySceneEditSizePreset(preset)}>
-                    {preset.description} {preset.label}
-                  </button>
-                ))}
-              </div>}
-            </div>
-            <label className="inline-check">
-              <input
-                type="checkbox"
-                name="sceneEditActive"
-                checked={sceneEditActive}
-                disabled={selectedScene.active}
-                onChange={(event) => {
-                  setSceneEditDirty(true);
-                  setSceneEditActive(event.target.checked);
-                }}
-              />
-              <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
-            </label>
-            <section className="asset-pressure-list" aria-label="Scene activation history">
-              <div className="operator-row tool-call-row">
-                <span>Activation history</span>
-                <strong>{formatNumber(sceneActivationHistory.length)} activation{sceneActivationHistory.length === 1 ? "" : "s"}</strong>
-              </div>
-              {latestSceneActivation ? (
-                <div className="operator-row tool-call-row">
-                  <span>Latest activation</span>
-                  <strong>
-                    {formatDateTime(latestSceneActivation.activatedAt)}
-                    {latestSceneActivation.previousActiveSceneId ? `; previous active ${latestSceneActivation.previousActiveSceneId}` : ""}
-                  </strong>
-                </div>
-              ) : (
-                <p className="account-summary">No recorded activations yet.</p>
-              )}
-            </section>
-            <section className="asset-pressure-list" aria-label="Scene state comparison">
-              <div className="operator-row tool-call-row">
-                <span>Selected scene</span>
-                <strong>{selectedScene.name}</strong>
-              </div>
-              <div className="operator-row tool-call-row">
-                <span>Active scene</span>
-                <strong>{activeScene?.name ?? "None"}</strong>
-              </div>
-              {sceneStateComparison.map((row) => (
-                <div className="operator-row tool-call-row" key={row.label}>
-                  <span>{row.label}</span>
-                  <strong>{row.selected} / active {row.active}</strong>
-                </div>
-              ))}
-              <div className="operator-row tool-call-row">
-                <span>Scene diff details</span>
-                <strong>{selectedScene.id === activeScene?.id ? "Live scene baseline" : "Prep drift review"}</strong>
-              </div>
-              {sceneDiffDetails.map((row) => (
-                <div className="operator-row tool-call-row" key={row.label}>
-                  <span>{row.label}</span>
-                  <strong>{row.detail}</strong>
-                </div>
-              ))}
-              {selectedScene.id === activeScene?.id && <p className="account-summary">Selected scene is the active player scene.</p>}
-            </section>
-            <div className="button-row">
-              <button className="ghost-button" type="submit" disabled={!sceneEditName.trim()}>
-                <Check size={16} /> Save
-              </button>
-              <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>
-                <RotateCcw size={16} /> Discard
-              </button>
-              <button className="ghost-button" type="button" disabled={selectedScene.active || sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
-                <Eye size={16} /> Activate
-              </button>
-            </div>
-            <div className="button-row">
-              <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex <= 0} onClick={() => moveSelectedScene("up").catch((error) => reportError(error))}>
-                <ChevronLeft size={16} /> Move Up
-              </button>
-              <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex < 0 || selectedSceneIndex >= orderedScenes.length - 1} onClick={() => moveSelectedScene("down").catch((error) => reportError(error))}>
-                <ChevronRight size={16} /> Move Down
-              </button>
-            </div>
-            {hasPermission("scene.create") && (
-              <div className="mini-form">
-                <input aria-label="Duplicate scene name" value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
-                <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene().catch((error) => reportError(error))}>
-                  <Plus size={16} /> Duplicate Scene
-                </button>
-              </div>
-            )}
-            {hasPermission("scene.delete") && (
-              <div className="danger-zone">
-                {sceneDeleteImpact && (
-                  <p className="account-summary">
-                    Delete is audited and removes {formatNumber(sceneDeleteImpact.tokens)} tokens, {formatNumber(sceneDeleteImpact.sceneChatMessages)} scene chat messages, {formatNumber(sceneDeleteImpact.fogRegions)} fog regions, {formatNumber(sceneDeleteImpact.walls)} walls, and {formatNumber(sceneDeleteImpact.lights)} lights.
-                  </p>
+                {renderSceneFilters({
+                  mode: "manage", sceneEditDirty, reportError, selectScene, canSelectPrepScenes,
+                  assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true)
+                })}
+                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
+                {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
+                {selectedScene && hasPermission("scene.update") && (
+                  <SceneDelegationPanel
+                    key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
+                    scene={selectedScene}
+                    members={snapshot.members}
+                    currentUserId={currentUserId}
+                    onSceneChange={applySceneToSnapshot}
+                    onStatus={setStatus}
+                  />
                 )}
-                <input
-                  aria-label="Confirm scene delete"
-                  value={sceneDeleteConfirm}
-                  placeholder={`Type ${selectedScene.name} to delete`}
-                  onChange={(event) => {
-                    setSceneDeleteConfirm(event.target.value);
-                  }}
-                />
-                <button className="ghost-button wide danger-button" type="button" disabled={sceneEditDirty || !sceneDeleteConfirmed} onClick={() => sceneDeleteTarget && deleteScene(sceneDeleteTarget).catch((error) => reportError(error))}>
-                  <UserX size={16} /> Delete Scene
-                </button>
-              </div>
-            )}
-          </SceneSettingsForm>
-        )}
-        {selectedScene && hasPermission("scene.update") && (
-          <SceneDelegationPanel
-            key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
-            scene={selectedScene}
-            members={snapshot.members}
-            currentUserId={currentUserId}
-            onSceneChange={applySceneToSnapshot}
-            onStatus={setStatus}
-          />
-        )}
-        <button className="ghost-button" type="button" aria-label={selectedScene ? `Upload map to ${selectedScene.name} and calibrate` : "Upload map and calibrate"} onClick={() => document.getElementById("map-upload-file")?.click()} disabled={!selectedScene || !hasPermission("scene.create") || !hasPermission("scene.update")} title={!selectedScene ? "Select a scene before uploading a map" : hasPermission("scene.create") && hasPermission("scene.update") ? `Upload a map to ${selectedScene.name}, set it as the background, and calibrate its grid` : "Requires scene.create and scene.update"}>
-          <Upload size={16} /> {selectedScene ? `Upload map to ${selectedScene.name} & calibrate` : "Upload map & calibrate"}
-        </button>
-        <input
-          key={`map-upload-file:${selectedScene?.id ?? "none"}`}
-          id="map-upload-file"
-          type="file"
-          aria-label={selectedScene ? `Choose map file for ${selectedScene.name}` : "Choose map file for selected scene"}
-          data-scene-id={selectedScene?.id}
-          disabled={!selectedScene || !hasPermission("scene.create") || !hasPermission("scene.update")}
-          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-          hidden
-          onChange={(event) => {
-            const input = event.currentTarget;
-            const file = input.files?.[0];
-            if (!file) return;
-            void uploadMap(file)
-              .catch((error) => setStatus(`Map upload failed: ${errorMessage(error)}`))
-              .finally(() => { input.value = ""; });
-          }}
-        />
+                        <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={uploadMap} setStatus={setStatus} />
               </div>
             )}
             {activeManageCategory === "archives" && (
               <div className="manage-card-grid">
-                <DeferredPanel label="campaign archives">
-                  <LazyArchiveExportWizard
-                    campaignId={campaignId}
-                    snapshot={snapshot}
-                    worlds={worlds}
-                    handouts={handouts}
-                    scope={archiveExportScope}
-                    worldId={archiveExportWorldId}
-                    collections={archiveExportCollections}
-                    version={archiveExportVersion}
-                    redaction={archiveRedactionMode}
-                    status={archiveExportStatus}
-                    busy={archiveTransferBusy}
-                    onScopeChange={setArchiveExportScope}
-                    onWorldChange={setArchiveExportWorldId}
-                    onCollectionChange={updateArchiveExportCollection}
-                    onVersionChange={setArchiveExportVersion}
-                    onRedactionChange={setArchiveRedactionMode}
-                    onStreamExport={() => void exportCampaignStream().catch((error) => setArchiveExportStatus(error instanceof Error ? error.message : String(error)))}
-                    onJsonExport={() => void exportCampaignJson().catch((error) => setArchiveExportStatus(error instanceof Error ? error.message : String(error)))}
-                  />
-                  <button className="ghost-button" onClick={() => exportDogfoodReportBundle().catch((error) => reportError(error))} title="Download a redacted issue report bundle">
-                    <Download size={16} /> Report Bundle
-                  </button>
-                  <ArchiveTransferProgress state={archiveTransfer} onCancel={cancelArchiveTransfer} />
-                  <LazyArchiveImportWizard
-                    mode={archiveImportMode}
-                    scope={archiveImportScope}
-                    collections={archiveImportCollections}
-                    importing={isImportingArchive}
-                    transferBusy={archiveTransferBusy}
-                    report={archiveImportReport}
-                    reportFileName={archiveImportReportFileName}
-                    status={importStatus}
-                    failure={failedArchiveImport}
-                    onModeChange={updateArchiveImportMode}
-                    onScopeChange={updateArchiveImportScope}
-                    onCollectionChange={updateArchiveImportCollection}
-                    onImport={importCampaignArchive}
-                    onRetry={() => void retryArchiveImport().catch(reportError)}
-                    onDismissFailure={dismissArchiveImportFailure}
-                  >
-                    <ArchiveImportRecovery
-                      operations={archiveImportOperations}
-                      selectedOperationId={selectedArchiveImportOperationId}
-                      preview={archiveImportRollbackPreview}
-                      busy={archiveImportRecoveryBusy}
-                      onSelect={(operationId) => {
-                        setSelectedArchiveImportOperationId(operationId);
-                        setArchiveImportRollbackPreview(undefined);
-                      }}
-                      onPreview={(operationId) => void previewArchiveImportRollback(operationId).catch((error) => reportError(error))}
-                      onRollback={(operationId) => void rollbackArchiveImport(operationId).catch((error) => reportError(error))}
-                    />
-                  </LazyArchiveImportWizard>
-                </DeferredPanel>
+                {renderArchivesPanel({ snapshot, handouts, reportError })}
               </div>
             )}
             {activeManageCategory === "serverAdmin" && (
@@ -10041,19 +4147,17 @@ export function App() {
             sessionPulseStatus={sessionPulseStatus}
             onlineParticipantLabel={onlineParticipantLabel}
             onlineCount={snapshot.presences.length}
+            localDemo={blankCanvasDemoOpen}
             sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
-          {workspaceMode === "live" && !playerPreview.open && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && (canManagePartyRolls || Boolean(snapshot.partyRollRequests?.length)) && (
-            <DeferredPanel label="party rolls"><LazyPartyRollPanel key={`${campaignId}:${currentUserId}:${currentMember.role}`} campaignId={campaignId} currentUserId={currentUserId}
-              canManage={canManagePartyRolls}
-              requests={(snapshot.partyRollRequests ?? []).filter((entry) => entry.campaignId === campaignId).flatMap((entry) => {
-                if (canManagePartyRolls) return [entry];
-                if (currentMember.role !== "player" || !hasPermission("dice.roll") || !hasPermission("actor.read")) return [];
-                const recipients = entry.recipients.filter((row) => row.userId === currentUserId && snapshot.actors.some((actor) => actor.id === row.actorId && actor.ownerUserId === currentUserId));
-                return recipients.length ? [{ ...entry, recipients }] : [];
-              })}
-              onRefresh={async () => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} /></DeferredPanel>
-          )}
+          {workspaceMode === "live" && liveMember && <LiveTableActions
+            key={`${campaignId}:${currentUserId}:${liveMember.role}`}
+            member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
+            table={tableSignals} sceneId={selectedScene?.id} showMap={sceneWorkspaceHidden ? toggleInspector : undefined}
+            canRoll={hasPermission("dice.roll") && hasPermission("actor.read")}
+            onUpdate={applyTableTools}
+            onRefresh={async () => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+          />}
           {showTableWorkspace && <WorkspaceViewControls
             shortPhone={shortPhone}
             contentWorkspace={contentWorkspace}
@@ -10064,19 +4168,20 @@ export function App() {
             onToggleInspector={toggleInspector}
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
-            <div className="button-row prep-primary-actions" aria-label="Primary preparation actions">
+            <div className="button-row prep-primary-actions" aria-label="Primary preparation actions" inert={Boolean(sceneSwitchTarget)}>
               {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
               {hasPermission("combat.manage") && (
                 <button className="ghost-button" type="button" onClick={planSystemEncounter}>
                   <Swords size={14} /> Encounters
                 </button>
               )}
-              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: current.actors.filter((actor) => !isAdversaryActor(actor, current.tokens)), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
+              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
               {selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
                 <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); setGridCalibrationPoints([]); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
                   <Crosshair size={14} /> Calibrate grid
                 </button>
               )}
+              {geometry.controls}
             </div>
             <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
               <summary aria-controls="scene-management-tools">
@@ -10085,49 +4190,8 @@ export function App() {
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
-              <div id="scene-management-tools" className="scene-filter-panel workspace-scene-filter-panel" aria-label="Scene prep filters">
-                <select
-                  aria-label="Scene folder filter"
-                  value={sceneFolderFilter}
-                  onChange={(event) => {
-                    const nextFolder = event.target.value;
-                    setSceneFolderFilter(nextFolder);
-                    const nextScene = nextFolder === "all" ? orderedScenes[0] : orderedScenes.find((scene) => scene.folder === nextFolder);
-                    if (nextScene && (nextFolder !== "all" || !selectedScene)) setSceneId(nextScene.id);
-                  }}
-                >
-                  <option value="all">All scenes ({formatNumber(accessibleScenes.length)})</option>
-                  {sceneFolderOptions.map((folder) => (
-                    <option key={folder} value={folder}>
-                      {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
-                    </option>
-                  ))}
-                </select>
-                <input aria-label="Scene search" value={sceneSearch} placeholder="Search scenes" onChange={(event) => setSceneSearch(event.target.value)} />
-                <span role="status" aria-label="Scene filter summary">{formatNumber(visibleScenes.length)} of {formatNumber(accessibleScenes.length)} scenes</span>
-                <span role="status" aria-label="Scene selection summary">{formatNumber(selectedPrepScenes.length)} selected</span>
-                {(hasPermission("scene.update") || hasPermission("scene.create")) && (
-                  <div className="button-row">
-                    {hasPermission("scene.update") && <input aria-label="Bulk scene folder" value={bulkSceneFolder} placeholder="Move visible to folder" onChange={(event) => setBulkSceneFolder(event.target.value)} />}
-                    {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={() => moveVisibleScenesToFolder().catch((error) => reportError(error))}>
-                      Move visible scenes
-                    </button>}
-                    <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={selectVisiblePrepScenes}>
-                      Select visible scenes
-                    </button>
-                    <button className="ghost-button" type="button" disabled={selectedPrepScenes.length === 0} onClick={clearPrepSceneSelection}>
-                      Clear selected scenes
-                    </button>
-                    {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedPrepScenes.length === 0} onClick={() => moveSelectedPrepScenesToFolder().catch((error) => reportError(error))}>
-                      Move selected scenes
-                    </button>}
-                    {hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || selectedPrepScenes.length === 0} onClick={() => duplicateSelectedPrepScenes().catch((error) => reportError(error))}>
-                      Duplicate selected scenes
-                    </button>}
-                  </div>
-                )}
-                {renderSceneDuplicationReview()}
-              </div>
+              {showScenePrepControls && dungeon.button}
+              {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
             </details>
           </div>
           {showSceneTabs && <WorkspaceSceneTabs
@@ -10199,16 +4263,43 @@ export function App() {
         {playerPreview.open && <PlayerPreviewPanel preview={playerPreview} />}
 
         {showTableWorkspace ? (
-        <div className={`table-grid workspace-${workspaceMode}`} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
+        <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
           <section id="scene-workspace" className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
             {workspaceMode === "live" && currentMember?.role === "player" && hasPermission("actor.updateOwned") && hasPermission("actor.read") && hasPermission("scene.read") && hasPermission("token.read") && !snapshot.actors.some((actor) => actor.type === "character" && actor.ownerUserId === currentUserId) && (
               <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} />
             )}
             {sceneSwitchTarget && <progress aria-label="Loading selected scene" className="scene-switch-progress" />}
-            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onSampleVisionPoint={sampleVisionPoint} onSaveFogPreset={saveFogPreset} onApplyFogPreset={applyFogPreset} onDeleteFogPreset={deleteFogPreset} onCyclePlayerVisionPreview={playerPreview.show} onAddWall={addWall} onAddTerrainWall={addTerrainWall} onAddDoor={addDoor} onAddWindow={addWindow} onAddLight={addLight} onAddDarkness={addDarkness} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} hasFogPresets={snapshot.fogPresets.length > 0} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} />
+            {geometry.dialog}
+            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onSaveFogPreset={saveFogPreset} onApplyFogPreset={applyFogPreset} onDeleteFogPreset={deleteFogPreset} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} hasFogPresets={snapshot.fogPresets.length > 0} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
-              {selectedScene ? <LiveSceneCanvas presentationMembers={snapshot.members} canPresentJournalPin={hasPermission("campaign.update") && hasPermission("journal.update")} canPresentHandoutPin={hasPermission("campaign.update") && hasPermission("handout.update")} pinJournals={snapshot.journals} pinHandouts={handouts} onSavePin={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") ? async (scene, mapPin) => { const request = currentWorkspaceRequestIdentity(); const result = await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id); if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result); } : undefined} visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibrationPoints={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? gridCalibrationPoints : undefined} onCalibrationPoint={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? (point) => setGridCalibrationPoints((current) => appendGridCalibrationPoint(current, point)) : undefined} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={(lightId, animation) => { void patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights/${lightId}`, { animation }, `scene:light:animation:${lightId}`).then(applySceneToSnapshot).catch(reportError); }} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
+              {selectedScene ? <LiveSceneCanvas
+                {...lampTools.props} boardOverlay={adventure?.overlay}
+                showGeometry={geometry.shown}
+                drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
+                combatActive={Boolean(activeCombat)}
+                tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
+                {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
+                {...(!blankCanvasDemoOpen && !playerPreview.open && doorControls({ requests, refresh, hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
+                onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
+                  ? async (scene, foregroundTile) => {
+                    const request = currentWorkspaceRequestIdentity();
+                    const result = await runSharedMutation(() => saveForegroundTile(scene, foregroundTile), scene.campaignId, scene.id);
+                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                  }
+                  : undefined}
+                presentationMembers={blankCanvasDemoOpen ? undefined : snapshot.members} canPresentJournalPin={hasPermission("campaign.update") && hasPermission("journal.update")} canPresentHandoutPin={hasPermission("campaign.update") && hasPermission("handout.update")} pinJournals={snapshot.journals} pinHandouts={handouts}
+                onSavePin={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") ? async (scene, mapPin) => {
+                  if (blankCanvasDemoOpen) {
+                    applySceneToSnapshot(editBlankCanvasPin(selectedScene, scene, mapPin));
+                    return;
+                  }
+                  const request = currentWorkspaceRequestIdentity();
+                  const result = await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id);
+                  if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                } : undefined}
+                templateBrush={templateBrush}
+                visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibrationPoints={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? gridCalibrationPoints : undefined} onCalibrationPoint={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? (point) => setGridCalibrationPoints((current) => appendGridCalibrationPoint(current, point)) : undefined} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
                 <div className="empty-state empty-state-action">
                   {!selectedCampaign ? <>
                     <h2>Start your first table</h2>
@@ -10225,16 +4316,22 @@ export function App() {
                   </>}
                 </div>
               )}
+              {adventure && (
+                <VaultGuide adventure={adventure} snapshot={snapshot} select={selectSingleToken} roll={rollDice} move={persistSceneCanvasTokenMove}
+                  openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
+              )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
-                  actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} macros={snapshot.diceMacros} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
-                  onDiceRoll={rollDice} onActorRoll={useActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
+                  actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
+                  macroTools={macroDesk.controls}
+                  onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
             </div>
             {gridCalibrationOpen && selectedScene && selectedScene.gridType !== "gridless" && (
               <GridCalibrationPanel
                 scene={selectedScene}
+                asset={selectedMapAsset}
                 points={gridCalibrationPoints}
                 onPointsChange={setGridCalibrationPoints}
                 onApply={applySceneGridCalibration}
@@ -10242,7 +4339,18 @@ export function App() {
               />
             )}
             <div className="map-layer-dock" aria-label="Map controls and layers" data-collapsed={mapDockOpen ? undefined : "true"}>
-              <MapZoomControls zoom={battleMapZoom} onZoomOut={() => zoomBattleMap(-battleMapZoomStep)} onZoomIn={() => zoomBattleMap(battleMapZoomStep)} onReset={resetBattleMapZoom} />
+              <div className="map-motion-controls">
+                {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
+                  lampMotion={snapshot.vision?.sceneId === selectedScene.id && hasLampMotion(snapshot.vision.polygons)}
+                  onSave={hasPermission("scene.update") ? async (weather) => {
+                    const request = currentWorkspaceRequestIdentity();
+                    const next = blankCanvasDemoOpen
+                      ? { ...selectedScene, weather, updatedAt: new Date().toISOString() }
+                      : await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}`, { weather: weather ?? null }, "scene:weather");
+                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(next);
+                  } : undefined} />}
+                <MapZoomControls zoom={battleMapZoom} onZoomOut={() => zoomBattleMap(-battleMapZoomStep)} onZoomIn={() => zoomBattleMap(battleMapZoomStep)} onReset={resetBattleMapZoom} />
+              </div>
               <button
                 ref={tableFocusToggleRef}
                 className="ghost-button workspace-focus-toggle"
@@ -10262,181 +4370,15 @@ export function App() {
                 <span>Layers</span>
                 {mapDockOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
-              {mapDockOpen && <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible} />}
-              {mapDockOpen && selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens} canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} combat={activeCombat} onSceneChange={applySceneToSnapshot} onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
+              {mapDockOpen && <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
+                showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />}
+              {mapDockOpen && selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
+                canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
+                onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
+                onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
             </div>
-            {hasPermission("token.reveal") && <InterfaceSurface key={`fog:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(fogBrushMode || toolReport)} render={(closing) => (
-              <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Fog and vision tools" style={fogToolPanel.style} {...fogToolPanel.panelProps}>
-                <header className="floating-panel-header table-tool-panel-header" title="Drag panel" {...fogToolPanel.dragHandleProps}>
-                  <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-                  <div>
-                    <strong>{toolReport ? toolReportTitle : "Fog tools"}</strong>
-                    <span>{toolReport ? "Report output" : fogBrushMode ? `${titleCaseLabel(fogBrushMode)} brush active` : "Presets and vision samples"}</span>
-                  </div>
-                  <button className="icon-button" type="button" aria-label="Close fog and vision panel" title="Close" onClick={closeFogToolPanel}>
-                    <X size={15} />
-                  </button>
-                </header>
-                <input aria-label="Fog preset name" value={fogPresetName} placeholder="Preset name" onChange={(event) => setFogPresetName(event.target.value)} />
-                <select aria-label="Fog preset mode" value={fogPresetMode} onChange={(event) => setFogPresetMode(event.target.value as "replace" | "append")}>
-                  <option value="replace">Replace</option>
-                  <option value="append">Append</option>
-                </select>
-                <input aria-label="Vision sample x" value={visionSampleX} placeholder="X" onChange={(event) => setVisionSampleX(event.target.value)} />
-                <input aria-label="Vision sample y" value={visionSampleY} placeholder="Y" onChange={(event) => setVisionSampleY(event.target.value)} />
-                {toolReport && <pre>{toolReport}</pre>}
-                <button className="floating-panel-resize-handle" type="button" aria-label="Resize fog and vision panel" title="Resize panel" {...fogToolPanel.resizeHandleProps}>
-                  <Grip size={13} aria-hidden="true" />
-                </button>
-              </section>
-            )} />}
-            <InterfaceSurface key={`annotations:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => (
-            <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
-              <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
-                <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-                <div>
-                  <strong>Annotations</strong>
-                  <span>{annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
-                </div>
-                <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
-                  <X size={15} />
-                </button>
-              </header>
-              <div className="annotation-panel-grid">
-              <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setAnnotationLayer(event.target.value as SceneAnnotationLayer)}>
-                <option value="measurement">Measurement</option>
-                <option value="effects">Effects</option>
-                <option value="drawings">Drawings</option>
-                <option value="notes">Notes</option>
-              </select>
-              {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" value={annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
-              <input aria-label="Annotation group label" value={annotationGroupLabel} placeholder="Group label" onChange={(event) => setAnnotationGroupLabel(event.target.value)} />
-              <input aria-label="Annotation group color" type="color" value={annotationGroupColor} onChange={(event) => setAnnotationGroupColor(event.target.value)} />
-              <select aria-label="Template shape" value={templateShape} onChange={(event) => setTemplateShape(event.target.value as SceneTemplateShape)}>
-                <option value="circle">Circle</option>
-                <option value="line">Line</option>
-                <option value="cone">Cone</option>
-              </select>
-              <select aria-label="Template save ability" value={templateSaveAbility} onChange={(event) => setTemplateSaveAbility(event.target.value)}>
-                <option value="none">No save</option>
-                <option value="strength">Strength</option>
-                <option value="dexterity">Dexterity</option>
-                <option value="constitution">Constitution</option>
-                <option value="intelligence">Intelligence</option>
-                <option value="wisdom">Wisdom</option>
-                <option value="charisma">Charisma</option>
-              </select>
-              <input aria-label="Template save DC" type="number" min={1} max={40} value={templateSaveDc} placeholder="DC" onChange={(event) => setTemplateSaveDc(event.target.value)} />
-              <input aria-label="Template damage formula" value={templateDamageFormula} placeholder="Damage" onChange={(event) => setTemplateDamageFormula(event.target.value)} />
-              <input aria-label="Template damage type" value={templateDamageType} placeholder="Type" onChange={(event) => setTemplateDamageType(event.target.value)} />
-              {selectedScene?.gridType !== "gridless" ? <label className="inline-check">
-                <input type="checkbox" checked={annotationSnapToGrid} onChange={(event) => setAnnotationSnapToGrid(event.target.checked)} />
-                <span>Snap templates to grid</span>
-              </label> : <p className="account-summary">Gridless scene: template snapping and distance automation are off.</p>}
-              </div>
-              {hasPermission("token.reveal") && selectedOverlay?.type === "annotation" && selectedCurrentAnnotations.filter((annotation) => annotation.id === selectedOverlay.id).map((annotation) => (
-                <label key={annotation.id}>Selected {annotationToolLabel(annotation.kind)} visible to
-                  <select aria-label="Selected annotation visibility" value={annotation.visibility ?? "public"} onChange={(event) => setSceneAnnotationVisibility(annotation, event.target.value as "public" | "gm").catch((error) => reportError(error))}>
-                    <option value="public">Everyone at the table</option>
-                    <option value="gm">GM only</option>
-                  </select>
-                </label>
-              ))}
-              {hasUnmodeledMixedDamageType(templateDamageType) && <p className="admin-status" role="alert">Area templates automate one damage type. Add this template, roll the total, then use Reviewed typed damage for each mixed component.</p>}
-              <details className="annotation-panel-section">
-                <summary>Layer visibility</summary>
-              <div className="asset-pressure-list" role="group" aria-label="Annotation layer visibility">
-                {annotationLayers.map((layer) => (
-                  <label className="inline-check" key={layer}>
-                    <input type="checkbox" checked={visibleAnnotationLayers[layer]} onChange={(event) => setAnnotationLayerVisible(layer, event.target.checked)} />
-                    <span>Show {titleCaseLabel(layer)} annotations</span>
-                  </label>
-                ))}
-              </div>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation layer summary">
-                {Object.keys(annotationLayerCounts).length === 0 ? (
-                  <span className="panel-empty">No annotations yet</span>
-                ) : (
-                  Object.entries(annotationLayerCounts).map(([layer, count]) => (
-                    <div className="operator-row tool-call-row" key={layer}>
-                      <span>{titleCaseLabel(layer)}</span>
-                      <strong>{formatNumber(count)}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-              </details>
-              <details className="annotation-panel-section">
-                <summary>Groups</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation group summary">
-                {Object.entries(annotationGroupCounts).slice(0, 4).map(([group, count]) => (
-                  <div className="operator-row tool-call-row" key={group}>
-                    <span>{group}</span>
-                    <strong>{formatNumber(count)}</strong>
-                    <button className="ghost-button" type="button" aria-label={`Nudge annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => nudgeAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Nudge group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Recolor annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => recolorAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Recolor group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Delete annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => deleteAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Delete group
-                    </button>
-                  </div>
-                ))}
-              </div>
-              </details>
-              <details className="annotation-panel-section">
-                <summary>History</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation history">
-                {sceneAnnotationHistory.length === 0 ? (
-                  <span className="panel-empty">No annotation history yet</span>
-                ) : (
-                  sceneAnnotationHistory.slice(0, 3).map((entry) => (
-                    <div className="operator-row tool-call-row" key={entry.id}>
-                      <span>{titleCaseLabel(entry.action)} {annotationToolLabel(entry.kind)}{entry.visibility === "gm" ? " · GM only" : ""}</span>
-                      <strong>{entry.groupLabel ?? entry.groupId ?? titleCaseLabel(entry.layer ?? defaultAnnotationLayer(entry.kind))}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-              </details>
-              <details className="annotation-panel-section" open={Boolean(latestAreaTemplate)}>
-                <summary>Area template</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Area template automation">
-                {latestAreaTemplate ? (
-                  <div className="operator-row tool-call-row">
-                    <span>{latestAreaTemplate.snapToGrid ? "Snapped" : "Free"} {titleCaseLabel(latestAreaTemplate.templateShape ?? "circle")} template</span>
-                    <strong>{formatNumber(latestAreaTemplate.affectedTokenIds?.length ?? 0)} affected - {latestAreaTemplate.rulesSystemId ?? "generic"}</strong>
-                  </div>
-                ) : (
-                  <span className="panel-empty">No area template automation yet</span>
-                )}
-                {latestAreaTemplate?.effectHint && <p className="account-summary">{latestAreaTemplate.effectHint}</p>}
-                {latestAreaTemplateHasMixedDamage && <p className="admin-status" role="alert">This template has an unmodeled mixed-damage rider. Rolling is available, but automatic apply is blocked so components are not flattened; use Reviewed typed damage.</p>}
-                {latestAreaTemplate ? (
-                  <div className="button-row">
-                    <button className="ghost-button" type="button" onClick={() => setTokenTargets(latestAreaTemplate.affectedTokenIds ?? [], true)}>
-                      Target affected
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula} onClick={() => rollTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Roll damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => applyTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Apply damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || !latestAreaTemplate.templateSaveDc || !latestAreaTemplate.templateSaveAbility || latestAreaTemplate.templateSaveAbility === "none" || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => resolveTemplateSaves(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Resolve saves
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-              </details>
-              <button className="floating-panel-resize-handle" type="button" aria-label="Resize annotation panel" title="Resize panel" {...annotationToolPanel.resizeHandleProps}>
-                <Grip size={13} aria-hidden="true" />
-              </button>
-            </section>
-            )} />
+            {hasPermission("token.reveal") && renderFogPanel()}
+            {renderAnnotationPanel({ selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves })}
             {workspaceMode === "prep" && !fogBrushMode && tab === "content" && (
             <section className="table-tool-panel canvas-asset-dock" aria-label="Canvas asset picker">
               <details>
@@ -10524,11 +4466,11 @@ export function App() {
           </section>
 
           {inspectorVisible && <InspectorResizeHandle inspectorId="workspace-inspector" onResize={inspectorWidth.setWidth} />}
-          <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible}>
-            <WorkspaceInspectorTabs inspectorTabs={inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
+          <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible} {...liveLayout.inspectorProps}>
+            <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={Boolean(canUpdateSelectedActor && ((xpProgress?.readyToLevel && advancementOptions.length > 0) || advancementLoadError))} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={useActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
+            {tab === "actors" && <ActorPanel {...lampTools.props} onDemoCheck={blankCanvasDemoOpen ? rollDice : undefined} key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
             {tab === "compendium" && (
               <>
                 <LazyCompendiumPanel
@@ -10609,13 +4551,23 @@ export function App() {
                 )}
               </>
             )}
-            {tab === "sessions" && <SessionDeskPanel key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
-            {tab === "worlds" && <WorldAtlasPanel key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onWorldsChange={(nextWorlds) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
-            {tab === "handouts" && <HandoutLibraryPanel key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} loadState={handoutsLoadState} loadError={handoutsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "sessions" && <SessionDeskPanel tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "worlds" && <WorldAtlasPanel key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} isCurrent={() => workspaceRequestIsCurrent(campaignId, currentUserId) && sessionTransportEpoch === getSessionTransportEpoch()} onWorldsChange={(nextWorlds) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setWorlds(nextWorlds); }} onCampaignRevision={(updatedAt) => {
+              if (!workspaceRequestIsCurrent(campaignId, currentUserId) || !snapshotRef.current.campaigns.some(item => item.id === campaignId && item.updatedAt < updatedAt)) return;
+              invalidateInFlightRefreshes();
+              setSnapshot(current => ({ ...current, campaigns: current.campaigns.map(item => item.id === campaignId && item.updatedAt < updatedAt ? { ...item, updatedAt } : item) }));
+            }} onWorldRecordsChange={(worldRecords) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{
+              scene: !blankCanvasDemoOpen && hasPermission("scene.create"),
+              handout: !blankCanvasDemoOpen && hasPermission("scene.create") && hasPermission("handout.create") && hasPermission("handout.readSecret"),
+            }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} loadState={handoutsLoadState} loadError={handoutsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "journal" && (
               <JournalPanel
+                recapSource={snapshot}
                 key={`journal:${campaignId}:${currentUserId}`}
                 campaignId={campaignId}
+                activeJournalId={selectedJournalId}
+                onOpenJournal={blankCanvasDemoOpen ? undefined : selectJournal}
                 currentUserId={currentUserId}
                 journals={snapshot.journals}
                 members={snapshot.members}
@@ -10636,12 +4588,16 @@ export function App() {
             )}
             {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={snapshot.memory as AiMemoryFact[]} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(memory) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory })); }} onExtract={extractMemory} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
-            {tab === "chat" && <ChatRail campaignId={campaignId} currentUserId={currentUserId} command={chatBody} setCommand={setChatBody} replyTarget={chatReplyTarget} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds} members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes} diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility} savedDiceFormulas={savedDiceFormulas} diceMacros={snapshot.diceMacros} tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables} canManageTables={hasPermission("campaign.update")} onTableMutation={mutateRollableTable} onRollDice={rollDice} onSaveDiceFormula={saveCurrentDiceFormula} onSubmitCommand={submitChatCommand} onReplyToMessage={(message) => setChatReplyToMessageId(message.id)} onEditMessage={editChatMessage} onDeleteMessage={deleteChatMessage} onModerateMessage={moderateChatMessage} onClearReply={() => setChatReplyToMessageId("")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")} dice3dEnabled={dice3dEnabled} onToggleDice3d={() => persistQuickPreferences({ dice3dEnabled: !dice3dEnabled }, dice3dEnabled ? "Use text-only dice" : "Enable 3D dice")} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications} connectionState={realtimeUiState} />}
-            {tab === "combat" && <CombatPanel campaignId={campaignId} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
-            {tab === "content" && <LazyContentImportPanel assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} assetSearch={assetSearch} setAssetSearch={setAssetSearch} assetFolder={assetFolder} setAssetFolder={setAssetFolder} assetTags={assetTags} setAssetTags={setAssetTags} assetStatus={assetStatus} failedAssetUpload={failedAssetUpload} onRetryFailedAssetUpload={retryAssetUpload} onDismissFailedAssetUpload={dismissFailedAssetUpload} lifecycleReason={assetLifecycleReason} setLifecycleReason={setAssetLifecycleReason} onUploadAsset={uploadAssetToLibrary} onSetSceneBackground={setSceneBackgroundFromAsset} onPlaceAssetToken={createTokenFromAsset} onUpdateAssetMetadata={updateAssetMetadata} onUpdateAssetLifecycle={updateAssetLifecycle} onCreateAssetDeliveryUrl={createAssetDeliveryUrl} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
-            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} advancementOptions={advancementOptions} advancementGrantsFeat={advancementGrantsFeat} advancementFeats={advancementFeats} multiclassOptions={multiclassOptions} advancementClassName={advancementClassName} nextClassLevel={advancementNextClassLevel} requiresSubclass={advancementRequiresSubclass} subclassOptions={advancementSubclassOptions} weaponMastery={advancementWeaponMastery} spellAdvancementPaths={spellAdvancementPaths} pendingAdvancement={pendingAdvancement} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={hasPermission("actor.create")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
+            {tab === "chat" && chatElement}
+            {tab === "combat" && <CombatPanel campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
+            {tab === "content" && <LazyContentImportPanel worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} assetSearch={assetSearch} setAssetSearch={setAssetSearch} assetFolder={assetFolder} setAssetFolder={setAssetFolder} assetTags={assetTags} setAssetTags={setAssetTags} assetStatus={assetStatus} failedAssetUpload={failedAssetUpload} onRetryFailedAssetUpload={retryAssetUpload} onDismissFailedAssetUpload={dismissFailedAssetUpload} lifecycleReason={assetLifecycleReason} setLifecycleReason={setAssetLifecycleReason} onUploadAsset={uploadAssetToLibrary} onSetSceneBackground={setSceneBackgroundFromAsset} onPlaceAssetToken={createTokenFromAsset} onUpdateAssetMetadata={updateAssetMetadata} onUpdateAssetLifecycle={updateAssetLifecycle} onCreateAssetDeliveryUrl={createAssetDeliveryUrl} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
+            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, members: snapshot.members, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
             </DeferredPanel>
             </InspectorPanelContent>
+            {liveLayout.docked && <>
+              <ChatSplitter share={liveLayout.share} resize={liveLayout.resize} />
+              <div id="table-chat-dock" key={campaignId + ":" + currentUserId + ":" + sessionTransportEpoch}>{chatElement}</div>
+            </>}
           </aside>
         </div>
         ) : workspaceMode === "ai" ? (
@@ -10699,21 +4655,12 @@ export function App() {
         />
       )}
       <DiceTableStage boardId={showTableWorkspace && !sceneWorkspaceHidden ? selectedScene?.id : undefined} casts={activeDiceCasts.filter((cast) => snapshot.rolls.some((roll) => roll.id === cast.rollId))} />
-      {!blankCanvasDemoOpen && <AudioPlaybackLayer tracks={snapshot.audioTracks} masterVolume={audioMasterVolume} muted={audioMuted} />}
-      {!blankCanvasDemoOpen && hasPermission("scene.update") && <InterfaceSurface key={`audio:${campaignId}:${currentUserId}`} open={audioSoundboardOpen} render={(closing) => (
-        <AudioSoundboard closing={closing}
-          tracks={snapshot.audioTracks}
-          masterVolume={audioMasterVolume}
-          muted={audioMuted}
-          onMasterVolumeChange={setAudioMasterVolume}
-          onToggleMuted={() => setAudioMuted((muted) => !muted)}
-          onToggleTrack={(track) => void toggleAudioTrack(track)}
-          onDeleteTrack={(track) => void deleteAudioTrack(track)}
-          onCreateTrack={createAudioTrack}
-          onUploadTrack={uploadAudioTrack}
-          onClose={() => setAudioSoundboardOpen(false)}
-        />
-      )} />}
+      {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
+        <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
+        <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
+          <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+        )} />
+      </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
         <EncounterBuilderDialog
           key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
@@ -10742,51 +4689,10 @@ export function App() {
           }}
         />
       )}
-      <CommandPalette open={commandPaletteOpen} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
-      {advancementModalOpen && selectedActor && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setAdvancementModalOpen(false);
-        }}>
-          <div ref={advancementModalRef} className="modal-dialog advancement-modal" role="dialog" aria-modal="true" aria-label="Level up actor" tabIndex={-1}>
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Advancement</div>
-                <h2>{selectedActor.name}</h2>
-              </div>
-              <button className="icon-button" type="button" aria-label="Close level up" onClick={() => setAdvancementModalOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <DeferredPanel label="advancement choices">
-            <LazyAdvancementFlow
-              actor={selectedActor}
-              advancementOptions={advancementOptions}
-              advancementGrantsFeat={advancementGrantsFeat}
-              advancementFeats={advancementFeats}
-              multiclassOptions={multiclassOptions}
-              advancementClassName={advancementClassName}
-              nextClassLevel={advancementNextClassLevel}
-              requiresSubclass={advancementRequiresSubclass}
-              subclassOptions={advancementSubclassOptions}
-              weaponMastery={advancementWeaponMastery}
-              spellAdvancementPaths={spellAdvancementPaths}
-              pendingAdvancement={pendingAdvancement}
-              loadState={advancementLoadState}
-              loadError={advancementLoadError}
-              onRetryLoad={advancementCatalog.retry}
-              onRefreshActor={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-              onPreviewActor={previewSelectedActorAdvancement}
-              onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement}
-              onAdvanceActor={async (optionId, choices) => {
-                await advanceSelectedActor(optionId, choices);
-                setAdvancementModalOpen(false);
-              }}
-              canAdvanceActor={canUpdateSelectedActor}
-            />
-            </DeferredPanel>
-          </div>
-        </div>
-      )}
+      {macroDesk.panel}
+      {dungeon.dialog}
+      <CommandPalette open={commandPaletteOpen} rollAudience={rollAudience} pinKey={palettePinKey(campaignId, currentUserId)} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
+      {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
         <CombatSetupDialog
           key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
@@ -10796,35 +4702,10 @@ export function App() {
           initialSelectedTokenIds={selectedTokenIds}
           surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
           onConfirm={startCombat}
-          onClose={() => setCombatSetupOpen(false)}
+          onClose={closeCombatSetup}
         />
       )}
-      {characterCreatorOpen && (
-        <DeferredPanel label="character creator">
-        <LazyCharacterCreatorDialog
-          key={`character-creator:${campaignId}:${currentUserId}`}
-          campaignId={campaignId}
-          templates={snapshot.characterTemplates}
-          origins={characterOrigins}
-          members={snapshot.members}
-          currentUserId={currentUserId}
-          onClose={() => setCharacterCreatorOpen(false)}
-          onCreate={createCharacterFromCreator}
-          onPreview={previewCharacterFromCreator}
-        />
-        </DeferredPanel>
-      )}
-      {characterImportOpen && encounterBuilderSystem && (
-        <CharacterImportDialog
-          systemId={encounterBuilderSystem.id}
-          systemName={encounterBuilderSystem.name}
-          members={snapshot.members}
-          actorNames={snapshot.actors.map((actor) => actor.name)}
-          currentUserId={currentUserId}
-          onClose={() => setCharacterImportOpen(false)}
-          onImport={importSystemCharacter}
-        />
-      )}
+      {renderCharacterDialogs()}
       {universalVttImportOpen && selectedCampaign && (
         <DeferredPanel label="map import">
           <LazyUniversalVttImportPanel
@@ -10842,7 +4723,7 @@ export function App() {
       <ToastStack key={`${campaignId}:${currentUserId}`} toasts={toasts} onDismiss={dismissToast} />
     </main>
     {realtimeUiState === "syncing" && <RealtimeSyncGuard />}
-    </>
+    </ChatCorrections.Provider>
   );
 }
 

@@ -7,8 +7,14 @@ import { sceneBackgroundChangePayload, sceneBackgroundChangePlan, sceneMapCalibr
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 
-function appFunctionBody(name: string, nextName: string): string {
-  return appSource.slice(appSource.indexOf(`  async function ${name}`), appSource.indexOf(`  async function ${nextName}`));
+const editorSource = readFileSync(resolve(__dirname, "use-scene-editor.tsx"), "utf8");
+
+function appFunctionBody(name: string, nextName: string, source = appSource): string {
+  const start = source.indexOf(`  async function ${name}`);
+  const end = source.indexOf(`  async function ${nextName}`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return source.slice(start, end);
 }
 
 const timestamp = "2026-07-17T00:00:00.000Z";
@@ -124,7 +130,7 @@ describe("scene background calibration", () => {
   });
 
   it("wires every App background replacement path through reset and calibration launch", () => {
-    const saveSettings = appFunctionBody("saveSceneSettings", "applySceneGridCalibration");
+    const saveSettings = appFunctionBody("saveSceneSettings", "moveSelectedScene", editorSource);
     const uploadMap = appFunctionBody("uploadMap", "uploadSelectedTokenImage");
     const uploadLibrary = appFunctionBody("uploadAssetToLibrary", "retryAssetUpload");
     const setExisting = appFunctionBody("setSceneBackgroundFromAsset", "updateAssetLifecycle");

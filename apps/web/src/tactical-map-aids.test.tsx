@@ -38,8 +38,20 @@ describe("TacticalMapAids", () => {
     expect(html).toContain("Rubble");
     expect(html).toContain("Three-quarters cover");
     expect(html).toContain("no geometry is inferred");
-    expect(html).toMatch(/Add rectangle<\/button>/);
-    expect(html).toContain("disabled");
+    expect(html).not.toMatch(/Add rectangle|Paint terrain|Save ruling|>Delete</);
+  });
+
+  it("offers a direct brush to editors and keeps coordinate entry available on connected maps", () => {
+    const render = (local: boolean) => renderToStaticMarkup(<TacticalMapAids scene={{ ...scene, annotations: [] }} tokens={tokens} canManage canMoveTokens
+      local={local} onPaintTerrain={vi.fn()} onSceneChange={vi.fn()} onTokenChange={vi.fn()} onStatus={vi.fn()} />);
+    const table = render(false);
+    expect(table).toMatch(/Add rectangle<\/button>/);
+    expect(table).toContain("Save ruling");
+    expect(table).toContain("Paint terrain");
+    expect(table).not.toContain("Measure latest ruler");
+    const local = render(true);
+    expect(local).toContain("Paint terrain");
+    expect(local).not.toMatch(/Add rectangle|Save ruling|>Delete</);
   });
 
   it("keeps rectangle math and source-target cover lookup pure", () => {

@@ -1,5 +1,7 @@
 # External systems with declarative-v1
 
+For a visual way to create a package, see [Make a playable character sheet](sheet-builder.md). The browser editor supports flat character fields, quick rolls and fixed resource costs.
+
 `declarative-v1` lets an external JSON package describe bounded actor and item data, actor sheet fields, dice rolls, and fixed resource costs. The trusted host interprets these declarations and applies the caller's normal permissions. Packages provide no JavaScript, functions, remote schema references, or executable entrypoints.
 
 This guide describes the workspace implementation. `@open-tabletop/system-sdk` and `@open-tabletop/api-client` are currently private workspace packages and still depend on `@open-tabletop/core`. Their package license labels do not establish a standalone permissive dependency closure. Publishing and any dependency or licensing changes require separate review and the user's approval.
@@ -169,6 +171,8 @@ Campaign archives carry the exact identity and inert manifest in `manifest.syste
 
 As of 2026-09-06, the example passes native SDK validation, the contract/client package checks have passed, and the full API boots with its executable OpenAPI validation enabled. Permission, version-switching, archive, browser, and persistence checks are separate integration evidence; a format check is not evidence that those journeys all pass.
 
-API failure-injection atomicity verification has failed and remains under review at this documentation checkpoint. Do not claim that every failed response has been proven to leave storage, replay records, events, and resource costs unchanged. That guarantee needs passing failure-injection evidence against the final integrated implementation. Browser system-management controls are also being integrated; the public REST and SDK names above are the documented author path, without assuming a completed management UI.
+The September checkpoint recorded a failure in API fault injection. On December 18, 2026, focused runs passed for the runtime, public API, state boundary, archive dependency and atomic event finalization suites linked below. These checks cover specific failure paths. They do not establish that every failed response leaves storage, replay records, events and resource costs unchanged.
+
+The [Sheet builder browser tests](../../tests/e2e/sheet-builder.spec.ts) exercise the visual authoring path in Chromium. They cover local practice, file download and reopen, registration, binding, activation, assignment to a player and a live roll that spends a resource. A separate phone viewport case exercises the editor and preview with reduced motion.
 
 Relevant implementation checks include [declarative runtime tests](../../apps/api/src/declarative-system-runtime.test.ts), [public API tests](../../apps/api/src/declarative-system-api.test.ts), [state boundary tests](../../apps/api/src/declarative-system-state.test.ts), [archive dependency tests](../../apps/api/src/declarative-system-archive.test.ts), and [atomic event finalization tests](../../apps/api/src/atomic-event-finalization.test.ts). Keep the verification statement aligned with results for the final source revision before publishing a release.

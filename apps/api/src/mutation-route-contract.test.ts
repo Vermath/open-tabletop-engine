@@ -1,17 +1,10 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { openApiSpec } from "@open-tabletop/api-contracts";
+import { appSource, nonAiRoutes, routeSources, type DeclaredRoute } from "./fixtures/route-inventory.js";
 
 type MutationMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
-interface SourceRoute {
-  method: MutationMethod;
-  path: string;
-  sourceName: string;
-  sourceIndex: number;
-  handlerSource: string;
-}
+type SourceRoute = DeclaredRoute & { method: MutationMethod };
 
 interface CentralGuardDescriptor {
   methods: Set<MutationMethod>;
@@ -31,49 +24,11 @@ interface OperatorMutationContract {
   guarantees: readonly OperatorGuarantee[];
 }
 
-const appPath = fileURLToPath(new URL("./app.ts", import.meta.url));
-const appSource = readFileSync(appPath, "utf8");
-const calculationOverrideRoutesPath = fileURLToPath(new URL("./calculation-override-routes.ts", import.meta.url));
-const calculationOverrideRoutesSource = readFileSync(calculationOverrideRoutesPath, "utf8");
-const archiveOperationsPath = fileURLToPath(new URL("./archive-operations.ts", import.meta.url));
-const archiveOperationsSource = readFileSync(archiveOperationsPath, "utf8");
-const assetOperationsPath = fileURLToPath(new URL("./asset-operations.ts", import.meta.url));
-const assetOperationsSource = readFileSync(assetOperationsPath, "utf8");
-const campaignSessionRoutesSource = readFileSync(new URL("./campaign-session-routes.ts", import.meta.url), "utf8");
-const campaignWebhookRoutesSource = readFileSync(new URL("./campaign-webhook-routes.ts", import.meta.url), "utf8");
-const sceneDelegationRoutesSource = readFileSync(new URL("./scene-delegation-routes.ts", import.meta.url), "utf8");
-const dndMonsterVariantRoutesSource = readFileSync(new URL("./dnd-monster-variant-routes.ts", import.meta.url), "utf8");
-const adminIdentityRoutesSource = readFileSync(new URL("./admin-identity-routes.ts", import.meta.url), "utf8");
-const scimRoutesSource = readFileSync(new URL("./scim-routes.ts", import.meta.url), "utf8");
-const adminAssetRoutesSource = readFileSync(new URL("./admin-asset-routes.ts", import.meta.url), "utf8");
-const universalVttImportSource = readFileSync(new URL("./universal-vtt-import.ts", import.meta.url), "utf8");
-const routeSources = [
-  { name: "app.ts", source: appSource },
-  { name: "calculation-override-routes.ts", source: calculationOverrideRoutesSource },
-  { name: "archive-operations.ts", source: archiveOperationsSource },
-  { name: "asset-operations.ts", source: assetOperationsSource },
-  { name: "campaign-session-routes.ts", source: campaignSessionRoutesSource },
-  { name: "party-roll-routes.ts", source: readFileSync(new URL("./party-roll-routes.ts", import.meta.url), "utf8") },
-  { name: "campaign-webhook-routes.ts", source: campaignWebhookRoutesSource },
-  { name: "scene-delegation-routes.ts", source: sceneDelegationRoutesSource },
-  { name: "dnd-monster-variant-routes.ts", source: dndMonsterVariantRoutesSource },
-  { name: "admin-identity-routes.ts", source: adminIdentityRoutesSource },
-  { name: "scim-routes.ts", source: scimRoutesSource },
-  { name: "admin-asset-routes.ts", source: adminAssetRoutesSource },
-  { name: "universal-vtt-import.ts", source: universalVttImportSource },
-] as const;
 const aggregateSource = routeSources.map(({ source }) => source).join("\n");
-
-// This intentionally mirrors the product-owner boundary in AGENTS.md. The two
-// suffix/name exceptions are included in the 246-route inventory below and are
-// classified explicitly so their existing behavior cannot be changed by a
-// broad non-AI concurrency hook.
-function excludedAiRoute(path: string): boolean {
-  return path.includes("/ai/") || path.startsWith("/api/v1/ai/") || path.startsWith("/api/v1/agent/");
-}
 
 const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/presentations$/, reason: "connection-local presentation with no saved campaign mutation or replay" },
+  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/library-copy\/preview$/, reason: "local review of authorized records with no persistence or replay" },
   { pattern: /^\/api\/v1\/mcp$/, reason: "MCP transport; invoked domain tools own their mutation contracts" },
   { pattern: /^\/api\/v1\/auth\//, reason: "caller identity/session lifecycle, not campaign shared state" },
   { pattern: /^\/api\/v1\/organization\/session$/, reason: "caller-local active-workspace selection" },
@@ -89,6 +44,7 @@ const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/monster-variants\/preview$/, reason: "non-mutating immutable-base variant preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/controlled-creatures\/preview$/, reason: "non-mutating controlled-creature preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/characters\/preview$/, reason: "non-mutating guided character preview" },
+  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/characters\/import\/preview$/, reason: "non-mutating character file validation" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/actors\/:[^/]+\/spell-preparation\/preview$/, reason: "non-mutating spell-preparation preview stored only in the idempotency ledger" },
   { pattern: /^\/api\/v1\/scenes\/:[^/]+\/ai-edits\/apply-to-target$/, reason: "explicit AI behavior boundary; leave existing execution behavior unchanged" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/content-imports\/pdf\/ai$/, reason: "explicit AI behavior boundary" },
@@ -111,6 +67,7 @@ const OPERATOR_MUTATION_CONTRACTS: readonly OperatorMutationContract[] = [
   { method: "POST", path: "/api/v1/admin/email-outbox/retry-all", guarantees: ["K", "P", "X"] },
   { method: "POST", path: "/api/v1/admin/email-outbox/:messageId/retry", guarantees: ["K", "R", "X"] },
 
+  { method: "POST", path: "/api/v1/admin/retention/prune", guarantees: ["K", "P"] },
   { method: "POST", path: "/api/v1/admin/storage/backup", guarantees: ["K"] },
   { method: "POST", path: "/api/v1/admin/storage/restore", guarantees: ["K", "R"] },
 
@@ -166,6 +123,7 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
   /^POST \/api\/v1\/dice\/roll$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/dice-macros$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/rollable-tables(?:\/:[^/]+\/draw)?$/,
+  /^POST \/api\/v1\/campaigns\/:[^/]+\/card-decks$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/audio$/,
   /^POST \/api\/v1\/chat\/messages$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/content-imports\/preview$/,
@@ -188,25 +146,6 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
     evidence: ["idempotency-key", "findArchiveConflicts", "reject_conflicts", "skip_conflicts"]
   }
 ];
-
-function extractRoutes(sourceName: string, source: string): SourceRoute[] {
-  const routePattern = /app\.(get|post|put|patch|delete)(?:<[\s\S]{0,3000}?>)?\(\s*"([^"]+)"/g;
-  const matches = [...source.matchAll(routePattern)];
-  return matches
-    .map((match, index) => {
-      const method = match[1]!.toUpperCase();
-      const sourceIndex = match.index!;
-      const nextIndex = matches[index + 1]?.index ?? source.length;
-      return {
-        method,
-        path: match[2]!,
-        sourceName,
-        sourceIndex,
-        handlerSource: source.slice(sourceIndex, nextIndex)
-      };
-    })
-    .filter((route): route is SourceRoute => route.method !== "GET" && !excludedAiRoute(route.path));
-}
 
 function extractCentralGuardDescriptors(source: string): CentralGuardDescriptor[] {
   const block = source.match(/const sharedMutationRevisionDescriptors:[\s\S]+?= \[([\s\S]+?)\] as const;/)?.[1];
@@ -235,7 +174,7 @@ function operatorContractFor(route: SourceRoute): OperatorMutationContract | und
 }
 
 function operatorNamespaceRoute(route: SourceRoute): boolean {
-  return /^\/api\/v1\/admin\/(?:users|password-resets|sessions|auth|email-outbox|storage|jobs|plugins|scim|assets)(?:\/|$)/.test(route.path)
+  return /^\/api\/v1\/admin\/(?:users|password-resets|sessions|auth|email-outbox|retention|storage|jobs|plugins|scim|assets)(?:\/|$)/.test(route.path)
     || /^\/api\/v1\/scim\/v2\/(?:Users|Groups)(?:\/|$)/.test(route.path)
     || route.path === "/api/v1/plugins/install"
     || route.path === "/api/v1/plugins/registry/sync"
@@ -284,24 +223,14 @@ function directGuardEvidence(route: SourceRoute): { idempotency: boolean; revisi
 }
 
 describe("non-AI mutation route contract", () => {
-  const routes = routeSources.flatMap(({ name, source }) => extractRoutes(name, source));
+  const routes = nonAiRoutes.filter((route): route is SourceRoute => route.method !== "GET");
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(268);
-    expect(routes.filter((route) => route.sourceName === "party-roll-routes.ts")).toHaveLength(2);
-    expect(routes.filter((route) => route.sourceName === "app.ts")).toHaveLength(221);
-    expect(routes.filter((route) => route.sourceName === "calculation-override-routes.ts")).toHaveLength(2);
-    expect(routes.filter((route) => route.sourceName === "archive-operations.ts")).toHaveLength(0);
-    expect(routes.filter((route) => route.sourceName === "asset-operations.ts")).toHaveLength(0);
-    expect(routes.filter((route) => route.sourceName === "campaign-session-routes.ts")).toHaveLength(5);
-    expect(routes.filter((route) => route.sourceName === "campaign-webhook-routes.ts")).toHaveLength(7);
-    expect(routes.filter((route) => route.sourceName === "scene-delegation-routes.ts")).toHaveLength(1);
-    expect(routes.filter((route) => route.sourceName === "dnd-monster-variant-routes.ts")).toHaveLength(6);
-    expect(routes.filter((route) => route.sourceName === "admin-identity-routes.ts")).toHaveLength(9);
-    expect(routes.filter((route) => route.sourceName === "scim-routes.ts")).toHaveLength(10);
-    expect(routes.filter((route) => route.sourceName === "admin-asset-routes.ts")).toHaveLength(4);
-    expect(routes.filter((route) => route.sourceName === "universal-vtt-import.ts")).toHaveLength(1);
+    expect(routes).toHaveLength(282);
+    for (const { name, mutations } of routeSources) {
+      expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
+    }
     expect(centralDescriptors.length).toBeGreaterThan(0);
     const duplicates = routes
       .map((route) => `${route.method} ${route.path}`)

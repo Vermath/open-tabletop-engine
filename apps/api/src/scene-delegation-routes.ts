@@ -1,3 +1,4 @@
+import { badRequest, notFound } from "./route-errors.js";
 import { createEvent, type EngineEvent, type Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -37,14 +38,6 @@ export interface SceneDelegationRouteDependencies {
   nextRevisionTimestamp(current: string): string;
   appendAudit(userId: string, input: SceneDelegationAuditInput): void;
   broadcast(event: EngineEvent): void;
-}
-
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
-}
-
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
 }
 
 function idempotencyKey(headers: FastifyRequest["headers"]): string | undefined {

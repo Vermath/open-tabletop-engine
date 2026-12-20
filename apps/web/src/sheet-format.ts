@@ -129,9 +129,9 @@ function formatSignedActionNumber(value: number): string {
 
 export function rollTermTotal(term: DiceRoll["terms"][number]): number | undefined {
   if (term.type === "die") {
-    const values = term.kept && term.kept.length > 0 ? term.kept : term.results;
+    const values = term.kept ?? term.results;
     const total = values?.reduce((sum, value) => sum + value, 0);
-    return total === undefined ? undefined : term.sign === -1 ? -total : total;
+    return total && term.sign === -1 ? -total : total;
   }
   return typeof term.value === "number" ? term.value : undefined;
 }
@@ -141,7 +141,7 @@ export function formatRollTermDetail(term: DiceRoll["terms"][number]): string {
   if (term.type === "die") {
     const parts = [
       term.results && term.results.length > 0 ? `rolled ${term.results.join(", ")}` : "no results",
-      term.kept && term.kept.length > 0 ? `kept ${term.kept.join(", ")}` : undefined,
+      term.kept ? `kept ${term.kept.join(", ") || "none"}` : undefined,
       term.drop && term.dropCount !== undefined ? `dropped ${term.dropCount} ${term.drop}` : undefined,
       term.rerolled && term.rerolled.length > 0 ? `rerolled ${term.rerolled.join(", ")}` : undefined,
       term.exploded && term.exploded.length > 0 ? `exploded ${term.exploded.join(", ")}` : undefined
@@ -267,9 +267,10 @@ export function registryHostLabel(registryUrl: string): string {
 
 
 export function downloadJson(fileName: string, payload: unknown): void {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json"
-  });
+  downloadBlob(fileName, new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+}
+
+export function downloadBlob(fileName: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

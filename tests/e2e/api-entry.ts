@@ -62,6 +62,21 @@ const runtime = await startApiRuntime({
   pluginRoot: process.env.OTTE_PLUGIN_DIR,
   bundledPluginRoot: process.env.OTTE_BUNDLED_PLUGIN_DIR,
   aiProvider,
+  // The browser suite must never resolve or send campaign traffic to a real host.
+  webhookTransport: {
+    async validateTarget(url) {
+      if (!/^https:\/\/hooks\.example\.test\/open-tabletop\/[a-z0-9]+$/.test(url)) {
+        return { ok: false, errorCode: "invalid_target", message: "Expected the local webhook fixture" };
+      }
+      return { ok: true, normalizedUrl: url, resolvedAddresses: ["203.0.113.10"] };
+    },
+    async send({ url, headers }) {
+      if (!(await this.validateTarget(url)).ok || !headers["x-open-tabletop-signature"]) {
+        return { ok: false, errorCode: "invalid_target" };
+      }
+      return { ok: true, responseStatus: 204, responseBytes: 0 };
+    },
+  },
 });
 
 registerApiRuntimeShutdown(runtime, {

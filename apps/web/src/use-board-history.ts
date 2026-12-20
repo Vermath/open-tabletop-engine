@@ -1,0 +1,176 @@
+import type { BoardAction, MonsterPlacementHistory } from "./compendium-placement-client.js";
+import type { Scene, Token } from "@open-tabletop/core";
+import { useRef } from "react";
+import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange, type ReviewedMove } from "./board-history.js";
+import type { TokenMovePersistenceChange } from "./scene-canvas.js";
+import { formatNumber } from "./sheet-format.js";
+import type { BoardSync } from "./use-board-sync.js";
+import type { SnapshotUpdates } from "./use-workspace-requests.js";
+
+const boardHistoryLimit = 50;
+
+interface BoardHistoryOptions extends SnapshotUpdates {
+  sync: Pick<BoardSync, "localOnly" | "move" | "flush" | "create" | "remove" | "replay" | "replayPlan">;
+  status: string;
+  setStatus(message: string): void;
+  setQuietStatus(message: string): void;
+  selectCanvasTokens(tokenIds: string[]): void;
+  clearTokenSelection(): void;
+  invalidateInFlightRefreshes(): void;
+  changePlacement(action: MonsterPlacementHistory, direction: BoardHistoryDirection): Promise<boolean>;
+}
+
+/** The stacks and clipboard are read on demand and never require a board render. */
+export function useBoardHistory(options: BoardHistoryOptions) {
+  const {
+    sync, snapshotRef, setSnapshot, status, setStatus, setQuietStatus, selectCanvasTokens,
+    clearTokenSelection, invalidateInFlightRefreshes, changePlacement
+  } = options;
+  const boardUndoStack = useRef<BoardAction[]>([]);
+  const boardRedoStack = useRef<BoardAction[]>([]);
+  const clipboard = useRef<Token[]>([]);
+  const replaying = useRef(false);
+
+  function clear() {
+    boardUndoStack.current = [];
+    boardRedoStack.current = [];
+    clipboard.current = [];
+  }
+
+  function shortcuts(canCreate: boolean) {
+    return {
+      canPaste: clipboard.current.length > 0 && canCreate,
+      undoCount: boardUndoStack.current.length,
+      redoCount: boardRedoStack.current.length
+    };
+  }
+
+  function rememberPlacement(action: MonsterPlacementHistory) {
+    const known = boardUndoStack.current.some((entry) => entry.kind === "monster.place" && entry.placementId === action.placementId);
+    if (!known) pushBoardHistoryAction(action);
+  }
+
+  function pushBoardHistoryAction(action: BoardAction) {
+    const size = action.kind === "monster.place" ? 1 : action.kind === "tokens.move" || action.kind === "tokens.resize" ? action.changes.length : action.tokens.length;
+    if (size === 0) return;
+    boardUndoStack.current = [...boardUndoStack.current, action].slice(-boardHistoryLimit);
+    boardRedoStack.current = [];
+  }
+
+  function applyLocalBoardHistory(action: BoardHistoryAction, direction: BoardHistoryDirection) {
+    const tokens = snapshotRef.current.tokens;
+    const result = applyLocalBoardHistoryAction(tokens, action, direction);
+    setSnapshot((current) => ({
+      ...current,
+      tokens: current.tokens === tokens ? result.tokens : applyLocalBoardHistoryAction(current.tokens, action, direction).tokens
+    }));
+    selectCanvasTokens(result.selectedTokenIds);
+    setStatus(boardHistoryStatus(action, direction));
+    sync.replay(action, direction);
+  }
+
+  async function deleteTokens(tokensToDelete: Token[], statusLabel?: string) {
+    if (tokensToDelete.length === 0) {
+      setStatus("No selected token to delete");
+      return;
+    }
+    const ids = new Set(tokensToDelete.map((token) => token.id));
+    invalidateInFlightRefreshes();
+    setSnapshot((current) => ({ ...current, tokens: current.tokens.filter((token) => !ids.has(token.id)) }));
+    pushBoardHistoryAction({ kind: "tokens.delete", tokens: tokensToDelete });
+    clearTokenSelection();
+    setStatus(statusLabel ?? `${formatNumber(tokensToDelete.length)} token${tokensToDelete.length === 1 ? "" : "s"} deleted`);
+    sync.remove(tokensToDelete);
+  }
+
+  function recordTokenMoveAction(changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) {
+    const positions = changes.map(({ token, position }) => ({ tokenId: token.id, before: { x: token.x, y: token.y }, after: position }));
+    const action: BoardHistoryAction = { kind: "tokens.move", changes: positions, reviewed };
+    pushBoardHistoryAction(action);
+    const label = `${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} moved`;
+    if (status !== label) setQuietStatus(label);
+    if (changes[0]?.review) return () => changeBoardHistory("undo", action);
+  }
+
+  function recordTokenResizeAction(changes: BoardTokenFrameChange[]) {
+    pushBoardHistoryAction({ kind: "tokens.resize", changes });
+    setQuietStatus(`${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} resized`);
+  }
+
+  async function changeBoardHistory(direction: BoardHistoryDirection, expected?: BoardAction) {
+    const from = direction === "undo" ? boardUndoStack : boardRedoStack;
+    const to = direction === "undo" ? boardRedoStack : boardUndoStack;
+    const action = from.current.at(-1);
+    if (expected && action !== expected) throw new Error("This move is no longer the last board change.");
+    if (replaying.current) return;
+    if (!action) return setStatus("Nothing to " + direction);
+    if (action.kind === "monster.place") {
+      await sync.flush();
+      if (from.current.at(-1) !== action || !await changePlacement(action, direction)) return;
+    } else if (action.kind === "tokens.move" && action.reviewed) {
+      // A planned move is one transaction, including all its stops. Use the
+      // server's inverse verbatim so stale undo can never move a newer piece.
+      replaying.current = true;
+      try {
+        await sync.flush();
+        if (from.current.at(-1) !== action) throw new Error("The board changed before " + direction + ".");
+        const result = await sync.replayPlan(action.reviewed, direction);
+        if (!result) return;
+        action.reviewed.next = result.undo;
+        selectCanvasTokens(result.tokens.map((token) => token.id));
+        setStatus(boardHistoryStatus(action, direction));
+        // Consecutive plans for this token share the position just restored.
+        // Advance only this adjacent history entry to the confirmed revision.
+        const adjacent = from.current.at(-2);
+        if (adjacent?.kind === "tokens.move" && adjacent.reviewed?.sceneId === action.reviewed.sceneId) {
+          const restored = result.tokens[0]!;
+          const previous = adjacent.changes[0]!;
+          const point = direction === "undo" ? previous.after : previous.before;
+          if (restored.id === previous.tokenId && restored.x === point.x && restored.y === point.y) {
+            adjacent.reviewed.next.changes[0]!.expectedUpdatedAt = restored.updatedAt;
+          }
+        }
+      } finally { replaying.current = false; }
+    } else {
+      applyLocalBoardHistory(action, direction);
+    }
+    const wasLast = from.current.at(-1) === action;
+    from.current = from.current.filter((entry) => entry !== action);
+    if (wasLast) to.current = [...to.current, action].slice(-boardHistoryLimit);
+  }
+
+  async function copy(selectedTokens: Token[]) {
+    if (selectedTokens.length === 0) {
+      setStatus("No selected token to copy");
+      return;
+    }
+    clipboard.current = selectedTokens;
+    setStatus(`${formatNumber(selectedTokens.length)} token${selectedTokens.length === 1 ? "" : "s"} copied`);
+  }
+
+  async function paste(selectedScene: Scene | undefined, canCreate: boolean) {
+    if (!selectedScene) return;
+    if (clipboard.current.length === 0) {
+      setStatus("No copied token to paste");
+      return;
+    }
+    if (!canCreate) {
+      setStatus("Missing token.create permission");
+      return;
+    }
+    const pasteSources = clipboard.current.map((token) => ({ ...token, sceneId: selectedScene.id }));
+    const pastedTokens = createTokenCopies(pasteSources, { scene: selectedScene, offset: Math.max(16, Math.round(selectedScene.gridSize / 2)), pendingServerRevision: !sync.localOnly });
+    setSnapshot((current) => ({ ...current, tokens: [...current.tokens, ...pastedTokens] }));
+    selectCanvasTokens(pastedTokens.map((token) => token.id));
+    pushBoardHistoryAction({ kind: "tokens.create", tokens: pastedTokens });
+    setQuietStatus(`${formatNumber(pastedTokens.length)} token${pastedTokens.length === 1 ? "" : "s"} pasted`);
+    sync.create(pastedTokens);
+  }
+
+  return {
+    clear, shortcuts, rememberPlacement, pushBoardHistoryAction, deleteTokens, recordTokenResizeAction, copy, paste,
+    undo: () => changeBoardHistory("undo"),
+    redo: () => changeBoardHistory("redo"),
+    persistSceneCanvasTokenMove: (changes: TokenMovePersistenceChange[]) => sync.move(changes, recordTokenMoveAction)
+  };
+}

@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { configureMemory } from "./scene-memory.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -355,6 +356,7 @@ registerCommand("/move", async (input, context) => {
     const store = new OneShotFlushFailureStore();
     const first = store.state.tokens.find((token) => token.id === "tok_valen")!;
     const second = addToken(store, { id: "tok_atomic_durable", ownerUserIds: ["usr_demo_player"], x: 360, y: 350 });
+    configureMemory(store.state, store.state.scenes.find((scene) => scene.id === sceneId)!, { mode: "individual" });
     store.save();
     store.flush();
     store.failNextFlush = true;
@@ -370,6 +372,8 @@ registerCommand("/move", async (input, context) => {
         payload,
       });
       expect(failed.statusCode).toBe(500);
+      expect(store.state.sceneMemories[0]?.masks).toEqual([]);
+      expect(store.persisted.sceneMemories[0]?.masks).toEqual([]);
       expect(store.state.tokens.filter((token) => token.id === first.id || token.id === second.id).map((token) => ({ id: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt }))).toEqual(before);
       expect(store.state.auditLogs.filter((entry) => entry.action === "token.move.batch")).toHaveLength(0);
       expect(store.persisted.tokens.filter((token) => token.id === first.id || token.id === second.id).map((token) => ({ id: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt }))).toEqual(before);
@@ -381,6 +385,8 @@ registerCommand("/move", async (input, context) => {
         payload,
       });
       expect(retry.statusCode).toBe(200);
+      expect(store.state.sceneMemories[0]?.masks).toHaveLength(1);
+      expect(store.persisted.sceneMemories).toEqual(store.state.sceneMemories);
       expect(store.state.auditLogs.filter((entry) => entry.action === "token.move.batch")).toHaveLength(1);
     } finally {
       await app.close();

@@ -7,13 +7,15 @@ import { tmpdir } from "node:os";
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "@open-tabletop/ai-core";
 import { openApiSpec } from "@open-tabletop/api-contracts";
 import { CodexAppServerWebSocketTransport } from "@open-tabletop/codex-app-server-provider";
-import { createTimestamped, emptyState, hasPermission, isPointInsideVisionPolygon, isPointInsideVisionPolygons, permissionsForRole, type Actor, type AssetStorageRef, type AuditLog, type AudioTrack, type CampaignArchive, type ChatMessage, type Combat, type CombatAction, type ContentImportBatch, type DiceMacro, type DiceRoll, type DndControlledCreatureCreatePrefill, type DndControlledCreatureCreateRequest, type EngineState, type Item, type JournalEntry, type MapAsset, type PasswordResetToken, type PermissionGrant, type PluginReview, type Proposal, type Scene, type Token, type User, type VisionSnapshot, type WorkerJobRecord } from "@open-tabletop/core";
-import { DND_5E_SRD_PREPARED_SPELL_CAPACITY, dnd5eSrdCompendium, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryEligibleWeaponIds, grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
+import { createTimestamped, emptyState, hasPermission, isPointInsideVisionPolygon, isPointInsideVisionPolygons, permissionsForRole, type Actor, type AssetStorageRef, type AuditLog, type AudioTrack, type CampaignArchive, type ChatMessage, type Combat, type CombatAction, type ContentImportBatch, type DiceMacro, type DiceRoll, type EngineState, type Item, type JournalEntry, type MapAsset, type PasswordResetToken, type PermissionGrant, type PluginReview, type Proposal, type Scene, type Token, type User, type VisionSnapshot, type WorkerJobRecord } from "@open-tabletop/core";
+import { grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { assetStorageKey, LocalAssetStorage, type AssetStorage } from "./asset-storage.js";
 import { createManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { buildApp as buildRawApp, type ImageAssetGenerationInput, type ImageAssetGenerator } from "./app.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
+import { createSrdGame, injectItemMutation, injectPreparedDndAction } from "./fixtures/srd-game.js";
+import { declaredRoutes } from "./fixtures/route-inventory.js";
 import { installLegacyMutationContractAdapter } from "./fixtures/legacy-mutation-contract.js";
 import { loadPluginRegistry, pluginPackageIdentityChecksum, pluginSignatureForPackage } from "./plugin-runtime.js";
 import { installedSystems } from "./registries.js";
@@ -65,109 +67,6 @@ function testPasswordHash(password = demoPassword): string {
   return `scrypt:${salt}:${scryptSync(password, salt, 32).toString("base64url")}`;
 }
 
-function dnd5eSrdTestAdvancementPayload(nextClassLevel: number, className = "fighter", actor?: Actor, actorItems: Item[] = []) {
-  const abilityChoicesByLevel: Record<number, Record<string, number>> = {
-    4: { strength: 2 },
-    6: { charisma: 2 },
-    8: { dexterity: 2 },
-    10: { intelligence: 2 },
-    12: { constitution: 2 },
-    14: { strength: 2 },
-    16: { wisdom: 2 },
-  };
-  const normalizedClass = className.toLowerCase();
-  const subclassByClass: Record<string, string> = {
-    barbarian: "path-of-the-berserker",
-    bard: "college-of-lore",
-    cleric: "life-domain",
-    druid: "circle-of-the-land",
-    fighter: "champion",
-    monk: "warrior-of-the-open-hand",
-    paladin: "oath-of-devotion",
-    ranger: "hunter",
-    rogue: "thief",
-    sorcerer: "draconic-sorcery",
-    warlock: "fiend-patron",
-    wizard: "evoker",
-  };
-  const generalFeatLevels = normalizedClass === "fighter"
-    ? new Set([4, 6, 8, 12, 14, 16])
-    : normalizedClass === "rogue"
-      ? new Set([4, 8, 10, 12, 16])
-      : new Set([4, 8, 12, 16]);
-  const abilityChoices = generalFeatLevels.has(nextClassLevel) ? abilityChoicesByLevel[nextClassLevel] : undefined;
-  const priorMasteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel - 1);
-  const masteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel);
-  const weaponMasteryChoices = masteryCount > 0 && (nextClassLevel === 2 || masteryCount !== priorMasteryCount)
-    ? dnd5eSrdWeaponMasteryEligibleWeaponIds(className).slice(0, masteryCount)
-    : undefined;
-  const canonicalSpellcastingClass = Object.keys(DND_5E_SRD_PREPARED_SPELL_CAPACITY)
-    .find((candidate) => candidate.toLowerCase() === normalizedClass);
-  const preparedSpellCapacity = canonicalSpellcastingClass
-    ? DND_5E_SRD_PREPARED_SPELL_CAPACITY[canonicalSpellcastingClass]?.[nextClassLevel - 1]
-    : undefined;
-  const spellcasting = actor?.data.spellcasting && typeof actor.data.spellcasting === "object" && !Array.isArray(actor.data.spellcasting)
-    ? actor.data.spellcasting as Record<string, unknown>
-    : {};
-  const currentPreparedByClass = spellcasting.preparedSpellsByClass && typeof spellcasting.preparedSpellsByClass === "object" && !Array.isArray(spellcasting.preparedSpellsByClass)
-    ? Object.entries(spellcasting.preparedSpellsByClass as Record<string, unknown>)
-      .find(([candidate]) => candidate.toLowerCase() === normalizedClass)?.[1]
-    : undefined;
-  const currentPrepared = Array.isArray(currentPreparedByClass) ? currentPreparedByClass : spellcasting.preparedSpells;
-  const currentPreparedSpellIds = Array.isArray(currentPrepared)
-    ? currentPrepared.filter((spellId): spellId is string => typeof spellId === "string" && spellId.length > 0)
-    : [];
-  const maxSpellLevel = canonicalSpellcastingClass
-    ? normalizedClass === "warlock"
-      ? Math.min(5, Math.ceil(nextClassLevel / 2))
-      : normalizedClass === "paladin" || normalizedClass === "ranger"
-        ? Math.min(5, Math.ceil(nextClassLevel / 4))
-        : Math.min(9, Math.ceil(nextClassLevel / 2))
-    : 0;
-  const eligibleSpellIds = canonicalSpellcastingClass
-    ? dnd5eSrdCompendium()
-      .filter((entry) => entry.type === "spell"
-        && typeof entry.data.level === "number"
-        && entry.data.level >= 1
-        && entry.data.level <= maxSpellLevel
-        && Array.isArray(entry.data.classes)
-        && entry.data.classes.some((candidate) => typeof candidate === "string" && candidate.toLowerCase() === normalizedClass))
-      .sort((left, right) => Number(left.data.level) - Number(right.data.level) || left.id.localeCompare(right.id))
-      .map((entry) => entry.id)
-    : [];
-  const alwaysPreparedSpellIds = new Set(actorItems.flatMap((item) => {
-    if (item.type !== "spell" || item.data.alwaysPrepared !== true) return [];
-    const minimumLevel = typeof item.data.minimumCharacterLevel === "number" ? item.data.minimumCharacterLevel : 1;
-    const compendiumId = item.data.compendiumId ?? item.data.compendiumEntryId;
-    return minimumLevel <= nextClassLevel && typeof compendiumId === "string" ? [compendiumId] : [];
-  }));
-  const currentSpellbookSpellIds = Array.isArray(spellcasting.spellbookSpells)
-    ? spellcasting.spellbookSpells.filter((spellId): spellId is string => typeof spellId === "string" && spellId.length > 0)
-    : [];
-  const wizardSpellbookAdditions = normalizedClass === "wizard"
-    ? eligibleSpellIds.filter((spellId) => !currentSpellbookSpellIds.includes(spellId)).slice(0, 2)
-    : undefined;
-  const resultingSpellbookSpellIds = normalizedClass === "wizard"
-    ? [...new Set([...currentSpellbookSpellIds, ...(wizardSpellbookAdditions ?? [])])]
-    : eligibleSpellIds;
-  const classPreparedSpellChoices = preparedSpellCapacity === undefined
-    ? undefined
-    : [...new Set([
-      ...currentPreparedSpellIds.filter((spellId) => !alwaysPreparedSpellIds.has(spellId)),
-      ...resultingSpellbookSpellIds.filter((spellId) => !alwaysPreparedSpellIds.has(spellId))
-    ])].slice(0, preparedSpellCapacity);
-  return {
-    optionId: "level-up",
-    hitPointMode: "fixed" as const,
-    ...(nextClassLevel === 3 ? { subclassId: subclassByClass[normalizedClass] } : {}),
-    ...(weaponMasteryChoices ? { weaponMasteryChoices } : {}),
-    ...(wizardSpellbookAdditions ? { wizardSpellbookAdditions } : {}),
-    ...(classPreparedSpellChoices ? { classPreparedSpellChoices } : {}),
-    ...(abilityChoices ? { featId: "ability-score-improvement", abilityChoices } : {}),
-    ...(nextClassLevel === 19 ? { featId: "boon-of-fortitude", abilityChoices: { strength: 1 } } : {})
-  };
-}
-
 function seedDemoPassword(store: MemoryStateStore, userId = "usr_demo_gm", password = demoPassword) {
   const user = store.state.users.find((item) => item.id === userId);
   if (!user?.email) throw new Error(`Demo user is missing an email: ${userId}`);
@@ -193,208 +92,6 @@ async function loginDemoUser(app: Awaited<ReturnType<typeof buildApp>>, store: M
     };
   }
   return response;
-}
-
-let compendiumMutationSequence = 0;
-let purchaseMutationSequence = 0;
-let preparedDndMutationSequence = 0;
-
-type PreparedDndTestRequest = {
-  method: "POST";
-  url: string;
-  headers?: Record<string, string>;
-  payload?: Record<string, unknown>;
-};
-
-function preparedDndTestKeys(request: PreparedDndTestRequest, kind: "advance" | "rest" | "action") {
-  const suppliedCommitKey = request.headers?.["idempotency-key"];
-  const sequence = ++preparedDndMutationSequence;
-  return {
-    previewKey: suppliedCommitKey ? `${suppliedCommitKey}:preview` : `app-test-dnd-${kind}-preview-${sequence}`,
-    commitKey: suppliedCommitKey ?? `app-test-dnd-${kind}-commit-${sequence}`
-  };
-}
-
-async function injectPreparedDndAdvancement(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  request: PreparedDndTestRequest
-) {
-  const { previewKey, commitKey } = preparedDndTestKeys(request, "advance");
-  const payload = request.payload ?? {};
-  const { multiclassInto, expectedUpdatedAt: _expectedUpdatedAt, preparedPreviewKey: _preparedPreviewKey, ...advancement } = payload;
-  const preview = await app.inject({
-    method: "POST",
-    url: request.url.replace(/\/advance$/, "/rules-preview"),
-    headers: { ...request.headers, "idempotency-key": previewKey },
-    payload: {
-      operation: "advancement",
-      prepare: true,
-      ...advancement,
-      ...(typeof multiclassInto === "string" ? { className: multiclassInto } : {})
-    }
-  });
-  const previewBody = preview.statusCode === 200 ? preview.json() : undefined;
-  const preparation = previewBody?.status === "ready" ? previewBody.preparation : undefined;
-  if (!preparation?.preparedPreviewKey || typeof preparation.actorUpdatedAt !== "string") {
-    if (preview.statusCode === 200) throw new Error(`Expected a ready D&D advancement preview: ${JSON.stringify(previewBody)}`);
-    return preview;
-  }
-  return app.inject({
-    method: "POST",
-    url: request.url,
-    headers: { ...request.headers, "idempotency-key": commitKey },
-    payload: {
-      preparedPreviewKey: preparation.preparedPreviewKey,
-      expectedUpdatedAt: preparation.actorUpdatedAt
-    }
-  });
-}
-
-async function injectPreparedDndRest(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  request: PreparedDndTestRequest
-) {
-  const { previewKey, commitKey } = preparedDndTestKeys(request, "rest");
-  const payload = request.payload ?? {};
-  const { expectedUpdatedAt: _expectedUpdatedAt, preparedPreviewKey: _preparedPreviewKey, ...rest } = payload;
-  const preview = await app.inject({
-    method: "POST",
-    url: request.url.replace(/\/rest$/, "/rules-preview"),
-    headers: { ...request.headers, "idempotency-key": previewKey },
-    payload: { operation: "rest", prepare: true, ...rest }
-  });
-  const previewBody = preview.statusCode === 200 ? preview.json() : undefined;
-  const preparation = previewBody?.status === "ready" ? previewBody.preparation : undefined;
-  if (!preparation?.preparedPreviewKey || typeof preparation.actorUpdatedAt !== "string") return preview;
-  return app.inject({
-    method: "POST",
-    url: request.url,
-    headers: { ...request.headers, "idempotency-key": commitKey },
-    payload: {
-      preparedPreviewKey: preparation.preparedPreviewKey,
-      expectedUpdatedAt: preparation.actorUpdatedAt
-    }
-  });
-}
-
-async function injectPreparedDndAction(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  request: PreparedDndTestRequest
-) {
-  const { previewKey, commitKey } = preparedDndTestKeys(request, "action");
-  const payload = request.payload ?? {};
-  const { preparedPreviewKey: _preparedPreviewKey, ...action } = payload;
-  const preview = await app.inject({
-    method: "POST",
-    url: request.url,
-    headers: { ...request.headers, "idempotency-key": previewKey },
-    payload: { ...action, prepare: true }
-  });
-  const preparation = preview.statusCode === 200 ? preview.json().preparation : undefined;
-  const actorUpdatedAt = preparation?.revisions?.actorUpdatedAt?.[preparation?.sourceActorId];
-  if (!preparation?.preparedPreviewKey || typeof actorUpdatedAt !== "string") return preview;
-  return app.inject({
-    method: "POST",
-    url: request.url,
-    headers: { ...request.headers, "idempotency-key": commitKey },
-    payload: {
-      preparedPreviewKey: preparation.preparedPreviewKey,
-      expectedUpdatedAt: actorUpdatedAt
-    }
-  });
-}
-
-async function injectPreparedDndControlledAction(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  request: PreparedDndTestRequest,
-  review: (prefill: DndControlledCreatureCreatePrefill) => DndControlledCreatureCreateRequest
-) {
-  const { previewKey, commitKey } = preparedDndTestKeys(request, "action");
-  const prepared = await app.inject({
-    method: "POST",
-    url: request.url,
-    headers: { ...request.headers, "idempotency-key": previewKey },
-    payload: { ...(request.payload ?? {}), prepare: true }
-  });
-  const preparedBody = prepared.statusCode === 200 ? prepared.json() : undefined;
-  const prefill = preparedBody?.controlledCreatureHandoff?.prefill as DndControlledCreatureCreatePrefill | undefined;
-  const route = /^\/api\/v1\/campaigns\/([^/]+)\/systems\/([^/]+)\/actors\//.exec(request.url);
-  if (!prefill || !route) return { prepared };
-  const base = `/api/v1/campaigns/${route[1]}/systems/${route[2]}/controlled-creatures`;
-  const lifecycleRequest = review(structuredClone(prefill));
-  const lifecyclePreview = await app.inject({ method: "POST", url: `${base}/preview`, headers: request.headers, payload: lifecycleRequest });
-  if (lifecyclePreview.statusCode !== 200) return { prepared, lifecyclePreview, base };
-  const confirmed = await app.inject({
-    method: "POST",
-    url: base,
-    headers: { ...request.headers, "idempotency-key": commitKey },
-    payload: { request: lifecycleRequest, previewToken: lifecyclePreview.json().previewToken, expectedUpdatedAt: lifecyclePreview.json().requiredRevisions }
-  });
-  return { prepared, lifecyclePreview, confirmed, base };
-}
-
-async function endDndControlledCreature(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  base: string,
-  actorId: string,
-  headers: Record<string, string>,
-  idempotencyKey: string
-) {
-  const listed = await app.inject({ method: "GET", url: base, headers });
-  const entry = listed.json().records.find((candidate: { actor: Actor }) => candidate.actor.id === actorId);
-  return app.inject({ method: "POST", url: `${base}/${actorId}/end`, headers: { ...headers, "idempotency-key": idempotencyKey }, payload: { reason: "dismissed", expectedUpdatedAt: entry.requiredRevisions } });
-}
-
-async function injectCompendiumMutation(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  store: MemoryStateStore,
-  request: {
-    method: "POST";
-    url: string;
-    headers: Record<string, string>;
-    payload: Record<string, unknown>;
-  }
-) {
-  const actorId = /\/actors\/([^/?]+)\/compendium(?:\?|$)/.exec(request.url)?.[1];
-  const actor = actorId ? store.state.actors.find((candidate) => candidate.id === decodeURIComponent(actorId)) : undefined;
-  if (!actor) throw new Error(`Compendium mutation test actor was not found for ${request.url}`);
-  return app.inject({
-    ...request,
-    headers: {
-      ...request.headers,
-      "idempotency-key": `app-test-compendium-${++compendiumMutationSequence}`
-    },
-    payload: {
-      ...request.payload,
-      expectedUpdatedAt: actor.updatedAt
-    }
-  });
-}
-
-async function injectPurchaseMutation(
-  app: Awaited<ReturnType<typeof buildApp>>,
-  store: MemoryStateStore,
-  request: {
-    method: "POST";
-    url: string;
-    headers: Record<string, string>;
-    payload: Record<string, unknown>;
-  }
-) {
-  const actorId = /\/actors\/([^/?]+)\/purchase(?:\?|$)/.exec(request.url)?.[1];
-  const actor = actorId ? store.state.actors.find((candidate) => candidate.id === decodeURIComponent(actorId)) : undefined;
-  if (!actor) throw new Error(`Purchase mutation test actor was not found for ${request.url}`);
-  return app.inject({
-    ...request,
-    headers: {
-      ...request.headers,
-      "idempotency-key": `app-test-purchase-${++purchaseMutationSequence}`
-    },
-    payload: {
-      ...request.payload,
-      expectedUpdatedAt: actor.updatedAt
-    }
-  });
 }
 
 function uncoveredMcpRouteSurfaces(toolNames: Set<string>): string[] {
@@ -436,8 +133,14 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   }
   if (path === "/api/v1/campaigns/{campaignId}/presence") return { tools: ["read_campaign"] };
   if (path === "/api/v1/campaigns/{campaignId}/call") return { excluded: "human_voice_video_handoff" };
+  if (method === "GET" && path === "/api/v1/campaigns/{campaignId}/table-display") return { excluded: "gm_table_display_projection" };
+  if (path === "/api/v1/campaigns/{campaignId}/table-rules") return { excluded: "gm_authored_table_rules" };
+  if (path === "/api/v1/campaigns/{campaignId}/table-tools") return { excluded: "human_session_votes_and_safety_signals" };
   if (path === "/api/v1/campaigns/{campaignId}/duplicate") return { excluded: "campaign_lifecycle" };
   if (path.endsWith("/scene-duplications")) return { excluded: "human_confirmed_scene_duplication" };
+  if (path.endsWith("/scenes/import-universal-vtt")) return { excluded: "human_reviewed_map_import" };
+  if (path.endsWith("/page-clips")) return { excluded: "human_reviewed_clipping" };
+  if (path.includes("/library-copy")) return { excluded: "human_approved_cross_campaign_copy" };
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
@@ -446,6 +149,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/webhooks")) return { excluded: "human_campaign_integration_admin" };
   if (path === "/api/v1/campaigns/{campaignId}/snapshot") return { excluded: "client_state_aggregation" };
   if (method === "GET" && path === "/api/v1/scenes/{sceneId}/player-preview") return { excluded: "gm_player_view_client_aggregation" };
+  if (method === "POST" && path === "/api/v1/scenes/{sceneId}/levels") return { excluded: "human_confirmed_floor_transitions" };
   if (path.includes("/members")) return method === "GET" && path.endsWith("/members") ? { tools: ["read_campaign"] } : { excluded: "campaign_member_admin" };
   if (path.includes("/campaign-sessions/") || path.endsWith("/sessions")) return method === "GET" ? { tools: ["read_campaign_session"] } : { excluded: "campaign_session_preparation" };
   if (path.endsWith("/search")) return { tools: ["search_campaign"] };
@@ -496,6 +200,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/dice/roll")) return { tools: ["roll_dice"] };
   if (path.includes("/rolls")) return { tools: ["read_roll"] };
   if (path.includes("/rollable-tables")) return { excluded: "human_table_authoring_and_chat_draws" };
+  if (path.includes("/card-decks")) return { excluded: "human_card_decks_and_private_hands" };
   if (path.includes("/dice-macros")) return method === "GET" ? { tools: ["read_dice_macro"] } : { tools: ["draft_dice_macro", "create_proposal"] };
   if (path.includes("/campaigns/{campaignId}/audio") || path.includes("/audio/{trackId}")) return { excluded: "audio_soundboard" };
   if (path.includes("/campaigns/{campaignId}/encounters") || path.includes("/encounters/{encounterId}")) return method === "GET" ? { tools: ["read_encounter"] } : { tools: ["draft_encounter", "create_proposal"] };
@@ -536,6 +241,8 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   }
   if (path === "/api/v1/systems" || path.includes("/campaigns/{campaignId}/systems")) {
     if (path.includes("/install")) return { excluded: "system_install_config" };
+    if (path.endsWith("/character-export")) return { excluded: "file_export" };
+    if (path.endsWith("/characters/import/preview")) return { excluded: "human_reviewed_character_file" };
     if (path.includes("/characters") || path.includes("/monsters")) return method === "GET" ? { tools: ["read_systems"] } : { tools: ["draft_actor_token_roster", "create_proposal"] };
     if (path.includes("/actors/")) return method === "GET" ? { tools: ["read_systems", "read_actor"] } : { tools: ["use_actor_action", "draft_actor_update", "create_proposal"] };
     if (path.includes("/encounter-plan")) return { tools: ["draft_encounter", "read_systems"] };
@@ -1975,7 +1682,7 @@ describe("api", () => {
         type: "object",
         required: expect.arrayContaining(["expectedUpdatedAt"])
       });
-      expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post)).toMatchObject({ $ref: "#/components/schemas/Scene" });
+      expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post)).toMatchObject({ $ref: "#/components/schemas/SceneCreationReceipt" });
       expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/fog-presets"]?.get)).toMatchObject({ type: "array", items: { $ref: "#/components/schemas/FogPreset" } });
       expect(jsonRequestSchema(spec.paths["/api/v1/campaigns/{campaignId}/fog-presets"]?.post)).toMatchObject({ $ref: "#/components/schemas/FogPresetCreateRequest" });
       expect(jsonResponseSchema(spec.paths["/api/v1/scenes/{sceneId}/vision"]?.get)).toMatchObject({ $ref: "#/components/schemas/VisionSnapshot" });
@@ -2053,13 +1760,10 @@ describe("api", () => {
       expect(jsonRequestSchema(spec.paths["/api/v1/import/campaign"]?.post)).toMatchObject({ $ref: "#/components/schemas/CampaignImportRequest" });
       expect(jsonResponseSchema(spec.paths["/api/v1/import/campaign"]?.post)).toMatchObject({ $ref: "#/components/schemas/CampaignImportResponse" });
 
-      const appSource = readFileSync(new URL("./app.ts", import.meta.url), "utf8");
       const documentedRoutes = new Set(Object.entries(spec.paths).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`)));
-      const liveRestRoutes = Array.from(appSource.matchAll(/app\.(get|post|patch|delete|put)(?:<[^]*?>)?\(\s*"([^"]+)"/g), (match) => {
-        const method = match[1]?.toUpperCase();
-        const path = match[2]?.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
-        return method && path ? `${method} ${path}` : undefined;
-      }).filter((route): route is string => Boolean(route) && route !== "GET /api/v1/realtime");
+      const liveRestRoutes = declaredRoutes
+        .filter(({ method, path }) => method !== "GET" || path !== "/api/v1/realtime")
+        .map(({ method, path }) => method + " " + path.replace(/:([A-Za-z0-9_]+)/g, "{$1}"));
       const missingRoutes = Array.from(new Set(liveRestRoutes)).filter((route) => !documentedRoutes.has(route)).sort();
       expect(missingRoutes).toEqual([]);
     } finally {
@@ -4510,7 +4214,7 @@ describe("api", () => {
     expect(conditionUpdate.json().actor).toEqual(expect.objectContaining({ data: {}, permissions: {}, redacted: true }));
     expect(conditionUpdate.json()).not.toHaveProperty("sheet");
 
-    const compendiumUpdate = await injectCompendiumMutation(app, store, {
+    const compendiumUpdate = await injectItemMutation(app, store, {
       method: "POST",
       url: `/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/${hiddenGenericId}/compendium`,
       headers: observerHeaders,
@@ -4600,7 +4304,7 @@ describe("api", () => {
       payload: { templateId: "fighter", name: "Hidden Mutation Fighter", ownerUserId: "usr_demo_gm" }
     });
     expect(hiddenDnd.statusCode).toBe(200);
-    const purchaseUpdate = await injectPurchaseMutation(app, store, {
+    const purchaseUpdate = await injectItemMutation(app, store, {
       method: "POST",
       url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${hiddenDnd.json().actor.id}/purchase`,
       headers: observerHeaders,
@@ -12302,6 +12006,11 @@ describe("api", () => {
       createdAt: "2026-05-01T00:00:00.000Z",
       updatedAt: "2026-05-01T00:00:00.000Z"
     } satisfies Scene;
+    const authMatrixDeck = createTimestamped("deck", {
+      id: "deck_auth_matrix", campaignId: "camp_demo",
+      input: { name: "Cards", visibility: "public", back: "jade", contents: { kind: "standard", jokers: false }, allowPlayerDraw: true } as const,
+    });
+    store.state.cardDecks.push(authMatrixDeck);
     store.state.rollableTables.push(createTimestamped("tbl", {
       id: "tbl_auth_matrix", campaignId: "camp_demo", name: "Dice treasure", category: "loot" as const, visibility: "public" as const,
       entries: [{ text: "Gold", weight: 1 }],
@@ -12415,6 +12124,12 @@ describe("api", () => {
       { method: "GET", url: "/api/v1/campaigns/camp_demo/members" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/presence" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/call" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/table-display" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/table-rules" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/table-rules", headers: { "idempotency-key": "auth-matrix-table-rules" },
+        payload: { action: "pause", paused: true, expectedUpdatedAt: null, expectedUserId: "usr_demo_gm" } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/table-tools" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/table-tools", headers: { "idempotency-key": "auth-matrix-table-tools" }, payload: { action: "ready.start", expectedUpdatedAt: "1970-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/world-records" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/world-records", headers: { "idempotency-key": "auth-matrix-world-record-create" }, payload: { kind: "npc", name: "Blocked record", expectedCampaignUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "PATCH", url: "/api/v1/world-records/wrec_auth_matrix_one", headers: { "idempotency-key": "auth-matrix-world-record-update" }, payload: { summary: "Blocked", expectedUpdatedAt: authMatrixWorldRecordOne.updatedAt } },
@@ -12475,7 +12190,19 @@ describe("api", () => {
       { method: "DELETE", url: "/api/v1/worlds/world_auth_matrix" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/scenes" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", payload: { name: "No Auth Scene", width: 640, height: 480, gridSize: 40 } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes/import-universal-vtt", headers: { "idempotency-key": "auth-matrix-map-import" }, payload: { name: "Map", sourceFileName: "map.uvtt", document: "{}", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/page-clips", headers: { "idempotency-key": "auth-matrix-page-clip" }, payload: { title: "Clue", destination: "handout", width: 50, height: 50, pngBase64: "AA==", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/fog-presets" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/library-copy" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/library-copy/preview", payload: {
+        sourceCampaignId: "camp_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z", expectedSourceUpdatedAt: "2026-01-01T00:00:00.000Z",
+        selection: [{ kind: "scene", id: "scn_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" }], credit: "Original work",
+      } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/library-copy", headers: { "idempotency-key": "auth-matrix-library-copy" }, payload: {
+        sourceCampaignId: "camp_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z", expectedSourceUpdatedAt: "2026-01-01T00:00:00.000Z",
+        selection: [{ kind: "scene", id: "scn_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" }], credit: "Original work",
+        confirmRights: true, fingerprint: "a".repeat(64),
+      } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/fog-presets", payload: { name: "No Auth Preset", sceneId: "scn_vault_entry" } },
       { method: "DELETE", url: "/api/v1/campaigns/camp_demo/fog-presets/fogp_missing?expectedUpdatedAt=2026-07-13T00%3A00%3A00.000Z" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/assets" },
@@ -12491,6 +12218,7 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/scenes/scn_vault_entry/delegations/usr_demo_player", headers: { "idempotency-key": "auth-matrix-scene-delegation" }, payload: { permissions: ["scene.read"] } },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/vision" },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/player-preview?userId=usr_demo_player" },
+      { method: "POST", url: "/api/v1/scenes/scn_vault_entry/levels", headers: { "idempotency-key": "auth-matrix-levels" }, payload: { action: "undo", transferId: "no-crossing", expectedUpdatedAt: scene.updatedAt } },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/vision/sample?x=100&y=100" },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/path-measurement", payload: { points: [{ x: 0, y: 0 }, { x: 100, y: 100 }] } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/difficult-terrain", payload: { label: "No Auth Terrain", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] } },
@@ -12587,6 +12315,10 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/dice/roll", payload: { campaignId: "camp_demo", formula: "1d20" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rolls" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rolls/roll_auth_matrix/verify" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/card-decks" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/card-decks", headers: { "idempotency-key": "auth-matrix-card-deck-create" }, payload: authMatrixDeck.input },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/card-decks/deck_auth_matrix/actions", headers: { "idempotency-key": "auth-matrix-card-deck-action" }, payload: { expectedUpdatedAt: authMatrixDeck.updatedAt, action: { type: "shuffle" } } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/card-decks/deck_auth_matrix?expectedUpdatedAt=" + encodeURIComponent(authMatrixDeck.updatedAt), headers: { "idempotency-key": "auth-matrix-card-deck-delete" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rollable-tables" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/rollable-tables", payload: { name: "Loot", category: "loot", visibility: "gm_only", entries: [{ text: "Gold", weight: 1 }] } },
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/rollable-tables/tbl_auth_matrix", payload: { name: "Loot edit", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
@@ -12597,6 +12329,7 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/dice-macros/mac_demo_attack", payload: { name: "No Auth Macro Rename" } },
       { method: "DELETE", url: "/api/v1/dice-macros/mac_demo_attack" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/audio" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/audio/cue", payload: { mode: "mix", expectedPlaying: [], layers: [] } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/audio", payload: { name: "No Auth Track", url: "https://example.test/x.mp3" } },
       { method: "PATCH", url: "/api/v1/audio/aud_auth_matrix", payload: { playing: true } },
       { method: "DELETE", url: "/api/v1/audio/aud_auth_matrix" },
@@ -12702,6 +12435,8 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters/preview", payload: { templateId: "fighter" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/monsters", payload: { name: "No Auth Monster" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/characters/import", payload: { name: "No Auth Import" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/characters/import/preview", payload: { name: "No Auth Preview", data: {}, items: [], conditions: [], calculated: {} } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/character-export" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/compendium" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium", headers: { "idempotency-key": "auth-matrix-compendium" }, payload: { entryId: "spell:light", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/purchase", headers: { "idempotency-key": "auth-matrix-purchase" }, payload: { entryId: "torch", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
@@ -12905,6 +12640,7 @@ describe("api", () => {
       ["POST /api/v1/scenes/{sceneId}/path-measurement", "read-permitted advisory path measurement"],
       ["POST /api/v1/handouts/{handoutId}/read", "read-permitted personal handout acknowledgement"],
       ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview", "read-permitted character creation preview"],
+      ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview", "read-permitted character file rehearsal"],
       ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-plan", "read-permitted encounter planning preview"],
       ["POST /api/v1/import/campaign", "authenticated archive import creates or updates scoped campaigns"],
       ["POST /api/v1/import/campaign/stream", "binary framing validation precedes campaign-level authorization"]
@@ -12958,6 +12694,9 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/fog-presets", "fog presets require token reveal"],
       ["GET /api/v1/campaigns/{campaignId}/actors/{actorId}/calculation-overrides", "calculation overrides require private actor access"],
       ["GET /api/v1/scenes/{sceneId}/player-preview", "player preview requires game master access"],
+      ["GET /api/v1/campaigns/{campaignId}/table-display", "table display requires campaign and scene update"],
+      ["GET /api/v1/campaigns/{campaignId}/table-rules", "table rules require a GM with campaign and scene update"],
+      ["GET /api/v1/campaigns/{campaignId}/library-copy", "copying requires an owner or GM seat in both campaigns"],
       ["GET /api/v1/scenes/{sceneId}/rendering/diagnostics", "rendering diagnostics require scene update"],
       ["GET /api/v1/scenes/{sceneId}/delegations", "scene delegation roster requires scene update"],
       ["GET /api/v1/scenes/{sceneId}/edits", "scene edit history requires scene update"],
@@ -12985,6 +12724,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement", "actor advancement requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", "actor rules validation requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet", "actor sheet requires private actor access"],
+      ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export", "character files require private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage", "plugin storage requires plugin configure"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}", "plugin storage requires plugin configure"]
     ]);
@@ -13367,6 +13107,7 @@ describe("api", () => {
       ["DELETE /api/v1/campaigns/{campaignId}/fog-presets/{presetId}", 404],
       ["POST /api/v1/scenes/{sceneId}/annotations", 400],
       ["PATCH /api/v1/scenes/{sceneId}/difficult-terrain/{regionId}", 404],
+      ["POST /api/v1/scenes/{sceneId}/levels", 409], // The fixture has no previous crossing to undo.
       ["DELETE /api/v1/scenes/{sceneId}/difficult-terrain/{regionId}", 404],
       ["POST /api/v1/scenes/{sceneId}/cover-overrides", 400],
       ["DELETE /api/v1/scenes/{sceneId}/cover-overrides/{overrideId}", 404],
@@ -13379,6 +13120,10 @@ describe("api", () => {
       ["DELETE /api/v1/campaign-sessions/{sessionId}", 409],
       ["POST /api/v1/campaigns/{campaignId}/duplicate", 201],
       ["POST /api/v1/campaigns/{campaignId}/scene-duplications", 409],
+      ["POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt", 409],
+      ["POST /api/v1/campaigns/{campaignId}/page-clips", 409],
+      ["POST /api/v1/campaigns/{campaignId}/library-copy/preview", 403],
+      ["POST /api/v1/campaigns/{campaignId}/library-copy", 403],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements/{placementId}/history", 409],
       ["POST /api/v1/scenes/{sceneId}/encounter-monster-placements", 409],
@@ -13474,6 +13219,7 @@ describe("api", () => {
 
       const campaignChild = /^\/api\/v1\/campaigns\/([^/]+)\/(?:worlds|scenes|actors|items|handouts|encounters|combats(?:\/start)?)$/.exec(pathname);
       const rollableTableMutation = /^\/api\/v1\/campaigns\/[^/]+\/rollable-tables\/([^/]+)$/.exec(pathname);
+      const cardDeckMutation = /^\/api\/v1\/campaigns\/[^/]+\/card-decks\/([^/]+)(?:\/actions)?$/.exec(pathname);
       const campaignVersionedCreate = /^\/api\/v1\/campaigns\/([^/]+)\/(?:world-records|world-relations)$/.exec(pathname);
       const campaignMutation = /^\/api\/v1\/campaigns\/([^/]+)(?:\/(?:archive|restore))?$/.exec(pathname);
       const campaignOwnershipOrCopy = /^\/api\/v1\/campaigns\/([^/]+)\/(?:ownership-transfer|duplicate)$/.exec(pathname);
@@ -13481,7 +13227,7 @@ describe("api", () => {
       const campaignAiMutation = /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/.exec(pathname);
       const campaignPluginInstall = /^\/api\/v1\/campaigns\/([^/]+)\/plugins\/[^/]+\/install$/.exec(pathname);
       const actorTransfer = /^\/api\/v1\/campaigns\/[^/]+\/actors\/([^/]+)\/transfers$/.exec(pathname);
-      const sceneMutation = /^\/api\/v1\/scenes\/([^/]+)(?:\/(?:tokens|undo|fog(?:\/[^/]+)?|annotations(?:\/[^/]+)?|walls(?:\/[^/]+)?|lights(?:\/[^/]+)?|difficult-terrain(?:\/[^/]+)?|cover-overrides(?:\/[^/]+)?|delegations(?:\/[^/]+)?))?$/.exec(pathname);
+      const sceneMutation = /^\/api\/v1\/scenes\/([^/]+)(?:\/(?:tokens|undo|levels|fog(?:\/[^/]+)?|annotations(?:\/[^/]+)?|walls(?:\/[^/]+)?|lights(?:\/[^/]+)?|difficult-terrain(?:\/[^/]+)?|cover-overrides(?:\/[^/]+)?|delegations(?:\/[^/]+)?))?$/.exec(pathname);
       const tokenMutation = /^\/api\/v1\/tokens\/([^/]+)(?:\/target)?$/.exec(pathname);
       const worldMutation = /^\/api\/v1\/worlds\/([^/]+)$/.exec(pathname);
       const worldRecordMutation = /^\/api\/v1\/world-records\/([^/]+)(?:\/lifecycle)?$/.exec(pathname);
@@ -13498,6 +13244,7 @@ describe("api", () => {
 
       if (campaignChild?.[1]) revision = store.state.campaigns.find((record) => record.id === campaignChild[1])?.updatedAt;
       else if (rollableTableMutation?.[1]) revision = store.state.rollableTables.find((record) => record.id === rollableTableMutation[1])?.updatedAt;
+      else if (cardDeckMutation?.[1]) revision = store.state.cardDecks.find((record) => record.id === cardDeckMutation[1])?.updatedAt;
       else if (pathname.endsWith("/presentations")) revision = store.state.handouts.find((record) => record.id === authMatrixHandout.id)?.updatedAt;
       else if (campaignVersionedCreate?.[1]) {
         revision = store.state.campaigns.find((record) => record.id === campaignVersionedCreate[1])?.updatedAt;
@@ -15261,7 +15008,7 @@ describe("api", () => {
     expect(systemRoll.json().quickRoll.formula).toBe("1d20+2");
     expect(store.state.chat.some((message) => message.body.includes("Charisma Check"))).toBe(true);
 
-    const learnedSpell = await injectCompendiumMutation(app, store, {
+    const learnedSpell = await injectItemMutation(app, store, {
       method: "POST",
       url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium",
       headers: authHeaders,
@@ -15292,7 +15039,7 @@ describe("api", () => {
       formula: "1d4+2"
     }));
 
-    const learnedWeapon = await injectCompendiumMutation(app, store, {
+    const learnedWeapon = await injectItemMutation(app, store, {
       method: "POST",
       url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium",
       headers: authHeaders,
@@ -15388,7 +15135,7 @@ describe("api", () => {
       },
       conditions: [{ id: "poisoned" }]
     };
-    const learnedFieldPrayer = await injectCompendiumMutation(app, store, {
+    const learnedFieldPrayer = await injectItemMutation(app, store, {
       method: "POST",
       url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium",
       headers: authHeaders,
@@ -15415,7 +15162,7 @@ describe("api", () => {
     expect(store.state.actors.find((item) => item.id === "act_generic_demo")?.data.resources).toMatchObject({ fieldPrayer: { current: 0, max: 1, recovery: "long" } });
     expect(store.state.actors.find((item) => item.id === "act_generic_demo")?.data.conditions).toEqual([]);
 
-    const learnedGuardianRally = await injectCompendiumMutation(app, store, {
+    const learnedGuardianRally = await injectItemMutation(app, store, {
       method: "POST",
       url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium",
       headers: authHeaders,
@@ -15543,7 +15290,7 @@ describe("api", () => {
         formula: "1d20+3"
       });
 
-      const learnedTalent = await injectCompendiumMutation(app, store, {
+      const learnedTalent = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15561,7 +15308,7 @@ describe("api", () => {
         })
       );
 
-      const learnedGear = await injectCompendiumMutation(app, store, {
+      const learnedGear = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15642,7 +15389,7 @@ describe("api", () => {
       });
       expect(vacuumExposed.statusCode).toBe(200);
 
-      const evasive = await injectCompendiumMutation(app, store, {
+      const evasive = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15668,7 +15415,7 @@ describe("api", () => {
       expect(evasiveUse.json().usage.consumed).toEqual([{ type: "resource", key: "evasiveBurst", label: "Evasive Burst", amount: 1, remaining: 0 }]);
       expect(evasiveUse.json().sheet.conditions.map((condition: { id: string }) => condition.id)).not.toContain("jammed");
 
-      const sealant = await injectCompendiumMutation(app, store, {
+      const sealant = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15694,7 +15441,7 @@ describe("api", () => {
       expect(sealantUse.json().usage.consumed).toEqual([{ type: "itemQuantity", key: sealant.json().item.id, label: "Hull Sealant", amount: 1, remaining: 0 }]);
       expect(sealantUse.json().sheet.conditions.map((condition: { id: string }) => condition.id)).not.toContain("vacuum-exposed");
 
-      const fieldRepair = await injectCompendiumMutation(app, store, {
+      const fieldRepair = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15815,7 +15562,7 @@ describe("api", () => {
         formula: "1d20+3"
       });
 
-      const notebook = await injectCompendiumMutation(app, store, {
+      const notebook = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/mystic-noir/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15833,7 +15580,7 @@ describe("api", () => {
         })
       );
 
-      const rite = await injectCompendiumMutation(app, store, {
+      const rite = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/mystic-noir/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15850,7 +15597,7 @@ describe("api", () => {
         ])
       );
 
-      const stakeout = await injectCompendiumMutation(app, store, {
+      const stakeout = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/mystic-noir/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -15932,7 +15679,7 @@ describe("api", () => {
       expect(roll.json().quickRoll.formula).toBe("2d20kl1+3+1d4");
       expect(store.state.chat.some((message) => message.body.includes("Mara Vale Investigation Check"))).toBe(true);
 
-      const mantra = await injectCompendiumMutation(app, store, {
+      const mantra = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/mystic-noir/actors/${actorId}/compendium`,
         headers: authHeaders,
@@ -16258,7 +16005,7 @@ describe("api", () => {
       expect(fantasy.statusCode).toBe(200);
       const fantasyActorId = fantasy.json().id;
 
-      const cureWounds = await injectCompendiumMutation(app, store, {
+      const cureWounds = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/${fantasyActorId}/compendium`,
         headers: authHeaders,
@@ -16378,7 +16125,7 @@ describe("api", () => {
       expect(target.statusCode).toBe(200);
       const targetActorId = target.json().id;
 
-      const weapon = await injectCompendiumMutation(app, store, {
+      const weapon = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/${sourceActorId}/compendium`,
         headers: authHeaders,
@@ -16387,7 +16134,7 @@ describe("api", () => {
       expect(weapon.statusCode).toBe(200);
       const weaponRollId = `item-${weapon.json().item.id}-damage`;
 
-      const spell = await injectCompendiumMutation(app, store, {
+      const spell = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/${sourceActorId}/compendium`,
         headers: authHeaders,
@@ -16489,7 +16236,7 @@ describe("api", () => {
       expect(stellarTarget.statusCode).toBe(200);
       const stellarTargetActorId = stellarTarget.json().id;
 
-      const fieldRepair = await injectCompendiumMutation(app, store, {
+      const fieldRepair = await injectItemMutation(app, store, {
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/stellar-frontiers/actors/${stellarSourceActorId}/compendium`,
         headers: authHeaders,
@@ -16527,32 +16274,7 @@ describe("api", () => {
   it("supports the D&D 5.5e SRD system as a first-class rules runtime", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
-    const advancementPayloadForActor = (actorId: string, nextClassLevel: number, className: string) => {
-      const actor = store.state.actors.find((candidate) => candidate.id === actorId);
-      if (!actor) throw new Error(`Missing advancement test actor: ${actorId}`);
-      return dnd5eSrdTestAdvancementPayload(
-        nextClassLevel,
-        className,
-        actor,
-        store.state.items.filter((item) => item.actorId === actorId)
-      );
-    };
-    const seedWizardSpellcasting = (actorId: string) => {
-      const actor = store.state.actors.find((candidate) => candidate.id === actorId);
-      if (!actor) throw new Error(`Missing Wizard test actor: ${actorId}`);
-      actor.data = {
-        ...actor.data,
-        spellcasting: {
-          className: "Wizard",
-          ability: "intelligence",
-          preparedSpellCapacity: 4,
-          preparedSpellCapacityLevel: 1,
-          preparedSpells: ["burning-hands", "detect-magic", "magic-missile", "shield"],
-          spellbookSpells: ["alarm", "burning-hands", "charm-person", "detect-magic", "magic-missile", "shield"],
-          changeTiming: "long-rest"
-        }
-      };
-    };
+    const srd = createSrdGame(app, store);
 
     try {
       const systems = await app.inject({
@@ -16581,18 +16303,13 @@ describe("api", () => {
       expect(origins.json().species.map((species: { id: string }) => species.id)).toEqual(["dragonborn", "dwarf", "elf", "gnome", "goliath", "halfling", "human", "orc", "tiefling"]);
       expect(origins.json().species.find((species: { id: string }) => species.id === "human")).toEqual(expect.objectContaining({ traits: expect.arrayContaining(["Resourceful", "Skillful", "Versatile"]) }));
 
-      const criminalOrc = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: {
-          templateId: "wizard",
-          name: "SRD Criminal Orc Wizard",
-          ownerUserId: "usr_demo_player",
-          backgroundId: "criminal",
-          speciesId: "orc",
-          abilityScoreIncreases: { dexterity: 2, constitution: 1 }
-        }
+      const criminalOrc = await srd.createCharacter({
+        templateId: "wizard",
+        name: "SRD Criminal Orc Wizard",
+        ownerUserId: "usr_demo_player",
+        backgroundId: "criminal",
+        speciesId: "orc",
+        abilityScoreIncreases: { dexterity: 2, constitution: 1 }
       });
       expect(criminalOrc.statusCode).toBe(200);
       expect(criminalOrc.json().origins.background).toEqual(expect.objectContaining({ id: "criminal", feat: "Alert" }));
@@ -16616,108 +16333,14 @@ describe("api", () => {
           expect.objectContaining({ id: "species-orc-relentless-endurance", formula: "0", metadata: expect.objectContaining({ result: "drop to 1 HP instead" }) })
         ])
       );
-      const orcAdrenalineRush = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "species-orc-adrenaline-rush", consumeResources: true }
-      });
+      const orcAdrenalineRush = await srd.roll(criminalOrc.json().actor.id, { rollId: "species-orc-adrenaline-rush", consumeResources: true });
       expect(orcAdrenalineRush.statusCode).toBe(200);
       expect(orcAdrenalineRush.json().usage.consumed).toEqual([{ type: "resource", key: "adrenalineRush", label: "Adrenaline Rush", amount: 1, remaining: 1 }]);
-      const orcShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
+      const orcShortRest = await srd.rest(criminalOrc.json().actor.id, { restType: "short" });
       expect(orcShortRest.statusCode).toBe(200);
       expect(orcShortRest.json().actor.data.resources).toEqual(expect.objectContaining({ adrenalineRush: { current: 2, max: 2, recovery: "short" } }));
 
-      const dwarfFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Dwarf Fighter", ownerUserId: "usr_demo_player", speciesId: "dwarf" }
-      });
-      expect(dwarfFighter.statusCode).toBe(200);
-      expect(dwarfFighter.json().actor.data.hp).toEqual({ current: 13, max: 13 });
-      expect(dwarfFighter.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "species-dwarf-stonecunning", metadata: expect.objectContaining({ rangeFt: 60 }) })]));
-      const stonecunning = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${dwarfFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "species-dwarf-stonecunning", consumeResources: true }
-      });
-      expect(stonecunning.statusCode).toBe(200);
-      expect(stonecunning.json().usage.consumed).toEqual([{ type: "resource", key: "stonecunning", label: "Stonecunning", amount: 1, remaining: 1 }]);
-
-      const dragonbornFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Dragonborn Fighter", ownerUserId: "usr_demo_player", speciesId: "dragonborn" }
-      });
-      expect(dragonbornFighter.statusCode).toBe(200);
-      let dragonbornAdvance = dragonbornFighter;
-      for (let level = 2; level <= 5; level += 1) {
-        dragonbornAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${dragonbornFighter.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level)
-        });
-        expect(dragonbornAdvance.statusCode).toBe(200);
-      }
-      expect(dragonbornAdvance.json().actor.data.resources).toEqual(expect.objectContaining({ breathWeapon: { current: 2, max: 3, recovery: "long" }, draconicFlight: { current: 1, max: 1, recovery: "long" } }));
-      expect(dragonbornAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "species-dragonborn-breath-weapon", formula: "2d10", metadata: expect.objectContaining({ save: expect.objectContaining({ ability: "dexterity", dc: 13 }) }) }),
-          expect.objectContaining({ id: "species-draconic-flight", formula: "0", metadata: expect.objectContaining({ flySpeed: 30 }) })
-        ])
-      );
-      const dragonbornBreath = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${dragonbornFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "species-dragonborn-breath-weapon", consumeResources: true }
-      });
-      expect(dragonbornBreath.statusCode).toBe(200);
-      expect(dragonbornBreath.json().usage.consumed).toEqual([{ type: "resource", key: "breathWeapon", label: "Breath Weapon", amount: 1, remaining: 1 }]);
-
-      const humanFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Human Fighter", ownerUserId: "usr_demo_player", speciesId: "human", skillProficiency: "perception", originFeat: "Skilled" }
-      });
-      expect(humanFighter.statusCode).toBe(200);
-      expect(humanFighter.json().actor.data.origin).toEqual(expect.objectContaining({ speciesId: "human", humanSkillProficiency: "perception", humanOriginFeat: "Skilled", resourceful: true }));
-      expect(humanFighter.json().actor.data.skillProficiencies).toEqual(["athletics", "intimidation", "perception"]);
-      expect(humanFighter.json().actor.data.feats).toEqual(["Savage Attacker", "Skilled"]);
-      expect(humanFighter.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "species-human-resourceful", formula: "0", metadata: expect.objectContaining({ grants: "Heroic Inspiration" }) }),
-          expect.objectContaining({ id: "species-human-skillful", formula: "0", metadata: expect.objectContaining({ skillProficiency: "perception", selected: true }) }),
-          expect.objectContaining({ id: "species-human-versatile", formula: "0", metadata: expect.objectContaining({ originFeat: "Skilled" }) }),
-          expect.objectContaining({ id: "skill-perception", formula: "1d20+2" })
-        ])
-      );
-      const humanLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${humanFighter.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(humanLongRest.statusCode).toBe(200);
-      expect(humanLongRest.json().actor.data.heroicInspiration).toBe(true);
-      expect(humanLongRest.json().rest.recovered).toEqual(expect.objectContaining({ heroicInspiration: true }));
-
-      const tieflingFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Tiefling Fighter", ownerUserId: "usr_demo_player", speciesId: "tiefling", tieflingLegacy: "chthonic", speciesSpellcastingAbility: "charisma" }
-      });
+      const tieflingFighter = await srd.createCharacter({ templateId: "fighter", name: "SRD Tiefling Fighter", ownerUserId: "usr_demo_player", speciesId: "tiefling", tieflingLegacy: "chthonic", speciesSpellcastingAbility: "charisma" });
       expect(tieflingFighter.statusCode).toBe(200);
       expect(tieflingFighter.json().actor.data.origin).toEqual(
         expect.objectContaining({
@@ -16749,67 +16372,15 @@ describe("api", () => {
         ])
       );
       expect(tieflingFighter.json().sheet.quickRolls.map((roll: { label: string }) => roll.label)).not.toContain("False Life Healing");
-      let advancedTiefling = tieflingFighter;
-      for (let level = 2; level <= 3; level += 1) {
-        advancedTiefling = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${tieflingFighter.json().actor.id}/advance`,
-          headers: authHeaders,
-          payload: dnd5eSrdTestAdvancementPayload(level)
-        });
-        expect(advancedTiefling.statusCode).toBe(200);
-      }
+      const advancedTiefling = await srd.advance(tieflingFighter.json().actor.id, "fighter", 3, authHeaders);
       expect(advancedTiefling.json().actor.data.resources).toEqual(expect.objectContaining({ tieflingLegacyLevel3: { current: 1, max: 1, recovery: "long" } }));
       const falseLifeRoll = advancedTiefling.json().sheet.quickRolls.find((roll: { label: string }) => roll.label === "False Life Healing");
       expect(falseLifeRoll).toEqual(expect.objectContaining({ formula: "2d4+4" }));
-      const falseLifeCast = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${tieflingFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: falseLifeRoll.id, useFreeResource: true, consumeResources: true }
-      });
+      const falseLifeCast = await srd.roll(tieflingFighter.json().actor.id, { rollId: falseLifeRoll.id, useFreeResource: true, consumeResources: true });
       expect(falseLifeCast.statusCode).toBe(200);
       expect(falseLifeCast.json().usage.consumed).toEqual([{ type: "resource", key: "tieflingLegacyLevel3", label: "Tiefling Level 3 Legacy Spell", amount: 1, remaining: 0 }]);
 
-      const highElfWizard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "wizard", name: "SRD High Elf Wizard", ownerUserId: "usr_demo_player", speciesId: "elf", elfLineage: "high", elfCantrip: "minor-illusion", speciesSpellcastingAbility: "charisma" }
-      });
-      expect(highElfWizard.statusCode).toBe(200);
-      expect(highElfWizard.json().actor.data.origin).toEqual(
-        expect.objectContaining({
-          speciesId: "elf",
-          elfLineage: "high-elf",
-          elfCantrip: "minor-illusion",
-          elfLevel3Spell: "detect-magic",
-          elfLevel5Spell: "misty-step",
-          speciesSpellcastingAbility: "charisma"
-        })
-      );
-      expect(highElfWizard.json().items).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: "Minor Illusion", data: expect.objectContaining({ trait: "Elven Lineage", speciesSpell: true, spellcastingAbility: "charisma" }) }),
-          expect.objectContaining({ name: "Detect Magic", data: expect.objectContaining({ minimumCharacterLevel: 3, speciesSpellResource: "elfLineageLevel3" }) }),
-          expect.objectContaining({ name: "Misty Step", data: expect.objectContaining({ minimumCharacterLevel: 5, speciesSpellResource: "elfLineageLevel5" }) })
-        ])
-      );
-      expect(highElfWizard.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "species-elf-elven-lineage", metadata: expect.objectContaining({ lineage: "high-elf", cantrip: "minor-illusion" }) }),
-          expect.objectContaining({ id: "species-elf-fey-ancestry", formula: "0" }),
-          expect.objectContaining({ id: "species-elf-trance", formula: "0" }),
-          expect.objectContaining({ label: "Minor Illusion Effect", formula: "0" })
-        ])
-      );
-
-      const forestGnomeWizard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "wizard", name: "SRD Forest Gnome Wizard", ownerUserId: "usr_demo_player", speciesId: "gnome", gnomeLineage: "forest", speciesSpellcastingAbility: "wisdom" }
-      });
+      const forestGnomeWizard = await srd.createCharacter({ templateId: "wizard", name: "SRD Forest Gnome Wizard", ownerUserId: "usr_demo_player", speciesId: "gnome", gnomeLineage: "forest", speciesSpellcastingAbility: "wisdom" });
       expect(forestGnomeWizard.statusCode).toBe(200);
       expect(forestGnomeWizard.json().actor.data.origin).toEqual(expect.objectContaining({ speciesId: "gnome", gnomeLineage: "forest-gnome", gnomeCantrips: ["minor-illusion"], gnomeSpell: "speak-with-animals", speciesSpellcastingAbility: "wisdom" }));
       expect(forestGnomeWizard.json().actor.data.resources).toEqual(expect.objectContaining({ gnomeSpeakWithAnimals: { current: 2, max: 2, recovery: "long" } }));
@@ -16822,513 +16393,13 @@ describe("api", () => {
         ])
       );
       const speakWithAnimalsRoll = forestGnomeWizard.json().sheet.quickRolls.find((roll: { label: string }) => roll.label === "Speak with Animals Effect");
-      const speakWithAnimalsCast = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${forestGnomeWizard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: speakWithAnimalsRoll.id, useFreeResource: true, consumeResources: true }
-      });
+      const speakWithAnimalsCast = await srd.roll(forestGnomeWizard.json().actor.id, { rollId: speakWithAnimalsRoll.id, useFreeResource: true, consumeResources: true });
       expect(speakWithAnimalsCast.statusCode).toBe(200);
       expect(speakWithAnimalsCast.json().usage.consumed).toEqual([{ type: "resource", key: "gnomeSpeakWithAnimals", label: "Gnome Speak with Animals", amount: 1, remaining: 1 }]);
 
-      const halflingRogue = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "rogue", name: "SRD Halfling Rogue", ownerUserId: "usr_demo_player", speciesId: "halfling" }
-      });
-      expect(halflingRogue.statusCode).toBe(200);
-      expect(halflingRogue.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "species-halfling-luck", formula: "0" }),
-          expect.objectContaining({ id: "species-halfling-brave", formula: "0" }),
-          expect.objectContaining({ id: "species-halfling-nimbleness", formula: "0" }),
-          expect.objectContaining({ id: "species-halfling-naturally-stealthy", formula: "0" })
-        ])
-      );
-
-      const invalidOrigin = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: {
-          templateId: "wizard",
-          backgroundId: "criminal",
-          abilityScoreIncreases: { strength: 2, constitution: 1 }
-        }
-      });
-      expect(invalidOrigin.statusCode).toBe(400);
-      expect(invalidOrigin.json().message).toContain("Criminal ability increases");
-
-      const wizard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "wizard", name: "SRD Wizard", ownerUserId: "usr_demo_player" }
-      });
-      expect(wizard.statusCode, wizard.body).toBe(200);
-      expect(wizard.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: expect.arrayContaining(["Spellcasting", "Ritual Adept", "Arcane Recovery"]),
-          resources: { arcaneRecovery: { current: 1, max: 1, recovery: "long" } },
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      seedWizardSpellcasting(wizard.json().actor.id);
-      const storedWizard = store.state.actors.find((actor) => actor.id === wizard.json().actor.id)!;
-      storedWizard.data = { ...storedWizard.data, spellSlots: { level1: { current: 0, max: 2, recovery: "long" } } };
-      const arcaneRecoveryRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${wizard.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short", arcaneRecovery: { level1: 1 } }
-      });
-      expect(arcaneRecoveryRest.statusCode).toBe(200);
-      expect(arcaneRecoveryRest.json().rest.recovered).toEqual(
-        expect.objectContaining({
-          spellSlots: { level1: 1 },
-          arcaneRecovery: { totalLevels: 1, limit: 1 },
-          resourcesSpent: { arcaneRecovery: 1 }
-        })
-      );
-      expect(arcaneRecoveryRest.json().actor.data.resources).toEqual({ arcaneRecovery: { current: 0, max: 1, recovery: "long" } });
-      expect(arcaneRecoveryRest.json().actor.data.spellSlots).toEqual({ level1: { current: 1, max: 2, recovery: "long" } });
-      const depletedArcaneRecovery = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${wizard.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short", arcaneRecovery: { level1: 1 } }
-      });
-      expect(depletedArcaneRecovery.statusCode).toBe(200);
-      expect(depletedArcaneRecovery.json()).toEqual(
-        expect.objectContaining({
-          status: "blocked",
-          blockers: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining("Arcane Recovery is unavailable") })])
-        })
-      );
-      const wizardLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${wizard.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(wizardLongRest.statusCode).toBe(200);
-      expect(wizardLongRest.json().actor.data.resources).toEqual({ arcaneRecovery: { current: 1, max: 1, recovery: "long" } });
-      expect(wizardLongRest.json().actor.data.spellSlots).toEqual({ level1: { current: 2, max: 2, recovery: "long" } });
-
-      const levelFourteenWizard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "wizard", name: "SRD Level Fourteen Evoker", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFourteenWizard.statusCode).toBe(200);
-      seedWizardSpellcasting(levelFourteenWizard.json().actor.id);
-      let levelFourteenWizardAdvance = levelFourteenWizard;
-      for (let level = 2; level <= 14; level += 1) {
-        levelFourteenWizardAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenWizard.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFourteenWizard.json().actor.id, level, "wizard")
-        });
-        expect(levelFourteenWizardAdvance.statusCode).toBe(200);
-      }
-      expect(levelFourteenWizardAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 14,
-          features: expect.arrayContaining(["Evoker", "Potent Cantrip", "Sculpt Spells", "Empowered Evocation", "Overchannel"]),
-          resources: expect.objectContaining({ overchannel: { current: 1, max: 1, recovery: "long" } })
-        })
-      );
-      expect(levelFourteenWizardAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-evoker-potent-cantrip", formula: "0", metadata: expect.objectContaining({ saveDc: 16 }) }),
-          expect.objectContaining({ id: "feature-evoker-sculpt-spells", formula: "0", metadata: expect.objectContaining({ protectedCreatureCountFormula: "1 + spell level" }) }),
-          expect.objectContaining({ id: "feature-evoker-empowered-evocation", formula: "3", metadata: expect.objectContaining({ damageBonus: 3 }) }),
-          expect.objectContaining({ id: "feature-evoker-overchannel", formula: "0", metadata: expect.objectContaining({ resource: "overchannel", maximizesDamageDice: true }) }),
-          expect.objectContaining({ label: "Fire Bolt Damage", formula: "3d10+3" })
-        ])
-      );
-      const overchannelRoll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenWizard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-evoker-overchannel", consumeResources: true }
-      });
-      expect(overchannelRoll.statusCode).toBe(200);
-      expect(overchannelRoll.json().roll.formula).toBe("0");
-      expect(overchannelRoll.json().usage.consumed).toEqual([{ type: "resource", key: "overchannel", label: "Overchannel", amount: 1, remaining: 0 }]);
-
-      const barbarian = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "barbarian", name: "SRD Barbarian", ownerUserId: "usr_demo_player" }
-      });
-      expect(barbarian.statusCode).toBe(200);
-      expect(barbarian.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Rage", "Unarmored Defense", "Weapon Mastery"],
-          hitDice: { current: 1, max: 1, size: "d12" },
-          resources: { rage: { current: 2, max: 2, recovery: "short" } },
-          saveProficiencies: ["strength", "constitution"]
-        })
-      );
-      expect(barbarian.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Spear"]);
-      expect(barbarian.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-strength", formula: "1d20+5" }),
-          expect.objectContaining({ id: "feature-rage", formula: "0", metadata: expect.objectContaining({ resource: "rage", damageBonus: 2, damageBonusRollId: "feature-rage-damage-bonus" }) }),
-          expect.objectContaining({ id: "feature-rage-damage-bonus", formula: "2", metadata: expect.objectContaining({ bonusDamage: 2, damageType: "Weapon" }) })
-        ])
-      );
-
-      const levelFiveBarbarian = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "barbarian", name: "SRD Level Five Barbarian", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveBarbarian.statusCode).toBe(200);
-      let levelFiveBarbarianAdvance = levelFiveBarbarian;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveBarbarianAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBarbarian.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "barbarian")
-        });
-        expect(levelFiveBarbarianAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveBarbarianAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Rage", "Danger Sense", "Reckless Attack", "Path of the Berserker", "Frenzy", "Extra Attack", "Fast Movement"]),
-          resources: { rage: { current: 2, max: 3, recovery: "short" } },
-          combat: expect.objectContaining({ attacksPerAction: 2, fastMovement: { bonusFt: 10, armorRestriction: "not wearing Heavy armor" } })
-        })
-      );
-      expect(levelFiveBarbarianAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-dexterity", formula: "2d20kh1+1", metadata: expect.objectContaining({ d20Mode: "advantage", advantageSources: ["Danger Sense"], disadvantageSources: [], advantage: true, feature: "Danger Sense", exceptConditions: ["Incapacitated"] }) }),
-          expect.objectContaining({ id: "feature-reckless-attack", formula: "0", metadata: expect.objectContaining({ drawback: "attack rolls against you have Advantage during that time" }) }),
-          expect.objectContaining({ id: "feature-berserker-frenzy-damage", formula: "2d6", metadata: expect.objectContaining({ diceEqualToRageDamageBonus: 2, requires: ["Rage active", "Reckless Attack"] }) }),
-          expect.objectContaining({ id: "feature-rage-damage-bonus", formula: "2", metadata: expect.objectContaining({ bonusDamage: 2 }) })
-        ])
-      );
-      const levelFourteenBarbarian = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "barbarian", name: "SRD Level Fourteen Berserker", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFourteenBarbarian.statusCode).toBe(200);
-      let levelFourteenBarbarianAdvance = levelFourteenBarbarian;
-      for (let level = 2; level <= 14; level += 1) {
-        levelFourteenBarbarianAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenBarbarian.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "barbarian")
-        });
-        expect(levelFourteenBarbarianAdvance.statusCode).toBe(200);
-      }
-      expect(levelFourteenBarbarianAdvance.json().actor.data.features).toEqual(expect.arrayContaining(["Mindless Rage", "Retaliation", "Intimidating Presence"]));
-      expect(levelFourteenBarbarianAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-berserker-frenzy-damage", formula: "3d6", metadata: expect.objectContaining({ diceEqualToRageDamageBonus: 3 }) }),
-          expect.objectContaining({ id: "feature-berserker-mindless-rage", formula: "0", metadata: expect.objectContaining({ immunity: ["Charmed", "Frightened"] }) }),
-          expect.objectContaining({ id: "feature-berserker-retaliation", formula: "0", metadata: expect.objectContaining({ actionEconomy: "Reaction", rangeFt: 5 }) }),
-          expect.objectContaining({ id: "feature-berserker-intimidating-presence", formula: "0", metadata: expect.objectContaining({ actionEconomy: "Bonus Action", area: { type: "Emanation", rangeFt: 30 }, save: expect.objectContaining({ ability: "wisdom" }) }) })
-        ])
-      );
-
-      const bard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "bard", name: "SRD Bard", ownerUserId: "usr_demo_player" }
-      });
-      expect(bard.statusCode).toBe(200);
-      expect(bard.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Bardic Inspiration", "Spellcasting"],
-          hitDice: { current: 1, max: 1, size: "d8" },
-          resources: { bardicInspiration: { current: 3, max: 3, recovery: "long" } },
-          saveProficiencies: ["dexterity", "charisma"],
-          skillProficiencies: ["performance", "persuasion", "perception"],
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      expect(bard.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Healing Word"]);
-      expect(bard.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Dagger"]);
-      expect(bard.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-charisma", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-performance", formula: "1d20+5" }),
-          expect.objectContaining({ id: "feature-bardic-inspiration", formula: "1d6", metadata: expect.objectContaining({ resource: "bardicInspiration", die: "d6", recovery: "long" }) }),
-          expect.objectContaining({ label: "Healing Word Healing", formula: "1d4+3" })
-        ])
-      );
-
-      const levelFiveBard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "bard", name: "SRD Level Five Bard", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveBard.statusCode).toBe(200);
-      let levelFiveBardAdvance = levelFiveBard;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveBardAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBard.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveBard.json().actor.id, level, "bard")
-        });
-        expect(levelFiveBardAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveBardAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Bardic Inspiration", "Jack of All Trades", "Font of Inspiration"]),
-          resources: { bardicInspiration: { current: 3, max: 3, recovery: "short" } },
-          spellSlots: {
-            level1: { current: 2, max: 4, recovery: "long" },
-            level2: { current: 2, max: 3, recovery: "long" },
-            level3: { current: 2, max: 2, recovery: "long" }
-          }
-        })
-      );
-      expect(levelFiveBardAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "skill-athletics", formula: "1d20+1", metadata: { feature: "Jack of All Trades", bonus: 1 } }),
-          expect.objectContaining({ id: "feature-bardic-inspiration", formula: "1d8", metadata: expect.objectContaining({ die: "d8", recovery: "short" }) }),
-          expect.objectContaining({ id: "feature-font-of-inspiration", formula: "0", metadata: expect.objectContaining({ resource: "bardicInspiration" }) }),
-          expect.objectContaining({ id: "feature-lore-cutting-words", formula: "1d8", metadata: expect.objectContaining({ resource: "bardicInspiration", action: "Reaction", range: 60 }) })
-        ])
-      );
-
-      const levelFourteenBard = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "bard", name: "SRD Level Fourteen Lore Bard", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFourteenBard.statusCode).toBe(200);
-      let levelFourteenBardAdvance = levelFourteenBard;
-      for (let level = 2; level <= 14; level += 1) {
-        levelFourteenBardAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenBard.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFourteenBard.json().actor.id, level, "bard")
-        });
-        expect(levelFourteenBardAdvance.statusCode).toBe(200);
-      }
-      expect(levelFourteenBardAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 14,
-          features: expect.arrayContaining(["College of Lore", "Cutting Words", "Magical Discoveries", "Peerless Skill"])
-        })
-      );
-      expect(levelFourteenBardAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-lore-cutting-words", formula: "1d10", metadata: expect.objectContaining({ die: "d10" }) }),
-          expect.objectContaining({ id: "feature-lore-magical-discoveries", formula: "0", metadata: expect.objectContaining({ spellCount: 2, maxSpellLevel: 7 }) }),
-          expect.objectContaining({ id: "feature-lore-peerless-skill", formula: "1d10", metadata: expect.objectContaining({ conditionalExpenditure: expect.any(String) }) })
-        ])
-      );
-
-      const paladin = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "paladin", name: "SRD Paladin", ownerUserId: "usr_demo_player" }
-      });
-      expect(paladin.statusCode).toBe(200);
-      expect(paladin.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Lay On Hands", "Spellcasting", "Weapon Mastery"],
-          hitDice: { current: 1, max: 1, size: "d10" },
-          resources: { layOnHands: { current: 5, max: 5, recovery: "long" } },
-          saveProficiencies: ["wisdom", "charisma"],
-          skillProficiencies: ["athletics", "persuasion"],
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      expect(paladin.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Longsword"]);
-      expect(paladin.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Cure Wounds"]);
-      expect(paladin.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-charisma", formula: "1d20+4" }),
-          expect.objectContaining({ id: "skill-athletics", formula: "1d20+5" }),
-          expect.objectContaining({ id: "feature-lay-on-hands-healing", formula: "5", metadata: expect.objectContaining({ resource: "layOnHands", pool: 5 }) })
-        ])
-      );
-
-      const levelFivePaladin = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "paladin", name: "SRD Level Five Paladin", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFivePaladin.statusCode).toBe(200);
-      let levelFivePaladinAdvance = levelFivePaladin;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFivePaladinAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFivePaladin.json().actor.id, level, "paladin")
-        });
-        expect(levelFivePaladinAdvance.statusCode).toBe(200);
-      }
-      expect(levelFivePaladinAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Lay On Hands", "Paladin's Smite", "Oath of Devotion", "Sacred Weapon", "Extra Attack", "Faithful Steed"]),
-          resources: {
-            layOnHands: { current: 5, max: 25, recovery: "long" },
-            paladinsSmite: { current: 1, max: 1, recovery: "long" },
-            channelDivinity: { current: 2, max: 2, recovery: "short" },
-            faithfulSteed: { current: 1, max: 1, recovery: "long" }
-          },
-          spellSlots: {
-            level1: { current: 2, max: 4, recovery: "long" },
-            level2: { current: 2, max: 2, recovery: "long" }
-          },
-          combat: expect.objectContaining({ attacksPerAction: 2 })
-        })
-      );
-      expect(levelFivePaladinAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-divine-smite-damage", formula: "2d8", metadata: expect.objectContaining({ freeCastResource: "paladinsSmite" }) }),
-          expect.objectContaining({ id: "feature-faithful-steed", formula: "0", metadata: expect.objectContaining({ resource: "faithfulSteed" }) }),
-          expect.objectContaining({ id: "feature-devotion-sacred-weapon", formula: "0", metadata: expect.objectContaining({ resource: "channelDivinity", attackBonus: 2 }) }),
-          expect.objectContaining({ label: "Longsword Damage", metadata: expect.objectContaining({ activation: "on-hit", attacksPerAction: 2, feature: "Extra Attack" }) })
-        ])
-      );
-
-      const levelTwentyPaladin = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "paladin", name: "SRD Level Twenty Devotion Paladin", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelTwentyPaladin.statusCode).toBe(200);
-      let levelTwentyPaladinAdvance = levelTwentyPaladin;
-      for (let level = 2; level <= 20; level += 1) {
-        levelTwentyPaladinAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwentyPaladin.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelTwentyPaladin.json().actor.id, level, "paladin")
-        });
-        expect(levelTwentyPaladinAdvance.statusCode).toBe(200);
-      }
-      expect(levelTwentyPaladinAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 20,
-          features: expect.arrayContaining(["Oath of Devotion", "Sacred Weapon", "Aura of Devotion", "Smite of Protection", "Holy Nimbus"]),
-          resources: expect.objectContaining({ holyNimbus: { current: 1, max: 1, recovery: "long" } })
-        })
-      );
-      expect(levelTwentyPaladinAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-devotion-aura", formula: "0", metadata: expect.objectContaining({ conditionImmunity: "Charmed" }) }),
-          expect.objectContaining({ id: "feature-devotion-smite-of-protection", formula: "0", metadata: expect.objectContaining({ benefit: "Half Cover" }) }),
-          expect.objectContaining({ id: "feature-devotion-holy-nimbus-damage", formula: "8", metadata: expect.objectContaining({ resource: "holyNimbus", damageType: "Radiant" }) })
-        ])
-      );
-
-      const druid = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "druid", name: "SRD Druid", ownerUserId: "usr_demo_player" }
-      });
-      expect(druid.statusCode).toBe(200);
-      expect(druid.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Spellcasting", "Druidic", "Primal Order"],
-          hitDice: { current: 1, max: 1, size: "d8" },
-          resources: {},
-          saveProficiencies: ["intelligence", "wisdom"],
-          skillProficiencies: ["nature", "survival"],
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      expect(druid.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Quarterstaff"]);
-      expect(druid.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Cure Wounds"]);
-      expect(druid.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-wisdom", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-nature", formula: "1d20+3" }),
-          expect.objectContaining({ id: "skill-survival", formula: "1d20+5" }),
-          expect.objectContaining({ label: "Cure Wounds Healing", formula: "2d8+3" })
-        ])
-      );
-
-      const levelFiveDruid = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "druid", name: "SRD Level Five Druid", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveDruid.statusCode).toBe(200);
-      let levelFiveDruidAdvance = levelFiveDruid;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveDruidAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveDruid.json().actor.id, level, "druid")
-        });
-        expect(levelFiveDruidAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveDruidAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Wild Shape", "Wild Companion", "Druid Subclass", "Circle of the Land", "Circle of the Land Spells", "Land's Aid", "Wild Resurgence"]),
-          resources: {
-            wildShape: { current: 2, max: 2, recovery: "short" },
-            wildResurgence: { current: 1, max: 1, recovery: "long" }
-          },
-          spellSlots: {
-            level1: { current: 2, max: 4, recovery: "long" },
-            level2: { current: 2, max: 3, recovery: "long" },
-            level3: { current: 2, max: 2, recovery: "long" }
-          }
-        })
-      );
-      expect(levelFiveDruidAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-wild-shape", formula: "0", metadata: expect.objectContaining({ resource: "wildShape", maxUses: 2, temporaryHitPoints: 5, maxChallengeRating: "1/2", durationHours: 2 }) }),
-          expect.objectContaining({ id: "feature-wild-companion", formula: "0", metadata: expect.objectContaining({ spell: "Find Familiar", resource: "wildShape" }) }),
-          expect.objectContaining({ id: "feature-wild-resurgence-wild-shape", formula: "0", metadata: expect.objectContaining({ restores: "wildShape", cost: "spell slot" }) }),
-          expect.objectContaining({ id: "feature-wild-resurgence-spell-slot", formula: "0", metadata: expect.objectContaining({ resource: "wildResurgence", restores: "level1 spell slot" }) })
-        ])
-      );
-
-      const levelFourteenDruid = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "druid", name: "SRD Level Fourteen Land Druid", ownerUserId: "usr_demo_player" }
-      });
+      const levelFourteenDruid = await srd.createCharacter({ templateId: "druid", name: "SRD Level Fourteen Land Druid", ownerUserId: "usr_demo_player" });
       expect(levelFourteenDruid.statusCode).toBe(200);
-      let levelFourteenDruidAdvance = levelFourteenDruid;
-      for (let level = 2; level <= 14; level += 1) {
-        levelFourteenDruidAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenDruid.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFourteenDruid.json().actor.id, level, "druid")
-        });
-        expect(levelFourteenDruidAdvance.statusCode).toBe(200);
-      }
+      const levelFourteenDruidAdvance = await srd.advance(levelFourteenDruid.json().actor.id, "druid", 14);
       expect(levelFourteenDruidAdvance.json().actor.data).toEqual(
         expect.objectContaining({
           level: 14,
@@ -17339,527 +16410,7 @@ describe("api", () => {
       );
       expect(levelFourteenDruidAdvance.json().sheet.quickRolls.map((roll: { id: string }) => roll.id)).not.toContain("feature-moon-moonlight-step");
 
-      const ranger = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "ranger", name: "SRD Ranger", ownerUserId: "usr_demo_player" }
-      });
-      expect(ranger.statusCode).toBe(200);
-      expect(ranger.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Spellcasting", "Favored Enemy", "Weapon Mastery"],
-          hitDice: { current: 1, max: 1, size: "d10" },
-          resources: { favoredEnemy: { current: 2, max: 2, recovery: "long" } },
-          saveProficiencies: ["strength", "dexterity"],
-          skillProficiencies: ["nature", "perception", "survival"],
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      expect(ranger.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Longbow", "Scimitar", "Shortsword", "Studded Leather Armor"]);
-      expect(ranger.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Hunter's Mark", "Cure Wounds"]);
-      expect(ranger.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-dexterity", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-perception", formula: "1d20+4" }),
-          expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ resource: "favoredEnemy", freeUses: 2, damageType: "Force" }) }),
-          expect.objectContaining({ label: "Longbow Damage", formula: "1d8+3" })
-        ])
-      );
-
-      const levelFiveRanger = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "ranger", name: "SRD Level Five Ranger", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveRanger.statusCode).toBe(200);
-      let levelFiveRangerAdvance = levelFiveRanger;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveRangerAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRanger.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveRanger.json().actor.id, level, "ranger")
-        });
-        expect(levelFiveRangerAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveRangerAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Favored Enemy", "Deft Explorer", "Fighting Style", "Ranger Subclass", "Extra Attack"]),
-          resources: { favoredEnemy: { current: 2, max: 3, recovery: "long" } },
-          spellSlots: {
-            level1: { current: 2, max: 4, recovery: "long" },
-            level2: { current: 2, max: 2, recovery: "long" }
-          },
-          combat: expect.objectContaining({ attacksPerAction: 2 })
-        })
-      );
-      expect(levelFiveRangerAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-hunter-lore", formula: "0", metadata: expect.objectContaining({ reveals: ["Immunities", "Resistances", "Vulnerabilities"] }) }),
-          expect.objectContaining({ id: "feature-hunter-prey", formula: "1d8", metadata: expect.objectContaining({ swapsOnRest: ["short", "long"] }) }),
-          expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ freeUses: 3, freeCastResource: "favoredEnemy" }) }),
-          expect.objectContaining({ label: "Longbow Damage", metadata: expect.objectContaining({ activation: "on-hit", attacksPerAction: 2, feature: "Extra Attack" }) })
-        ])
-      );
-
-      const levelFifteenRanger = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "ranger", name: "SRD Level Fifteen Hunter", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFifteenRanger.statusCode).toBe(200);
-      let levelFifteenRangerAdvance = levelFifteenRanger;
-      for (let level = 2; level <= 15; level += 1) {
-        levelFifteenRangerAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFifteenRanger.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFifteenRanger.json().actor.id, level, "ranger")
-        });
-        expect(levelFifteenRangerAdvance.statusCode).toBe(200);
-      }
-      expect(levelFifteenRangerAdvance.json().actor.data.features).toEqual(expect.arrayContaining(["Hunter", "Hunter's Lore", "Hunter's Prey", "Defensive Tactics", "Superior Hunter's Prey", "Superior Hunter's Defense"]));
-      expect(levelFifteenRangerAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-hunter-defensive-tactics", metadata: expect.objectContaining({ choices: expect.arrayContaining([expect.objectContaining({ id: "escape-the-horde" }), expect.objectContaining({ id: "multiattack-defense" })]) }) }),
-          expect.objectContaining({ id: "feature-hunter-superior-prey", formula: "1d6", metadata: expect.objectContaining({ secondaryTarget: { rangeFt: 30, requiresSight: true } }) }),
-          expect.objectContaining({ id: "feature-hunter-superior-defense", formula: "0", metadata: expect.objectContaining({ actionEconomy: "Reaction" }) })
-        ])
-      );
-      const superiorDefenseRoll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFifteenRanger.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-hunter-superior-defense", consumeResources: true }
-      });
-      expect(superiorDefenseRoll.statusCode).toBe(200);
-      expect(superiorDefenseRoll.json().roll.formula).toBe("0");
-      expect(superiorDefenseRoll.json().usage.consumed).toEqual([]);
-
-      const monk = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "monk", name: "SRD Monk", ownerUserId: "usr_demo_player" }
-      });
-      expect(monk.statusCode).toBe(200);
-      expect(monk.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Martial Arts", "Unarmored Defense"],
-          hitDice: { current: 1, max: 1, size: "d8" },
-          resources: {},
-          saveProficiencies: ["strength", "dexterity"],
-          skillProficiencies: ["acrobatics", "stealth"],
-          spellSlots: {}
-        })
-      );
-      expect(monk.json().sheet.data).toEqual(expect.objectContaining({ armorClass: 15, armorClassDetails: expect.objectContaining({ armorName: "Unarmored Defense" }) }));
-      expect(monk.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Spear", "Dagger", "Musical Instrument"]);
-      expect(monk.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-dexterity", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-acrobatics", formula: "1d20+5" }),
-          expect.objectContaining({ id: "tool-musical-instrument", formula: "1d20+2" }),
-          expect.objectContaining({ id: "feature-martial-arts-damage", formula: "1d6+3", metadata: expect.objectContaining({ martialArtsDie: "d6" }) }),
-          expect.objectContaining({ label: "Spear Damage", formula: "1d6+3", metadata: expect.objectContaining({ martialArts: { die: "d6", dexterousAttacks: true } }) })
-        ])
-      );
-
-      const levelFiveMonk = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "monk", name: "SRD Level Five Monk", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveMonk.statusCode).toBe(200);
-      let levelFiveMonkAdvance = levelFiveMonk;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveMonkAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "monk")
-        });
-        expect(levelFiveMonkAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveMonkAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Monk's Focus", "Flurry of Blows", "Patient Defense", "Step of the Wind", "Uncanny Metabolism", "Deflect Attacks", "Monk Subclass", "Warrior of the Open Hand", "Open Hand Technique", "Extra Attack", "Stunning Strike"]),
-          resources: {
-            focus: { current: 2, max: 5, recovery: "short" },
-            uncannyMetabolism: { current: 1, max: 1, recovery: "long" }
-          },
-          combat: expect.objectContaining({ attacksPerAction: 2, unarmoredMovement: { bonusFt: 10, armorRestriction: "not wearing armor or wielding a Shield" } })
-        })
-      );
-      expect(levelFiveMonkAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-martial-arts-damage", formula: "1d8+3", metadata: expect.objectContaining({ martialArtsDie: "d8" }) }),
-          expect.objectContaining({ id: "feature-flurry-of-blows", formula: "0", metadata: expect.objectContaining({ resource: "focus", unarmedStrikes: 2 }) }),
-          expect.objectContaining({ id: "feature-uncanny-metabolism-healing", formula: "1d8+5", metadata: expect.objectContaining({ resource: "uncannyMetabolism", focusRestoredTo: 5 }) }),
-          expect.objectContaining({ id: "feature-deflect-attacks-damage", formula: "2d8+3", metadata: expect.objectContaining({ reductionFormula: "1d10+3+5", save: { ability: "dexterity", dc: 13 } }) }),
-          expect.objectContaining({ id: "feature-stunning-strike", formula: "0", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 13 } }) }),
-          expect.objectContaining({ id: "feature-open-hand-technique", formula: "0", metadata: expect.objectContaining({ options: expect.arrayContaining([expect.objectContaining({ name: "Addle" }), expect.objectContaining({ name: "Push", save: { ability: "strength", dc: 13 } }), expect.objectContaining({ name: "Topple", save: { ability: "dexterity", dc: 13 }, condition: "Prone" })]) }) }),
-          expect.objectContaining({ label: "Spear Damage", formula: "1d8+3", metadata: expect.objectContaining({ attacksPerAction: 2, feature: "Extra Attack" }) })
-        ])
-      );
-
-      const levelSeventeenMonk = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "monk", name: "SRD Level Seventeen Open Hand Monk", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelSeventeenMonk.statusCode).toBe(200);
-      let levelSeventeenMonkAdvance = levelSeventeenMonk;
-      for (let level = 2; level <= 17; level += 1) {
-        levelSeventeenMonkAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenMonk.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "monk")
-        });
-        expect(levelSeventeenMonkAdvance.statusCode).toBe(200);
-      }
-      expect(levelSeventeenMonkAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 17,
-          features: expect.arrayContaining(["Warrior of the Open Hand", "Open Hand Technique", "Wholeness of Body", "Fleet Step", "Quivering Palm"]),
-          resources: expect.objectContaining({
-            focus: { current: 2, max: 17, recovery: "short" },
-            uncannyMetabolism: { current: 1, max: 1, recovery: "long" },
-            wholenessOfBody: { current: 2, max: 3, recovery: "long" }
-          })
-        })
-      );
-      expect(levelSeventeenMonkAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-open-hand-wholeness-of-body", formula: "1d12+3", metadata: expect.objectContaining({ resource: "wholenessOfBody", maxUses: 3 }) }),
-          expect.objectContaining({ id: "feature-open-hand-fleet-step", formula: "0", metadata: expect.objectContaining({ followupAction: "Step of the Wind" }) }),
-          expect.objectContaining({ id: "feature-open-hand-quivering-palm-damage", formula: "10d12", metadata: expect.objectContaining({ resource: "focus", cost: 4, save: { ability: "constitution", dc: 17 }, damageType: "Force" }) })
-        ])
-      );
-
-      const sorcerer = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "sorcerer", name: "SRD Sorcerer", ownerUserId: "usr_demo_player" }
-      });
-      expect(sorcerer.statusCode).toBe(200);
-      expect(sorcerer.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Spellcasting", "Innate Sorcery"],
-          hitDice: { current: 1, max: 1, size: "d6" },
-          resources: { innateSorcery: { current: 2, max: 2, recovery: "long" } },
-          saveProficiencies: ["constitution", "charisma"],
-          skillProficiencies: ["arcana", "persuasion"],
-          spellSlots: { level1: { current: 2, max: 2, recovery: "long" } }
-        })
-      );
-      expect(sorcerer.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Spear", "Dagger", "Arcane Focus"]);
-      expect(sorcerer.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Sorcerous Burst", "Chromatic Orb", "Shield"]);
-      expect(sorcerer.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-constitution", formula: "1d20+4" }),
-          expect.objectContaining({ id: "save-charisma", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-arcana", formula: "1d20+2" }),
-          expect.objectContaining({ id: "feature-innate-sorcery", formula: "0", metadata: expect.objectContaining({ resource: "innateSorcery", spellSaveDc: 14 }) }),
-          expect.objectContaining({ label: "Sorcerous Burst Attack", formula: "1d20+5", metadata: expect.objectContaining({ attackType: "spell", ability: "charisma" }) }),
-          expect.objectContaining({ label: "Sorcerous Burst Damage", formula: "1d8" }),
-          expect.objectContaining({ label: "Chromatic Orb Attack", formula: "1d20+5", metadata: expect.objectContaining({ attackType: "spell", ability: "charisma" }) }),
-          expect.objectContaining({ label: "Chromatic Orb Damage", formula: "3d8" })
-        ])
-      );
-
-      const levelFiveSorcerer = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "sorcerer", name: "SRD Level Five Sorcerer", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveSorcerer.statusCode).toBe(200);
-      let levelFiveSorcererAdvance = levelFiveSorcerer;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveSorcererAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveSorcerer.json().actor.id, level, "sorcerer")
-        });
-        expect(levelFiveSorcererAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveSorcererAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Font of Magic", "Metamagic", "Sorcerer Subclass", "Draconic Sorcery", "Draconic Resilience", "Draconic Spells", "Sorcerous Restoration"]),
-          resources: {
-            innateSorcery: { current: 2, max: 2, recovery: "long" },
-            sorceryPoints: { current: 2, max: 5, recovery: "long" },
-            sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-          },
-          spellSlots: {
-            level1: { current: 2, max: 4, recovery: "long" },
-            level2: { current: 2, max: 3, recovery: "long" },
-            level3: { current: 2, max: 2, recovery: "long" }
-          }
-        })
-      );
-      expect(levelFiveSorcererAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-innate-sorcery", formula: "0", metadata: expect.objectContaining({ spellSaveDc: 15 }) }),
-          expect.objectContaining({ id: "feature-convert-spell-slot-to-sorcery-points", formula: "0", metadata: expect.objectContaining({ max: 5, availableSlotLevels: [1, 2, 3] }) }),
-          expect.objectContaining({ id: "feature-create-spell-slot", formula: "0", metadata: expect.objectContaining({ availableSlotLevels: [1, 2, 3] }) }),
-          expect.objectContaining({ id: "feature-metamagic-empowered-spell", formula: "0", metadata: expect.objectContaining({ cost: 1 }) }),
-          expect.objectContaining({ id: "feature-metamagic-quickened-spell", formula: "0", metadata: expect.objectContaining({ cost: 2 }) }),
-          expect.objectContaining({ id: "feature-draconic-resilience", formula: "0", metadata: expect.objectContaining({ hitPointMaximumBonus: 5, unarmoredArmorClass: 15 }) })
-        ])
-      );
-
-      const levelEighteenSorcerer = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "sorcerer", name: "SRD Level Eighteen Draconic Sorcerer", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelEighteenSorcerer.statusCode).toBe(200);
-      let levelEighteenSorcererAdvance = levelEighteenSorcerer;
-      for (let level = 2; level <= 18; level += 1) {
-        levelEighteenSorcererAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelEighteenSorcerer.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelEighteenSorcerer.json().actor.id, level, "sorcerer")
-        });
-        expect(levelEighteenSorcererAdvance.statusCode).toBe(200);
-      }
-      expect(levelEighteenSorcererAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 18,
-          features: expect.arrayContaining(["Draconic Sorcery", "Elemental Affinity", "Dragon Wings", "Dragon Companion"]),
-          resources: expect.objectContaining({
-            dragonWings: { current: 1, max: 1, recovery: "long" },
-            dragonCompanion: { current: 1, max: 1, recovery: "long" }
-          })
-        })
-      );
-      expect(levelEighteenSorcererAdvance.json().sheet.data.armorClassDetails).toEqual(expect.objectContaining({ armorName: "Draconic Resilience", value: 16 }));
-      expect(levelEighteenSorcererAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-draconic-elemental-affinity", formula: "3", metadata: expect.objectContaining({ damageBonus: 3 }) }),
-          expect.objectContaining({ id: "feature-draconic-wings", formula: "0", metadata: expect.objectContaining({ resource: "dragonWings", flySpeedFt: 60 }) }),
-          expect.objectContaining({ id: "feature-draconic-companion", formula: "0", metadata: expect.objectContaining({ resource: "dragonCompanion", spell: "summon-dragon" }) })
-        ])
-      );
-      const dragonWings = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelEighteenSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-draconic-wings", consumeResources: true }
-      });
-      expect(dragonWings.statusCode).toBe(200);
-      expect(dragonWings.json().usage.consumed).toEqual([{ type: "resource", key: "dragonWings", label: "Dragon Wings", amount: 1, remaining: 0 }]);
-
-      const warlock = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "warlock", name: "SRD Warlock", ownerUserId: "usr_demo_player" }
-      });
-      expect(warlock.statusCode).toBe(200);
-      expect(warlock.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Eldritch Invocations", "Pact Magic"],
-          hitDice: { current: 1, max: 1, size: "d8" },
-          resources: {},
-          saveProficiencies: ["wisdom", "charisma"],
-          skillProficiencies: ["arcana", "intimidation"],
-          spellSlots: { level1: { current: 1, max: 1, recovery: "short" } }
-        })
-      );
-      expect(warlock.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Leather Armor", "Sickle", "Dagger", "Arcane Focus"]);
-      expect(warlock.json().sheet.spells.map((item: { name: string }) => item.name)).toEqual(["Eldritch Blast", "Hex"]);
-      expect(warlock.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-charisma", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-intimidation", formula: "1d20+5" }),
-          expect.objectContaining({ id: "feature-eldritch-invocations", formula: "0", metadata: expect.objectContaining({ known: 1 }) }),
-          expect.objectContaining({ label: "Eldritch Blast Attack", formula: "1d20+5", metadata: expect.objectContaining({ attackType: "spell", ability: "charisma" }) }),
-          expect.objectContaining({ label: "Eldritch Blast Damage", formula: "1d10" }),
-          expect.objectContaining({ label: "Hex Damage", formula: "1d6" })
-        ])
-      );
-
-      const levelFiveWarlock = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "warlock", name: "SRD Level Five Warlock", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveWarlock.statusCode).toBe(200);
-      let levelFiveWarlockAdvance = levelFiveWarlock;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveWarlockAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveWarlock.json().actor.id, level, "warlock")
-        });
-        expect(levelFiveWarlockAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveWarlockAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Eldritch Invocations", "Pact Magic", "Magical Cunning", "Warlock Subclass", "Fiend Patron", "Dark One's Blessing", "Fiend Spells", "Ability Score Improvement"]),
-          resources: { magicalCunning: { current: 1, max: 1, recovery: "long" } },
-          spellSlots: { level3: { current: 2, max: 2, recovery: "short" } }
-        })
-      );
-      expect(levelFiveWarlockAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-eldritch-invocations", formula: "0", metadata: expect.objectContaining({ known: 5 }) }),
-          expect.objectContaining({ id: "feature-magical-cunning", formula: "0", metadata: expect.objectContaining({ maxRecoveredSlots: 1, pactMagic: { slotLevel: 3, maxSlots: 2, recovery: "short" } }) }),
-          expect.objectContaining({ id: "feature-fiend-dark-ones-blessing", formula: "8", metadata: expect.objectContaining({ temporaryHitPoints: 8 }) })
-        ])
-      );
-
-      const levelFourteenWarlock = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "warlock", name: "SRD Level Fourteen Fiend Warlock", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFourteenWarlock.statusCode).toBe(200);
-      let levelFourteenWarlockAdvance = levelFourteenWarlock;
-      for (let level = 2; level <= 14; level += 1) {
-        levelFourteenWarlockAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenWarlock.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFourteenWarlock.json().actor.id, level, "warlock")
-        });
-        expect(levelFourteenWarlockAdvance.statusCode).toBe(200);
-      }
-      expect(levelFourteenWarlockAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 14,
-          features: expect.arrayContaining(["Fiend Patron", "Dark One's Blessing", "Dark One's Own Luck", "Fiendish Resilience", "Hurl Through Hell"]),
-          resources: expect.objectContaining({
-            fiendLuck: { current: 3, max: 3, recovery: "long" },
-            hurlThroughHell: { current: 1, max: 1, recovery: "long" }
-          })
-        })
-      );
-      expect(levelFourteenWarlockAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-fiend-dark-ones-own-luck", formula: "1d10", metadata: expect.objectContaining({ resource: "fiendLuck", maxUses: 3 }) }),
-          expect.objectContaining({ id: "feature-fiendish-resilience", formula: "0", metadata: expect.objectContaining({ excludedDamageTypes: ["Force"] }) }),
-          expect.objectContaining({ id: "feature-fiend-hurl-through-hell-damage", formula: "8d10", metadata: expect.objectContaining({ resource: "hurlThroughHell", damageType: "Psychic", save: { ability: "charisma", dc: 16 } }) })
-        ])
-      );
-      const hurlThroughHell = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenWarlock.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-fiend-hurl-through-hell-damage", consumeResources: true }
-      });
-      expect(hurlThroughHell.statusCode).toBe(200);
-      expect(hurlThroughHell.json().usage.consumed).toEqual([{ type: "resource", key: "hurlThroughHell", label: "Hurl Through Hell", amount: 1, remaining: 0 }]);
-
-      const rogue = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "rogue", name: "SRD Rogue", ownerUserId: "usr_demo_player" }
-      });
-      expect(rogue.statusCode).toBe(200);
-      expect(rogue.json().actor.data).toEqual(
-        expect.objectContaining({
-          features: ["Expertise", "Sneak Attack", "Thieves' Cant", "Weapon Mastery"],
-          saveProficiencies: ["dexterity", "intelligence"],
-          skillExpertise: ["stealth", "sleight-of-hand"],
-          toolProficiencies: ["thieves-tools"]
-        })
-      );
-      expect(rogue.json().sheet.inventory.map((item: { name: string }) => item.name)).toEqual(["Dagger", "Shortbow"]);
-      expect(rogue.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "save-dexterity", formula: "1d20+5" }),
-          expect.objectContaining({ id: "skill-stealth", formula: "1d20+7" }),
-          expect.objectContaining({ id: "tool-thieves-tools", formula: "1d20+5" }),
-          expect.objectContaining({ id: "feature-sneak-attack-damage", formula: "1d6", metadata: expect.objectContaining({ limit: "once per turn" }) })
-        ])
-      );
-
-      const levelFiveRogue = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "rogue", name: "SRD Level Five Rogue", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveRogue.statusCode).toBe(200);
-      let levelFiveRogueAdvance = levelFiveRogue;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveRogueAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRogue.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "rogue")
-        });
-        expect(levelFiveRogueAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveRogueAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Thief", "Fast Hands", "Second-Story Work", "Cunning Action", "Steady Aim", "Cunning Strike", "Uncanny Dodge"])
-        })
-      );
-      expect(levelFiveRogueAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-sneak-attack-damage", formula: "3d6", metadata: expect.objectContaining({ cunningStrike: expect.objectContaining({ saveDc: 14, reducedSneakAttackFormula: "2d6" }) }) }),
-          expect.objectContaining({ id: "feature-cunning-strike", formula: "0", metadata: expect.objectContaining({ saveDc: 14, sneakAttackDice: 3 }) }),
-          expect.objectContaining({ id: "feature-thief-fast-hands", formula: "0", metadata: expect.objectContaining({ actionEconomy: "Bonus Action", grantedBy: "Cunning Action" }) }),
-          expect.objectContaining({ id: "feature-thief-second-story-work", formula: "0", metadata: expect.objectContaining({ climbSpeedFt: 30, jumpDistanceBonusFt: 3 }) })
-        ])
-      );
-
-      const levelSeventeenRogue = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "rogue", name: "SRD Level Seventeen Thief", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelSeventeenRogue.statusCode).toBe(200);
-      let levelSeventeenRogueAdvance = levelSeventeenRogue;
-      for (let level = 2; level <= 17; level += 1) {
-        levelSeventeenRogueAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenRogue.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level, "rogue")
-        });
-        expect(levelSeventeenRogueAdvance.statusCode).toBe(200);
-      }
-      expect(levelSeventeenRogueAdvance.json().actor.data.features).toEqual(expect.arrayContaining(["Supreme Sneak", "Use Magic Device", "Thief's Reflexes"]));
-      expect(levelSeventeenRogueAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-thief-supreme-sneak", formula: "0", metadata: expect.objectContaining({ stealthAdvantage: true, movementLimitFt: 15 }) }),
-          expect.objectContaining({ id: "feature-thief-use-magic-device", formula: "1d6", metadata: expect.objectContaining({ attunementLimit: 4, charges: { die: "1d6", noChargeExpendedOn: 6 } }) }),
-          expect.objectContaining({ id: "feature-thief-reflexes", formula: "0", metadata: expect.objectContaining({ trigger: "first round of combat" }) })
-        ])
-      );
-
-      const cleric = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "cleric", name: "SRD Cleric", ownerUserId: "usr_demo_player" }
-      });
+      const cleric = await srd.createCharacter({ templateId: "cleric", name: "SRD Cleric", ownerUserId: "usr_demo_player" });
       expect(cleric.statusCode).toBe(200);
       expect(cleric.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", name: "SRD Cleric" }));
       expect(cleric.json().actor.data.saveProficiencies).toEqual(["wisdom", "charisma"]);
@@ -17877,698 +16428,6 @@ describe("api", () => {
       };
       const healingWord = cleric.json().items.find((item: { name: string }) => item.name === "Healing Word");
       const healingRollId = `spell-${healingWord.id}-healing`;
-
-      const levelTwoCleric = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "cleric", name: "SRD Level Two Cleric", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelTwoCleric.statusCode).toBe(200);
-      const levelTwoClericAdvance = await injectPreparedDndAdvancement(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoCleric.json().actor.id}/advance`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: advancementPayloadForActor(levelTwoCleric.json().actor.id, 2, "cleric")
-      });
-      expect(levelTwoClericAdvance.statusCode).toBe(200);
-      expect(levelTwoClericAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 2,
-          features: expect.arrayContaining(["Channel Divinity", "Divine Spark", "Turn Undead"]),
-          resources: { channelDivinity: { current: 2, max: 2, recovery: "short" } }
-        })
-      );
-      expect(levelTwoClericAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-divine-spark-healing", formula: "1d8+3", metadata: expect.objectContaining({ resource: "channelDivinity", rangeFt: 30 }) }),
-          expect.objectContaining({ id: "feature-divine-spark-damage", formula: "1d8+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 13, success: "half" } }) }),
-          expect.objectContaining({ id: "feature-turn-undead", formula: "0", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 13 } }) })
-        ])
-      );
-
-      const levelThreeLifeCleric = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "cleric", name: "SRD Level Three Life Cleric", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelThreeLifeCleric.statusCode).toBe(200);
-      let levelThreeLifeClericAdvance = levelThreeLifeCleric;
-      for (let level = 2; level <= 3; level += 1) {
-        levelThreeLifeClericAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelThreeLifeCleric.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelThreeLifeCleric.json().actor.id, level, "cleric")
-        });
-        expect(levelThreeLifeClericAdvance.statusCode).toBe(200);
-      }
-      expect(levelThreeLifeClericAdvance.json().actor.data.features).toEqual(expect.arrayContaining(["Life Domain", "Disciple of Life", "Life Domain Spells", "Preserve Life"]));
-      expect(levelThreeLifeClericAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-life-disciple-of-life", formula: "3", metadata: expect.objectContaining({ healingBonus: "2 + spell slot level" }) }),
-          expect.objectContaining({ id: "feature-life-preserve-life", formula: "15", metadata: expect.objectContaining({ resource: "channelDivinity", target: "Bloodied creatures" }) }),
-          expect.objectContaining({ label: "Cure Wounds Healing", formula: "2d8+3+3" })
-        ])
-      );
-
-      const levelFiveCleric = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "cleric", name: "SRD Level Five Cleric", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveCleric.statusCode).toBe(200);
-      let levelFiveClericAdvance = levelFiveCleric;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveClericAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveClericAdvance.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelFiveClericAdvance.json().actor.id, level, "cleric")
-        });
-        expect(levelFiveClericAdvance.statusCode).toBe(200);
-      }
-      expect(levelFiveClericAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Life Domain", "Disciple of Life", "Preserve Life", "Channel Divinity", "Divine Spark", "Turn Undead", "Sear Undead"]),
-          resources: { channelDivinity: { current: 2, max: 2, recovery: "short" } }
-        })
-      );
-      expect(levelFiveClericAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-turn-undead", formula: "0", metadata: expect.objectContaining({ searUndead: { formula: "3d8", damageType: "Radiant" } }) }),
-          expect.objectContaining({ id: "feature-sear-undead-damage", formula: "3d8", metadata: expect.objectContaining({ trigger: "Turn Undead failed save", damageType: "Radiant" }) }),
-          expect.objectContaining({ id: "feature-life-preserve-life", formula: "25" }),
-          expect.objectContaining({ label: "Cure Wounds Healing", formula: "2d8+3+3" })
-        ])
-      );
-
-      const levelSeventeenLifeCleric = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "cleric", name: "SRD Level Seventeen Life Cleric", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelSeventeenLifeCleric.statusCode).toBe(200);
-      let levelSeventeenLifeClericAdvance = levelSeventeenLifeCleric;
-      for (let level = 2; level <= 17; level += 1) {
-        levelSeventeenLifeClericAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenLifeCleric.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: advancementPayloadForActor(levelSeventeenLifeCleric.json().actor.id, level, "cleric")
-        });
-        expect(levelSeventeenLifeClericAdvance.statusCode).toBe(200);
-      }
-      expect(levelSeventeenLifeClericAdvance.json().actor.data.features).toEqual(expect.arrayContaining(["Blessed Healer", "Supreme Healing"]));
-      expect(levelSeventeenLifeClericAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-life-blessed-healer", formula: "3", metadata: expect.objectContaining({ selfHealing: "2 + spell slot level" }) }),
-          expect.objectContaining({ id: "feature-life-supreme-healing", formula: "0", metadata: expect.objectContaining({ maximizeHealingDice: true }) }),
-          expect.objectContaining({ label: "Cure Wounds Healing", formula: expect.stringMatching(/^16\+\d+\+3$/) })
-        ])
-      );
-
-      const fighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Fighter", ownerUserId: "usr_demo_player" }
-      });
-      expect(fighter.statusCode).toBe(200);
-      expect(fighter.json().actor.data.resources).toEqual({ secondWind: { current: 2, max: 2, recovery: "short" } });
-      expect(fighter.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "feature-second-wind-healing", label: "Second Wind Healing", formula: "1d10+1" })]));
-      const storedFighter = store.state.actors.find((actor) => actor.id === fighter.json().actor.id)!;
-      storedFighter.data = { ...storedFighter.data, hp: { current: 4, max: 12 } };
-
-      const compendium = await app.inject({
-        method: "GET",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/compendium",
-        headers: authHeaders
-      });
-      expect(compendium.statusCode).toBe(200);
-      const dndCompendiumEntries = compendium.json().entries as Array<{ id: string; type: string; data: Record<string, unknown> }>;
-      const officialSrdConditionIds = [
-        "blinded",
-        "charmed",
-        "deafened",
-        "exhaustion",
-        "frightened",
-        "grappled",
-        "incapacitated",
-        "invisible",
-        "paralyzed",
-        "petrified",
-        "poisoned",
-        "prone",
-        "restrained",
-        "stunned",
-        "unconscious"
-      ];
-      expect(dndCompendiumEntries.filter((entry) => entry.type === "condition").map((entry) => entry.id)).toEqual(expect.arrayContaining([...officialSrdConditionIds, "magic-initiate"]));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "paralyzed")?.data).toEqual(expect.objectContaining({ includes: ["incapacitated"], savingThrowsFail: ["strength", "dexterity"], closeHitsCritical: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "unconscious")?.data).toEqual(expect.objectContaining({ includes: ["incapacitated", "prone"], dropsHeldItems: true, unaware: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "counterspell")?.data).toEqual(expect.objectContaining({ level: 3, action: "reaction", interruptsSpell: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "dispel-magic")?.data).toEqual(expect.objectContaining({ level: 3, dispelsSpellLevel: 3, upcastDispelLevelEqualsSlot: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "fly")?.data).toEqual(expect.objectContaining({ level: 3, flySpeedFt: 60, canHover: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "haste")?.data).toEqual(expect.objectContaining({ level: 3, effectArmorClassBonus: 2, speedMultiplier: 2 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "hypnotic-pattern")?.data).toEqual(expect.objectContaining({ level: 3, condition: "Charmed", additionalConditions: ["Incapacitated"] }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "slow")?.data).toEqual(expect.objectContaining({ level: 3, targetCount: 6, preventsReactions: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "lesser-restoration")?.data).toEqual(expect.objectContaining({ level: 2, action: "bonus", conditionsEnded: ["Blinded", "Deafened", "Paralyzed", "Poisoned"] }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "prayer-of-healing")?.data).toEqual(expect.objectContaining({ level: 2, healingFormula: "2d8", upcastFormula: "1d8", targetCount: 5, shortRestBenefit: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "spiritual-weapon")?.data).toEqual(expect.objectContaining({ level: 2, damageFormula: "1d8+@spellcasting", spellAttack: true, summonedWeaponMoveFt: 20 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "spirit-guardians")?.data).toEqual(expect.objectContaining({ level: 3, damageFormula: "3d8", save: { ability: "wisdom", success: "half" }, speedMultiplier: 0.5 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "revivify")?.data).toEqual(expect.objectContaining({ level: 3, healing: "reviveWith1HitPoint", revivesDead: true, consumedMaterialCostGp: 300 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "mass-healing-word")?.data).toEqual(expect.objectContaining({ level: 3, healingFormula: "2d4+@spellcasting", targetCount: 6 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "identify")?.data).toEqual(expect.objectContaining({ level: 1, ritual: true, materialCostGp: 100 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "mage-armor")?.data).toEqual(expect.objectContaining({ level: 1, baseArmorClass: 13, requiresNoArmor: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "shield")?.data).toEqual(expect.objectContaining({ level: 1, action: "reaction", effectArmorClassBonus: 5, blocksDamageFrom: ["magic-missile"] }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "silence")?.data).toEqual(expect.objectContaining({ level: 2, condition: "Deafened", blocksVerbalComponents: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "enhance-ability")?.data).toEqual(expect.objectContaining({ level: 2, advantageAbilityChecks: expect.arrayContaining(["charisma"]), upcastTargets: { base: 1, perSlotAbove: 1 } }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "see-invisibility")?.data).toEqual(expect.objectContaining({ level: 2, effects: expect.arrayContaining(["see into the Ethereal Plane"]) }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "misty-step")?.data).toEqual(expect.objectContaining({ level: 2, action: "bonus", teleportsFt: 30 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "animal-friendship")?.data).toEqual(expect.objectContaining({ level: 1, condition: "Charmed", targetCreatureType: "Beast" }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "clairvoyance")?.data).toEqual(expect.objectContaining({ level: 3, materialCostGp: 100, sensor: "Invisible, intangible, invulnerable sensor" }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "detect-thoughts")?.data).toEqual(expect.objectContaining({ level: 2, thoughtDetectionRangeFt: 30, save: { ability: "wisdom" } }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "enlarge-reduce")?.data).toEqual(expect.objectContaining({ level: 2, sizeChange: "increase or decrease one size category", damageBonusFormula: "1d4", damagePenaltyFormula: "1d4" }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "gaseous-form")?.data).toEqual(expect.objectContaining({ level: 3, flySpeedFt: 10, canHover: true, preventsAttacks: true }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "mass-cure-wounds")?.data).toEqual(expect.objectContaining({ level: 5, healingFormula: "5d8+@spellcasting", targetCount: 6 }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "fear")?.data).toEqual(expect.objectContaining({ level: 3, condition: "Frightened", save: { ability: "wisdom" } }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "stinking-cloud")?.data).toEqual(expect.objectContaining({ level: 3, condition: "Poisoned", obscurement: "Heavily Obscured" }));
-      expect(dndCompendiumEntries.find((entry) => entry.id === "suggestion")?.data).toEqual(expect.objectContaining({ level: 2, condition: "Charmed", suggestionLimit: "25 words" }));
-      expect(compendium.json().entries).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "healing-word", name: "Healing Word", data: expect.objectContaining({ healingFormula: "1d4+@spellcasting", upcastFormula: "2d4" }) }),
-          expect.objectContaining({ id: "magic-initiate", name: "Magic Initiate" }),
-          expect.objectContaining({ id: "acid-arrow", name: "Acid Arrow", data: expect.objectContaining({ damageFormula: "4d4", upcastFormula: "1d4", secondaryDamageFormula: "2d4" }) }),
-          expect.objectContaining({ id: "acid-splash", name: "Acid Splash", data: expect.objectContaining({ damageFormula: "1d6", cantripScaling: expect.objectContaining({ level5: "2d6" }) }) }),
-          expect.objectContaining({ id: "alarm", name: "Alarm", data: expect.objectContaining({ ritual: true, alarmOptions: ["audible", "mental"] }) }),
-          expect.objectContaining({ id: "aid", name: "Aid", data: expect.objectContaining({ healingFormula: "5", upcastFormula: "5", targetCount: 3 }) }),
-          expect.objectContaining({ id: "alter-self", name: "Alter Self", data: expect.objectContaining({ concentration: true, naturalWeaponDamageFormula: "1d6" }) }),
-          expect.objectContaining({ id: "animal-friendship", name: "Animal Friendship", data: expect.objectContaining({ condition: "Charmed", targetCreatureType: "Beast" }) }),
-          expect.objectContaining({ id: "animal-messenger", name: "Animal Messenger", data: expect.objectContaining({ ritual: true, messageWordLimit: 25, upcastDurationHours: 48 }) }),
-          expect.objectContaining({ id: "animal-shapes", name: "Animal Shapes", data: expect.objectContaining({ beastChallengeRatingMax: 4, preventsSpellcasting: true }) }),
-          expect.objectContaining({ id: "animate-dead", name: "Animate Dead", data: expect.objectContaining({ creates: ["skeleton", "zombie"], commandAction: "bonus" }) }),
-          expect.objectContaining({ id: "animate-objects", name: "Animate Objects", data: expect.objectContaining({ targetCountFormula: "@spellcasting", summon: expect.objectContaining({ statBlock: "Animated Object" }) }) }),
-          expect.objectContaining({ id: "antilife-shell", name: "Antilife Shell", data: expect.objectContaining({ blocksCreatureTypesExcept: ["Construct", "Undead"] }) }),
-          expect.objectContaining({ id: "antimagic-field", name: "Antimagic Field", data: expect.objectContaining({ suppressesSpells: true, blocksMagicActions: true }) }),
-          expect.objectContaining({ id: "antipathysympathy", name: "Antipathy/Sympathy", data: expect.objectContaining({ antipathyCondition: "Frightened", sympathyCondition: "Charmed" }) }),
-          expect.objectContaining({ id: "arcane-eye", name: "Arcane Eye", data: expect.objectContaining({ sensor: "Invisible, invulnerable hovering eye", moveFt: 30 }) }),
-          expect.objectContaining({ id: "arcane-hand", name: "Arcane Hand", data: expect.objectContaining({ damageFormula: "5d8", upcastFormula: "2d8", grappleCondition: "Grappled" }) }),
-          expect.objectContaining({ id: "arcane-lock", name: "Arcane Lock", data: expect.objectContaining({ consumedMaterialCostGp: 25, preventsNonmagicalUnlocking: true }) }),
-          expect.objectContaining({ id: "arcane-sword", name: "Arcane Sword", data: expect.objectContaining({ damageFormula: "4d12+@spellcasting", spellAttack: true }) }),
-          expect.objectContaining({ id: "arcanists-magic-aura", name: "Arcanist's Magic Aura", data: expect.objectContaining({ options: ["Mask", "False Aura"], permanentAfterDailyCasts: 30 }) }),
-          expect.objectContaining({ id: "astral-projection", name: "Astral Projection", data: expect.objectContaining({ consumedMaterialCostGp: 1100, bodyCondition: "Unconscious" }) }),
-          expect.objectContaining({ id: "augury", name: "Augury", data: expect.objectContaining({ ritual: true, omenOptions: expect.arrayContaining(["Weal"]) }) }),
-          expect.objectContaining({ id: "awaken", name: "Awaken", data: expect.objectContaining({ intelligenceSetTo: 10, condition: "Charmed" }) }),
-          expect.objectContaining({ id: "banishment", name: "Banishment", data: expect.objectContaining({ save: { ability: "charisma" }, condition: "Incapacitated" }) }),
-          expect.objectContaining({ id: "barkskin", name: "Barkskin", data: expect.objectContaining({ action: "bonus", armorClassFloor: 17 }) }),
-          expect.objectContaining({ id: "beacon-of-hope", name: "Beacon of Hope", data: expect.objectContaining({ healingReceivedMaximized: true, deathSavingThrowAdvantage: true }) }),
-          expect.objectContaining({ id: "befuddlement", name: "Befuddlement", data: expect.objectContaining({ damageFormula: "10d12", preventsSpellcasting: true }) }),
-          expect.objectContaining({ id: "bestow-curse", name: "Bestow Curse", data: expect.objectContaining({ condition: "Cursed", damageFormula: "1d8" }) }),
-          expect.objectContaining({ id: "black-tentacles", name: "Black Tentacles", data: expect.objectContaining({ damageFormula: "3d6", condition: "Restrained", terrain: "Difficult Terrain" }) }),
-          expect.objectContaining({ id: "blade-barrier", name: "Blade Barrier", data: expect.objectContaining({ damageFormula: "6d10", cover: "Three-Quarters Cover" }) }),
-          expect.objectContaining({ id: "blight", name: "Blight", data: expect.objectContaining({ damageFormula: "8d8", upcastFormula: "1d8", plantCreaturesAutoFail: true }) }),
-          expect.objectContaining({ id: "blindnessdeafness", name: "Blindness/Deafness", data: expect.objectContaining({ conditionOptions: ["Blinded", "Deafened"], upcastTargets: { base: 1, perSlotAbove: 1 } }) }),
-          expect.objectContaining({ id: "blink", name: "Blink", data: expect.objectContaining({ destinationPlane: "Ethereal Plane", returnRangeFt: 10 }) }),
-          expect.objectContaining({ id: "blur", name: "Blur", data: expect.objectContaining({ attacksAgainst: "disadvantage", bypassedBySenses: ["Blindsight", "Truesight"] }) }),
-          expect.objectContaining({ id: "call-lightning", name: "Call Lightning", data: expect.objectContaining({ damageFormula: "3d10", upcastFormula: "1d10", repeatStrikeAction: "magic" }) }),
-          expect.objectContaining({ id: "calm-emotions", name: "Calm Emotions", data: expect.objectContaining({ suppressedConditions: ["Charmed", "Frightened"], attitudeChange: "Indifferent" }) }),
-          expect.objectContaining({ id: "chain-lightning", name: "Chain Lightning", data: expect.objectContaining({ damageFormula: "10d8", secondaryTargetCount: 3 }) }),
-          expect.objectContaining({ id: "charm-person", name: "Charm Person", data: expect.objectContaining({ condition: "Charmed", hostileTargetSaveAdvantage: true }) }),
-          expect.objectContaining({ id: "circle-of-death", name: "Circle of Death", data: expect.objectContaining({ damageFormula: "8d8", upcastFormula: "2d8" }) }),
-          expect.objectContaining({ id: "clone", name: "Clone", data: expect.objectContaining({ growthDays: 120, soulTransferOnDeath: true }) }),
-          expect.objectContaining({ id: "cloudkill", name: "Cloudkill", data: expect.objectContaining({ damageFormula: "5d8", heavilyObscured: true }) }),
-          expect.objectContaining({ id: "commune", name: "Commune", data: expect.objectContaining({ ritual: true, questionCount: 3 }) }),
-          expect.objectContaining({ id: "commune-with-nature", name: "Commune with Nature", data: expect.objectContaining({ outdoorRadiusMiles: 3, factCount: 3 }) }),
-          expect.objectContaining({ id: "comprehend-languages", name: "Comprehend Languages", data: expect.objectContaining({ ritual: true, understandsWrittenLanguages: true }) }),
-          expect.objectContaining({ id: "compulsion", name: "Compulsion", data: expect.objectContaining({ condition: "Charmed", forcedMovementAction: "bonus" }) }),
-          expect.objectContaining({ id: "cone-of-cold", name: "Cone of Cold", data: expect.objectContaining({ damageFormula: "8d8", damageType: "cold" }) }),
-          expect.objectContaining({ id: "confusion", name: "Confusion", data: expect.objectContaining({ behaviorRoll: "1d10", preventsBonusActions: true }) }),
-          expect.objectContaining({ id: "conjure-animals", name: "Conjure Animals", data: expect.objectContaining({ damageFormula: "3d10", damageType: "slashing" }) }),
-          expect.objectContaining({ id: "conjure-celestial", name: "Conjure Celestial", data: expect.objectContaining({ healingFormula: "4d12+@spellcasting", damageFormula: "6d12" }) }),
-          expect.objectContaining({ id: "conjure-elemental", name: "Conjure Elemental", data: expect.objectContaining({ damageFormula: "8d8", condition: "Restrained" }) }),
-          expect.objectContaining({ id: "conjure-fey", name: "Conjure Fey", data: expect.objectContaining({ spellAttack: true, condition: "Frightened" }) }),
-          expect.objectContaining({ id: "conjure-minor-elementals", name: "Conjure Minor Elementals", data: expect.objectContaining({ damageFormula: "2d8", enemyTerrain: "Difficult Terrain" }) }),
-          expect.objectContaining({ id: "conjure-woodland-beings", name: "Conjure Woodland Beings", data: expect.objectContaining({ damageFormula: "5d8", bonusAction: "Disengage" }) }),
-          expect.objectContaining({ id: "contact-other-plane", name: "Contact Other Plane", data: expect.objectContaining({ selfSave: { ability: "intelligence", dc: 15 }, failedSaveCondition: "Incapacitated" }) }),
-          expect.objectContaining({ id: "contagion", name: "Contagion", data: expect.objectContaining({ damageFormula: "11d8", condition: "Poisoned" }) }),
-          expect.objectContaining({ id: "contingency", name: "Contingency", data: expect.objectContaining({ contingentSpellMaxLevel: 5, oneContingencyAtATime: true }) }),
-          expect.objectContaining({ id: "continual-flame", name: "Continual Flame", data: expect.objectContaining({ brightLightFt: 20, consumedMaterialCostGp: 50 }) }),
-          expect.objectContaining({ id: "control-water", name: "Control Water", data: expect.objectContaining({ damageFormula: "2d8", repeatEffectAction: "magic" }) }),
-          expect.objectContaining({ id: "control-weather", name: "Control Weather", data: expect.objectContaining({ requiresOutdoors: true, weatherCategories: ["precipitation", "temperature", "wind"] }) }),
-          expect.objectContaining({ id: "create-food-and-water", name: "Create Food and Water", data: expect.objectContaining({ foodPounds: 45, waterGallons: 30 }) }),
-          expect.objectContaining({ id: "create-or-destroy-water", name: "Create or Destroy Water", data: expect.objectContaining({ waterGallons: 10, destroysFog: true }) }),
-          expect.objectContaining({ id: "create-undead", name: "Create Undead", data: expect.objectContaining({ creates: ["ghoul"], controlDurationHours: 24 }) }),
-          expect.objectContaining({ id: "creation", name: "Creation", data: expect.objectContaining({ objectSize: "5-foot cube", failsAsMaterialComponent: true }) }),
-          expect.objectContaining({ id: "darkvision", name: "Darkvision", data: expect.objectContaining({ grantsSense: "Darkvision", darkvisionFt: 150 }) }),
-          expect.objectContaining({ id: "daylight", name: "Daylight", data: expect.objectContaining({ lightType: "sunlight", dispelsDarknessSpellLevel: 3 }) }),
-          expect.objectContaining({ id: "death-ward", name: "Death Ward", data: expect.objectContaining({ preventsFirstDropToZero: true, negatesInstantDeathEffect: true }) }),
-          expect.objectContaining({ id: "delayed-blast-fireball", name: "Delayed Blast Fireball", data: expect.objectContaining({ damageFormula: "12d6", upcastFormula: "1d6" }) }),
-          expect.objectContaining({ id: "demiplane", name: "Demiplane", data: expect.objectContaining({ contentsPersistAfterDoorVanishes: true, canCreateNewDemiplane: true }) }),
-          expect.objectContaining({ id: "detect-evil-and-good", name: "Detect Evil and Good", data: expect.objectContaining({ senseRangeFt: 30, detectsSpell: "Hallow" }) }),
-          expect.objectContaining({ id: "detect-poison-and-disease", name: "Detect Poison and Disease", data: expect.objectContaining({ ritual: true, learnsKind: true }) }),
-          expect.objectContaining({ id: "dimension-door", name: "Dimension Door", data: expect.objectContaining({ teleportFt: 500, failureDamageFormula: "4d6" }) }),
-          expect.objectContaining({ id: "disguise-self", name: "Disguise Self", data: expect.objectContaining({ failsPhysicalInspection: true, discernAction: "Study" }) }),
-          expect.objectContaining({ id: "disintegrate", name: "Disintegrate", data: expect.objectContaining({ damageFormula: "10d6+40", disintegratesAtZeroHp: true }) }),
-          expect.objectContaining({ id: "dispel-evil-and-good", name: "Dispel Evil and Good", data: expect.objectContaining({ attacksAgainstCaster: "disadvantage", specialFunctionsEndSpell: true }) }),
-          expect.objectContaining({ id: "divination", name: "Divination", data: expect.objectContaining({ ritual: true, forecastWindowDays: 7 }) }),
-          expect.objectContaining({ id: "divine-favor", name: "Divine Favor", data: expect.objectContaining({ damageFormula: "1d4", damageType: "radiant" }) }),
-          expect.objectContaining({ id: "divine-word", name: "Divine Word", data: expect.objectContaining({ banishmentDurationHours: 24, returnBlockedExceptBySpell: true }) }),
-          expect.objectContaining({ id: "dominate-beast", name: "Dominate Beast", data: expect.objectContaining({ targetCreatureType: "Beast", telepathicLink: true }) }),
-          expect.objectContaining({ id: "dominate-monster", name: "Dominate Monster", data: expect.objectContaining({ targetCreatureType: "creature", upcastDuration: { level9: "up to 8 hours" } }) }),
-          expect.objectContaining({ id: "dominate-person", name: "Dominate Person", data: expect.objectContaining({ targetCreatureType: "Humanoid", telepathicLink: true }) }),
-          expect.objectContaining({ id: "dream", name: "Dream", data: expect.objectContaining({ messengerState: { condition: "Incapacitated", speed: 0 }, terrifyingMessenger: expect.objectContaining({ damageFormula: "3d6" }) }) }),
-          expect.objectContaining({ id: "earthquake", name: "Earthquake", data: expect.objectContaining({ structureDamage: 50, collapseDamageFormula: "12d6" }) }),
-          expect.objectContaining({ id: "enlargereduce", name: "Enlarge/Reduce", data: expect.objectContaining({ aliases: ["enlarge-reduce"], damageBonusFormula: "1d4" }) }),
-          expect.objectContaining({ id: "entangle", name: "Entangle", data: expect.objectContaining({ condition: "Restrained", area: "20-foot square" }) }),
-          expect.objectContaining({ id: "enthrall", name: "Enthrall", data: expect.objectContaining({ penalty: -10, affectedChecks: ["Wisdom (Perception)", "Passive Perception"] }) }),
-          expect.objectContaining({ id: "etherealness", name: "Etherealness", data: expect.objectContaining({ destinationPlane: "Border Ethereal", shuntedIfReturnSpaceOccupied: true }) }),
-          expect.objectContaining({ id: "expeditious-retreat", name: "Expeditious Retreat", data: expect.objectContaining({ immediateAction: "Dash", bonusActionGranted: "Dash" }) }),
-          expect.objectContaining({ id: "eyebite", name: "Eyebite", data: expect.objectContaining({ targetRangeFt: 60, repeatAction: "magic" }) }),
-          expect.objectContaining({ id: "fabricate", name: "Fabricate", data: expect.objectContaining({ objectSize: "Large or smaller", toolProficiencyRequiredForSkilledItems: true }) }),
-          expect.objectContaining({ id: "faithful-hound", name: "Faithful Hound", data: expect.objectContaining({ truesightFt: 30, damageFormula: "4d8" }) }),
-          expect.objectContaining({ id: "feather-fall", name: "Feather Fall", data: expect.objectContaining({ action: "reaction", preventsFallDamage: true }) }),
-          expect.objectContaining({ id: "find-familiar", name: "Find Familiar", data: expect.objectContaining({ ritual: true, telepathyFt: 100 }) }),
-          expect.objectContaining({ id: "find-steed", name: "Find Steed", data: expect.objectContaining({ summon: "Otherworldly Steed", sharesInitiative: true }) }),
-          expect.objectContaining({ id: "find-the-path", name: "Find the Path", data: expect.objectContaining({ revealsDistanceAndDirection: true, identifiesMostDirectPathAtChoices: true }) }),
-          expect.objectContaining({ id: "find-traps", name: "Find Traps", data: expect.objectContaining({ requiresLineOfSight: true, doesNotRevealLocation: true }) }),
-          expect.objectContaining({ id: "finger-of-death", name: "Finger of Death", data: expect.objectContaining({ damageFormula: "7d8+30", killedHumanoidBecomes: "Zombie" }) }),
-          expect.objectContaining({ id: "fire-shield", name: "Fire Shield", data: expect.objectContaining({ retaliationTrigger: "creature within 5 feet hits you with a melee attack roll" }) }),
-          expect.objectContaining({ id: "fire-storm", name: "Fire Storm", data: expect.objectContaining({ damageFormula: "7d10", cubeCount: 10 }) }),
-          expect.objectContaining({ id: "flame-blade", name: "Flame Blade", data: expect.objectContaining({ spellAttack: true, damageFormula: "3d6+@spellcasting" }) }),
-          expect.objectContaining({ id: "flame-strike", name: "Flame Strike", data: expect.objectContaining({ damageBreakdown: { fire: "5d6", radiant: "5d6" } }) }),
-          expect.objectContaining({ id: "flaming-sphere", name: "Flaming Sphere", data: expect.objectContaining({ damageFormula: "2d6", moveAction: "bonus" }) }),
-          expect.objectContaining({ id: "flesh-to-stone", name: "Flesh to Stone", data: expect.objectContaining({ finalCondition: "Petrified", failuresToPetrify: 3 }) }),
-          expect.objectContaining({ id: "floating-disk", name: "Floating Disk", data: expect.objectContaining({ ritual: true, carryingCapacityPounds: 500 }) }),
-          expect.objectContaining({ id: "fog-cloud", name: "Fog Cloud", data: expect.objectContaining({ condition: "Heavily Obscured", upcastRadiusIncreaseFt: 20 }) }),
-          expect.objectContaining({ id: "forbiddance", name: "Forbiddance", data: expect.objectContaining({ blocksTeleportation: true, wardAreaSqFt: 40000 }) }),
-          expect.objectContaining({ id: "forcecage", name: "Forcecage", data: expect.objectContaining({ extendsIntoEtherealPlane: true, blocksDispelMagic: true }) }),
-          expect.objectContaining({ id: "foresight", name: "Foresight", data: expect.objectContaining({ advantageOn: ["D20 Tests"], attacksAgainstTarget: "disadvantage" }) }),
-          expect.objectContaining({ id: "freedom-of-movement", name: "Freedom of Movement", data: expect.objectContaining({ ignoresDifficultTerrain: true, blockedConditions: ["Paralyzed", "Restrained"] }) }),
-          expect.objectContaining({ id: "freezing-sphere", name: "Freezing Sphere", data: expect.objectContaining({ damageFormula: "10d6", freezesWater: expect.objectContaining({ swimmingCreaturesCondition: "Restrained" }) }) }),
-          expect.objectContaining({ id: "gate", name: "Gate", data: expect.objectContaining({ materialCostGp: 5000, namedCreatureCall: true }) }),
-          expect.objectContaining({ id: "geas", name: "Geas", data: expect.objectContaining({ condition: "Charmed", damageFormula: "5d10" }) }),
-          expect.objectContaining({ id: "gentle-repose", name: "Gentle Repose", data: expect.objectContaining({ ritual: true, preventsDecay: true }) }),
-          expect.objectContaining({ id: "giant-insect", name: "Giant Insect", data: expect.objectContaining({ summon: expect.objectContaining({ statBlock: "Giant Insect" }) }) }),
-          expect.objectContaining({ id: "glibness", name: "Glibness", data: expect.objectContaining({ charismaCheckMinimumRoll: 15 }) }),
-          expect.objectContaining({ id: "globe-of-invulnerability", name: "Globe of Invulnerability", data: expect.objectContaining({ blocksOutsideSpellLevel: 5 }) }),
-          expect.objectContaining({ id: "glyph-of-warding", name: "Glyph of Warding", data: expect.objectContaining({ explosiveRune: expect.objectContaining({ damageFormula: "5d8" }) }) }),
-          expect.objectContaining({ id: "goodberry", name: "Goodberry", data: expect.objectContaining({ berryCount: 10, healingFormula: "1" }) }),
-          expect.objectContaining({ id: "grease", name: "Grease", data: expect.objectContaining({ terrain: "Difficult Terrain", condition: "Prone" }) }),
-          expect.objectContaining({ id: "greater-invisibility", name: "Greater Invisibility", data: expect.objectContaining({ condition: "Invisible", concentration: true }) }),
-          expect.objectContaining({ id: "greater-restoration", name: "Greater Restoration", data: expect.objectContaining({ removesOne: expect.arrayContaining(["Petrified"]) }) }),
-          expect.objectContaining({ id: "guardian-of-faith", name: "Guardian of Faith", data: expect.objectContaining({ damageFormula: "20", totalDamageBeforeVanishes: 60 }) }),
-          expect.objectContaining({ id: "guards-and-wards", name: "Guards and Wards", data: expect.objectContaining({ wardAreaSqFt: 2500, permanentAfterDailyCastings: 365 }) }),
-          expect.objectContaining({ id: "guidance", name: "Guidance", data: expect.objectContaining({ level: 0, bonusFormula: "1d4" }) }),
-          expect.objectContaining({ id: "gust-of-wind", name: "Gust of Wind", data: expect.objectContaining({ pushFt: 15, changeDirectionAction: "bonus" }) }),
-          expect.objectContaining({ id: "hallow", name: "Hallow", data: expect.objectContaining({ radiusFt: 60, extraEffectOptions: expect.arrayContaining(["Tongues"]) }) }),
-          expect.objectContaining({ id: "hallucinatory-terrain", name: "Hallucinatory Terrain", data: expect.objectContaining({ area: "150-foot cube", discernAction: "Study" }) }),
-          expect.objectContaining({ id: "harm", name: "Harm", data: expect.objectContaining({ damageFormula: "14d6", hitPointMaximumMinimum: 1 }) }),
-          expect.objectContaining({ id: "heal", name: "Heal", data: expect.objectContaining({ healingFormula: "70", conditionsEnded: ["Blinded", "Deafened", "Poisoned"] }) }),
-          expect.objectContaining({ id: "heat-metal", name: "Heat Metal", data: expect.objectContaining({ damageFormula: "2d8", repeatDamageAction: "bonus" }) }),
-          expect.objectContaining({ id: "heroes-feast", name: "Heroes' Feast", data: expect.objectContaining({ targetCount: 12, immunity: ["Frightened", "Poisoned"] }) }),
-          expect.objectContaining({ id: "heroism", name: "Heroism", data: expect.objectContaining({ immunity: ["Frightened"], temporaryHitPointsFormula: "@spellcasting" }) }),
-          expect.objectContaining({ id: "hideous-laughter", name: "Hideous Laughter", data: expect.objectContaining({ conditions: ["Prone", "Incapacitated"] }) }),
-          expect.objectContaining({ id: "hold-monster", name: "Hold Monster", data: expect.objectContaining({ condition: "Paralyzed", upcastTargets: { base: 1, perSlotAbove: 1 } }) }),
-          expect.objectContaining({ id: "holy-aura", name: "Holy Aura", data: expect.objectContaining({ area: "30-foot emanation", retaliationCondition: "Blinded" }) }),
-          expect.objectContaining({ id: "ice-storm", name: "Ice Storm", data: expect.objectContaining({ damageBreakdown: { bludgeoning: "2d10", cold: "4d6" } }) }),
-          expect.objectContaining({ id: "illusory-script", name: "Illusory Script", data: expect.objectContaining({ ritual: true, truesightReadsHiddenMessage: true }) }),
-          expect.objectContaining({ id: "imprisonment", name: "Imprisonment", data: expect.objectContaining({ dispelMagicRequiresSlotLevel: 9, prisonOptions: expect.arrayContaining(["Slumber"]) }) }),
-          expect.objectContaining({ id: "incendiary-cloud", name: "Incendiary Cloud", data: expect.objectContaining({ damageFormula: "10d8", cloudMoveFt: 10 }) }),
-          expect.objectContaining({ id: "inflict-wounds", name: "Inflict Wounds", data: expect.objectContaining({ damageFormula: "2d10", upcastFormula: "1d10" }) }),
-          expect.objectContaining({ id: "insect-plague", name: "Insect Plague", data: expect.objectContaining({ damageFormula: "4d10", condition: "Lightly Obscured" }) }),
-          expect.objectContaining({ id: "instant-summons", name: "Instant Summons", data: expect.objectContaining({ ritual: true, targetObjectWeightMaxPounds: 10 }) }),
-          expect.objectContaining({ id: "irresistible-dance", name: "Irresistible Dance", data: expect.objectContaining({ condition: "Charmed", attacksAgainstTarget: "advantage" }) }),
-          expect.objectContaining({ id: "jump", name: "Jump", data: expect.objectContaining({ action: "bonus", jumpFt: 30 }) }),
-          expect.objectContaining({ id: "knock", name: "Knock", data: expect.objectContaining({ unlocksOneLock: true, audibleFt: 300 }) }),
-          expect.objectContaining({ id: "legend-lore", name: "Legend Lore", data: expect.objectContaining({ targetMustBeFamous: true, accurateButFigurative: true }) }),
-          expect.objectContaining({ id: "levitate", name: "Levitate", data: expect.objectContaining({ riseFt: 20, floatsDownAtEnd: true }) }),
-          expect.objectContaining({ id: "light", name: "Light", data: expect.objectContaining({ level: 0, brightLightFt: 20, dimLightFt: 20 }) }),
-          expect.objectContaining({ id: "locate-animals-or-plants", name: "Locate Animals or Plants", data: expect.objectContaining({ ritual: true, searchRadiusMiles: 5 }) }),
-          expect.objectContaining({ id: "locate-creature", name: "Locate Creature", data: expect.objectContaining({ concentration: true, searchRadiusFt: 1000, revealsDirection: true }) }),
-          expect.objectContaining({ id: "locate-object", name: "Locate Object", data: expect.objectContaining({ concentration: true, searchRadiusFt: 1000, targetKinds: ["known object", "nearest object kind"] }) }),
-          expect.objectContaining({ id: "mage-hand", name: "Mage Hand", data: expect.objectContaining({ moveFt: 30, carryCapacityLb: 10 }) }),
-          expect.objectContaining({ id: "magic-circle", name: "Magic Circle", data: expect.objectContaining({ materialCostGp: 100, save: { ability: "charisma" } }) }),
-          expect.objectContaining({ id: "magic-jar", name: "Magic Jar", data: expect.objectContaining({ materialCostGp: 500, possessionRangeFt: 100 }) }),
-          expect.objectContaining({ id: "magic-mouth", name: "Magic Mouth", data: expect.objectContaining({ ritual: true, messageWordLimit: 25 }) }),
-          expect.objectContaining({ id: "magic-weapon", name: "Magic Weapon", data: expect.objectContaining({ attackBonus: 1, damageBonus: 1 }) }),
-          expect.objectContaining({ id: "magnificent-mansion", name: "Magnificent Mansion", data: expect.objectContaining({ servantCount: 100, banquetCapacity: 100 }) }),
-          expect.objectContaining({ id: "major-image", name: "Major Image", data: expect.objectContaining({ illusionSize: "20-foot cube", upcastPermanentAtSlotLevel: 4 }) }),
-          expect.objectContaining({ id: "mass-heal", name: "Mass Heal", data: expect.objectContaining({ healingPool: 700, conditionsEnded: ["Blinded", "Deafened", "Poisoned"] }) }),
-          expect.objectContaining({ id: "mass-suggestion", name: "Mass Suggestion", data: expect.objectContaining({ targetCount: 12, save: { ability: "wisdom" } }) }),
-          expect.objectContaining({ id: "maze", name: "Maze", data: expect.objectContaining({ banishesTo: "labyrinthine demiplane", escapeCheck: { ability: "intelligence", skill: "investigation", dc: 20 } }) }),
-          expect.objectContaining({ id: "meld-into-stone", name: "Meld into Stone", data: expect.objectContaining({ ritual: true, partialDestructionDamageFormula: "6d6" }) }),
-          expect.objectContaining({ id: "message", name: "Message", data: expect.objectContaining({ targetCanReply: true, blockedBy: expect.arrayContaining(["magical silence"]) }) }),
-          expect.objectContaining({ id: "meteor-swarm", name: "Meteor Swarm", data: expect.objectContaining({ pointCount: 4, damageFormula: "20d6", secondaryDamageFormula: "20d6" }) }),
-          expect.objectContaining({ id: "mind-blank", name: "Mind Blank", data: expect.objectContaining({ immunity: ["Psychic", "Charmed"] }) }),
-          expect.objectContaining({ id: "mirage-arcane", name: "Mirage Arcane", data: expect.objectContaining({ canCreateDifficultTerrain: true, truesightRevealsTerrain: true }) }),
-          expect.objectContaining({ id: "mirror-image", name: "Mirror Image", data: expect.objectContaining({ duplicateCount: 3, redirectThreshold: 3 }) }),
-          expect.objectContaining({ id: "mislead", name: "Mislead", data: expect.objectContaining({ condition: "Invisible", createsDouble: true }) }),
-          expect.objectContaining({ id: "modify-memory", name: "Modify Memory", data: expect.objectContaining({ additionalCondition: "Incapacitated", baseMemoryAgeHours: 24 }) }),
-          expect.objectContaining({ id: "moonbeam", name: "Moonbeam", data: expect.objectContaining({ damageFormula: "2d10", upcastFormula: "1d10", revertsShapeShifters: true }) }),
-          expect.objectContaining({ id: "move-earth", name: "Move Earth", data: expect.objectContaining({ changeCompletionMinutes: 10, terrainTypes: ["dirt", "sand", "clay"] }) }),
-          expect.objectContaining({ id: "nondetection", name: "Nondetection", data: expect.objectContaining({ materialCostGp: 25, consumesMaterial: true }) }),
-          expect.objectContaining({ id: "passwall", name: "Passwall", data: expect.objectContaining({ openingMaxFt: { width: 5, height: 8, depth: 20 } }) }),
-          expect.objectContaining({ id: "phantasmal-killer", name: "Phantasmal Killer", data: expect.objectContaining({ damageFormula: "4d10", save: { ability: "wisdom", success: "half and ends" } }) }),
-          expect.objectContaining({ id: "phantom-steed", name: "Phantom Steed", data: expect.objectContaining({ ritual: true, speedFt: 100 }) }),
-          expect.objectContaining({ id: "planar-ally", name: "Planar Ally", data: expect.objectContaining({ summonedTypes: ["Celestial", "Elemental", "Fiend"], underCompulsion: false }) }),
-          expect.objectContaining({ id: "planar-binding", name: "Planar Binding", data: expect.objectContaining({ materialCostGp: 1000, save: { ability: "charisma" } }) }),
-          expect.objectContaining({ id: "plane-shift", name: "Plane Shift", data: expect.objectContaining({ materialCostGp: 250, willingCreatureCount: 9 }) }),
-          expect.objectContaining({ id: "plant-growth", name: "Plant Growth", data: expect.objectContaining({ modes: ["Overgrowth", "Enrichment"], movementCostMultiplier: 4 }) }),
-          expect.objectContaining({ id: "polymorph", name: "Polymorph", data: expect.objectContaining({ targetForm: "Beast", save: { ability: "wisdom" } }) }),
-          expect.objectContaining({ id: "power-word-kill", name: "Power Word Kill", data: expect.objectContaining({ hitPointThreshold: 100, damageFormula: "12d12" }) }),
-          expect.objectContaining({ id: "power-word-stun", name: "Power Word Stun", data: expect.objectContaining({ hitPointThreshold: 150, condition: "Stunned" }) }),
-          expect.objectContaining({ id: "prismatic-spray", name: "Prismatic Spray", data: expect.objectContaining({ rayRollFormula: "1d8", rayDamageFormula: "12d6" }) }),
-          expect.objectContaining({ id: "prismatic-wall", name: "Prismatic Wall", data: expect.objectContaining({ layerCount: 7, layerDamageFormula: "12d6" }) }),
-          expect.objectContaining({ id: "private-sanctum", name: "Private Sanctum", data: expect.objectContaining({ permanentAfterDays: 365, securityOptions: expect.arrayContaining(["block planar travel"]) }) }),
-          expect.objectContaining({ id: "produce-flame", name: "Produce Flame", data: expect.objectContaining({ level: 0, attackRangeFt: 60, damageFormula: "1d8" }) }),
-          expect.objectContaining({ id: "programmed-illusion", name: "Programmed Illusion", data: expect.objectContaining({ performanceDurationMinutes: 5, dormantAfterTriggerMinutes: 10 }) }),
-          expect.objectContaining({ id: "project-image", name: "Project Image", data: expect.objectContaining({ range: "500 miles", createsCopyOfSelf: true }) }),
-          expect.objectContaining({ id: "protection-from-energy", name: "Protection from Energy", data: expect.objectContaining({ resistanceChoices: ["Acid", "Cold", "Fire", "Lightning", "Thunder"] }) }),
-          expect.objectContaining({ id: "protection-from-evil-and-good", name: "Protection from Evil and Good", data: expect.objectContaining({ materialCostGp: 25, protectedCreatureTypes: expect.arrayContaining(["Undead"]) }) }),
-          expect.objectContaining({ id: "protection-from-poison", name: "Protection from Poison", data: expect.objectContaining({ conditionsEnded: ["Poisoned"], resistance: ["Poison"] }) }),
-          expect.objectContaining({ id: "purify-food-and-drink", name: "Purify Food and Drink", data: expect.objectContaining({ ritual: true, removes: ["poison", "rot"] }) }),
-          expect.objectContaining({ id: "raise-dead", name: "Raise Dead", data: expect.objectContaining({ materialCostGp: 500, returnsWithHitPoints: 1 }) }),
-          expect.objectContaining({ id: "ray-of-frost", name: "Ray of Frost", data: expect.objectContaining({ damageFormula: "1d8", damageType: "cold", speedReductionFt: 10 }) }),
-          expect.objectContaining({ id: "regenerate", name: "Regenerate", data: expect.objectContaining({ healingFormula: "4d8+15", regenerationPerTurn: 1 }) }),
-          expect.objectContaining({ id: "reincarnate", name: "Reincarnate", data: expect.objectContaining({ materialCostGp: 1000, speciesRollFormula: "1d10" }) }),
-          expect.objectContaining({ id: "remove-curse", name: "Remove Curse", data: expect.objectContaining({ endsCurses: true, breaksCursedItemAttunement: true }) }),
-          expect.objectContaining({ id: "resilient-sphere", name: "Resilient Sphere", data: expect.objectContaining({ targetSizeMax: "Large", immuneToAllDamage: true }) }),
-          expect.objectContaining({ id: "resistance", name: "Resistance", data: expect.objectContaining({ resistanceReductionFormula: "1d4", oncePerTurn: true }) }),
-          expect.objectContaining({ id: "resurrection", name: "Resurrection", data: expect.objectContaining({ deathAgeLimitYears: 100, returnsWithAllHitPoints: true }) }),
-          expect.objectContaining({ id: "reverse-gravity", name: "Reverse Gravity", data: expect.objectContaining({ fallDirection: "upward", fallsDownwardAtEnd: true }) }),
-          expect.objectContaining({ id: "rope-trick", name: "Rope Trick", data: expect.objectContaining({ portalInvisible: true, contentsDropAtEnd: true }) }),
-          expect.objectContaining({ id: "sacred-flame", name: "Sacred Flame", data: expect.objectContaining({ damageFormula: "1d8", ignoresCover: ["Half Cover", "Three-Quarters Cover"] }) }),
-          expect.objectContaining({ id: "sanctuary", name: "Sanctuary", data: expect.objectContaining({ action: "bonus", save: { ability: "wisdom" } }) }),
-          expect.objectContaining({ id: "scrying", name: "Scrying", data: expect.objectContaining({ materialCostGp: 1000, retryImmunityHours: 24 }) }),
-          expect.objectContaining({ id: "secret-chest", name: "Secret Chest", data: expect.objectContaining({ chestCostGp: 5000, replicaCostGp: 50 }) }),
-          expect.objectContaining({ id: "seeming", name: "Seeming", data: expect.objectContaining({ targetCount: "any number of seen creatures", heightChangeLimitFt: 1 }) }),
-          expect.objectContaining({ id: "sending", name: "Sending", data: expect.objectContaining({ range: "unlimited", messageWordLimit: 25 }) }),
-          expect.objectContaining({ id: "sequester", name: "Sequester", data: expect.objectContaining({ condition: "Invisible", creatureCondition: "Unconscious" }) }),
-          expect.objectContaining({ id: "shapechange", name: "Shapechange", data: expect.objectContaining({ materialCostGp: 1500, excludedCreatureTypes: ["Construct", "Undead"] }) }),
-          expect.objectContaining({ id: "shield-of-faith", name: "Shield of Faith", data: expect.objectContaining({ action: "bonus", armorClassBonus: 2 }) }),
-          expect.objectContaining({ id: "shillelagh", name: "Shillelagh", data: expect.objectContaining({ targetWeapons: ["Club", "Quarterstaff"], baseDamageDie: "d8" }) }),
-          expect.objectContaining({ id: "shining-smite", name: "Shining Smite", data: expect.objectContaining({ extraDamageFormula: "2d6", attacksAgainstTarget: "advantage" }) }),
-          expect.objectContaining({ id: "shocking-grasp", name: "Shocking Grasp", data: expect.objectContaining({ attackType: "melee spell", damageFormula: "1d8" }) }),
-          expect.objectContaining({ id: "silent-image", name: "Silent Image", data: expect.objectContaining({ illusionSize: "15-foot cube", sensoryQualities: ["visual"] }) }),
-          expect.objectContaining({ id: "simulacrum", name: "Simulacrum", data: expect.objectContaining({ materialCostGp: 1500, createdCreatureType: "Construct" }) }),
-          expect.objectContaining({ id: "sleep", name: "Sleep", data: expect.objectContaining({ firstFailedSaveCondition: "Incapacitated", secondFailedSaveCondition: "Unconscious" }) }),
-          expect.objectContaining({ id: "sleet-storm", name: "Sleet Storm", data: expect.objectContaining({ condition: "Heavily Obscured", failedSaveEffects: ["Prone", "lose Concentration"] }) }),
-          expect.objectContaining({ id: "spare-the-dying", name: "Spare the Dying", data: expect.objectContaining({ effect: "Stable", cantripRangeScaling: { 5: "30 ft", 11: "60 ft", 17: "120 ft" } }) }),
-          expect.objectContaining({ id: "speak-with-dead", name: "Speak with Dead", data: expect.objectContaining({ questionLimit: 5, retryLockoutDays: 10 }) }),
-          expect.objectContaining({ id: "speak-with-plants", name: "Speak with Plants", data: expect.objectContaining({ area: "30-foot emanation", canCreatePlantDifficultTerrain: true }) }),
-          expect.objectContaining({ id: "spider-climb", name: "Spider Climb", data: expect.objectContaining({ climbSpeedEqualsSpeed: true, upcastTargets: { base: 1, perSlotAbove: 1 } }) }),
-          expect.objectContaining({ id: "spike-growth", name: "Spike Growth", data: expect.objectContaining({ damageFormula: "2d4", damagePerDistanceFt: 5 }) }),
-          expect.objectContaining({ id: "stone-shape", name: "Stone Shape", data: expect.objectContaining({ maxHinges: 2, canAddLatch: true }) }),
-          expect.objectContaining({ id: "stoneskin", name: "Stoneskin", data: expect.objectContaining({ materialCostGp: 100, resistance: ["Bludgeoning", "Piercing", "Slashing"] }) }),
-          expect.objectContaining({ id: "storm-of-vengeance", name: "Storm of Vengeance", data: expect.objectContaining({ initialDamageFormula: "2d6", initialCondition: "Deafened" }) }),
-          expect.objectContaining({ id: "sunbeam", name: "Sunbeam", data: expect.objectContaining({ damageFormula: "6d8", repeatAction: "Magic" }) }),
-          expect.objectContaining({ id: "sunburst", name: "Sunburst", data: expect.objectContaining({ damageFormula: "12d6", dispelsDarknessSpellsInArea: true }) }),
-          expect.objectContaining({ id: "symbol", name: "Symbol", data: expect.objectContaining({ symbolEffects: ["Death", "Discord", "Fear", "Pain", "Sleep", "Stunning"], deathDamageFormula: "10d10" }) }),
-          expect.objectContaining({ id: "telekinesis", name: "Telekinesis", data: expect.objectContaining({ targetSizeMax: "Huge", creatureCondition: "Restrained" }) }),
-          expect.objectContaining({ id: "telepathic-bond", name: "Telepathic Bond", data: expect.objectContaining({ ritual: true, targetCount: 8 }) }),
-          expect.objectContaining({ id: "teleport", name: "Teleport", data: expect.objectContaining({ outcomeRoll: "1d100", mishapDamageFormula: "3d10" }) }),
-          expect.objectContaining({ id: "teleportation-circle", name: "Teleportation Circle", data: expect.objectContaining({ materialCostGp: 50, permanentCircleAfterDays: 365 }) }),
-          expect.objectContaining({ id: "time-stop", name: "Time Stop", data: expect.objectContaining({ extraTurnsFormula: "1d4+1", maxDistanceFromCastFt: 1000 }) }),
-          expect.objectContaining({ id: "tiny-hut", name: "Tiny Hut", data: expect.objectContaining({ ritual: true, blocksSpellsAtOrBelowLevel: 3 }) }),
-          expect.objectContaining({ id: "tongues", name: "Tongues", data: expect.objectContaining({ understandsLanguages: ["spoken", "signed"] }) }),
-          expect.objectContaining({ id: "transport-via-plants", name: "Transport via Plants", data: expect.objectContaining({ plantSizeMin: "Large", movementCostFt: 5 }) }),
-          expect.objectContaining({ id: "tree-stride", name: "Tree Stride", data: expect.objectContaining({ treeRangeFt: 500, usesPerTurn: 1 }) }),
-          expect.objectContaining({ id: "true-polymorph", name: "True Polymorph", data: expect.objectContaining({ lastsUntilDispelledAfterFullDuration: true, objectIntoCreatureMaxCr: 9 }) }),
-          expect.objectContaining({ id: "true-resurrection", name: "True Resurrection", data: expect.objectContaining({ materialCostGp: 25000, deathAgeLimitYears: 200 }) }),
-          expect.objectContaining({ id: "true-seeing", name: "True Seeing", data: expect.objectContaining({ sense: "Truesight", senseRangeFt: 120 }) }),
-          expect.objectContaining({ id: "true-strike", name: "True Strike", data: expect.objectContaining({ usesSpellcastingAbilityForWeapon: true }) }),
-          expect.objectContaining({ id: "unseen-servant", name: "Unseen Servant", data: expect.objectContaining({ ritual: true, commandMoveFt: 15 }) }),
-          expect.objectContaining({ id: "vampiric-touch", name: "Vampiric Touch", data: expect.objectContaining({ damageFormula: "3d6", healingFromDamage: "half necrotic damage dealt" }) }),
-          expect.objectContaining({ id: "vicious-mockery", name: "Vicious Mockery", data: expect.objectContaining({ damageFormula: "1d6", nextAttackRollDisadvantage: true }) }),
-          expect.objectContaining({ id: "wall-of-fire", name: "Wall of Fire", data: expect.objectContaining({ damageFormula: "5d8", damagingSideDistanceFt: 10 }) }),
-          expect.objectContaining({ id: "wall-of-force", name: "Wall of Force", data: expect.objectContaining({ immuneToAllDamage: true, blocksEtherealTravel: true }) }),
-          expect.objectContaining({ id: "wall-of-ice", name: "Wall of Ice", data: expect.objectContaining({ damageFormula: "10d6", secondaryDamageFormula: "5d6" }) }),
-          expect.objectContaining({ id: "wall-of-stone", name: "Wall of Stone", data: expect.objectContaining({ wallAc: 15, permanentAfterFullDuration: true }) }),
-          expect.objectContaining({ id: "wall-of-thorns", name: "Wall of Thorns", data: expect.objectContaining({ damageFormula: "7d8", movementCostMultiplier: 4 }) }),
-          expect.objectContaining({ id: "warding-bond", name: "Warding Bond", data: expect.objectContaining({ effectArmorClassBonus: 1, casterTakesMatchingDamage: true }) }),
-          expect.objectContaining({ id: "water-breathing", name: "Water Breathing", data: expect.objectContaining({ ritual: true, grantsWaterBreathing: true }) }),
-          expect.objectContaining({ id: "water-walk", name: "Water Walk", data: expect.objectContaining({ ritual: true, treatsLiquidAsSolidGround: true }) }),
-          expect.objectContaining({ id: "weird", name: "Weird", data: expect.objectContaining({ damageFormula: "10d10", condition: "Frightened" }) }),
-          expect.objectContaining({ id: "wind-walk", name: "Wind Walk", data: expect.objectContaining({ flySpeedFt: 300, transformationCondition: "Stunned" }) }),
-          expect.objectContaining({ id: "wind-wall", name: "Wind Wall", data: expect.objectContaining({ damageFormula: "4d8", deflectsOrdinaryProjectiles: true }) }),
-          expect.objectContaining({ id: "wish", name: "Wish", data: expect.objectContaining({ duplicatesSpellLevelMax: 8, objectValueLimitGp: 25000 }) }),
-          expect.objectContaining({ id: "word-of-recall", name: "Word of Recall", data: expect.objectContaining({ teleports: true, noEffectWithoutPreparedSanctuary: true }) }),
-          expect.objectContaining({ id: "zone-of-truth", name: "Zone of Truth", data: expect.objectContaining({ casterKnowsSaveResult: true, canBeEvasiveWhileTruthful: true }) }),
-          expect.objectContaining({ id: "bane", name: "Bane", data: expect.objectContaining({ penaltyFormula: "1d4", save: { ability: "charisma" } }) }),
-          expect.objectContaining({ id: "bless", name: "Bless", data: expect.objectContaining({ bonusFormula: "1d4", affectedRolls: ["attack", "save"] }) }),
-          expect.objectContaining({ id: "burning-hands", name: "Burning Hands", data: expect.objectContaining({ damageFormula: "3d6", upcastFormula: "1d6", damageType: "fire" }) }),
-          expect.objectContaining({ id: "chromatic-orb", name: "Chromatic Orb", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8" }) }),
-          expect.objectContaining({ id: "color-spray", name: "Color Spray", data: expect.objectContaining({ condition: "Blinded", save: { ability: "constitution" } }) }),
-          expect.objectContaining({ id: "command", name: "Command", data: expect.objectContaining({ commandOptions: expect.arrayContaining(["Halt"]), save: { ability: "wisdom" } }) }),
-          expect.objectContaining({ id: "clairvoyance", name: "Clairvoyance", data: expect.objectContaining({ materialCostGp: 100, senseOptions: ["seeing", "hearing"] }) }),
-          expect.objectContaining({ id: "detect-thoughts", name: "Detect Thoughts", data: expect.objectContaining({ thoughtDetectionRangeFt: 30, blockedBy: expect.arrayContaining(["thin sheet of lead"]) }) }),
-          expect.objectContaining({ id: "fireball", name: "Fireball", data: expect.objectContaining({ damageFormula: "8d6", upcastFormula: "1d6", damageType: "fire" }) }),
-          expect.objectContaining({ id: "gaseous-form", name: "Gaseous Form", data: expect.objectContaining({ flySpeedFt: 10, canHover: true, preventsSpellcasting: true }) }),
-          expect.objectContaining({ id: "ice-knife", name: "Ice Knife", data: expect.objectContaining({ damageFormula: "1d10", secondaryDamageFormula: "2d6" }) }),
-          expect.objectContaining({ id: "invisibility", name: "Invisibility", data: expect.objectContaining({ condition: "Invisible", upcastTargets: { base: 1, perSlotAbove: 1 } }) }),
-          expect.objectContaining({ id: "identify", name: "Identify", data: expect.objectContaining({ ritual: true, materialCostGp: 100 }) }),
-          expect.objectContaining({ id: "lesser-restoration", name: "Lesser Restoration", data: expect.objectContaining({ conditionsEnded: expect.arrayContaining(["Paralyzed"]) }) }),
-          expect.objectContaining({ id: "lightning-bolt", name: "Lightning Bolt", data: expect.objectContaining({ damageFormula: "8d6", upcastFormula: "1d6", damageType: "lightning" }) }),
-          expect.objectContaining({ id: "mage-armor", name: "Mage Armor", data: expect.objectContaining({ baseArmorClass: 13, requiresNoArmor: true }) }),
-          expect.objectContaining({ id: "mass-healing-word", name: "Mass Healing Word", data: expect.objectContaining({ healingFormula: "2d4+@spellcasting", upcastFormula: "1d4" }) }),
-          expect.objectContaining({ id: "hunters-mark", name: "Hunter's Mark", data: expect.objectContaining({ damageFormula: "1d6", damageType: "force" }) }),
-          expect.objectContaining({ id: "prayer-of-healing", name: "Prayer of Healing", data: expect.objectContaining({ healingFormula: "2d8", shortRestBenefit: true }) }),
-          expect.objectContaining({ id: "revivify", name: "Revivify", data: expect.objectContaining({ revivesDead: true, reviveHitPoints: 1 }) }),
-          expect.objectContaining({ id: "spirit-guardians", name: "Spirit Guardians", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8" }) }),
-          expect.objectContaining({ id: "spiritual-weapon", name: "Spiritual Weapon", data: expect.objectContaining({ damageFormula: "1d8+@spellcasting", spellAttack: true }) }),
-          expect.objectContaining({ id: "sorcerous-burst", name: "Sorcerous Burst", data: expect.objectContaining({ damageFormula: "1d8", damageType: "choice" }) }),
-          expect.objectContaining({ id: "eldritch-blast", name: "Eldritch Blast", data: expect.objectContaining({ damageFormula: "1d10", damageType: "force" }) }),
-          expect.objectContaining({ id: "hex", name: "Hex", data: expect.objectContaining({ damageFormula: "1d6", damageType: "necrotic" }) }),
-          expect.objectContaining({ id: "dissonant-whispers", name: "Dissonant Whispers", data: expect.objectContaining({ damageFormula: "3d6", upcastFormula: "1d6", damageType: "psychic" }) }),
-          expect.objectContaining({ id: "enhance-ability", name: "Enhance Ability", data: expect.objectContaining({ advantageAbilityChecks: expect.arrayContaining(["strength"]) }) }),
-          expect.objectContaining({ id: "enlarge-reduce", name: "Enlarge/Reduce", data: expect.objectContaining({ damageBonusFormula: "1d4", damagePenaltyFormula: "1d4" }) }),
-          expect.objectContaining({ id: "dragons-breath", name: "Dragon's Breath", data: expect.objectContaining({ damageFormula: "3d6", upcastFormula: "1d6", damageType: "choice" }) }),
-          expect.objectContaining({ id: "mind-spike", name: "Mind Spike", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8", concentration: true }) }),
-          expect.objectContaining({ id: "misty-step", name: "Misty Step", data: expect.objectContaining({ action: "bonus", teleportsFt: 30 }) }),
-          expect.objectContaining({ id: "ensnaring-strike", name: "Ensnaring Strike", data: expect.objectContaining({ damageFormula: "1d6", upcastFormula: "1d6", condition: "Restrained" }) }),
-          expect.objectContaining({ id: "starry-wisp", name: "Starry Wisp", data: expect.objectContaining({ damageFormula: "1d8", damageType: "radiant" }) }),
-          expect.objectContaining({ id: "guiding-bolt", name: "Guiding Bolt", data: expect.objectContaining({ damageFormula: "4d6", upcastFormula: "1d6", spellAttack: true }) }),
-          expect.objectContaining({ id: "aura-of-life", name: "Aura of Life", data: expect.objectContaining({ level: 4, recurringHealingFormula: "1" }) }),
-          expect.objectContaining({ id: "charm-monster", name: "Charm Monster", data: expect.objectContaining({ level: 4, condition: "Charmed" }) }),
-          expect.objectContaining({ id: "elementalism", name: "Elementalism", data: expect.objectContaining({ level: 0, effects: expect.arrayContaining(["Sculpt Element"]) }) }),
-          expect.objectContaining({ id: "phantasmal-force", name: "Phantasmal Force", data: expect.objectContaining({ level: 2, damageFormula: "2d8", damageType: "psychic" }) }),
-          expect.objectContaining({ id: "magic-missile", name: "Magic Missile", data: expect.objectContaining({ damageFormula: "3d4+3", upcastFormula: "1d4+1", automaticHit: true }) }),
-          expect.objectContaining({ id: "mass-cure-wounds", name: "Mass Cure Wounds", data: expect.objectContaining({ healingFormula: "5d8+@spellcasting", upcastFormula: "1d8" }) }),
-          expect.objectContaining({ id: "power-word-heal", name: "Power Word Heal", data: expect.objectContaining({ level: 9, healing: "all hit points" }) }),
-          expect.objectContaining({ id: "scorching-ray", name: "Scorching Ray", data: expect.objectContaining({ damageFormula: "2d6", spellAttack: true, rayCount: 3 }) }),
-          expect.objectContaining({ id: "see-invisibility", name: "See Invisibility", data: expect.objectContaining({ effects: expect.arrayContaining(["see into the Ethereal Plane"]) }) }),
-          expect.objectContaining({ id: "searing-smite", name: "Searing Smite", data: expect.objectContaining({ level: 1, damageFormula: "1d6", upcastFormula: "1d6" }) }),
-          expect.objectContaining({ id: "shield", name: "Shield", data: expect.objectContaining({ effectArmorClassBonus: 5, blocksDamageFrom: ["magic-missile"] }) }),
-          expect.objectContaining({ id: "shatter", name: "Shatter", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8", constructSaveDisadvantage: true }) }),
-          expect.objectContaining({ id: "silence", name: "Silence", data: expect.objectContaining({ condition: "Deafened", blocksVerbalComponents: true }) }),
-          expect.objectContaining({ id: "fear", name: "Fear", data: expect.objectContaining({ condition: "Frightened", effects: expect.arrayContaining(["drop held objects"]) }) }),
-          expect.objectContaining({ id: "stinking-cloud", name: "Stinking Cloud", data: expect.objectContaining({ condition: "Poisoned", preventsActions: true, preventsBonusActions: true }) }),
-          expect.objectContaining({ id: "suggestion", name: "Suggestion", data: expect.objectContaining({ condition: "Charmed", targetMustHearAndUnderstand: true }) }),
-          expect.objectContaining({ id: "summon-dragon", name: "Summon Dragon", data: expect.objectContaining({ level: 5, summon: expect.objectContaining({ statBlock: "Draconic Spirit" }) }) }),
-          expect.objectContaining({ id: "tsunami", name: "Tsunami", data: expect.objectContaining({ level: 8, damageFormula: "6d10", secondaryDamageFormula: "5d10" }) }),
-          expect.objectContaining({ id: "thunderwave", name: "Thunderwave", data: expect.objectContaining({ damageFormula: "2d8", upcastFormula: "1d8", damageType: "thunder" }) }),
-          expect.objectContaining({ id: "vitriolic-sphere", name: "Vitriolic Sphere", data: expect.objectContaining({ level: 4, damageFormula: "10d4", upcastFormula: "2d4", secondaryDamageFormula: "5d4" }) }),
-          expect.objectContaining({ id: "web", name: "Web", data: expect.objectContaining({ condition: "Restrained", secondaryDamageFormula: "2d4" }) }),
-          expect.objectContaining({ id: "shield-armor", name: "Shield", data: expect.objectContaining({ costGp: 10, armorBonus: 2 }) }),
-          expect.objectContaining({ id: "padded-armor", name: "Padded Armor", data: expect.objectContaining({ costGp: 5, armorBase: 11, stealthDisadvantage: true }) }),
-          expect.objectContaining({ id: "leather-armor", name: "Leather Armor", data: expect.objectContaining({ costGp: 10, armorBase: 11 }) }),
-          expect.objectContaining({ id: "studded-leather-armor", name: "Studded Leather Armor", data: expect.objectContaining({ costGp: 45, armorBase: 12 }) }),
-          expect.objectContaining({ id: "scale-mail", name: "Scale Mail", data: expect.objectContaining({ costGp: 50, armorBase: 14, dexCap: 2, stealthDisadvantage: true }) }),
-          expect.objectContaining({ id: "half-plate-armor", name: "Half Plate Armor", data: expect.objectContaining({ costGp: 750, armorBase: 15, dexCap: 2 }) }),
-          expect.objectContaining({ id: "chain-mail", name: "Chain Mail", data: expect.objectContaining({ costGp: 75, armorBase: 16, dexBonus: false }) }),
-          expect.objectContaining({ id: "plate-armor", name: "Plate Armor", data: expect.objectContaining({ costGp: 1500, armorBase: 18, strengthRequirement: 15 }) }),
-          expect.objectContaining({ id: "club", name: "Club", data: expect.objectContaining({ costGp: 0.1, damage: "1d4", mastery: "slow" }) }),
-          expect.objectContaining({ id: "handaxe", name: "Handaxe", data: expect.objectContaining({ costGp: 5, damage: "1d6", range: "20/60", mastery: "vex" }) }),
-          expect.objectContaining({ id: "light-crossbow", name: "Light Crossbow", data: expect.objectContaining({ costGp: 25, damage: "1d8", range: "80/320", mastery: "slow" }) }),
-          expect.objectContaining({ id: "battleaxe", name: "Battleaxe", data: expect.objectContaining({ costGp: 10, damage: "1d8", versatileDamage: "1d10", mastery: "topple" }) }),
-          expect.objectContaining({ id: "greatsword", name: "Greatsword", data: expect.objectContaining({ costGp: 50, damage: "2d6", mastery: "graze" }) }),
-          expect.objectContaining({ id: "rapier", name: "Rapier", data: expect.objectContaining({ costGp: 25, damage: "1d8", properties: ["finesse"], mastery: "vex" }) }),
-          expect.objectContaining({ id: "sickle", name: "Sickle", data: expect.objectContaining({ costGp: 1, damage: "1d4" }) }),
-          expect.objectContaining({ id: "shortbow", name: "Shortbow", data: expect.objectContaining({ costGp: 25, damage: "1d6" }) }),
-          expect.objectContaining({ id: "longbow", name: "Longbow", data: expect.objectContaining({ costGp: 50, damage: "1d8" }) }),
-          expect.objectContaining({ id: "heavy-crossbow", name: "Heavy Crossbow", data: expect.objectContaining({ costGp: 50, damage: "1d10", range: "100/400", mastery: "push" }) }),
-          expect.objectContaining({ id: "musket", name: "Musket", data: expect.objectContaining({ costGp: 500, damage: "1d12", range: "40/120", mastery: "slow" }) }),
-          expect.objectContaining({ id: "musical-instrument", name: "Musical Instrument", data: expect.objectContaining({ toolId: "musical-instrument", costGp: 2 }) }),
-          expect.objectContaining({ id: "arcane-focus", name: "Arcane Focus", data: expect.objectContaining({ focusType: "arcane", costGp: 10 }) }),
-          expect.objectContaining({ id: "alchemists-supplies", name: "Alchemist's Supplies", data: expect.objectContaining({ category: "tool", toolId: "alchemists-supplies", costGp: 50 }) }),
-          expect.objectContaining({ id: "dice-set", name: "Dice Set", data: expect.objectContaining({ toolGroup: "gaming-set", costGp: 0.1 }) }),
-          expect.objectContaining({ id: "flute", name: "Flute", data: expect.objectContaining({ toolGroup: "musical-instrument", costGp: 2 }) }),
-          expect.objectContaining({ id: "navigators-tools", name: "Navigator's Tools", data: expect.objectContaining({ ability: "wisdom", costGp: 25 }) }),
-          expect.objectContaining({ id: "arrows", name: "Arrows", data: expect.objectContaining({ ammunition: "arrow", amountPerPurchase: 20, costGp: 1 }) }),
-          expect.objectContaining({ id: "burglars-pack", name: "Burglar's Pack", data: expect.objectContaining({ pack: true, costGp: 16, contents: expect.arrayContaining(["backpack", "crowbar"]) }) }),
-          expect.objectContaining({ id: "climbers-kit", name: "Climber's Kit", data: expect.objectContaining({ anchoredMaxFallFt: 25, costGp: 25 }) }),
-          expect.objectContaining({ id: "component-pouch", name: "Component Pouch", data: expect.objectContaining({ componentStorage: true, costGp: 25 }) }),
-          expect.objectContaining({ id: "druidic-focus-yew-wand", name: "Druidic Focus, Yew Wand", data: expect.objectContaining({ focusType: "druidic", costGp: 10 }) }),
-          expect.objectContaining({ id: "holy-symbol-amulet", name: "Holy Symbol, Amulet", data: expect.objectContaining({ focusType: "holy", costGp: 5 }) }),
-          expect.objectContaining({ id: "healers-kit", name: "Healer's Kit", data: expect.objectContaining({ uses: 10, costGp: 5 }) }),
-          expect.objectContaining({ id: "potion-of-healing", name: "Potion of Healing", data: expect.objectContaining({ magicItem: true, healingFormula: "2d4+2", costGp: 50 }) }),
-          expect.objectContaining({ id: "spell-scroll-level-1", name: "Spell Scroll, Level 1", data: expect.objectContaining({ scrollLevel: 1, spellSaveDc: 13, costGp: 50 }) }),
-          expect.objectContaining({ id: "potion-of-healing-superior", name: "Potion of Healing (superior)", data: expect.objectContaining({ magicItemCategory: "potion", rarity: "rare", healingFormula: "8d4+8" }) }),
-          expect.objectContaining({ id: "potion-of-invisibility", name: "Potion of Invisibility", data: expect.objectContaining({ magicItemCategory: "potion", rarity: "rare", consumable: true, condition: "Invisible" }) }),
-          expect.objectContaining({ id: "potion-of-giant-strength-storm", name: "Potion of Giant Strength (storm)", data: expect.objectContaining({ abilityScoreSet: { strength: 29 }, duration: "1 hour" }) }),
-          expect.objectContaining({ id: "potion-of-poison", name: "Potion of Poison", data: expect.objectContaining({ damageFormula: "4d6", save: { ability: "constitution", dc: 13 } }) }),
-          expect.objectContaining({ id: "spell-scroll-level-9", name: "Spell Scroll, Level 9", data: expect.objectContaining({ magicItemCategory: "scroll", scrollLevel: 9, spellSaveDc: 19, spellAttackBonus: 11 }) }),
-          expect.objectContaining({ id: "ammunition-of-slaying", name: "Ammunition of Slaying", data: expect.objectContaining({ rarity: "very rare", extraDamageFormula: "6d10" }) }),
-          expect.objectContaining({ id: "weapon-plus-2", name: "Weapon, +2", data: expect.objectContaining({ magicItemCategory: "weapon", attackBonus: 2, damageBonus: 2 }) }),
-          expect.objectContaining({ id: "shield-plus-3", name: "Shield, +3", data: expect.objectContaining({ armorBonus: 5, shieldEnhancementBonus: 3 }) }),
-          expect.objectContaining({ id: "ammunition-1-2-or-3", name: "Ammunition, +1, +2, or +3", data: expect.objectContaining({ sourceHeadingAlias: true, becomesNonmagicalOnHit: true }) }),
-          expect.objectContaining({ id: "amulet-of-the-planes", name: "Amulet of the Planes", data: expect.objectContaining({ spell: "plane-shift", randomDestinationTable: "1d100 creature-type planes" }) }),
-          expect.objectContaining({ id: "apparatus-of-the-crab", name: "Apparatus of the Crab", data: expect.objectContaining({ vehicle: true, ac: 20, hp: 200 }) }),
-          expect.objectContaining({ id: "armor-of-vulnerability", name: "Armor of Vulnerability", data: expect.objectContaining({ cursed: true, vulnerabilityToOtherPhysicalDamageTypes: true }) }),
-          expect.objectContaining({ id: "bag-of-beans", name: "Bag of Beans", data: expect.objectContaining({ chargesFormula: "3d4 beans", plantedEffectTable: "1d100" }) }),
-          expect.objectContaining({ id: "bag-of-devouring", name: "Bag of Devouring", data: expect.objectContaining({ extradimensionalCreature: true, pullInsideChancePercent: 50 }) }),
-          expect.objectContaining({ id: "bead-of-force", name: "Bead of Force", data: expect.objectContaining({ damageFormula: "5d4", forceSphereDuration: "1 minute" }) }),
-          expect.objectContaining({ id: "belt-of-dwarvenkind", name: "Belt of Dwarvenkind", data: expect.objectContaining({ languageProficiency: ["dwarvish"] }) }),
-          expect.objectContaining({ id: "belt-of-giant-strength", name: "Belt of Giant Strength", data: expect.objectContaining({ noEffectIfStrengthAtLeastScore: true }) }),
-          expect.objectContaining({ id: "berserker-axe", name: "Berserker Axe", data: expect.objectContaining({ magicBonus: 1, cursed: true }) }),
-          expect.objectContaining({ id: "boots-of-levitation", name: "Boots of Levitation", data: expect.objectContaining({ spell: "levitate", target: "self" }) }),
-          expect.objectContaining({ id: "bowl-of-commanding-water-elementals", name: "Bowl of Commanding Water Elementals", data: expect.objectContaining({ summons: "Water Elemental", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "brazier-of-commanding-fire-elementals", name: "Brazier of Commanding Fire Elementals", data: expect.objectContaining({ summons: "Fire Elemental", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "brooch-of-shielding", name: "Brooch of Shielding", data: expect.objectContaining({ resistance: ["force"], immunityFromSpell: "magic-missile" }) }),
-          expect.objectContaining({ id: "broom-of-flying", name: "Broom of Flying", data: expect.objectContaining({ flySpeedFt: 50, capacityLb: 400 }) }),
-          expect.objectContaining({ id: "candle-of-invocation", name: "Candle of Invocation", data: expect.objectContaining({ burnDurationHours: 4, spell: "gate" }) }),
-          expect.objectContaining({ id: "cape-of-the-mountebank", name: "Cape of the Mountebank", data: expect.objectContaining({ spell: "dimension-door", teleportSmoke: true }) }),
-          expect.objectContaining({ id: "carpet-of-flying", name: "Carpet of Flying", data: expect.objectContaining({ controlRangeFt: 30, variants: expect.arrayContaining([expect.objectContaining({ capacityLb: 800 })]) }) }),
-          expect.objectContaining({ id: "censer-of-controlling-air-elementals", name: "Censer of Controlling Air Elementals", data: expect.objectContaining({ summons: "Air Elemental", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "chime-of-opening", name: "Chime of Opening", data: expect.objectContaining({ spell: "knock", uses: 10 }) }),
-          expect.objectContaining({ id: "circlet-of-blasting", name: "Circlet of Blasting", data: expect.objectContaining({ spell: "scorching-ray", spellAttackBonus: 5 }) }),
-          expect.objectContaining({ id: "cloak-of-arachnida", name: "Cloak of Arachnida", data: expect.objectContaining({ resistance: ["poison"], spell: "web", saveDc: 13 }) }),
-          expect.objectContaining({ id: "cloak-of-the-bat", name: "Cloak of the Bat", data: expect.objectContaining({ flySpeedFt: 40, shapeShiftForm: "Bat" }) }),
-          expect.objectContaining({ id: "cloak-of-the-manta-ray", name: "Cloak of the Manta Ray", data: expect.objectContaining({ waterBreathing: true, swimSpeedFt: 60 }) }),
-          expect.objectContaining({ id: "crystal-ball", name: "Crystal Ball", data: expect.objectContaining({ spell: "scrying", saveDc: 17 }) }),
-          expect.objectContaining({ id: "crystal-ball-of-mind-reading", name: "Crystal Ball of Mind Reading", data: expect.objectContaining({ secondarySpell: "detect-thoughts", sensorRangeFt: 30 }) }),
-          expect.objectContaining({ id: "crystal-ball-of-telepathy", name: "Crystal Ball of Telepathy", data: expect.objectContaining({ secondarySpell: "suggestion", telepathyRangeFromSensorFt: 30 }) }),
-          expect.objectContaining({ id: "crystal-ball-of-true-seeing", name: "Crystal Ball of True Seeing", data: expect.objectContaining({ sense: "Truesight", senseRangeFt: 120 }) }),
-          expect.objectContaining({ id: "cube-of-force", name: "Cube of Force", data: expect.objectContaining({ charges: expect.objectContaining({ max: 10 }) }) }),
-          expect.objectContaining({ id: "cubic-gate", name: "Cubic Gate", data: expect.objectContaining({ charges: expect.objectContaining({ max: 3 }), keyedPlaneSides: 6 }) }),
-          expect.objectContaining({ id: "dagger-of-venom", name: "Dagger of Venom", data: expect.objectContaining({ magicBonus: 1, poisonDamageFormula: "2d10" }) }),
-          expect.objectContaining({ id: "dancing-sword", name: "Dancing Sword", data: expect.objectContaining({ hover: true, flySpeedFt: 30 }) }),
-          expect.objectContaining({ id: "decanter-of-endless-water", name: "Decanter of Endless Water", data: expect.objectContaining({ commandOptions: expect.arrayContaining([expect.objectContaining({ command: "Geyser" })]) }) }),
-          expect.objectContaining({ id: "deck-of-illusions", name: "Deck of Illusions", data: expect.objectContaining({ fullDeckCards: 34, illusionTable: "1d100" }) }),
-          expect.objectContaining({ id: "defender", name: "Defender", data: expect.objectContaining({ magicBonus: 3, transferableArmorClassBonus: 3 }) }),
-          expect.objectContaining({ id: "demon-armor", name: "Demon Armor", data: expect.objectContaining({ armorClassBonus: 1, unarmedStrikeDamageFormula: "1d8", cursed: true }) }),
-          expect.objectContaining({ id: "dimensional-shackles", name: "Dimensional Shackles", data: expect.objectContaining({ blocksTeleportation: true, targetConditionRequired: "Incapacitated" }) }),
-          expect.objectContaining({ id: "dragon-orb", name: "Dragon Orb", data: expect.objectContaining({ rarity: "artifact", craftable: false, callDragonsRangeMiles: 40 }) }),
-          expect.objectContaining({ id: "dragon-scale-mail", name: "Dragon Scale Mail", data: expect.objectContaining({ armorClassBonus: 1, locateDragonRangeMiles: 30 }) }),
-          expect.objectContaining({ id: "dragon-slayer", name: "Dragon Slayer", data: expect.objectContaining({ magicBonus: 1, extraDamageFormula: "3d6" }) }),
-          expect.objectContaining({ id: "dust-of-disappearance", name: "Dust of Disappearance", data: expect.objectContaining({ condition: "Invisible", durationFormula: "2d4 minutes" }) }),
-          expect.objectContaining({ id: "dust-of-dryness", name: "Dust of Dryness", data: expect.objectContaining({ pinchQuantityFormula: "1d6+4", elementalDamageFormula: "10d6" }) }),
-          expect.objectContaining({ id: "dust-of-sneezing-and-choking", name: "Dust of Sneezing and Choking", data: expect.objectContaining({ condition: "Incapacitated", suffocating: true }) }),
-          expect.objectContaining({ id: "dwarven-plate", name: "Dwarven Plate", data: expect.objectContaining({ armorClassBonus: 2, forcedMovementReductionFt: 10 }) }),
-          expect.objectContaining({ id: "dwarven-thrower", name: "Dwarven Thrower", data: expect.objectContaining({ magicBonus: 3, thrownRange: "20/60" }) }),
-          expect.objectContaining({ id: "efficient-quiver", name: "Efficient Quiver", data: expect.objectContaining({ extradimensionalStorage: true, weightLb: 2 }) }),
-          expect.objectContaining({ id: "efreeti-bottle", name: "Efreeti Bottle", data: expect.objectContaining({ summons: "Efreeti", firstOpeningTable: "1d10" }) }),
-          expect.objectContaining({ id: "elemental-gem", name: "Elemental Gem", data: expect.objectContaining({ summons: "Elemental", variants: expect.arrayContaining([expect.objectContaining({ summons: "Air Elemental" })]) }) }),
-          expect.objectContaining({ id: "elixir-of-health", name: "Elixir of Health", data: expect.objectContaining({ curesMagicalContagions: true, endsConditions: expect.arrayContaining(["Poisoned"]) }) }),
-          expect.objectContaining({ id: "elven-chain", name: "Elven Chain", data: expect.objectContaining({ armorClassBonus: 1, grantsArmorTraining: ["medium", "heavy"] }) }),
-          expect.objectContaining({ id: "energy-bow", name: "Energy Bow", data: expect.objectContaining({ damageTypeOverride: "force", arrowOfRestraint: expect.objectContaining({ condition: "Restrained" }) }) }),
-          expect.objectContaining({ id: "eversmoking-bottle", name: "Eversmoking Bottle", data: expect.objectContaining({ heavilyObscured: true, maxEmanationFt: 120 }) }),
-          expect.objectContaining({ id: "eyes-of-charming", name: "Eyes of Charming", data: expect.objectContaining({ spell: "charm-person", saveDc: 13 }) }),
-          expect.objectContaining({ id: "eyes-of-minute-seeing", name: "Eyes of Minute Seeing", data: expect.objectContaining({ darkvisionFt: 1, investigationAdvantageRangeFt: 1 }) }),
-          expect.objectContaining({ id: "eyes-of-the-eagle", name: "Eyes of the Eagle", data: expect.objectContaining({ perceptionSightAdvantage: true }) }),
-          expect.objectContaining({ id: "feather-token", name: "Feather Token", data: expect.objectContaining({ sourceRarity: "varies", tokenTable: "1d100" }) }),
-          expect.objectContaining({ id: "figurine-of-wondrous-power", name: "Figurine of Wondrous Power", data: expect.objectContaining({ sourceRarity: "varies", throwRangeFt: 60 }) }),
-          expect.objectContaining({ id: "flame-tongue", name: "Flame Tongue", data: expect.objectContaining({ extraDamageFormula: "2d6", extraDamageType: "fire" }) }),
-          expect.objectContaining({ id: "folding-boat", name: "Folding Boat", data: expect.objectContaining({ weightLb: 4, commandWords: expect.arrayContaining([expect.objectContaining({ transformsInto: "Rowboat" })]) }) }),
-          expect.objectContaining({ id: "frost-brand", name: "Frost Brand", data: expect.objectContaining({ extraDamageFormula: "1d6", resistance: ["fire"] }) }),
-          expect.objectContaining({ id: "gauntlets-of-ogre-power", name: "Gauntlets of Ogre Power", data: expect.objectContaining({ abilityScoreSet: { strength: 19 } }) }),
-          expect.objectContaining({ id: "gem-of-brightness", name: "Gem of Brightness", data: expect.objectContaining({ charges: expect.objectContaining({ max: 50 }) }) }),
-          expect.objectContaining({ id: "gem-of-seeing", name: "Gem of Seeing", data: expect.objectContaining({ sense: "Truesight", senseRangeFt: 120 }) }),
-          expect.objectContaining({ id: "giant-slayer", name: "Giant Slayer", data: expect.objectContaining({ extraDamageAgainst: "Giant", condition: "Prone" }) }),
-          expect.objectContaining({ id: "glamoured-studded-leather", name: "Glamoured Studded Leather", data: expect.objectContaining({ armorClassBonus: 1, illusoryAppearance: true }) }),
-          expect.objectContaining({ id: "gloves-of-missile-snaring", name: "Gloves of Missile Snaring", data: expect.objectContaining({ damageReductionFormula: "1d10+dexterity" }) }),
-          expect.objectContaining({ id: "gloves-of-swimming-and-climbing", name: "Gloves of Swimming and Climbing", data: expect.objectContaining({ climbSpeedEqualsSpeed: true, swimSpeedEqualsSpeed: true }) }),
-          expect.objectContaining({ id: "gloves-of-thievery", name: "Gloves of Thievery", data: expect.objectContaining({ skillBonus: expect.objectContaining({ bonus: 5 }) }) }),
-          expect.objectContaining({ id: "goggles-of-night", name: "Goggles of Night", data: expect.objectContaining({ darkvisionFt: 60 }) }),
-          expect.objectContaining({ id: "hammer-of-thunderbolts", name: "Hammer of Thunderbolts", data: expect.objectContaining({ charges: expect.objectContaining({ max: 5 }), condition: "Stunned" }) }),
-          expect.objectContaining({ id: "handy-haversack", name: "Handy Haversack", data: expect.objectContaining({ extradimensionalStorage: true, weightLb: 5 }) }),
-          expect.objectContaining({ id: "hat-of-disguise", name: "Hat of Disguise", data: expect.objectContaining({ spell: "disguise-self", endsWhenRemoved: true }) }),
-          expect.objectContaining({ id: "hat-of-many-spells", name: "Hat of Many Spells", data: expect.objectContaining({ unknownSpellCasting: true, failureTable: "1d100" }) }),
-          expect.objectContaining({ id: "headband-of-intellect", name: "Headband of Intellect", data: expect.objectContaining({ abilityScoreSet: { intelligence: 19 } }) }),
-          expect.objectContaining({ id: "helm-of-brilliance", name: "Helm of Brilliance", data: expect.objectContaining({ spells: expect.arrayContaining([expect.objectContaining({ id: "fireball" })]), catastropheAreaFt: 60 }) }),
-          expect.objectContaining({ id: "helm-of-comprehending-languages", name: "Helm of Comprehending Languages", data: expect.objectContaining({ spell: "comprehend-languages" }) }),
-          expect.objectContaining({ id: "helm-of-telepathy", name: "Helm of Telepathy", data: expect.objectContaining({ telepathyRangeFt: 30, spells: expect.arrayContaining([expect.objectContaining({ id: "detect-thoughts" })]) }) }),
-          expect.objectContaining({ id: "helm-of-teleportation", name: "Helm of Teleportation", data: expect.objectContaining({ charges: expect.objectContaining({ max: 3 }), spell: "teleport" }) }),
-          expect.objectContaining({ id: "holy-avenger", name: "Holy Avenger", data: expect.objectContaining({ magicBonus: 3, extraDamageFormula: "2d10" }) }),
-          expect.objectContaining({ id: "horn-of-blasting", name: "Horn of Blasting", data: expect.objectContaining({ damageFormula: "5d8", condition: "Deafened" }) }),
-          expect.objectContaining({ id: "horn-of-valhalla", name: "Horn of Valhalla", data: expect.objectContaining({ sourceRarity: "varies", summons: "Berserker spirits" }) }),
-          expect.objectContaining({ id: "horseshoes-of-a-zephyr", name: "Horseshoes of a Zephyr", data: expect.objectContaining({ floatHeightInches: 4, ignoresDifficultTerrain: true }) }),
-          expect.objectContaining({ id: "horseshoes-of-speed", name: "Horseshoes of Speed", data: expect.objectContaining({ speedBonusFt: 30 }) }),
-          expect.objectContaining({ id: "immovable-rod", name: "Immovable Rod", data: expect.objectContaining({ capacityLb: 8000 }) }),
-          expect.objectContaining({ id: "instant-fortress", name: "Instant Fortress", data: expect.objectContaining({ immuneFromSpell: "knock", repairSpell: "wish" }) }),
-          expect.objectContaining({ id: "ioun-stone", name: "Ioun Stone", data: expect.objectContaining({ sourceRarity: "varies", maxOrbitingStones: 3 }) }),
-          expect.objectContaining({ id: "iron-bands", name: "Iron Bands", data: expect.objectContaining({ condition: "Restrained", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "iron-flask", name: "Iron Flask", data: expect.objectContaining({ capacityCreatures: 1, save: expect.objectContaining({ dc: 17 }) }) }),
-          expect.objectContaining({ id: "javelin-of-lightning", name: "Javelin of Lightning", data: expect.objectContaining({ lightningBoltDamageFormula: "4d6", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "lantern-of-revealing", name: "Lantern of Revealing", data: expect.objectContaining({ revealsInvisibleInBrightLight: true }) }),
-          expect.objectContaining({ id: "luck-blade", name: "Luck Blade", data: expect.objectContaining({ savingThrowBonus: 1, spell: "wish" }) }),
-          expect.objectContaining({ id: "mace-of-disruption", name: "Mace of Disruption", data: expect.objectContaining({ destroyThresholdHp: 25, conditionOnSuccessfulSave: "Frightened" }) }),
-          expect.objectContaining({ id: "mace-of-smiting", name: "Mace of Smiting", data: expect.objectContaining({ constructAttackBonus: 3, constructCriticalExtraDamage: 14 }) }),
-          expect.objectContaining({ id: "mace-of-terror", name: "Mace of Terror", data: expect.objectContaining({ charges: expect.objectContaining({ max: 3 }), condition: "Frightened" }) }),
-          expect.objectContaining({ id: "mantle-of-spell-resistance", name: "Mantle of Spell Resistance", data: expect.objectContaining({ savingThrowAdvantageAgainst: ["spells"] }) }),
-          expect.objectContaining({ id: "manual-of-golems", name: "Manual of Golems", data: expect.objectContaining({ requiredLevel5SpellSlots: 2, variants: expect.arrayContaining([expect.objectContaining({ golem: "iron", costGp: 100000 })]) }) }),
-          expect.objectContaining({ id: "marvelous-pigments", name: "Marvelous Pigments", data: expect.objectContaining({ chargesFormula: "1d4 pots", maxTotalValueGp: 500 }) }),
-          expect.objectContaining({ id: "mirror-of-life-trapping", name: "Mirror of Life Trapping", data: expect.objectContaining({ trapCapacity: 12, extradimensionalCells: true }) }),
-          expect.objectContaining({ id: "mysterious-deck", name: "Mysterious Deck", data: expect.objectContaining({ cardCounts: [13, 22], possibleCards: expect.arrayContaining(["Balance", "Void"]) }) }),
-          expect.objectContaining({ id: "necklace-of-fireballs", name: "Necklace of Fireballs", data: expect.objectContaining({ spell: "fireball", maxDamageFormula: "12d6" }) }),
-          expect.objectContaining({ id: "necklace-of-prayer-beads", name: "Necklace of Prayer Beads", data: expect.objectContaining({ attunementRequirement: "Cleric, Druid, or Paladin", variants: expect.arrayContaining([expect.objectContaining({ spell: "wind-walk" })]) }) }),
-          expect.objectContaining({ id: "nine-lives-stealer", name: "Nine Lives Stealer", data: expect.objectContaining({ magicBonus: 2, instantDeathOnFailedSave: true }) }),
-          expect.objectContaining({ id: "oathbow", name: "Oathbow", data: expect.objectContaining({ swornEnemyLimit: 1, extraDamageFormula: "3d6" }) }),
-          expect.objectContaining({ id: "oil-of-slipperiness", name: "Oil of Slipperiness", data: expect.objectContaining({ spell: "freedom-of-movement", duration: "8 hours" }) }),
-          expect.objectContaining({ id: "periapt-of-wound-closure", name: "Periapt of Wound Closure", data: expect.objectContaining({ deathSavingThrowMinimum: 10, hitPointDieHealingMultiplier: 2 }) }),
-          expect.objectContaining({ id: "pipes-of-haunting", name: "Pipes of Haunting", data: expect.objectContaining({ condition: "Frightened", save: { ability: "wisdom", dc: 15 } }) }),
-          expect.objectContaining({ id: "portable-hole", name: "Portable Hole", data: expect.objectContaining({ extradimensionalStorage: true, astralRiftRadiusFt: 10 }) }),
-          expect.objectContaining({ id: "potion-of-giant-strength", name: "Potion of Giant Strength", data: expect.objectContaining({ sourceHeadingAlias: true, variants: expect.arrayContaining([expect.objectContaining({ strength: 29 })]) }) }),
-          expect.objectContaining({ id: "quarterstaff-of-the-acrobatweapon-quarterstaff-very-rare-requires-attunement", name: "Quarterstaff of the Acrobat", data: expect.objectContaining({ magicBonus: 2, reactionArmorClassBonus: 5 }) }),
-          expect.objectContaining({ id: "ring-of-djinni-summoning", name: "Ring of Djinni Summoning", data: expect.objectContaining({ summons: "djinni", summonRangeFt: 120 }) }),
-          expect.objectContaining({ id: "ring-of-elemental-command", name: "Ring of Elemental Command", data: expect.objectContaining({ spellSaveDc: 18, linkedPlanes: ["air", "earth", "fire", "water"] }) }),
-          expect.objectContaining({ id: "ring-of-shooting-stars", name: "Ring of Shooting Stars", data: expect.objectContaining({ atWillSpells: ["dancing-lights", "light"], shootingStars: expect.objectContaining({ damageType: "radiant" }) }) }),
-          expect.objectContaining({ id: "ring-of-spell-storing", name: "Ring of Spell Storing", data: expect.objectContaining({ maxStoredSpellLevels: 5, storesOriginalCasterDcAttackAndAbility: true }) }),
-          expect.objectContaining({ id: "ring-of-spell-turning", name: "Ring of Spell Turning", data: expect.objectContaining({ noEffectOnSuccessfulSaveSpellLevelMax: 7, reactionReflectSingleTargetSpell: true }) }),
-          expect.objectContaining({ id: "ring-of-the-ram", name: "Ring of the Ram", data: expect.objectContaining({ rangedSpellAttackBonus: 7, damageFormulaPerCharge: "2d10" }) }),
-          expect.objectContaining({ id: "ring-of-three-wishes", name: "Ring of Three Wishes", data: expect.objectContaining({ spell: "wish", becomesNonmagicalWhenChargesEmpty: true }) }),
-          expect.objectContaining({ id: "ring-of-x-ray-vision", name: "Ring of X-ray Vision", data: expect.objectContaining({ xRayVisionRangeFt: 30, failedSaveExhaustionLevels: 1 }) }),
-          expect.objectContaining({ id: "robe-of-the-archmagi", name: "Robe of the Archmagi", data: expect.objectContaining({ unarmoredBaseArmorClass: 15, spellSaveDcBonus: 2 }) }),
-          expect.objectContaining({ id: "rod-of-absorption", name: "Rod of Absorption", data: expect.objectContaining({ maxLifetimeStoredSpellLevels: 50, maxCreatedSlotLevel: 5 }) }),
-          expect.objectContaining({ id: "rod-of-alertness", name: "Rod of Alertness", data: expect.objectContaining({ initiativeAdvantage: true, protectiveAura: expect.objectContaining({ armorClassBonus: 1 }) }) }),
-          expect.objectContaining({ id: "rod-of-lordly-might", name: "Rod of Lordly Might", data: expect.objectContaining({ magicBonus: 3, buttonForms: expect.arrayContaining(["battleaxe"]) }) }),
-          expect.objectContaining({ id: "rod-of-security", name: "Rod of Security", data: expect.objectContaining({ transportsToDemiplane: true, maxAdditionalCreatures: 199 }) }),
-          expect.objectContaining({ id: "rope-of-entanglement", name: "Rope of Entanglement", data: expect.objectContaining({ condition: "Restrained", rangeFt: 20 }) }),
-          expect.objectContaining({ id: "scarab-of-protection", name: "Scarab of Protection", data: expect.objectContaining({ armorClassBonus: 1, destroyedWhenChargesEmpty: true }) }),
-          expect.objectContaining({ id: "sending-stones", name: "Sending Stones", data: expect.objectContaining({ spell: "sending", pairedItem: true }) }),
-          expect.objectContaining({ id: "shield-of-the-cavalier", name: "Shield of the Cavalier", data: expect.objectContaining({ shieldEnhancementBonus: 2, forcefulBash: expect.objectContaining({ damageType: "force" }) }) }),
-          expect.objectContaining({ id: "spellguard-shield", name: "Spellguard Shield", data: expect.objectContaining({ incomingSpellAttackDisadvantage: true }) }),
-          expect.objectContaining({ id: "spell-scroll", name: "Spell Scroll", data: expect.objectContaining({ sourceHeadingAlias: true, variants: expect.arrayContaining([expect.objectContaining({ scrollLevel: 9 })]) }) }),
-          expect.objectContaining({ id: "sphere-of-annihilation", name: "Sphere of Annihilation", data: expect.objectContaining({ touchDamageFormula: "8d10", obliteratesMatter: true }) }),
-          expect.objectContaining({ id: "staff-of-the-magi", name: "Staff of the Magi", data: expect.objectContaining({ spellAbsorptionReaction: true, charges: expect.objectContaining({ max: 50 }) }) }),
-          expect.objectContaining({ id: "staff-of-the-python", name: "Staff of the Python", data: expect.objectContaining({ summons: "giant-constrictor-snake", destroyedIfSnakeReducedToZero: true }) }),
-          expect.objectContaining({ id: "staff-of-the-woodlands", name: "Staff of the Woodlands", data: expect.objectContaining({ attunementRequirement: "Druid", treeForm: expect.objectContaining({ heightFt: 60 }) }) }),
-          expect.objectContaining({ id: "staff-of-thunder-and-lightning", name: "Staff of Thunder and Lightning", data: expect.objectContaining({ thunderCondition: "Stunned", lightningStrike: expect.objectContaining({ damageFormula: "9d6" }) }) }),
-          expect.objectContaining({ id: "stone-of-controlling-earth-elementals", name: "Stone of Controlling Earth Elementals", data: expect.objectContaining({ summons: "earth-elemental", recovery: "next dawn" }) }),
-          expect.objectContaining({ id: "stone-of-good-luck-luckstone", name: "Stone of Good Luck (Luckstone)", data: expect.objectContaining({ abilityCheckBonus: 1, savingThrowBonus: 1 }) }),
-          expect.objectContaining({ id: "sun-blade", name: "Sun Blade", data: expect.objectContaining({ damageTypeOverride: "radiant", extraDamageAgainst: ["Undead"] }) }),
-          expect.objectContaining({ id: "talisman-of-pure-good", name: "Talisman of Pure Good", data: expect.objectContaining({ charges: expect.objectContaining({ max: 7 }), failedSaveDestroysTarget: true }) }),
-          expect.objectContaining({ id: "thunderous-greatclub", name: "Thunderous Greatclub", data: expect.objectContaining({ abilityScoreSet: { strength: 20 }, extraDamageType: "thunder" }) }),
-          expect.objectContaining({ id: "vorpal-sword", name: "Vorpal Sword", data: expect.objectContaining({ magicBonus: 3, decapitatesIfPossible: true }) }),
-          expect.objectContaining({ id: "wand-of-binding", name: "Wand of Binding", data: expect.objectContaining({ spellSaveDc: 17, spells: expect.arrayContaining([expect.objectContaining({ spell: "hold-monster" })]) }) }),
-          expect.objectContaining({ id: "wand-of-paralysis", name: "Wand of Paralysis", data: expect.objectContaining({ condition: "Paralyzed", repeatSave: "end of each turn" }) }),
-          expect.objectContaining({ id: "wand-of-the-war-mage-1-2-or-3", name: "Wand of the War Mage, +1, +2, or +3", data: expect.objectContaining({ sourceHeadingAlias: true, ignoresCover: ["half"] }) }),
-          expect.objectContaining({ id: "weapon-1-2-or-3", name: "Weapon, +1, +2, or +3", data: expect.objectContaining({ sourceHeadingAlias: true, attackBonus: "varies" }) }),
-          expect.objectContaining({ id: "winged-boots", name: "Winged Boots", data: expect.objectContaining({ flySpeedFt: 30, descentFtPerRoundAfterExpiration: 30 }) }),
-          expect.objectContaining({ id: "wings-of-flying", name: "Wings of Flying", data: expect.objectContaining({ flySpeedFt: 60, recoveryFormulaHours: "1d12" }) }),
-          expect.objectContaining({ id: "cloak-of-protection", name: "Cloak of Protection", data: expect.objectContaining({ armorClassBonus: 1, savingThrowBonus: 1 }) }),
-          expect.objectContaining({ id: "bracers-of-defense", name: "Bracers of Defense", data: expect.objectContaining({ armorClassBonus: 2, requiresNoArmorOrShield: true }) }),
-          expect.objectContaining({ id: "bag-of-holding", name: "Bag of Holding", data: expect.objectContaining({ capacityLb: 500, extradimensionalStorage: true }) }),
-          expect.objectContaining({ id: "wand-of-magic-missiles", name: "Wand of Magic Missiles", data: expect.objectContaining({ spell: "magic-missile", charges: expect.objectContaining({ max: 7 }) }) }),
-          expect.objectContaining({ id: "staff-of-striking", name: "Staff of Striking", data: expect.objectContaining({ magicBonus: 3, damageBonus: 3 }) }),
-          expect.objectContaining({ id: "torch", name: "Torch", data: expect.objectContaining({ costGp: 0.01, light: expect.objectContaining({ brightFt: 20 }) }) })
-        ])
-      );
 
       const paralyzedCondition = await app.inject({
         method: "POST",
@@ -18677,12 +16536,7 @@ describe("api", () => {
       });
       expect(clearedExhaustionCondition.statusCode).toBe(200);
 
-      const chromaticSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "chromatic-orb" }
-      });
+      const chromaticSpell = await srd.addEntry(criminalOrc.json().actor.id, "chromatic-orb");
       expect(chromaticSpell.statusCode).toBe(200);
       expect(chromaticSpell.json().item).toEqual(expect.objectContaining({ name: "Chromatic Orb", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8" }) }));
       expect(chromaticSpell.json().sheet.quickRolls).toEqual(
@@ -18691,12 +16545,7 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${chromaticSpell.json().item.id}-damage`, label: "Chromatic Orb Damage", formula: "3d8" })
         ])
       );
-      const baneSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "bane" }
-      });
+      const baneSpell = await srd.addEntry(criminalOrc.json().actor.id, "bane");
       expect(baneSpell.statusCode).toBe(200);
       expect(baneSpell.json().item).toEqual(expect.objectContaining({ name: "Bane", data: expect.objectContaining({ penaltyFormula: "1d4", save: { ability: "charisma" } }) }));
       expect(baneSpell.json().sheet.quickRolls).toEqual(
@@ -18704,12 +16553,7 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${baneSpell.json().item.id}-effect`, label: "Bane Effect", formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) })
         ])
       );
-      const colorSpraySpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "color-spray" }
-      });
+      const colorSpraySpell = await srd.addEntry(criminalOrc.json().actor.id, "color-spray");
       expect(colorSpraySpell.statusCode).toBe(200);
       expect(colorSpraySpell.json().item).toEqual(expect.objectContaining({ name: "Color Spray", data: expect.objectContaining({ condition: "Blinded", save: { ability: "constitution" } }) }));
       expect(colorSpraySpell.json().sheet.quickRolls).toEqual(
@@ -18717,34 +16561,19 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${colorSpraySpell.json().item.id}-effect`, label: "Color Spray Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", condition: "Blinded", save: { ability: "constitution", dc: 13 } }) })
         ])
       );
-      const dissonantSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "dissonant-whispers" }
-      });
+      const dissonantSpell = await srd.addEntry(criminalOrc.json().actor.id, "dissonant-whispers");
       expect(dissonantSpell.statusCode).toBe(200);
       expect(dissonantSpell.json().item).toEqual(expect.objectContaining({ name: "Dissonant Whispers", data: expect.objectContaining({ damageFormula: "3d6", upcastFormula: "1d6", save: { ability: "wisdom", success: "half" } }) }));
       expect(dissonantSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${dissonantSpell.json().item.id}-damage`, label: "Dissonant Whispers Damage", formula: "3d6" })])
       );
-      const magicMissileSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "magic-missile" }
-      });
+      const magicMissileSpell = await srd.addEntry(criminalOrc.json().actor.id, "magic-missile");
       expect(magicMissileSpell.statusCode).toBe(200);
       expect(magicMissileSpell.json().item).toEqual(expect.objectContaining({ name: "Magic Missile", data: expect.objectContaining({ damageFormula: "3d4+3", upcastFormula: "1d4+1", automaticHit: true }) }));
       expect(magicMissileSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${magicMissileSpell.json().item.id}-damage`, label: "Magic Missile Damage", formula: "3d4+3" })])
       );
-      const vitriolicSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "vitriolic-sphere" }
-      });
+      const vitriolicSpell = await srd.addEntry(criminalOrc.json().actor.id, "vitriolic-sphere");
       expect(vitriolicSpell.statusCode).toBe(200);
       expect(vitriolicSpell.json().item).toEqual(expect.objectContaining({ name: "Vitriolic Sphere", data: expect.objectContaining({ damageFormula: "10d4", upcastFormula: "2d4", secondaryDamageFormula: "5d4", save: { ability: "dexterity", success: "half initial damage only" } }) }));
       expect(vitriolicSpell.json().sheet.quickRolls).toEqual(
@@ -18753,100 +16582,55 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${vitriolicSpell.json().item.id}-secondary-damage`, label: "Vitriolic Sphere Secondary Damage", formula: "5d4" })
         ])
       );
-      const counterspellSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "counterspell" }
-      });
+      const counterspellSpell = await srd.addEntry(criminalOrc.json().actor.id, "counterspell");
       expect(counterspellSpell.statusCode).toBe(200);
       expect(counterspellSpell.json().item).toEqual(expect.objectContaining({ name: "Counterspell", data: expect.objectContaining({ action: "reaction", save: { ability: "constitution" }, interruptsSpell: true }) }));
       expect(counterspellSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${counterspellSpell.json().item.id}-effect`, label: "Counterspell Effect", formula: "0" })])
       );
-      const dispelMagicSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "dispel-magic" }
-      });
+      const dispelMagicSpell = await srd.addEntry(criminalOrc.json().actor.id, "dispel-magic");
       expect(dispelMagicSpell.statusCode).toBe(200);
       expect(dispelMagicSpell.json().item).toEqual(expect.objectContaining({ name: "Dispel Magic", data: expect.objectContaining({ dispelsSpellLevel: 3, upcastDispelLevelEqualsSlot: true }) }));
       expect(dispelMagicSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${dispelMagicSpell.json().item.id}-effect`, label: "Dispel Magic Effect", formula: "0" })])
       );
-      const flySpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "fly" }
-      });
+      const flySpell = await srd.addEntry(criminalOrc.json().actor.id, "fly");
       expect(flySpell.statusCode).toBe(200);
       expect(flySpell.json().item).toEqual(expect.objectContaining({ name: "Fly", data: expect.objectContaining({ flySpeedFt: 60, canHover: true, upcastTargets: { base: 1, perSlotAbove: 1 } }) }));
       expect(flySpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${flySpell.json().item.id}-effect`, label: "Fly Effect", formula: "0" })])
       );
-      const hasteSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "haste" }
-      });
+      const hasteSpell = await srd.addEntry(criminalOrc.json().actor.id, "haste");
       expect(hasteSpell.statusCode).toBe(200);
       expect(hasteSpell.json().item).toEqual(expect.objectContaining({ name: "Haste", data: expect.objectContaining({ effectArmorClassBonus: 2, speedMultiplier: 2, savingThrowAdvantage: ["dexterity"] }) }));
       expect(hasteSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${hasteSpell.json().item.id}-effect`, label: "Haste Effect", formula: "0" })])
       );
-      const hypnoticPatternSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "hypnotic-pattern" }
-      });
+      const hypnoticPatternSpell = await srd.addEntry(criminalOrc.json().actor.id, "hypnotic-pattern");
       expect(hypnoticPatternSpell.statusCode).toBe(200);
       expect(hypnoticPatternSpell.json().item).toEqual(expect.objectContaining({ name: "Hypnotic Pattern", data: expect.objectContaining({ condition: "Charmed", additionalConditions: ["Incapacitated"], save: { ability: "wisdom" } }) }));
       expect(hypnoticPatternSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${hypnoticPatternSpell.json().item.id}-effect`, label: "Hypnotic Pattern Effect", formula: "0" })])
       );
-      const slowSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "slow" }
-      });
+      const slowSpell = await srd.addEntry(criminalOrc.json().actor.id, "slow");
       expect(slowSpell.statusCode).toBe(200);
       expect(slowSpell.json().item).toEqual(expect.objectContaining({ name: "Slow", data: expect.objectContaining({ targetCount: 6, save: { ability: "wisdom" }, armorClassPenalty: 2 }) }));
       expect(slowSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${slowSpell.json().item.id}-effect`, label: "Slow Effect", formula: "0" })])
       );
-      const lesserRestorationSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "lesser-restoration" }
-      });
+      const lesserRestorationSpell = await srd.addEntry(criminalOrc.json().actor.id, "lesser-restoration");
       expect(lesserRestorationSpell.statusCode).toBe(200);
       expect(lesserRestorationSpell.json().item).toEqual(expect.objectContaining({ name: "Lesser Restoration", data: expect.objectContaining({ action: "bonus", conditionsEnded: ["Blinded", "Deafened", "Paralyzed", "Poisoned"] }) }));
       expect(lesserRestorationSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${lesserRestorationSpell.json().item.id}-effect`, label: "Lesser Restoration Effect", formula: "0" })])
       );
-      const prayerOfHealingSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "prayer-of-healing" }
-      });
+      const prayerOfHealingSpell = await srd.addEntry(criminalOrc.json().actor.id, "prayer-of-healing");
       expect(prayerOfHealingSpell.statusCode).toBe(200);
       expect(prayerOfHealingSpell.json().item).toEqual(expect.objectContaining({ name: "Prayer of Healing", data: expect.objectContaining({ healingFormula: "2d8", upcastFormula: "1d8", shortRestBenefit: true }) }));
       expect(prayerOfHealingSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${prayerOfHealingSpell.json().item.id}-healing`, label: "Prayer of Healing Healing", formula: "2d8" })])
       );
-      const spiritualWeaponSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "spiritual-weapon" }
-      });
+      const spiritualWeaponSpell = await srd.addEntry(criminalOrc.json().actor.id, "spiritual-weapon");
       expect(spiritualWeaponSpell.statusCode).toBe(200);
       expect(spiritualWeaponSpell.json().item).toEqual(expect.objectContaining({ name: "Spiritual Weapon", data: expect.objectContaining({ damageFormula: "1d8+@spellcasting", spellAttack: true, summonedWeaponMoveFt: 20 }) }));
       expect(spiritualWeaponSpell.json().sheet.quickRolls).toEqual(
@@ -18855,34 +16639,19 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${spiritualWeaponSpell.json().item.id}-damage`, label: "Spiritual Weapon Damage", formula: "1d8+3" })
         ])
       );
-      const spiritGuardiansSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "spirit-guardians" }
-      });
+      const spiritGuardiansSpell = await srd.addEntry(criminalOrc.json().actor.id, "spirit-guardians");
       expect(spiritGuardiansSpell.statusCode).toBe(200);
       expect(spiritGuardiansSpell.json().item).toEqual(expect.objectContaining({ name: "Spirit Guardians", data: expect.objectContaining({ damageFormula: "3d8", save: { ability: "wisdom", success: "half" }, speedMultiplier: 0.5 }) }));
       expect(spiritGuardiansSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${spiritGuardiansSpell.json().item.id}-damage`, label: "Spirit Guardians Damage", formula: "3d8" })])
       );
-      const revivifySpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "revivify" }
-      });
+      const revivifySpell = await srd.addEntry(criminalOrc.json().actor.id, "revivify");
       expect(revivifySpell.statusCode).toBe(200);
       expect(revivifySpell.json().item).toEqual(expect.objectContaining({ name: "Revivify", data: expect.objectContaining({ healing: "reviveWith1HitPoint", revivesDead: true, consumedMaterialCostGp: 300 }) }));
       expect(revivifySpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${revivifySpell.json().item.id}-effect`, label: "Revivify Effect", formula: "0", metadata: expect.objectContaining({ revivesDead: true, reviveHitPoints: 1 }) })])
       );
-      const massHealingWordSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "mass-healing-word" }
-      });
+      const massHealingWordSpell = await srd.addEntry(criminalOrc.json().actor.id, "mass-healing-word");
       expect(massHealingWordSpell.statusCode).toBe(200);
       expect(massHealingWordSpell.json().item).toEqual(expect.objectContaining({ name: "Mass Healing Word", data: expect.objectContaining({ healingFormula: "2d4+@spellcasting", upcastFormula: "1d4", targetCount: 6 }) }));
       expect(massHealingWordSpell.json().sheet.quickRolls).toEqual(
@@ -18897,7 +16666,7 @@ describe("api", () => {
         { entryId: "see-invisibility", name: "See Invisibility", data: { effects: expect.arrayContaining(["see into the Ethereal Plane"]) }, roll: { label: "See Invisibility Effect", metadata: { effects: expect.arrayContaining(["see into the Ethereal Plane"]) } } }
       ];
       for (const expectation of utilitySpellExpectations) {
-        const utilitySpell = await injectCompendiumMutation(app, store, {
+        const utilitySpell = await injectItemMutation(app, store, {
           method: "POST",
           url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
           headers: authHeaders,
@@ -18912,45 +16681,25 @@ describe("api", () => {
           expect.arrayContaining([expect.objectContaining({ id: `spell-${utilitySpell.json().item.id}-effect`, label: expectation.roll.label, formula: "0", metadata: expect.objectContaining(expectation.roll.metadata) })])
         );
       }
-      const fireballSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "fireball" }
-      });
+      const fireballSpell = await srd.addEntry(criminalOrc.json().actor.id, "fireball");
       expect(fireballSpell.statusCode).toBe(200);
       expect(fireballSpell.json().item).toEqual(expect.objectContaining({ name: "Fireball", data: expect.objectContaining({ damageFormula: "8d6", upcastFormula: "1d6", save: { ability: "dexterity", success: "half" } }) }));
       expect(fireballSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${fireballSpell.json().item.id}-damage`, label: "Fireball Damage", formula: "8d6" })])
       );
-      const invisibilitySpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "invisibility" }
-      });
+      const invisibilitySpell = await srd.addEntry(criminalOrc.json().actor.id, "invisibility");
       expect(invisibilitySpell.statusCode).toBe(200);
       expect(invisibilitySpell.json().item).toEqual(expect.objectContaining({ name: "Invisibility", data: expect.objectContaining({ condition: "Invisible", upcastTargets: { base: 1, perSlotAbove: 1 } }) }));
       expect(invisibilitySpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${invisibilitySpell.json().item.id}-effect`, label: "Invisibility Effect", formula: "0" })])
       );
-      const lightningBoltSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "lightning-bolt" }
-      });
+      const lightningBoltSpell = await srd.addEntry(criminalOrc.json().actor.id, "lightning-bolt");
       expect(lightningBoltSpell.statusCode).toBe(200);
       expect(lightningBoltSpell.json().item).toEqual(expect.objectContaining({ name: "Lightning Bolt", data: expect.objectContaining({ damageFormula: "8d6", upcastFormula: "1d6", save: { ability: "dexterity", success: "half" } }) }));
       expect(lightningBoltSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${lightningBoltSpell.json().item.id}-damage`, label: "Lightning Bolt Damage", formula: "8d6" })])
       );
-      const scorchingRaySpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "scorching-ray" }
-      });
+      const scorchingRaySpell = await srd.addEntry(criminalOrc.json().actor.id, "scorching-ray");
       expect(scorchingRaySpell.statusCode).toBe(200);
       expect(scorchingRaySpell.json().item).toEqual(expect.objectContaining({ name: "Scorching Ray", data: expect.objectContaining({ damageFormula: "2d6", rayCount: 3, spellAttack: true }) }));
       expect(scorchingRaySpell.json().sheet.quickRolls).toEqual(
@@ -18971,7 +16720,7 @@ describe("api", () => {
         { entryId: "gaseous-form", name: "Gaseous Form", rollLabel: "Gaseous Form Effect", metadata: { flySpeedFt: 10, canHover: true, preventsAttacks: true, preventsSpellcasting: true } }
       ];
       for (const expectation of referencedSpellExpectations) {
-        const spell = await injectCompendiumMutation(app, store, {
+        const spell = await injectItemMutation(app, store, {
           method: "POST",
           url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
           headers: authHeaders,
@@ -18985,12 +16734,7 @@ describe("api", () => {
           ])
         );
       }
-      const massCureWoundsSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "mass-cure-wounds" }
-      });
+      const massCureWoundsSpell = await srd.addEntry(criminalOrc.json().actor.id, "mass-cure-wounds");
       expect(massCureWoundsSpell.statusCode).toBe(200);
       expect(massCureWoundsSpell.json().item).toEqual(expect.objectContaining({ name: "Mass Cure Wounds", data: expect.objectContaining({ healingFormula: "5d8+@spellcasting", targetCount: 6 }) }));
       expect(massCureWoundsSpell.json().sheet.quickRolls).toEqual(
@@ -18998,23 +16742,13 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${massCureWoundsSpell.json().item.id}-healing`, label: "Mass Cure Wounds Healing", formula: "5d8+3" })
         ])
       );
-      const shatterSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "shatter" }
-      });
+      const shatterSpell = await srd.addEntry(criminalOrc.json().actor.id, "shatter");
       expect(shatterSpell.statusCode).toBe(200);
       expect(shatterSpell.json().item).toEqual(expect.objectContaining({ name: "Shatter", data: expect.objectContaining({ damageFormula: "3d8", upcastFormula: "1d8", constructSaveDisadvantage: true }) }));
       expect(shatterSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `spell-${shatterSpell.json().item.id}-damage`, label: "Shatter Damage", formula: "3d8" })])
       );
-      const webSpell = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "web" }
-      });
+      const webSpell = await srd.addEntry(criminalOrc.json().actor.id, "web");
       expect(webSpell.statusCode).toBe(200);
       expect(webSpell.json().item).toEqual(expect.objectContaining({ name: "Web", data: expect.objectContaining({ condition: "Restrained", secondaryDamageFormula: "2d4", save: { ability: "dexterity" } }) }));
       expect(webSpell.json().sheet.quickRolls).toEqual(
@@ -19023,23 +16757,13 @@ describe("api", () => {
           expect.objectContaining({ id: `spell-${webSpell.json().item.id}-secondary-damage`, label: "Web Secondary Damage", formula: "2d4" })
         ])
       );
-      const cloakOfProtection = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "cloak-of-protection" }
-      });
+      const cloakOfProtection = await srd.addEntry(criminalOrc.json().actor.id, "cloak-of-protection");
       expect(cloakOfProtection.statusCode).toBe(200);
       expect(cloakOfProtection.json().item).toEqual(expect.objectContaining({ name: "Cloak of Protection", data: expect.objectContaining({ requiresAttunement: true, armorClassBonus: 1, savingThrowBonus: 1 }) }));
       expect(cloakOfProtection.json().sheet.data).toEqual(expect.objectContaining({ armorClass: 13 }));
       expect(cloakOfProtection.json().sheet.data.armorClassDetails).not.toHaveProperty("armorClassBonus");
       expect(cloakOfProtection.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "save-dexterity", formula: "1d20+3" })]));
-      const staffOfStriking = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "staff-of-striking" }
-      });
+      const staffOfStriking = await srd.addEntry(criminalOrc.json().actor.id, "staff-of-striking");
       expect(staffOfStriking.statusCode).toBe(200);
       expect(staffOfStriking.json().item).toEqual(expect.objectContaining({ name: "Staff of Striking", data: expect.objectContaining({ requiresAttunement: true, magicBonus: 3, damageBonus: 3, charges: expect.objectContaining({ max: 10 }) }) }));
       expect(staffOfStriking.json().sheet.quickRolls.some((roll: { id: string }) => roll.id.startsWith(`item-${staffOfStriking.json().item.id}-`))).toBe(false);
@@ -19062,23 +16786,13 @@ describe("api", () => {
           expect.objectContaining({ id: `item-${staffOfStriking.json().item.id}-versatile-damage`, label: "Staff of Striking Versatile Damage", formula: "1d8+2" })
         ])
       );
-      const superiorHealingPotion = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "potion-of-healing-superior" }
-      });
+      const superiorHealingPotion = await srd.addEntry(criminalOrc.json().actor.id, "potion-of-healing-superior");
       expect(superiorHealingPotion.statusCode).toBe(200);
       expect(superiorHealingPotion.json().item).toEqual(expect.objectContaining({ name: "Potion of Healing (superior)", data: expect.objectContaining({ rarity: "rare", healingFormula: "8d4+8", craftingCostGp: 1000 }) }));
       expect(superiorHealingPotion.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: `item-${superiorHealingPotion.json().item.id}-healing`, label: "Potion of Healing (superior) Healing", formula: "8d4+8" })])
       );
-      const potionOfInvisibility = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "potion-of-invisibility" }
-      });
+      const potionOfInvisibility = await srd.addEntry(criminalOrc.json().actor.id, "potion-of-invisibility");
       expect(potionOfInvisibility.statusCode).toBe(200);
       expect(potionOfInvisibility.json().item).toEqual(expect.objectContaining({ name: "Potion of Invisibility", data: expect.objectContaining({ rarity: "rare", consumable: true, condition: "Invisible", duration: "1 hour" }) }));
       expect(potionOfInvisibility.json().sheet.quickRolls).toEqual(
@@ -19086,12 +16800,7 @@ describe("api", () => {
           expect.objectContaining({ id: `item-${potionOfInvisibility.json().item.id}-effect`, label: "Potion of Invisibility Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "bonus", condition: "Invisible", duration: "1 hour" }) })
         ])
       );
-      const potionOfClimbing = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "potion-of-climbing" }
-      });
+      const potionOfClimbing = await srd.addEntry(criminalOrc.json().actor.id, "potion-of-climbing");
       expect(potionOfClimbing.statusCode).toBe(200);
       expect(potionOfClimbing.json().item).toEqual(expect.objectContaining({ name: "Potion of Climbing", data: expect.objectContaining({ consumable: true, climbSpeedEqualsSpeed: true, duration: "1 hour" }) }));
       expect(potionOfClimbing.json().sheet.quickRolls).toEqual(
@@ -19099,24 +16808,14 @@ describe("api", () => {
           expect.objectContaining({ id: `item-${potionOfClimbing.json().item.id}-effect`, label: "Potion of Climbing Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "bonus", climbSpeedEqualsSpeed: true, skillAdvantage: ["strength-athletics-climb"], duration: "1 hour" }) })
         ])
       );
-      const potionOfSpeed = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "potion-of-speed" }
-      });
+      const potionOfSpeed = await srd.addEntry(criminalOrc.json().actor.id, "potion-of-speed");
       expect(potionOfSpeed.statusCode).toBe(200);
       expect(potionOfSpeed.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: `item-${potionOfSpeed.json().item.id}-effect`, label: "Potion of Speed Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "bonus", spell: "haste", noLethargyOnEnd: true, duration: "1 minute" }) })
         ])
       );
-      const levelNineScroll = await injectCompendiumMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/compendium`,
-        headers: authHeaders,
-        payload: { entryId: "spell-scroll-level-9" }
-      });
+      const levelNineScroll = await srd.addEntry(criminalOrc.json().actor.id, "spell-scroll-level-9");
       expect(levelNineScroll.statusCode).toBe(200);
       expect(levelNineScroll.json().item).toEqual(expect.objectContaining({ name: "Spell Scroll, Level 9", data: expect.objectContaining({ rarity: "legendary", scrollLevel: 9, spellSaveDc: 19, spellAttackBonus: 11, craftingCostGp: 50000 }) }));
       const storedCriminalOrc = store.state.actors.find((actor) => actor.id === criminalOrc.json().actor.id)!;
@@ -19134,890 +16833,9 @@ describe("api", () => {
       const magicMissileRollId = `spell-${magicMissileSpell.json().item.id}-damage`;
       const vitriolicRollId = `spell-${vitriolicSpell.json().item.id}-damage`;
 
-      const dndThreats = await app.inject({
-        method: "GET",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-threats",
-        headers: authHeaders
-      });
-      expect(dndThreats.statusCode).toBe(200);
-      expect(dndThreats.json().map((threat: { id: string }) => threat.id)).toEqual(
-        expect.arrayContaining([
-          "aboleth",
-          "animated-armor",
-          "flying-sword",
-          "rug-of-smothering",
-          "allosaurus",
-          "ankylosaurus",
-          "ape",
-          "archelon",
-          "ankheg",
-          "assassin",
-          "awakened-shrub",
-          "awakened-tree",
-          "axe-beak",
-          "azer-sentinel",
-          "behir",
-          "baboon",
-          "badger",
-          "berserker",
-          "bat",
-          "blood-hawk",
-          "black-pudding",
-          "blink-dog",
-          "boar",
-          "bugbear-stalker",
-          "bugbear-warrior",
-          "bulette",
-          "camel",
-          "cat",
-          "centaur-trooper",
-          "chimera",
-          "chuul",
-          "clay-golem",
-          "cloaker",
-          "cloud-giant",
-          "commoner",
-          "swarm-of-crawling-claws",
-          "cultist",
-          "cultist-fanatic",
-          "constrictor-snake",
-          "crab",
-          "crocodile",
-          "darkmantle",
-          "death-dog",
-          "djinni",
-          "doppelganger",
-          "dragon-turtle",
-          "drider",
-          "druid",
-          "dryad",
-          "efreeti",
-          "ettercap",
-          "ettin",
-          "flesh-golem",
-          "frost-giant",
-          "fire-giant",
-          "shrieker-fungus",
-          "violet-fungus",
-          "gargoyle",
-          "deer",
-          "draft-horse",
-          "eagle",
-          "elephant",
-          "elk",
-          "flying-snake",
-          "frog",
-          "giant-badger",
-          "giant-bat",
-          "giant-boar",
-          "giant-centipede",
-          "giant-constrictor-snake",
-          "giant-crab",
-          "giant-crocodile",
-          "giant-elk",
-          "giant-fire-beetle",
-          "giant-frog",
-          "giant-goat",
-          "giant-hyena",
-          "giant-lizard",
-          "giant-octopus",
-          "giant-owl",
-          "giant-scorpion",
-          "giant-seahorse",
-          "giant-shark",
-          "giant-toad",
-          "giant-venomous-snake",
-          "giant-vulture",
-          "giant-wasp",
-          "giant-weasel",
-          "giant-wolf-spider",
-          "goat",
-          "hawk",
-          "jackal",
-          "killer-whale",
-          "lion",
-          "lizard",
-          "ghost",
-          "gibbering-mouther",
-          "glabrezu",
-          "gladiator",
-          "gnoll-warrior",
-          "gold-dragon-wyrmling",
-          "young-gold-dragon",
-          "adult-gold-dragon",
-          "ancient-gold-dragon",
-          "gorgon",
-          "gray-ooze",
-          "green-hag",
-          "grick",
-          "griffon",
-          "grimlock",
-          "guardian-naga",
-          "half-dragon",
-          "harpy",
-          "hell-hound",
-          "hezrou",
-          "hill-giant",
-          "hippogriff",
-          "hippopotamus",
-          "hobgoblin-warrior",
-          "homunculus",
-          "hunter-shark",
-          "hyena",
-          "ice-mephit",
-          "magma-mephit",
-          "steam-mephit",
-          "merfolk-skirmisher",
-          "merrow",
-          "mimic",
-          "nalfeshnee",
-          "night-hag",
-          "nightmare",
-          "noble",
-          "ochre-jelly",
-          "oni",
-          "otyugh",
-          "pegasus",
-          "phase-spider",
-          "pirate",
-          "pirate-captain",
-          "planetar",
-          "plesiosaurus",
-          "priest",
-          "pseudodragon",
-          "rat",
-          "raven",
-          "swarm-of-bats",
-          "swarm-of-insects",
-          "swarm-of-piranhas",
-          "swarm-of-rats",
-          "swarm-of-ravens",
-          "swarm-of-venomous-snakes",
-          "reef-shark",
-          "rhinoceros",
-          "riding-horse",
-          "roc",
-          "roper",
-          "saber-toothed-tiger",
-          "scorpion",
-          "seahorse",
-          "spider",
-          "tiger",
-          "triceratops",
-          "tyrannosaurus-rex",
-          "venomous-snake",
-          "vulture",
-          "warhorse",
-          "weasel",
-          "wight",
-          "will-o-wisp",
-          "winter-wolf",
-          "worg",
-          "ogre-zombie",
-          "scout",
-          "sea-hag",
-          "bandit-captain",
-          "guard",
-          "guard-captain",
-          "knight",
-          "kobold-warrior",
-          "kraken",
-          "lamia",
-          "mage",
-          "mammoth",
-          "mastiff",
-          "mule",
-          "octopus",
-          "owl",
-          "panther",
-          "piranha",
-          "polar-bear",
-          "pony",
-          "pteranodon",
-          "spy",
-          "warrior-veteran",
-          "black-bear",
-          "brown-bear",
-          "giant-rat",
-          "giant-spider",
-          "gelatinous-cube",
-          "giant-ape",
-          "giant-eagle",
-          "couatl",
-          "deva",
-          "skeleton",
-          "zombie",
-          "ghoul",
-          "ghast",
-          "specter",
-          "sphinx-of-wonder",
-          "sphinx-of-lore",
-          "sphinx-of-valor",
-          "wraith",
-          "air-elemental",
-          "earth-elemental",
-          "fire-elemental",
-          "water-elemental",
-          "basilisk",
-          "cockatrice",
-          "manticore",
-          "minotaur-of-baphomet",
-          "rust-monster",
-          "sahuagin-warrior",
-          "salamander",
-          "satyr",
-          "shadow",
-          "shambling-mound",
-          "shield-guardian",
-          "brass-dragon-wyrmling",
-          "young-brass-dragon",
-          "adult-brass-dragon",
-          "ancient-brass-dragon",
-          "bronze-dragon-wyrmling",
-          "young-bronze-dragon",
-          "adult-bronze-dragon",
-          "ancient-bronze-dragon",
-          "copper-dragon-wyrmling",
-          "young-copper-dragon",
-          "adult-copper-dragon",
-          "ancient-copper-dragon",
-          "silver-dragon-wyrmling",
-          "young-silver-dragon",
-          "adult-silver-dragon",
-          "ancient-silver-dragon",
-          "solar",
-          "sprite",
-          "stone-giant",
-          "stone-golem",
-          "storm-giant",
-          "succubus",
-          "balor",
-          "dretch",
-          "quasit",
-          "vrock",
-          "lemure",
-          "imp",
-          "incubus",
-          "invisible-stalker",
-          "iron-golem",
-          "bearded-devil",
-          "barbed-devil",
-          "bone-devil",
-          "chain-devil",
-          "horned-devil",
-          "ice-devil",
-          "erinyes",
-          "werebear",
-          "wereboar",
-          "wererat",
-          "weretiger",
-          "werewolf",
-          "xorn",
-          "wolf",
-          "dire-wolf",
-          "ogre",
-          "owlbear",
-          "mummy",
-          "red-dragon-wyrmling",
-          "troll",
-          "remorhaz",
-          "purple-worm",
-          "mummy-lord",
-          "lich",
-          "vampire-spawn",
-          "vampire",
-          "medusa",
-          "hydra",
-          "wyvern",
-          "blue-dragon-wyrmling",
-          "young-blue-dragon",
-          "adult-blue-dragon",
-          "ancient-blue-dragon",
-          "green-dragon-wyrmling",
-          "young-green-dragon",
-          "adult-green-dragon",
-          "ancient-green-dragon",
-          "black-dragon-wyrmling",
-          "young-black-dragon",
-          "adult-black-dragon",
-          "ancient-black-dragon",
-          "white-dragon-wyrmling",
-          "young-white-dragon",
-          "adult-white-dragon",
-          "ancient-white-dragon",
-          "young-red-dragon",
-          "adult-red-dragon",
-          "ancient-red-dragon"
-        ])
-      );
-      const dndThreatList = dndThreats.json() as Array<{ id: string }>;
-      expect(dndThreatList.find((threat) => threat.id === "aboleth")).toEqual(
-        expect.objectContaining({ id: "aboleth", budget: 5900, challengeRating: "10", data: expect.objectContaining({ armorClass: 17, hitPoints: 150, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Mucus Cloud" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Tentacle", damageFormula: "2d6+5", condition: "Grappled" }), expect.objectContaining({ name: "Dominate Mind", save: { ability: "wisdom", dc: 16 }, condition: "Charmed" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "animated-armor")).toEqual(
-        expect.objectContaining({ id: "animated-armor", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 18, hitPoints: 33, actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "1d6+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "flying-sword")).toEqual(
-        expect.objectContaining({ id: "flying-sword", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 17, hitPoints: 14, actions: expect.arrayContaining([expect.objectContaining({ name: "Slash", damageFormula: "1d8+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "rug-of-smothering")).toEqual(
-        expect.objectContaining({ id: "rug-of-smothering", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 27, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Transfer" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Smother", damageFormula: "2d6+3", condition: "Blinded/Restrained" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "allosaurus")).toEqual(
-        expect.objectContaining({ id: "allosaurus", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 51, skills: expect.objectContaining({ perception: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d10+4" }), expect.objectContaining({ name: "Claws", damageFormula: "1d8+4", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ankylosaurus")).toEqual(
-        expect.objectContaining({ id: "ankylosaurus", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 15, hitPoints: 68, actions: expect.arrayContaining([expect.objectContaining({ name: "Tail", damageFormula: "1d10+4", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ape")).toEqual(
-        expect.objectContaining({ id: "ape", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 12, hitPoints: 19, skills: expect.objectContaining({ athletics: 5, perception: 3 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Fist", damageFormula: "1d4+3" }), expect.objectContaining({ name: "Rock", damageFormula: "2d6+3", recharge: "6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "archelon")).toEqual(
-        expect.objectContaining({ id: "archelon", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 17, hitPoints: 90, skills: expect.objectContaining({ stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ankheg")).toEqual(
-        expect.objectContaining({ id: "ankheg", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 14, hitPoints: 45, actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d6+3+1d6", condition: "Grappled" }), expect.objectContaining({ name: "Acid Spray", damageFormula: "4d6", save: { ability: "dexterity", dc: 12, success: "half" }, recharge: "6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "assassin")).toEqual(
-        expect.objectContaining({ id: "assassin", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 16, hitPoints: 97, skills: expect.objectContaining({ stealth: 10 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Shortsword", damageFormula: "1d6+4+5d6" }), expect.objectContaining({ name: "Light Crossbow", damageFormula: "1d8+4+6d6" }), expect.objectContaining({ name: "Cunning Action", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "awakened-shrub")).toEqual(
-        expect.objectContaining({ id: "awakened-shrub", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 9, hitPoints: 10, traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Vulnerability" }), expect.objectContaining({ name: "Piercing Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rake", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "awakened-tree")).toEqual(
-        expect.objectContaining({ id: "awakened-tree", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 59, traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Vulnerability" }), expect.objectContaining({ name: "Bludgeoning and Piercing Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "3d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "axe-beak")).toEqual(
-        expect.objectContaining({ id: "axe-beak", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 11, hitPoints: 19, speed: "50 ft.", actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "1d8+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "azer-sentinel")).toEqual(
-        expect.objectContaining({ id: "azer-sentinel", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 17, hitPoints: 39, traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Aura" }), expect.objectContaining({ name: "Illumination" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Burning Hammer", damageFormula: "1d10+3+1d6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "behir")).toEqual(
-        expect.objectContaining({ id: "behir", budget: 7200, challengeRating: "11", data: expect.objectContaining({ armorClass: 17, hitPoints: 168, skills: expect.objectContaining({ perception: 6, stealth: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Lightning Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d12+6+2d10" }), expect.objectContaining({ name: "Constrict", damageFormula: "5d8+6", condition: "Grappled/Restrained" }), expect.objectContaining({ name: "Lightning Breath", damageFormula: "12d10", recharge: "5-6" }), expect.objectContaining({ name: "Swallow", kind: "bonusAction", damageFormula: "6d6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "baboon")).toEqual(
-        expect.objectContaining({ id: "baboon", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 3, traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4-1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "badger")).toEqual(
-        expect.objectContaining({ id: "badger", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 11, hitPoints: 5, skills: expect.objectContaining({ perception: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Poison Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "berserker")).toEqual(
-        expect.objectContaining({ id: "berserker", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 67, traits: expect.arrayContaining([expect.objectContaining({ name: "Bloodied Frenzy" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Greataxe", damageFormula: "1d12+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "bat")).toEqual(
-        expect.objectContaining({ id: "bat", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 1, senses: expect.arrayContaining(["Blindsight 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "blood-hawk")).toEqual(
-        expect.objectContaining({ id: "blood-hawk", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 12, hitPoints: 7, speed: "10 ft., Fly 60 ft.", skills: expect.objectContaining({ perception: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "1d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "black-pudding")).toEqual(
-        expect.objectContaining({ id: "black-pudding", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 7, hitPoints: 68, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Immunities" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Corrosive Form" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Dissolving Pseudopod", damageFormula: "4d6+3" }), expect.objectContaining({ name: "Split", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "blink-dog")).toEqual(
-        expect.objectContaining({ id: "blink-dog", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 13, hitPoints: 22, skills: expect.objectContaining({ perception: 5, stealth: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+3" }), expect.objectContaining({ name: "Teleport", kind: "bonusAction", recharge: "4-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "boar")).toEqual(
-        expect.objectContaining({ id: "boar", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 11, hitPoints: 13, traits: expect.arrayContaining([expect.objectContaining({ name: "Bloodied Fury" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "1d6+1", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "bugbear-stalker")).toEqual(
-        expect.objectContaining({ id: "bugbear-stalker", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 15, hitPoints: 65, skills: expect.objectContaining({ stealth: 6, survival: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Abduct" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Javelin", damageFormula: "3d6+3" }), expect.objectContaining({ name: "Morningstar", damageFormula: "2d8+3" }), expect.objectContaining({ name: "Quick Grapple", kind: "bonusAction", condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "bugbear-warrior")).toEqual(
-        expect.objectContaining({ id: "bugbear-warrior", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 14, hitPoints: 33, skills: expect.objectContaining({ stealth: 6, survival: 2 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Abduct" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Grab", damageFormula: "2d6+2", condition: "Grappled" }), expect.objectContaining({ name: "Light Hammer", damageFormula: "3d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "bulette")).toEqual(
-        expect.objectContaining({ id: "bulette", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 17, hitPoints: 94, skills: expect.objectContaining({ perception: 6 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d12+4" }), expect.objectContaining({ name: "Deadly Leap", damageFormula: "3d12", condition: "Prone" }), expect.objectContaining({ name: "Leap", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "camel")).toEqual(
-        expect.objectContaining({ id: "camel", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 10, hitPoints: 17, senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "cat")).toEqual(
-        expect.objectContaining({ id: "cat", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 2, skills: expect.objectContaining({ perception: 3, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Jumper" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Scratch", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "centaur-trooper")).toEqual(
-        expect.objectContaining({ id: "centaur-trooper", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 16, hitPoints: 45, skills: expect.objectContaining({ athletics: 6, perception: 3 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Pike", damageFormula: "1d10+4" }), expect.objectContaining({ name: "Longbow", damageFormula: "1d8+2" }), expect.objectContaining({ name: "Trampling Charge", kind: "bonusAction", damageFormula: "1d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "chimera")).toEqual(
-        expect.objectContaining({ id: "chimera", budget: 2300, challengeRating: "6", data: expect.objectContaining({ armorClass: 14, hitPoints: 114, skills: expect.objectContaining({ perception: 8 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "1d12+4", condition: "Prone" }), expect.objectContaining({ name: "Bite", damageFormula: "2d6+4" }), expect.objectContaining({ name: "Claw", damageFormula: "1d6+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "7d8", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "chuul")).toEqual(
-        expect.objectContaining({ id: "chuul", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 16, hitPoints: 76, skills: expect.objectContaining({ perception: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Poison Immunity" }), expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Sense Magic" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pincer", damageFormula: "1d10+4", condition: "Grappled" }), expect.objectContaining({ name: "Paralyzing Tentacles", condition: "Poisoned/Paralyzed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "clay-golem")).toEqual(
-        expect.objectContaining({ id: "clay-golem", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 14, hitPoints: 123, traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Absorption" }), expect.objectContaining({ name: "Berserk" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "1d10+5+1d12" }), expect.objectContaining({ name: "Hasten", kind: "bonusAction", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "cloaker")).toEqual(
-        expect.objectContaining({ id: "cloaker", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 14, hitPoints: 91, skills: expect.objectContaining({ stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Frightened Immunity" }), expect.objectContaining({ name: "Light Sensitivity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Attach", damageFormula: "3d6+3", condition: "Blinded" }), expect.objectContaining({ name: "Tail", damageFormula: "1d10+3" }), expect.objectContaining({ name: "Moan", kind: "bonusAction", condition: "Frightened" }), expect.objectContaining({ name: "Phantasms", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "cloud-giant")).toEqual(
-        expect.objectContaining({ id: "cloud-giant", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 14, hitPoints: 200, skills: expect.objectContaining({ insight: 7, perception: 11 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Thunderous Mace", damageFormula: "3d8+8+2d6" }), expect.objectContaining({ name: "Thundercloud", damageFormula: "3d6+8", condition: "Incapacitated" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Misty Step", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "commoner")).toEqual(
-        expect.objectContaining({ id: "commoner", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 4, traits: expect.arrayContaining([expect.objectContaining({ name: "Training" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Club", damageFormula: "1d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-crawling-claws")).toEqual(
-        expect.objectContaining({ id: "swarm-of-crawling-claws", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 12, hitPoints: 49, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Swarm of Grasping Hands", damageFormula: "4d8+2", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "cultist")).toEqual(
-        expect.objectContaining({ id: "cultist", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 12, hitPoints: 9, skills: expect.objectContaining({ deception: 2, religion: 2 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Ritual Sickle", damageFormula: "1d4+1+1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "cultist-fanatic")).toEqual(
-        expect.objectContaining({ id: "cultist-fanatic", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 44, skills: expect.objectContaining({ deception: 3, persuasion: 3, religion: 2 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Pact Blade", damageFormula: "1d8+2+2d6" }), expect.objectContaining({ name: "Spellcasting", attackBonus: 4, save: { ability: "wisdom", dc: 12 } }), expect.objectContaining({ name: "Spiritual Weapon", kind: "bonusAction", recharge: "2/day" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "constrictor-snake")).toEqual(
-        expect.objectContaining({ id: "constrictor-snake", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 13, hitPoints: 13, skills: expect.objectContaining({ perception: 2, stealth: 4 }), senses: expect.arrayContaining(["Blindsight 10 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+2" }), expect.objectContaining({ name: "Constrict", damageFormula: "3d4", save: { ability: "strength", dc: 12 }, condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "crab")).toEqual(
-        expect.objectContaining({ id: "crab", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 11, hitPoints: 3, skills: expect.objectContaining({ stealth: 2 }), senses: expect.arrayContaining(["Blindsight 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "crocodile")).toEqual(
-        expect.objectContaining({ id: "crocodile", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 12, hitPoints: 13, skills: expect.objectContaining({ stealth: 2 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+2", condition: "Grappled/Restrained" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "darkmantle")).toEqual(
-        expect.objectContaining({ id: "darkmantle", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 22, senses: expect.arrayContaining(["Blindsight 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Crush", damageFormula: "1d6+3", condition: "Blinded/Suffocating" }), expect.objectContaining({ name: "Darkness Aura", recharge: "1/day" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "death-dog")).toEqual(
-        expect.objectContaining({ id: "death-dog", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 12, hitPoints: 39, traits: expect.arrayContaining([expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+2", condition: "Poisoned" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "djinni")).toEqual(
-        expect.objectContaining({ id: "djinni", budget: 7200, challengeRating: "11", data: expect.objectContaining({ armorClass: 17, hitPoints: 218, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Immunities" }), expect.objectContaining({ name: "Magic Resistance" }), expect.objectContaining({ name: "Wishes" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Storm Blade", damageFormula: "2d6+5+2d6" }), expect.objectContaining({ name: "Storm Bolt", damageFormula: "3d8", condition: "Prone" }), expect.objectContaining({ name: "Create Whirlwind", damageFormula: "6d6", save: { ability: "strength", dc: 17 }, condition: "Restrained" }), expect.objectContaining({ name: "Spellcasting", save: { ability: "charisma", dc: 17 } })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "doppelganger")).toEqual(
-        expect.objectContaining({ id: "doppelganger", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 14, hitPoints: 52, skills: expect.objectContaining({ deception: 6, insight: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Charmed Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "2d6+4" }), expect.objectContaining({ name: "Read Thoughts" }), expect.objectContaining({ name: "Unsettling Visage", condition: "Frightened" }), expect.objectContaining({ name: "Shape-Shift" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "dragon-turtle")).toEqual(
-        expect.objectContaining({ id: "dragon-turtle", budget: 18000, challengeRating: "17", data: expect.objectContaining({ armorClass: 20, hitPoints: 356, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d10+7+2d6" }), expect.objectContaining({ name: "Tail", damageFormula: "2d10+7", condition: "Prone" }), expect.objectContaining({ name: "Steam Breath", damageFormula: "16d6", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "drider")).toEqual(
-        expect.objectContaining({ id: "drider", budget: 2300, challengeRating: "6", data: expect.objectContaining({ armorClass: 19, hitPoints: 123, traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" }), expect.objectContaining({ name: "Sunlight Sensitivity" }), expect.objectContaining({ name: "Web Walker" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Foreleg", damageFormula: "2d8+4" }), expect.objectContaining({ name: "Poison Burst", damageFormula: "3d6+3" }), expect.objectContaining({ name: "Magic of the Spider Queen", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "druid")).toEqual(
-        expect.objectContaining({ id: "druid", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 44, skills: expect.objectContaining({ medicine: 5, nature: 3, perception: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Vine Staff", damageFormula: "1d8+3+1d4" }), expect.objectContaining({ name: "Verdant Wisp", damageFormula: "3d6" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "dryad")).toEqual(
-        expect.objectContaining({ id: "dryad", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 16, hitPoints: 22, traits: expect.arrayContaining([expect.objectContaining({ name: "Magic Resistance" }), expect.objectContaining({ name: "Speak with Beasts and Plants" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Vine Lash", damageFormula: "1d8+4" }), expect.objectContaining({ name: "Thorn Burst", damageFormula: "1d6+4" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Tree Stride" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "efreeti")).toEqual(
-        expect.objectContaining({ id: "efreeti", budget: 7200, challengeRating: "11", data: expect.objectContaining({ armorClass: 17, hitPoints: 212, traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" }), expect.objectContaining({ name: "Magic Resistance" }), expect.objectContaining({ name: "Wishes" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Heated Blade", damageFormula: "2d6+6+2d12" }), expect.objectContaining({ name: "Hurl Flame", damageFormula: "7d6" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ettercap")).toEqual(
-        expect.objectContaining({ id: "ettercap", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 44, skills: expect.objectContaining({ perception: 3, stealth: 4, survival: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" }), expect.objectContaining({ name: "Web Walker" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d6+2+1d4", condition: "Poisoned" }), expect.objectContaining({ name: "Claw", damageFormula: "2d4+2" }), expect.objectContaining({ name: "Web Strand", condition: "Restrained", recharge: "5-6" }), expect.objectContaining({ name: "Reel", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ettin")).toEqual(
-        expect.objectContaining({ id: "ettin", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 12, hitPoints: 85, traits: expect.arrayContaining([expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Battleaxe", damageFormula: "2d8+5", condition: "Prone" }), expect.objectContaining({ name: "Morningstar", damageFormula: "2d8+5" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "flesh-golem")).toEqual(
-        expect.objectContaining({ id: "flesh-golem", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 9, hitPoints: 127, traits: expect.arrayContaining([expect.objectContaining({ name: "Lightning and Poison Immunity" }), expect.objectContaining({ name: "Aversion to Fire" }), expect.objectContaining({ name: "Lightning Absorption" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "2d8+4+1d8" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "frost-giant")).toEqual(
-        expect.objectContaining({ id: "frost-giant", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 15, hitPoints: 149, skills: expect.objectContaining({ athletics: 9, perception: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Cold Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Frost Axe", damageFormula: "2d12+6+2d8" }), expect.objectContaining({ name: "Great Bow", damageFormula: "2d10+6+2d6" }), expect.objectContaining({ name: "War Cry", kind: "bonusAction", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "fire-giant")).toEqual(
-        expect.objectContaining({ id: "fire-giant", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 18, hitPoints: 162, skills: expect.objectContaining({ athletics: 11, perception: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Flame Sword", attackBonus: 11, damageFormula: "4d6+7+3d6" }), expect.objectContaining({ name: "Hammer Throw", attackBonus: 11, damageFormula: "3d10+7+1d8" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "shrieker-fungus")).toEqual(
-        expect.objectContaining({ id: "shrieker-fungus", budget: 0, challengeRating: "0", data: expect.objectContaining({ armorClass: 5, hitPoints: 13, senses: expect.arrayContaining(["Blindsight 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Shriek", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "violet-fungus")).toEqual(
-        expect.objectContaining({ id: "violet-fungus", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 5, hitPoints: 18, senses: expect.arrayContaining(["Blindsight 30 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rotting Touch", attackBonus: 2, damageFormula: "1d8" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gargoyle")).toEqual(
-        expect.objectContaining({ id: "gargoyle", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 15, hitPoints: 67, skills: expect.objectContaining({ stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Flyby" }), expect.objectContaining({ name: "Poison Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", attackBonus: 4, damageFormula: "2d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "deer")).toEqual(
-        expect.objectContaining({ id: "deer", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 13, hitPoints: 4, skills: expect.objectContaining({ perception: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Agile" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "1d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "draft-horse")).toEqual(
-        expect.objectContaining({ id: "draft-horse", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 10, hitPoints: 15, actions: expect.arrayContaining([expect.objectContaining({ name: "Hooves", damageFormula: "1d4+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "eagle")).toEqual(
-        expect.objectContaining({ id: "eagle", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 4, skills: expect.objectContaining({ perception: 6 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Talons", damageFormula: "1d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "elephant")).toEqual(
-        expect.objectContaining({ id: "elephant", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 12, hitPoints: 76, actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "2d8+6", condition: "Prone" }), expect.objectContaining({ name: "Trample", kind: "bonusAction", damageFormula: "2d10+6", save: { ability: "dexterity", dc: 16, success: "half" } })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "elk")).toEqual(
-        expect.objectContaining({ id: "elk", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 10, hitPoints: 11, skills: expect.objectContaining({ perception: 2 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "1d6+3", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "flying-snake")).toEqual(
-        expect.objectContaining({ id: "flying-snake", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 14, hitPoints: 5, senses: expect.arrayContaining(["Blindsight 10 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Flyby" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1+2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "frog")).toEqual(
-        expect.objectContaining({ id: "frog", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 11, hitPoints: 1, skills: expect.objectContaining({ perception: 1, stealth: 3 }), senses: expect.arrayContaining(["Darkvision 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Standing Leap" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-badger")).toEqual(
-        expect.objectContaining({ id: "giant-badger", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 13, hitPoints: 15, skills: expect.objectContaining({ perception: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Poison Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d4+1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-bat")).toEqual(
-        expect.objectContaining({ id: "giant-bat", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 13, hitPoints: 22, senses: expect.arrayContaining(["Blindsight 120 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d6+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-boar")).toEqual(
-        expect.objectContaining({ id: "giant-boar", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 42, traits: expect.arrayContaining([expect.objectContaining({ name: "Bloodied Fury" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "2d6+3", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-centipede")).toEqual(
-        expect.objectContaining({ id: "giant-centipede", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 14, hitPoints: 9, senses: expect.arrayContaining(["Blindsight 30 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+2", condition: "Poisoned" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-constrictor-snake")).toEqual(
-        expect.objectContaining({ id: "giant-constrictor-snake", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 60, skills: expect.objectContaining({ perception: 2 }), senses: expect.arrayContaining(["Blindsight 10 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d6+4" }), expect.objectContaining({ name: "Constrict", damageFormula: "2d8+4", save: { ability: "strength", dc: 14 }, condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-crab")).toEqual(
-        expect.objectContaining({ id: "giant-crab", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 15, hitPoints: 13, skills: expect.objectContaining({ stealth: 3 }), senses: expect.arrayContaining(["Blindsight 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d6+1", condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-crocodile")).toEqual(
-        expect.objectContaining({ id: "giant-crocodile", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 14, hitPoints: 85, skills: expect.objectContaining({ stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d10+5", condition: "Grappled/Restrained" }), expect.objectContaining({ name: "Tail", damageFormula: "3d8+5", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-elk")).toEqual(
-        expect.objectContaining({ id: "giant-elk", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 14, hitPoints: 42, skills: expect.objectContaining({ perception: 4 }), senses: expect.arrayContaining(["Darkvision 90 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Radiant and Necrotic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "2d6+4+2d4", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-fire-beetle")).toEqual(
-        expect.objectContaining({ id: "giant-fire-beetle", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 13, hitPoints: 4, senses: expect.arrayContaining(["Blindsight 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Illumination" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-frog")).toEqual(
-        expect.objectContaining({ id: "giant-frog", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 11, hitPoints: 18, skills: expect.objectContaining({ perception: 2, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Standing Leap" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d6+2", condition: "Grappled" }), expect.objectContaining({ name: "Swallow", damageFormula: "2d4", condition: "Blinded/Restrained/Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-goat")).toEqual(
-        expect.objectContaining({ id: "giant-goat", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 19, skills: expect.objectContaining({ perception: 3 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "1d6+3+2d4", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-hyena")).toEqual(
-        expect.objectContaining({ id: "giant-hyena", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 12, hitPoints: 45, skills: expect.objectContaining({ perception: 3 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d6+3" }), expect.objectContaining({ name: "Rampage", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-lizard")).toEqual(
-        expect.objectContaining({ id: "giant-lizard", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 12, hitPoints: 19, senses: expect.arrayContaining(["Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-octopus")).toEqual(
-        expect.objectContaining({ id: "giant-octopus", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 11, hitPoints: 45, skills: expect.objectContaining({ perception: 4, stealth: 5 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Tentacles", damageFormula: "2d6+3", condition: "Grappled/Restrained" }), expect.objectContaining({ name: "Ink Cloud", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-owl")).toEqual(
-        expect.objectContaining({ id: "giant-owl", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 12, hitPoints: 19, creatureType: "Celestial", skills: expect.objectContaining({ perception: 6, stealth: 6 }), senses: expect.arrayContaining(["Darkvision 120 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Flyby" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Talons", damageFormula: "1d10+2" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-scorpion")).toEqual(
-        expect.objectContaining({ id: "giant-scorpion", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 15, hitPoints: 52, senses: expect.arrayContaining(["Blindsight 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d6+3", condition: "Grappled" }), expect.objectContaining({ name: "Sting", damageFormula: "1d8+3+2d10" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-seahorse")).toEqual(
-        expect.objectContaining({ id: "giant-seahorse", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 14, hitPoints: 16, traits: expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "2d6+2" }), expect.objectContaining({ name: "Bubble Dash", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-shark")).toEqual(
-        expect.objectContaining({ id: "giant-shark", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 13, hitPoints: 92, skills: expect.objectContaining({ perception: 3 }), senses: expect.arrayContaining(["Blindsight 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d10+6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-toad")).toEqual(
-        expect.objectContaining({ id: "giant-toad", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 11, hitPoints: 39, senses: expect.arrayContaining(["Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Standing Leap" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d6+2+2d4", condition: "Grappled" }), expect.objectContaining({ name: "Swallow", damageFormula: "3d6", condition: "Blinded/Restrained/Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-venomous-snake")).toEqual(
-        expect.objectContaining({ id: "giant-venomous-snake", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 14, hitPoints: 11, skills: expect.objectContaining({ perception: 2 }), senses: expect.arrayContaining(["Blindsight 10 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+4+1d8" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-vulture")).toEqual(
-        expect.objectContaining({ id: "giant-vulture", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 10, hitPoints: 25, creatureType: "Monstrosity", skills: expect.objectContaining({ perception: 3 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Necrotic Resistance" }), expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Gouge", damageFormula: "2d6+2", condition: "Poisoned" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-wasp")).toEqual(
-        expect.objectContaining({ id: "giant-wasp", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 13, hitPoints: 22, traits: expect.arrayContaining([expect.objectContaining({ name: "Flyby" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Sting", damageFormula: "1d6+2+2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-weasel")).toEqual(
-        expect.objectContaining({ id: "giant-weasel", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 13, hitPoints: 9, skills: expect.objectContaining({ acrobatics: 5, perception: 3, stealth: 5 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "giant-wolf-spider")).toEqual(
-        expect.objectContaining({ id: "giant-wolf-spider", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 13, hitPoints: 11, skills: expect.objectContaining({ perception: 3, stealth: 7 }), senses: expect.arrayContaining(["Blindsight 10 ft.", "Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+3+2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "goat")).toEqual(
-        expect.objectContaining({ id: "goat", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 4, skills: expect.objectContaining({ perception: 2 }), senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ram", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hawk")).toEqual(
-        expect.objectContaining({ id: "hawk", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 13, hitPoints: 1, skills: expect.objectContaining({ perception: 6 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Talons", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "jackal")).toEqual(
-        expect.objectContaining({ id: "jackal", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 3, skills: expect.objectContaining({ perception: 5, stealth: 4 }), senses: expect.arrayContaining(["Darkvision 90 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4-1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "killer-whale")).toEqual(
-        expect.objectContaining({ id: "killer-whale", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 12, hitPoints: 90, skills: expect.objectContaining({ perception: 3, stealth: 4 }), senses: expect.arrayContaining(["Blindsight 120 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "5d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "lion")).toEqual(
-        expect.objectContaining({ id: "lion", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 12, hitPoints: 22, skills: expect.objectContaining({ perception: 3, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" }), expect.objectContaining({ name: "Running Leap" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d8+3" }), expect.objectContaining({ name: "Roar", save: { ability: "wisdom", dc: 11 }, condition: "Frightened" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "lizard")).toEqual(
-        expect.objectContaining({ id: "lizard", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 2, senses: expect.arrayContaining(["Darkvision 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ghost")).toEqual(
-        expect.objectContaining({ id: "ghost", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 11, hitPoints: 45, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Incorporeal Movement" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Withering Touch", attackBonus: 5, damageFormula: "3d10+3" }), expect.objectContaining({ name: "Horrific Visage", damageFormula: "2d6+3", save: { ability: "wisdom", dc: 13 }, condition: "Frightened" }), expect.objectContaining({ name: "Possession", save: { ability: "charisma", dc: 13 }, condition: "Incapacitated/Possessed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gibbering-mouther")).toEqual(
-        expect.objectContaining({ id: "gibbering-mouther", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 9, hitPoints: 67, traits: expect.arrayContaining([expect.objectContaining({ name: "Aberrant Ground" }), expect.objectContaining({ name: "Gibbering" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "4d6" }), expect.objectContaining({ name: "Blinding Spittle", condition: "Blinded", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "glabrezu")).toEqual(
-        expect.objectContaining({ id: "glabrezu", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 17, hitPoints: 157, skills: expect.objectContaining({ perception: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pincer", damageFormula: "2d10+5", condition: "Grappled" }), expect.objectContaining({ name: "Fist", damageFormula: "2d4+5" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gladiator")).toEqual(
-        expect.objectContaining({ id: "gladiator", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 16, hitPoints: 112, skills: expect.objectContaining({ athletics: 7, intimidation: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Spear", damageFormula: "2d6+4" }), expect.objectContaining({ name: "Shield Bash", damageFormula: "2d4+4", condition: "Prone" }), expect.objectContaining({ name: "Parry", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gnoll-warrior")).toEqual(
-        expect.objectContaining({ id: "gnoll-warrior", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 15, hitPoints: 22, senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Spear", damageFormula: "1d8+2" }), expect.objectContaining({ name: "Longbow", damageFormula: "1d8+1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "brass-dragon-wyrmling")).toEqual(
-        expect.objectContaining({ id: "brass-dragon-wyrmling", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 15, hitPoints: 22, speed: "30 ft., Burrow 15 ft., Fly 60 ft.", skills: expect.objectContaining({ perception: 4, stealth: 2 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d10+2" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "4d6", recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "young-brass-dragon")).toEqual(
-        expect.objectContaining({ id: "young-brass-dragon", budget: 2300, challengeRating: "6", data: expect.objectContaining({ armorClass: 17, hitPoints: 110, skills: expect.objectContaining({ perception: 6, persuasion: 5, stealth: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "11d6", recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "adult-brass-dragon")).toEqual(
-        expect.objectContaining({ id: "adult-brass-dragon", budget: 10000, challengeRating: "13", data: expect.objectContaining({ armorClass: 18, hitPoints: 172, skills: expect.objectContaining({ history: 7, perception: 11, persuasion: 8, stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+6+1d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "10d8", recharge: "5-6" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ancient-brass-dragon")).toEqual(
-        expect.objectContaining({ id: "ancient-brass-dragon", budget: 25000, challengeRating: "20", data: expect.objectContaining({ armorClass: 20, hitPoints: 332, skills: expect.objectContaining({ history: 9, perception: 14, persuasion: 12, stealth: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+8+2d6" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "13d8", recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "bronze-dragon-wyrmling")).toEqual(
-        expect.objectContaining({ id: "bronze-dragon-wyrmling", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 15, hitPoints: 39, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Lightning Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d10+3" }), expect.objectContaining({ name: "Lightning Breath", damageFormula: "3d10", recharge: "5-6" }), expect.objectContaining({ name: "Repulsion Breath", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "young-bronze-dragon")).toEqual(
-        expect.objectContaining({ id: "young-bronze-dragon", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 17, hitPoints: 142, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Lightning Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+5" }), expect.objectContaining({ name: "Lightning Breath", damageFormula: "9d10", recharge: "5-6" }), expect.objectContaining({ name: "Repulsion Breath", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "adult-bronze-dragon")).toEqual(
-        expect.objectContaining({ id: "adult-bronze-dragon", budget: 13000, challengeRating: "15", data: expect.objectContaining({ armorClass: 18, hitPoints: 212, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Lightning Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d8+7+1d10" }), expect.objectContaining({ name: "Lightning Breath", damageFormula: "10d10", recharge: "5-6" }), expect.objectContaining({ name: "Repulsion Breath", condition: "Prone" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ancient-bronze-dragon")).toEqual(
-        expect.objectContaining({ id: "ancient-bronze-dragon", budget: 41000, challengeRating: "22", data: expect.objectContaining({ armorClass: 22, hitPoints: 444, traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Lightning Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d8+9+2d8" }), expect.objectContaining({ name: "Lightning Breath", damageFormula: "15d10", recharge: "5-6" }), expect.objectContaining({ name: "Repulsion Breath", condition: "Prone" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "copper-dragon-wyrmling")).toEqual(
-        expect.objectContaining({ id: "copper-dragon-wyrmling", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 16, hitPoints: 22, speed: "30 ft., Climb 30 ft., Fly 60 ft.", traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d10+2" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "4d8", recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "young-copper-dragon")).toEqual(
-        expect.objectContaining({ id: "young-copper-dragon", budget: 2900, challengeRating: "7", data: expect.objectContaining({ armorClass: 17, hitPoints: 119, traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+4" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "9d8", recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "adult-copper-dragon")).toEqual(
-        expect.objectContaining({ id: "adult-copper-dragon", budget: 11500, challengeRating: "14", data: expect.objectContaining({ armorClass: 18, hitPoints: 184, traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" }), expect.objectContaining({ name: "Legendary Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+6+1d8" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "12d8", recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ancient-copper-dragon")).toEqual(
-        expect.objectContaining({ id: "ancient-copper-dragon", budget: 33000, challengeRating: "21", data: expect.objectContaining({ armorClass: 21, hitPoints: 367, traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" }), expect.objectContaining({ name: "Legendary Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+8+2d8" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "14d8", recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" }), expect.objectContaining({ name: "Legendary Actions" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gold-dragon-wyrmling")).toEqual(
-        expect.objectContaining({ id: "gold-dragon-wyrmling", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 17, hitPoints: 60, skills: expect.objectContaining({ perception: 4, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d10+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "7d6", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "young-gold-dragon")).toEqual(
-        expect.objectContaining({ id: "young-gold-dragon", budget: 5900, challengeRating: "10", data: expect.objectContaining({ armorClass: 18, hitPoints: 178, skills: expect.objectContaining({ insight: 5, perception: 9, persuasion: 9, stealth: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+7" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "10d6", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "adult-gold-dragon")).toEqual(
-        expect.objectContaining({ id: "adult-gold-dragon", budget: 18000, challengeRating: "17", data: expect.objectContaining({ armorClass: 19, hitPoints: 243, skills: expect.objectContaining({ insight: 8, perception: 14, persuasion: 13, stealth: 8 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d8+8+1d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "12d10", recharge: "5-6" }), expect.objectContaining({ name: "Weakening Breath", condition: "Weakened" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ancient-gold-dragon")).toEqual(
-        expect.objectContaining({ id: "ancient-gold-dragon", budget: 62000, challengeRating: "24", data: expect.objectContaining({ armorClass: 22, hitPoints: 546, skills: expect.objectContaining({ insight: 10, perception: 17, persuasion: 16, stealth: 9 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d8+10+2d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "13d10", recharge: "5-6" }), expect.objectContaining({ name: "Weakening Breath", condition: "Weakened" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gorgon")).toEqual(
-        expect.objectContaining({ id: "gorgon", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 19, hitPoints: 114, creatureType: "Construct", skills: expect.objectContaining({ perception: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "2d12+5", condition: "Prone" }), expect.objectContaining({ name: "Petrifying Breath", condition: "Restrained/Petrified", recharge: "5-6" }), expect.objectContaining({ name: "Trample", kind: "bonusAction", damageFormula: "2d10+5" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "gray-ooze")).toEqual(
-        expect.objectContaining({ id: "gray-ooze", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 9, hitPoints: 22, skills: expect.objectContaining({ stealth: 2 }), senses: expect.arrayContaining(["Blindsight 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Amorphous" }), expect.objectContaining({ name: "Corrosive Form" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pseudopod", damageFormula: "2d8+1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "green-hag")).toEqual(
-        expect.objectContaining({ id: "green-hag", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 17, hitPoints: 82, creatureType: "Fey", skills: expect.objectContaining({ arcana: 5, deception: 4, perception: 4, stealth: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Coven Magic" }), expect.objectContaining({ name: "Mimicry" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d8+4+1d6" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "grick")).toEqual(
-        expect.objectContaining({ id: "grick", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 14, hitPoints: 54, creatureType: "Aberration", skills: expect.objectContaining({ stealth: 4 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "2d6+2" }), expect.objectContaining({ name: "Tentacles", damageFormula: "1d10+2", condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "griffon")).toEqual(
-        expect.objectContaining({ id: "griffon", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 59, creatureType: "Monstrosity", skills: expect.objectContaining({ perception: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d8+4", condition: "Grappled" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "grimlock")).toEqual(
-        expect.objectContaining({ id: "grimlock", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 11, hitPoints: 11, skills: expect.objectContaining({ athletics: 5, perception: 3, stealth: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bone Cudgel", damageFormula: "1d6+3+1d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "guardian-naga")).toEqual(
-        expect.objectContaining({ id: "guardian-naga", budget: 5900, challengeRating: "10", data: expect.objectContaining({ armorClass: 18, hitPoints: 136, creatureType: "Celestial", skills: expect.objectContaining({ arcana: 11, history: 11, religion: 11 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d12+4+4d10" }), expect.objectContaining({ name: "Poisonous Spittle", damageFormula: "7d8", condition: "Blinded" }), expect.objectContaining({ name: "Spellcasting" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "half-dragon")).toEqual(
-        expect.objectContaining({ id: "half-dragon", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 18, hitPoints: 105, creatureType: "Dragon", traits: expect.arrayContaining([expect.objectContaining({ name: "Draconic Origin" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d4+4+2d6" }), expect.objectContaining({ name: "Dragon's Breath", damageFormula: "8d6", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "harpy")).toEqual(
-        expect.objectContaining({ id: "harpy", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 11, hitPoints: 38, actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "2d4+1" }), expect.objectContaining({ name: "Luring Song", condition: "Charmed/Incapacitated" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hell-hound")).toEqual(
-        expect.objectContaining({ id: "hell-hound", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 15, hitPoints: 58, skills: expect.objectContaining({ perception: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" }), expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+3+1d6" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "5d6", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hezrou")).toEqual(
-        expect.objectContaining({ id: "hezrou", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 18, hitPoints: 157, traits: expect.arrayContaining([expect.objectContaining({ name: "Demonic Restoration" }), expect.objectContaining({ name: "Magic Resistance" }), expect.objectContaining({ name: "Stench" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d4+4+2d8" }), expect.objectContaining({ name: "Leap", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hill-giant")).toEqual(
-        expect.objectContaining({ id: "hill-giant", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 13, hitPoints: 105, creatureType: "Giant", actions: expect.arrayContaining([expect.objectContaining({ name: "Tree Club", damageFormula: "3d8+5", condition: "Prone" }), expect.objectContaining({ name: "Trash Lob", damageFormula: "2d10+5", condition: "Poisoned" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hippogriff")).toEqual(
-        expect.objectContaining({ id: "hippogriff", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 11, hitPoints: 26, creatureType: "Monstrosity", actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "1d8+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hippopotamus")).toEqual(
-        expect.objectContaining({ id: "hippopotamus", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 14, hitPoints: 82, traits: expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d10+5" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hobgoblin-warrior")).toEqual(
-        expect.objectContaining({ id: "hobgoblin-warrior", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 18, hitPoints: 11, traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Longsword", damageFormula: "2d10+1" }), expect.objectContaining({ name: "Longbow", damageFormula: "1d8+1+3d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "homunculus")).toEqual(
-        expect.objectContaining({ id: "homunculus", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 13, hitPoints: 4, traits: expect.arrayContaining([expect.objectContaining({ name: "Telepathic Bond" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1", condition: "Poisoned/Unconscious" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hunter-shark")).toEqual(
-        expect.objectContaining({ id: "hunter-shark", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 45, senses: expect.arrayContaining(["Blindsight 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "hyena")).toEqual(
-        expect.objectContaining({ id: "hyena", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 11, hitPoints: 5, traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ice-mephit")).toEqual(
-        expect.objectContaining({ id: "ice-mephit", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 21, creatureType: "Elemental", traits: expect.arrayContaining([expect.objectContaining({ name: "Death Burst" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d4+1+1d4" }), expect.objectContaining({ name: "Fog Cloud", recharge: "1/day" }), expect.objectContaining({ name: "Frost Breath", damageFormula: "3d4", recharge: "6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "magma-mephit")).toEqual(
-        expect.objectContaining({ id: "magma-mephit", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 18, creatureType: "Elemental", traits: expect.arrayContaining([expect.objectContaining({ name: "Cold Vulnerability" }), expect.objectContaining({ name: "Death Burst" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d4+1+1d6" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "2d6", recharge: "6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "steam-mephit")).toEqual(
-        expect.objectContaining({ id: "steam-mephit", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 10, hitPoints: 17, creatureType: "Elemental", traits: expect.arrayContaining([expect.objectContaining({ name: "Blurred Form" }), expect.objectContaining({ name: "Death Burst" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d4+1d4" }), expect.objectContaining({ name: "Steam Breath", damageFormula: "2d4", condition: "Slowed", recharge: "6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "merfolk-skirmisher")).toEqual(
-        expect.objectContaining({ id: "merfolk-skirmisher", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 11, hitPoints: 11, creatureType: "Elemental", traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Ocean Spear", damageFormula: "1d6+1d4", condition: "Slowed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "merrow")).toEqual(
-        expect.objectContaining({ id: "merrow", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 45, creatureType: "Monstrosity", traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+4", condition: "Poisoned" }), expect.objectContaining({ name: "Claw", damageFormula: "2d4+4" }), expect.objectContaining({ name: "Harpoon", damageFormula: "2d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "mimic")).toEqual(
-        expect.objectContaining({ id: "mimic", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 58, creatureType: "Monstrosity", traits: expect.arrayContaining([expect.objectContaining({ name: "Adhesive" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+3+1d8" }), expect.objectContaining({ name: "Pseudopod", condition: "Grappled" }), expect.objectContaining({ name: "Shape-Shift", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "nalfeshnee")).toEqual(
-        expect.objectContaining({ id: "nalfeshnee", budget: 10000, challengeRating: "13", data: expect.objectContaining({ armorClass: 18, hitPoints: 184, creatureType: "Fiend (Demon)", traits: expect.arrayContaining([expect.objectContaining({ name: "Demonic Restoration" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d10+5+2d10" }), expect.objectContaining({ name: "Horror Nimbus", damageFormula: "8d6", recharge: "5-6" }), expect.objectContaining({ name: "Pursuit", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "night-hag")).toEqual(
-        expect.objectContaining({ id: "night-hag", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 17, hitPoints: 112, creatureType: "Fiend", traits: expect.arrayContaining([expect.objectContaining({ name: "Magic Resistance" }), expect.objectContaining({ name: "Soul Bag" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "2d8+4" }), expect.objectContaining({ name: "Nightmare Haunting", recharge: "1/day" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Shape-Shift", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "nightmare")).toEqual(
-        expect.objectContaining({ id: "nightmare", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 13, hitPoints: 68, creatureType: "Fiend", traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" }), expect.objectContaining({ name: "Illumination" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Hooves", damageFormula: "2d8+4+3d6" }), expect.objectContaining({ name: "Ethereal Stride" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "noble")).toEqual(
-        expect.objectContaining({ id: "noble", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 15, hitPoints: 9, skills: expect.objectContaining({ deception: 5, insight: 4, persuasion: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Rapier", damageFormula: "1d8+1" }), expect.objectContaining({ name: "Parry", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ochre-jelly")).toEqual(
-        expect.objectContaining({ id: "ochre-jelly", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 8, hitPoints: 52, creatureType: "Ooze", traits: expect.arrayContaining([expect.objectContaining({ name: "Amorphous" }), expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pseudopod", damageFormula: "3d6+2" }), expect.objectContaining({ name: "Split", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "oni")).toEqual(
-        expect.objectContaining({ id: "oni", budget: 2900, challengeRating: "7", data: expect.objectContaining({ armorClass: 17, hitPoints: 119, skills: expect.objectContaining({ arcana: 5, deception: 8, perception: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Regeneration" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "1d12+4+2d8" }), expect.objectContaining({ name: "Nightmare Ray", condition: "Frightened" }), expect.objectContaining({ name: "Invisibility", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "otyugh")).toEqual(
-        expect.objectContaining({ id: "otyugh", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 14, hitPoints: 104, actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", condition: "Poisoned" }), expect.objectContaining({ name: "Tentacle", condition: "Grappled" }), expect.objectContaining({ name: "Tentacle Slam", damageFormula: "3d8+3", condition: "Stunned" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "pegasus")).toEqual(
-        expect.objectContaining({ id: "pegasus", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 12, hitPoints: 59, skills: expect.objectContaining({ perception: 6 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Hooves", damageFormula: "1d6+4+2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "phase-spider")).toEqual(
-        expect.objectContaining({ id: "phase-spider", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 14, hitPoints: 45, skills: expect.objectContaining({ stealth: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Ethereal Sight" }), expect.objectContaining({ name: "Web Walker" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d10+3+2d8", condition: "Poisoned/Paralyzed" }), expect.objectContaining({ name: "Ethereal Jaunt", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "pirate")).toEqual(
-        expect.objectContaining({ id: "pirate", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 14, hitPoints: 33, actions: expect.arrayContaining([expect.objectContaining({ name: "Dagger", damageFormula: "1d4+3" }), expect.objectContaining({ name: "Enthralling Panache", condition: "Charmed" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "pirate-captain")).toEqual(
-        expect.objectContaining({ id: "pirate-captain", budget: 2300, challengeRating: "6", data: expect.objectContaining({ armorClass: 17, hitPoints: 84, skills: expect.objectContaining({ acrobatics: 7, perception: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Rapier", damageFormula: "2d8+4" }), expect.objectContaining({ name: "Pistol", damageFormula: "2d10+4" }), expect.objectContaining({ name: "Captain's Charm", kind: "bonusAction" }), expect.objectContaining({ name: "Riposte", kind: "reaction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "planetar")).toEqual(
-        expect.objectContaining({ id: "planetar", budget: 15000, challengeRating: "16", data: expect.objectContaining({ armorClass: 19, hitPoints: 262, skills: expect.objectContaining({ perception: 11 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Exalted Restoration" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Radiant Sword", damageFormula: "2d6+7+4d8" }), expect.objectContaining({ name: "Holy Burst", damageFormula: "7d6" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Divine Aid", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "plesiosaurus")).toEqual(
-        expect.objectContaining({ id: "plesiosaurus", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 68, skills: expect.objectContaining({ perception: 3, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d6+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "priest")).toEqual(
-        expect.objectContaining({ id: "priest", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 38, skills: expect.objectContaining({ medicine: 7, perception: 5, religion: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Mace", damageFormula: "1d6+3+2d4" }), expect.objectContaining({ name: "Radiant Flame", damageFormula: "2d10" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Divine Aid", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "pseudodragon")).toEqual(
-        expect.objectContaining({ id: "pseudodragon", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 14, hitPoints: 10, skills: expect.objectContaining({ perception: 5, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+2" }), expect.objectContaining({ name: "Sting", damageFormula: "2d4", condition: "Poisoned/Unconscious" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "rat")).toEqual(
-        expect.objectContaining({ id: "rat", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 1, traits: expect.arrayContaining([expect.objectContaining({ name: "Agile" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "raven")).toEqual(
-        expect.objectContaining({ id: "raven", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 2, traits: expect.arrayContaining([expect.objectContaining({ name: "Mimicry" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-bats")).toEqual(
-        expect.objectContaining({ id: "swarm-of-bats", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 12, hitPoints: 11, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bites", damageFormula: "2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-insects")).toEqual(
-        expect.objectContaining({ id: "swarm-of-insects", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 19, traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" }), expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bites", damageFormula: "2d4+1", damageType: "poison" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-piranhas")).toEqual(
-        expect.objectContaining({ id: "swarm-of-piranhas", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 13, hitPoints: 28, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Swarm" }), expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bites", damageFormula: "2d4+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-rats")).toEqual(
-        expect.objectContaining({ id: "swarm-of-rats", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 10, hitPoints: 14, traits: expect.arrayContaining([expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bites", damageFormula: "2d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-ravens")).toEqual(
-        expect.objectContaining({ id: "swarm-of-ravens", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 12, hitPoints: 11, skills: expect.objectContaining({ perception: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Beaks", damageFormula: "1d6+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "swarm-of-venomous-snakes")).toEqual(
-        expect.objectContaining({ id: "swarm-of-venomous-snakes", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 14, hitPoints: 36, traits: expect.arrayContaining([expect.objectContaining({ name: "Swarm" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bites", damageFormula: "1d8+4+3d6", damageType: "piercing/poison" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "reef-shark")).toEqual(
-        expect.objectContaining({ id: "reef-shark", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 12, hitPoints: 22, traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" }), expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d4+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "rhinoceros")).toEqual(
-        expect.objectContaining({ id: "rhinoceros", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 45, actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "2d8+5", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "riding-horse")).toEqual(
-        expect.objectContaining({ id: "riding-horse", budget: 50, challengeRating: "1/4", data: expect.objectContaining({ armorClass: 11, hitPoints: 13, actions: expect.arrayContaining([expect.objectContaining({ name: "Hooves", damageFormula: "1d8+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "roc")).toEqual(
-        expect.objectContaining({ id: "roc", budget: 7200, challengeRating: "11", data: expect.objectContaining({ armorClass: 15, hitPoints: 248, skills: expect.objectContaining({ perception: 8 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "3d12+9" }), expect.objectContaining({ name: "Talons", condition: "Grappled/Restrained" }), expect.objectContaining({ name: "Swoop", kind: "bonusAction", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "roper")).toEqual(
-        expect.objectContaining({ id: "roper", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 20, hitPoints: 93, skills: expect.objectContaining({ perception: 6, stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "3d8+4" }), expect.objectContaining({ name: "Tentacle", condition: "Grappled/Poisoned" }), expect.objectContaining({ name: "Reel" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "saber-toothed-tiger")).toEqual(
-        expect.objectContaining({ id: "saber-toothed-tiger", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 13, hitPoints: 52, skills: expect.objectContaining({ perception: 5, stealth: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Running Leap" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d6+4" }), expect.objectContaining({ name: "Nimble Escape", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "scorpion")).toEqual(
-        expect.objectContaining({ id: "scorpion", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 11, hitPoints: 1, senses: expect.arrayContaining(["Blindsight 10 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Sting", damageFormula: "1+1d6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "seahorse")).toEqual(
-        expect.objectContaining({ id: "seahorse", budget: 0, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 1, skills: expect.objectContaining({ perception: 2, stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bubble Dash" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "spider")).toEqual(
-        expect.objectContaining({ id: "spider", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 12, hitPoints: 1, skills: expect.objectContaining({ stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" }), expect.objectContaining({ name: "Web Walker" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1+1d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "tiger")).toEqual(
-        expect.objectContaining({ id: "tiger", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 13, hitPoints: 30, skills: expect.objectContaining({ perception: 3, stealth: 7 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", damageFormula: "2d6+3", condition: "Prone" }), expect.objectContaining({ name: "Nimble Escape", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "triceratops")).toEqual(
-        expect.objectContaining({ id: "triceratops", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 14, hitPoints: 114, creatureType: "Beast (Dinosaur)", actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", damageFormula: "2d12+6", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "tyrannosaurus-rex")).toEqual(
-        expect.objectContaining({ id: "tyrannosaurus-rex", budget: 3900, challengeRating: "8", data: expect.objectContaining({ armorClass: 13, hitPoints: 136, skills: expect.objectContaining({ perception: 4 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "4d12+7", condition: "Grappled/Restrained" }), expect.objectContaining({ name: "Tail", damageFormula: "4d8+7", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "venomous-snake")).toEqual(
-        expect.objectContaining({ id: "venomous-snake", budget: 25, challengeRating: "1/8", data: expect.objectContaining({ armorClass: 12, hitPoints: 5, senses: expect.arrayContaining(["Blindsight 10 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d4+2+1d6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "vulture")).toEqual(
-        expect.objectContaining({ id: "vulture", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 5, skills: expect.objectContaining({ perception: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Beak", damageFormula: "1d4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "warhorse")).toEqual(
-        expect.objectContaining({ id: "warhorse", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 11, hitPoints: 19, actions: expect.arrayContaining([expect.objectContaining({ name: "Hooves", damageFormula: "2d4+4", condition: "Prone" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "weasel")).toEqual(
-        expect.objectContaining({ id: "weasel", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 13, hitPoints: 1, skills: expect.objectContaining({ acrobatics: 5, perception: 3, stealth: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "wight")).toEqual(
-        expect.objectContaining({ id: "wight", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 14, hitPoints: 82, skills: expect.objectContaining({ perception: 3, stealth: 4 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Necrotic Sword", damageFormula: "1d8+2+1d8" }), expect.objectContaining({ name: "Life Drain", save: expect.objectContaining({ ability: "constitution", dc: 13 }) })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "will-o-wisp")).toEqual(
-        expect.objectContaining({ id: "will-o-wisp", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 19, hitPoints: 27, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Immunities" }), expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Shock", damageFormula: "2d8+2" }), expect.objectContaining({ name: "Consume Life", kind: "bonusAction" }), expect.objectContaining({ name: "Vanish", kind: "bonusAction" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "winter-wolf")).toEqual(
-        expect.objectContaining({ id: "winter-wolf", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 13, hitPoints: 75, skills: expect.objectContaining({ perception: 5, stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "2d6+4", condition: "Prone" }), expect.objectContaining({ name: "Cold Breath", damageFormula: "4d8", recharge: "5-6" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "worg")).toEqual(
-        expect.objectContaining({ id: "worg", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 13, hitPoints: 26, creatureType: "Fey", skills: expect.objectContaining({ perception: 4 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", damageFormula: "1d8+3" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "ogre-zombie")).toEqual(
-        expect.objectContaining({ id: "ogre-zombie", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 8, hitPoints: 85, traits: expect.arrayContaining([expect.objectContaining({ name: "Undead Fortitude" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Slam", damageFormula: "2d8+4" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "scout")).toEqual(
-        expect.objectContaining({ id: "scout", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 13, hitPoints: 16, skills: expect.objectContaining({ nature: 4, perception: 5, stealth: 6, survival: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Shortsword", damageFormula: "1d6+2" }), expect.objectContaining({ name: "Longbow", damageFormula: "1d8+2" })]) }) })
-      );
-      expect(dndThreatList.find((threat) => threat.id === "sea-hag")).toEqual(
-        expect.objectContaining({ id: "sea-hag", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 14, hitPoints: 52, creatureType: "Fey", traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Coven Magic" }), expect.objectContaining({ name: "Vile Appearance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Claw", damageFormula: "2d6+3" }), expect.objectContaining({ name: "Death Glare", damageFormula: "3d8", recharge: "5-6" }), expect.objectContaining({ name: "Illusory Appearance" })]) }) })
-      );
-
-      const dndEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "goblin-warrior", count: 2 }]
-        }
+      const dndEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "goblin-warrior", count: 2 }]
       });
       expect(dndEncounterPlan.statusCode).toBe(200);
       expect(dndEncounterPlan.json().plan).toMatchObject({
@@ -20028,14 +16846,9 @@ describe("api", () => {
         difficultyBudgets: { easy: 50, standard: 75, hard: 100 },
         threats: [expect.objectContaining({ id: "goblin-warrior", count: 2, budgetEach: 50, budgetTotal: 100, challengeRating: "1/4" })]
       });
-      const dragonEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "young-red-dragon", count: 1 }]
-        }
+      const dragonEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "young-red-dragon", count: 1 }]
       });
       expect(dragonEncounterPlan.statusCode).toBe(200);
       expect(dragonEncounterPlan.json().plan).toMatchObject({
@@ -20044,14 +16857,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "young-red-dragon", count: 1, budgetEach: 5900, budgetTotal: 5900, challengeRating: "10" })]
       });
-      const remorhazEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "remorhaz", count: 1 }]
-        }
+      const remorhazEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "remorhaz", count: 1 }]
       });
       expect(remorhazEncounterPlan.statusCode).toBe(200);
       expect(remorhazEncounterPlan.json().plan).toMatchObject({
@@ -20060,14 +16868,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "remorhaz", count: 1, budgetEach: 7200, budgetTotal: 7200, challengeRating: "11" })]
       });
-      const purpleWormEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "purple-worm", count: 1 }]
-        }
+      const purpleWormEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "purple-worm", count: 1 }]
       });
       expect(purpleWormEncounterPlan.statusCode).toBe(200);
       expect(purpleWormEncounterPlan.json().plan).toMatchObject({
@@ -20076,14 +16879,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "purple-worm", count: 1, budgetEach: 13000, budgetTotal: 13000, challengeRating: "15" })]
       });
-      const mummyLordEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "mummy-lord", count: 1 }]
-        }
+      const mummyLordEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "mummy-lord", count: 1 }]
       });
       expect(mummyLordEncounterPlan.statusCode).toBe(200);
       expect(mummyLordEncounterPlan.json().plan).toMatchObject({
@@ -20092,14 +16890,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "mummy-lord", count: 1, budgetEach: 13000, budgetTotal: 13000, challengeRating: "15" })]
       });
-      const lichEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "lich", count: 1 }]
-        }
+      const lichEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "lich", count: 1 }]
       });
       expect(lichEncounterPlan.statusCode).toBe(200);
       expect(lichEncounterPlan.json().plan).toMatchObject({
@@ -20108,14 +16901,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "lich", count: 1, budgetEach: 33000, budgetTotal: 33000, challengeRating: "21" })]
       });
-      const vampireSpawnEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "vampire-spawn", count: 1 }]
-        }
+      const vampireSpawnEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "vampire-spawn", count: 1 }]
       });
       expect(vampireSpawnEncounterPlan.statusCode).toBe(200);
       expect(vampireSpawnEncounterPlan.json().plan).toMatchObject({
@@ -20124,14 +16912,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "vampire-spawn", count: 1, budgetEach: 1800, budgetTotal: 1800, challengeRating: "5" })]
       });
-      const vampireEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "vampire", count: 1 }]
-        }
+      const vampireEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "vampire", count: 1 }]
       });
       expect(vampireEncounterPlan.statusCode).toBe(200);
       expect(vampireEncounterPlan.json().plan).toMatchObject({
@@ -20140,14 +16923,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "vampire", count: 1, budgetEach: 10000, budgetTotal: 10000, challengeRating: "13" })]
       });
-      const medusaEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "medusa", count: 1 }]
-        }
+      const medusaEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "medusa", count: 1 }]
       });
       expect(medusaEncounterPlan.statusCode).toBe(200);
       expect(medusaEncounterPlan.json().plan).toMatchObject({
@@ -20156,14 +16934,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "medusa", count: 1, budgetEach: 2300, budgetTotal: 2300, challengeRating: "6" })]
       });
-      const hydraEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "hydra", count: 1 }]
-        }
+      const hydraEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "hydra", count: 1 }]
       });
       expect(hydraEncounterPlan.statusCode).toBe(200);
       expect(hydraEncounterPlan.json().plan).toMatchObject({
@@ -20172,14 +16945,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "hydra", count: 1, budgetEach: 3900, budgetTotal: 3900, challengeRating: "8" })]
       });
-      const wyvernEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "wyvern", count: 1 }]
-        }
+      const wyvernEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "wyvern", count: 1 }]
       });
       expect(wyvernEncounterPlan.statusCode).toBe(200);
       expect(wyvernEncounterPlan.json().plan).toMatchObject({
@@ -20188,14 +16956,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "wyvern", count: 1, budgetEach: 2300, budgetTotal: 2300, challengeRating: "6" })]
       });
-      const gelatinousCubeEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "gelatinous-cube", count: 1 }]
-        }
+      const gelatinousCubeEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "gelatinous-cube", count: 1 }]
       });
       expect(gelatinousCubeEncounterPlan.statusCode).toBe(200);
       expect(gelatinousCubeEncounterPlan.json().plan).toMatchObject({
@@ -20204,14 +16967,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "gelatinous-cube", count: 1, budgetEach: 450, budgetTotal: 450, challengeRating: "2" })]
       });
-      const ghastEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "ghast", count: 1 }]
-        }
+      const ghastEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "ghast", count: 1 }]
       });
       expect(ghastEncounterPlan.statusCode).toBe(200);
       expect(ghastEncounterPlan.json().plan).toMatchObject({
@@ -20220,14 +16978,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "ghast", count: 1, budgetEach: 450, budgetTotal: 450, challengeRating: "2" })]
       });
-      const adultDragonEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "adult-red-dragon", count: 1 }]
-        }
+      const adultDragonEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "adult-red-dragon", count: 1 }]
       });
       expect(adultDragonEncounterPlan.statusCode).toBe(200);
       expect(adultDragonEncounterPlan.json().plan).toMatchObject({
@@ -20236,14 +16989,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "adult-red-dragon", count: 1, budgetEach: 18000, budgetTotal: 18000, challengeRating: "17" })]
       });
-      const ancientDragonEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "ancient-red-dragon", count: 1 }]
-        }
+      const ancientDragonEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "ancient-red-dragon", count: 1 }]
       });
       expect(ancientDragonEncounterPlan.statusCode).toBe(200);
       expect(ancientDragonEncounterPlan.json().plan).toMatchObject({
@@ -20252,14 +17000,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "ancient-red-dragon", count: 1, budgetEach: 62000, budgetTotal: 62000, challengeRating: "24" })]
       });
-      const giantApeEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "giant-ape", count: 1 }]
-        }
+      const giantApeEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "giant-ape", count: 1 }]
       });
       expect(giantApeEncounterPlan.statusCode).toBe(200);
       expect(giantApeEncounterPlan.json().plan).toMatchObject({
@@ -20268,14 +17011,9 @@ describe("api", () => {
         difficulty: "deadly",
         threats: [expect.objectContaining({ id: "giant-ape", count: 1, budgetEach: 2900, budgetTotal: 2900, challengeRating: "7" })]
       });
-      const abolethEncounterPlan = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/encounter-plan",
-        headers: authHeaders,
-        payload: {
-          partyActorIds: [cleric.json().actor.id],
-          threats: [{ id: "aboleth", count: 1 }]
-        }
+      const abolethEncounterPlan = await srd.planEncounter({
+        partyActorIds: [cleric.json().actor.id],
+        threats: [{ id: "aboleth", count: 1 }]
       });
       expect(abolethEncounterPlan.statusCode).toBe(200);
       expect(abolethEncounterPlan.json().plan).toMatchObject({
@@ -20285,6 +17023,7 @@ describe("api", () => {
         threats: [expect.objectContaining({ id: "aboleth", count: 1, budgetEach: 5900, budgetTotal: 5900, challengeRating: "10" })]
       });
 
+      // Later actions use these two actors. Independent monster checks run in dnd-srd-monsters.test.ts.
       const monster = await app.inject({
         method: "POST",
         url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
@@ -20299,3908 +17038,6 @@ describe("api", () => {
           expect.objectContaining({ id: "monster-scimitar-attack", label: "Scimitar Attack", formula: "1d20+4" }),
           expect.objectContaining({ id: "monster-scimitar-damage", label: "Scimitar Damage", formula: "1d6+2" }),
           expect.objectContaining({ id: "monster-shortbow-attack", label: "Shortbow Attack", formula: "1d20+4" })
-        ])
-      );
-      const abolethMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "aboleth", name: "SRD Aboleth" }
-      });
-      expect(abolethMonster.statusCode).toBe(200);
-      expect(abolethMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Aboleth" }));
-      expect(abolethMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 150, max: 150 }, armorClass: 17, challengeRating: "10", xp: 5900 }));
-      expect(abolethMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-tentacle-attack", label: "Tentacle Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-tentacle-damage", label: "Tentacle Damage", formula: "2d6+5", metadata: expect.objectContaining({ condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-dominate-mind-effect", label: "Dominate Mind Effect", formula: "0", metadata: expect.objectContaining({ condition: "Charmed" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const assassinMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "assassin", name: "SRD Assassin" }
-      });
-      expect(assassinMonster.statusCode).toBe(200);
-      expect(assassinMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 97, max: 97 }, armorClass: 16, challengeRating: "8", xp: 3900 }));
-      expect(assassinMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-shortsword-attack", label: "Shortsword Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-shortsword-damage", label: "Shortsword Damage", formula: "1d6+4+5d6", metadata: expect.objectContaining({ condition: "Poisoned" }) }),
-          expect.objectContaining({ id: "monster-cunning-action-effect", label: "Cunning Action Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction" }) })
-        ])
-      );
-      const awakenedShrubMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "awakened-shrub", name: "SRD Awakened Shrub" }
-      });
-      expect(awakenedShrubMonster.statusCode).toBe(200);
-      expect(awakenedShrubMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 10, max: 10 }, armorClass: 9, challengeRating: "0", xp: 10 }));
-      expect(awakenedShrubMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rake-attack", label: "Rake Attack", formula: "1d20+1" }),
-          expect.objectContaining({ id: "monster-rake-damage", label: "Rake Damage", formula: "1", metadata: expect.objectContaining({ activation: "on-hit" }) })
-        ])
-      );
-      const awakenedTreeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "awakened-tree", name: "SRD Awakened Tree" }
-      });
-      expect(awakenedTreeMonster.statusCode).toBe(200);
-      expect(awakenedTreeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 59, max: 59 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(awakenedTreeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "3d6+4", metadata: expect.objectContaining({ activation: "on-hit" }) })
-        ])
-      );
-      const axeBeakMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "axe-beak", name: "SRD Axe Beak" }
-      });
-      expect(axeBeakMonster.statusCode).toBe(200);
-      expect(axeBeakMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/4", xp: 50 }));
-      expect(axeBeakMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-beak-attack", label: "Beak Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-beak-damage", label: "Beak Damage", formula: "1d8+2", metadata: expect.objectContaining({ activation: "on-hit" }) })
-        ])
-      );
-      const azerSentinelMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "azer-sentinel", name: "SRD Azer Sentinel" }
-      });
-      expect(azerSentinelMonster.statusCode).toBe(200);
-      expect(azerSentinelMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 39, max: 39 }, armorClass: 17, challengeRating: "2", xp: 450 }));
-      expect(azerSentinelMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-burning-hammer-attack", label: "Burning Hammer Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-burning-hammer-damage", label: "Burning Hammer Damage", formula: "1d10+3+1d6", metadata: expect.objectContaining({ activation: "on-hit" }) })
-        ])
-      );
-      const behirMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "behir", name: "SRD Behir" }
-      });
-      expect(behirMonster.statusCode).toBe(200);
-      expect(behirMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 168, max: 168 }, armorClass: 17, challengeRating: "11", xp: 7200, skillProficiencies: ["perception", "stealth"] }));
-      expect(behirMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d12+6+2d10" }),
-          expect.objectContaining({ id: "monster-constrict-damage", label: "Constrict Damage", formula: "5d8+6" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "12d10" }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "6d6" })
-        ])
-      );
-      const allosaurusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "allosaurus", name: "SRD Allosaurus" }
-      });
-      expect(allosaurusMonster.statusCode).toBe(200);
-      expect(allosaurusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 51, max: 51 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(allosaurusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d10+4" }),
-          expect.objectContaining({ id: "monster-claws-damage", label: "Claws Damage", formula: "1d8+4", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const ankylosaurusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ankylosaurus", name: "SRD Ankylosaurus" }
-      });
-      expect(ankylosaurusMonster.statusCode).toBe(200);
-      expect(ankylosaurusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 68, max: 68 }, armorClass: 15, challengeRating: "3", xp: 700 }));
-      expect(ankylosaurusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-tail-attack", label: "Tail Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "1d10+4", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const apeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ape", name: "SRD Ape" }
-      });
-      expect(apeMonster.statusCode).toBe(200);
-      expect(apeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 12, challengeRating: "1/2", xp: 100, skillProficiencies: ["athletics", "perception"] }));
-      expect(apeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-fist-attack", label: "Fist Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-fist-damage", label: "Fist Damage", formula: "1d4+3" }),
-          expect.objectContaining({ id: "monster-rock-damage", label: "Rock Damage", formula: "2d6+3", metadata: expect.objectContaining({ recharge: "6" }) })
-        ])
-      );
-      const archelonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "archelon", name: "SRD Archelon" }
-      });
-      expect(archelonMonster.statusCode).toBe(200);
-      expect(archelonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 90, max: 90 }, armorClass: 17, challengeRating: "4", xp: 1100, skillProficiencies: ["stealth"] }));
-      expect(archelonMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Amphibious" })]));
-      expect(archelonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d6+4" })
-        ])
-      );
-      const baboonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "baboon", name: "SRD Baboon" }
-      });
-      expect(baboonMonster.statusCode).toBe(200);
-      expect(baboonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 3, max: 3 }, armorClass: 12, challengeRating: "0", xp: 10 }));
-      expect(baboonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+1" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4-1" })
-        ])
-      );
-      const badgerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "badger", name: "SRD Badger" }
-      });
-      expect(badgerMonster.statusCode).toBe(200);
-      expect(badgerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 11, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(badgerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const berserkerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "berserker", name: "SRD Berserker" }
-      });
-      expect(berserkerMonster.statusCode).toBe(200);
-      expect(berserkerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 67, max: 67 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(berserkerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-greataxe-attack", label: "Greataxe Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-greataxe-damage", label: "Greataxe Damage", formula: "1d12+3" })
-        ])
-      );
-      const batMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bat", name: "SRD Bat" }
-      });
-      expect(batMonster.statusCode).toBe(200);
-      expect(batMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 12, challengeRating: "0", xp: 10 }));
-      expect(batMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const bloodHawkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "blood-hawk", name: "SRD Blood Hawk" }
-      });
-      expect(bloodHawkMonster.statusCode).toBe(200);
-      expect(bloodHawkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 7, max: 7 }, armorClass: 12, challengeRating: "1/8", xp: 25, skillProficiencies: ["perception"] }));
-      expect(bloodHawkMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-beak-attack", label: "Beak Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-beak-damage", label: "Beak Damage", formula: "1d4+2", metadata: expect.objectContaining({ summary: expect.stringContaining("Bloodied") }) })
-        ])
-      );
-      const blackPuddingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "black-pudding", name: "SRD Black Pudding" }
-      });
-      expect(blackPuddingMonster.statusCode).toBe(200);
-      expect(blackPuddingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 68, max: 68 }, armorClass: 7, challengeRating: "4", xp: 1100 }));
-      expect(blackPuddingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-dissolving-pseudopod-damage", label: "Dissolving Pseudopod Damage", formula: "4d6+3" }),
-          expect.objectContaining({ id: "monster-split-effect", label: "Split Effect", formula: "0" })
-        ])
-      );
-      const blinkDogMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "blink-dog", name: "SRD Blink Dog" }
-      });
-      expect(blinkDogMonster.statusCode).toBe(200);
-      expect(blinkDogMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(blinkDogMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-teleport-effect", label: "Teleport Effect", formula: "0" })
-        ])
-      );
-      const boarMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "boar", name: "SRD Boar" }
-      });
-      expect(boarMonster.statusCode).toBe(200);
-      expect(boarMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 11, challengeRating: "1/4", xp: 50 }));
-      expect(boarMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "1d6+1", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const bugbearStalkerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bugbear-stalker", name: "SRD Bugbear Stalker" }
-      });
-      expect(bugbearStalkerMonster.statusCode).toBe(200);
-      expect(bugbearStalkerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 65, max: 65 }, armorClass: 15, challengeRating: "3", xp: 700, skillProficiencies: ["stealth", "survival"] }));
-      expect(bugbearStalkerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-javelin-attack", label: "Javelin Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-morningstar-damage", label: "Morningstar Damage", formula: "2d8+3" }),
-          expect.objectContaining({ id: "monster-quick-grapple-effect", label: "Quick Grapple Effect", formula: "0" })
-        ])
-      );
-      const bugbearWarriorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bugbear-warrior", name: "SRD Bugbear Warrior" }
-      });
-      expect(bugbearWarriorMonster.statusCode).toBe(200);
-      expect(bugbearWarriorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 33, max: 33 }, armorClass: 14, challengeRating: "1", xp: 200, skillProficiencies: ["stealth", "survival"] }));
-      expect(bugbearWarriorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-grab-damage", label: "Grab Damage", formula: "2d6+2" }),
-          expect.objectContaining({ id: "monster-light-hammer-damage", label: "Light Hammer Damage", formula: "3d4+2" })
-        ])
-      );
-      const buletteMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bulette", name: "SRD Bulette" }
-      });
-      expect(buletteMonster.statusCode).toBe(200);
-      expect(buletteMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 94, max: 94 }, armorClass: 17, challengeRating: "5", xp: 1800, skillProficiencies: ["perception"] }));
-      expect(buletteMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-deadly-leap-damage", label: "Deadly Leap Damage", formula: "3d12" }),
-          expect.objectContaining({ id: "monster-leap-effect", label: "Leap Effect", formula: "0" })
-        ])
-      );
-      const camelMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "camel", name: "SRD Camel" }
-      });
-      expect(camelMonster.statusCode).toBe(200);
-      expect(camelMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 17, max: 17 }, armorClass: 10, challengeRating: "1/8", xp: 25 }));
-      expect(camelMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+2" })
-        ])
-      );
-      const catMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cat", name: "SRD Cat" }
-      });
-      expect(catMonster.statusCode).toBe(200);
-      expect(catMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 2, max: 2 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["perception", "stealth"] }));
-      expect(catMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-scratch-attack", label: "Scratch Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-scratch-damage", label: "Scratch Damage", formula: "1" })
-        ])
-      );
-      const centaurTrooperMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "centaur-trooper", name: "SRD Centaur Trooper" }
-      });
-      expect(centaurTrooperMonster.statusCode).toBe(200);
-      expect(centaurTrooperMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 16, challengeRating: "2", xp: 450, skillProficiencies: ["athletics", "perception"] }));
-      expect(centaurTrooperMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pike-attack", label: "Pike Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-longbow-damage", label: "Longbow Damage", formula: "1d8+2" }),
-          expect.objectContaining({ id: "monster-trampling-charge-damage", label: "Trampling Charge Damage", formula: "1d6+4" })
-        ])
-      );
-      const chimeraMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "chimera", name: "SRD Chimera" }
-      });
-      expect(chimeraMonster.statusCode).toBe(200);
-      expect(chimeraMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 114, max: 114 }, armorClass: 14, challengeRating: "6", xp: 2300, skillProficiencies: ["perception"] }));
-      expect(chimeraMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "1d12+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+4" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d6+4" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "7d8" })
-        ])
-      );
-      const chuulMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "chuul", name: "SRD Chuul" }
-      });
-      expect(chuulMonster.statusCode).toBe(200);
-      expect(chuulMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 76, max: 76 }, armorClass: 16, challengeRating: "4", xp: 1100, skillProficiencies: ["perception"] }));
-      expect(chuulMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pincer-attack", label: "Pincer Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-pincer-damage", label: "Pincer Damage", formula: "1d10+4", metadata: expect.objectContaining({ condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-paralyzing-tentacles-effect", label: "Paralyzing Tentacles Effect", formula: "0", metadata: expect.objectContaining({ condition: "Poisoned/Paralyzed", save: { ability: "constitution", dc: 13 } }) })
-        ])
-      );
-      const clayGolemMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "clay-golem", name: "SRD Clay Golem" }
-      });
-      expect(clayGolemMonster.statusCode).toBe(200);
-      expect(clayGolemMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 123, max: 123 }, armorClass: 14, challengeRating: "9", xp: 5000, skillProficiencies: [] }));
-      expect(clayGolemMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "1d10+5+1d12" }),
-          expect.objectContaining({ id: "monster-hasten-effect", label: "Hasten Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", recharge: "5-6" }) })
-        ])
-      );
-      const cloakerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cloaker", name: "SRD Cloaker" }
-      });
-      expect(cloakerMonster.statusCode).toBe(200);
-      expect(cloakerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 91, max: 91 }, armorClass: 14, challengeRating: "8", xp: 3900, skillProficiencies: ["stealth"] }));
-      expect(cloakerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-attach-attack", label: "Attach Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-attach-damage", label: "Attach Damage", formula: "3d6+3", metadata: expect.objectContaining({ condition: "Blinded" }) }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "1d10+3" }),
-          expect.objectContaining({ id: "monster-moan-effect", label: "Moan Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", condition: "Frightened" }) }),
-          expect.objectContaining({ id: "monster-phantasms-effect", label: "Phantasms Effect", formula: "0" })
-        ])
-      );
-      const cloudGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cloud-giant", name: "SRD Cloud Giant" }
-      });
-      expect(cloudGiantMonster.statusCode).toBe(200);
-      expect(cloudGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 200, max: 200 }, armorClass: 14, challengeRating: "9", xp: 5000, skillProficiencies: ["insight", "perception"] }));
-      expect(cloudGiantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-thunderous-mace-attack", label: "Thunderous Mace Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-thunderous-mace-damage", label: "Thunderous Mace Damage", formula: "3d8+8+2d6" }),
-          expect.objectContaining({ id: "monster-thundercloud-attack", label: "Thundercloud Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-thundercloud-damage", label: "Thundercloud Damage", formula: "3d6+8", metadata: expect.objectContaining({ condition: "Incapacitated" }) }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-misty-step-effect", label: "Misty Step Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction" }) })
-        ])
-      );
-      const commonerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "commoner", name: "SRD Commoner" }
-      });
-      expect(commonerMonster.statusCode).toBe(200);
-      expect(commonerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 10, challengeRating: "0", xp: 10, skillProficiencies: [] }));
-      expect(commonerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-club-attack", label: "Club Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-club-damage", label: "Club Damage", formula: "1d4" })
-        ])
-      );
-      const crawlingClawsMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-crawling-claws", name: "SRD Swarm of Crawling Claws" }
-      });
-      expect(crawlingClawsMonster.statusCode).toBe(200);
-      expect(crawlingClawsMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 49, max: 49 }, armorClass: 12, challengeRating: "3", xp: 700, skillProficiencies: [] }));
-      expect(crawlingClawsMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-swarm-of-grasping-hands-attack", label: "Swarm of Grasping Hands Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-swarm-of-grasping-hands-damage", label: "Swarm of Grasping Hands Damage", formula: "4d8+2", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const cultistMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cultist", name: "SRD Cultist" }
-      });
-      expect(cultistMonster.statusCode).toBe(200);
-      expect(cultistMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 9, max: 9 }, armorClass: 12, challengeRating: "1/8", xp: 25, skillProficiencies: ["deception", "religion"] }));
-      expect(cultistMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ritual-sickle-attack", label: "Ritual Sickle Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-ritual-sickle-damage", label: "Ritual Sickle Damage", formula: "1d4+1+1" })
-        ])
-      );
-      const cultistFanaticMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cultist-fanatic", name: "SRD Cultist Fanatic" }
-      });
-      expect(cultistFanaticMonster.statusCode).toBe(200);
-      expect(cultistFanaticMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 44, max: 44 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["deception", "persuasion", "religion"] }));
-      expect(cultistFanaticMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pact-blade-attack", label: "Pact Blade Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-pact-blade-damage", label: "Pact Blade Damage", formula: "1d8+2+2d6" }),
-          expect.objectContaining({ id: "monster-spellcasting-attack", label: "Spellcasting Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 12 } }) }),
-          expect.objectContaining({ id: "monster-spiritual-weapon-effect", label: "Spiritual Weapon Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", recharge: "2/day" }) })
-        ])
-      );
-      const constrictorSnakeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "constrictor-snake", name: "SRD Constrictor Snake" }
-      });
-      expect(constrictorSnakeMonster.statusCode).toBe(200);
-      expect(constrictorSnakeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(constrictorSnakeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+2" }),
-          expect.objectContaining({ id: "monster-constrict-damage", label: "Constrict Damage", formula: "3d4", metadata: expect.objectContaining({ save: { ability: "strength", dc: 12 }, condition: "Grappled" }) })
-        ])
-      );
-      const crabMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "crab", name: "SRD Crab" }
-      });
-      expect(crabMonster.statusCode).toBe(200);
-      expect(crabMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 3, max: 3 }, armorClass: 11, challengeRating: "0", xp: 10, skillProficiencies: ["stealth"] }));
-      expect(crabMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1" })
-        ])
-      );
-      const crocodileMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "crocodile", name: "SRD Crocodile" }
-      });
-      expect(crocodileMonster.statusCode).toBe(200);
-      expect(crocodileMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 12, challengeRating: "1/2", xp: 100, skillProficiencies: ["stealth"] }));
-      expect(crocodileMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+2", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) })
-        ])
-      );
-      const darkmantleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "darkmantle", name: "SRD Darkmantle" }
-      });
-      expect(darkmantleMonster.statusCode).toBe(200);
-      expect(darkmantleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["stealth"] }));
-      expect(darkmantleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-crush-attack", label: "Crush Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-crush-damage", label: "Crush Damage", formula: "1d6+3" }),
-          expect.objectContaining({ id: "monster-darkness-aura-effect", label: "Darkness Aura Effect", formula: "0" })
-        ])
-      );
-      const deathDogMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "death-dog", name: "SRD Death Dog" }
-      });
-      expect(deathDogMonster.statusCode).toBe(200);
-      expect(deathDogMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 39, max: 39 }, armorClass: 12, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(deathDogMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+2", metadata: expect.objectContaining({ condition: "Poisoned" }) })
-        ])
-      );
-      const djinniMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "djinni", name: "SRD Djinni" }
-      });
-      expect(djinniMonster.statusCode).toBe(200);
-      expect(djinniMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 218, max: 218 }, armorClass: 17, challengeRating: "11", xp: 7200, skillProficiencies: [] }));
-      expect(djinniMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-storm-blade-attack", label: "Storm Blade Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-storm-blade-damage", label: "Storm Blade Damage", formula: "2d6+5+2d6" }),
-          expect.objectContaining({ id: "monster-storm-bolt-attack", label: "Storm Bolt Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-storm-bolt-damage", label: "Storm Bolt Damage", formula: "3d8", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-create-whirlwind-damage", label: "Create Whirlwind Damage", formula: "6d6", metadata: expect.objectContaining({ save: { ability: "strength", dc: 17 }, condition: "Restrained" }) }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "charisma", dc: 17 } }) })
-        ])
-      );
-      const doppelgangerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "doppelganger", name: "SRD Doppelganger" }
-      });
-      expect(doppelgangerMonster.statusCode).toBe(200);
-      expect(doppelgangerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 14, challengeRating: "3", xp: 700, skillProficiencies: ["deception", "insight"] }));
-      expect(doppelgangerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-unsettling-visage-effect", label: "Unsettling Visage Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const dragonTurtleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "dragon-turtle", name: "SRD Dragon Turtle" }
-      });
-      expect(dragonTurtleMonster.statusCode).toBe(200);
-      expect(dragonTurtleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 356, max: 356 }, armorClass: 20, challengeRating: "17", xp: 18000 }));
-      expect(dragonTurtleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+13" }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "2d10+7", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-steam-breath-damage", label: "Steam Breath Damage", formula: "16d6" })
-        ])
-      );
-      const driderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "drider", name: "SRD Drider" }
-      });
-      expect(driderMonster.statusCode).toBe(200);
-      expect(driderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 123, max: 123 }, armorClass: 19, challengeRating: "6", xp: 2300, skillProficiencies: ["perception", "stealth"] }));
-      expect(driderMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-foreleg-attack", label: "Foreleg Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-poison-burst-damage", label: "Poison Burst Damage", formula: "3d6+3" }),
-          expect.objectContaining({ id: "monster-magic-of-the-spider-queen-effect", label: "Magic of the Spider Queen Effect", formula: "0" })
-        ])
-      );
-      const druidMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "druid", name: "SRD Druid" }
-      });
-      expect(druidMonster.statusCode).toBe(200);
-      expect(druidMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 44, max: 44 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["medicine", "nature", "perception"] }));
-      expect(druidMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-vine-staff-attack", label: "Vine Staff Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-verdant-wisp-damage", label: "Verdant Wisp Damage", formula: "3d6" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" })
-        ])
-      );
-      const dryadMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "dryad", name: "SRD Dryad" }
-      });
-      expect(dryadMonster.statusCode).toBe(200);
-      expect(dryadMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 16, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(dryadMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-vine-lash-attack", label: "Vine Lash Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-thorn-burst-damage", label: "Thorn Burst Damage", formula: "1d6+4" }),
-          expect.objectContaining({ id: "monster-tree-stride-effect", label: "Tree Stride Effect", formula: "0" })
-        ])
-      );
-      const efreetiMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "efreeti", name: "SRD Efreeti" }
-      });
-      expect(efreetiMonster.statusCode).toBe(200);
-      expect(efreetiMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 212, max: 212 }, armorClass: 17, challengeRating: "11", xp: 7200 }));
-      expect(efreetiMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-heated-blade-attack", label: "Heated Blade Attack", formula: "1d20+10" }),
-          expect.objectContaining({ id: "monster-hurl-flame-damage", label: "Hurl Flame Damage", formula: "7d6" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" })
-        ])
-      );
-      const ettercapMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ettercap", name: "SRD Ettercap" }
-      });
-      expect(ettercapMonster.statusCode).toBe(200);
-      expect(ettercapMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 44, max: 44 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth", "survival"] }));
-      expect(ettercapMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-web-strand-effect", label: "Web Strand Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-reel-effect", label: "Reel Effect", formula: "0" })
-        ])
-      );
-      const ettinMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ettin", name: "SRD Ettin" }
-      });
-      expect(ettinMonster.statusCode).toBe(200);
-      expect(ettinMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 85, max: 85 }, armorClass: 12, challengeRating: "4", xp: 1100, skillProficiencies: ["perception"] }));
-      expect(ettinMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-battleaxe-attack", label: "Battleaxe Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-battleaxe-damage", label: "Battleaxe Damage", formula: "2d8+5" }),
-          expect.objectContaining({ id: "monster-morningstar-damage", label: "Morningstar Damage", formula: "2d8+5" })
-        ])
-      );
-      const fleshGolemMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "flesh-golem", name: "SRD Flesh Golem" }
-      });
-      expect(fleshGolemMonster.statusCode).toBe(200);
-      expect(fleshGolemMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 127, max: 127 }, armorClass: 9, challengeRating: "5", xp: 1800 }));
-      expect(fleshGolemMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "2d8+4+1d8" })
-        ])
-      );
-      const frostGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "frost-giant", name: "SRD Frost Giant" }
-      });
-      expect(frostGiantMonster.statusCode).toBe(200);
-      expect(frostGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 149, max: 149 }, armorClass: 15, challengeRating: "8", xp: 3900, skillProficiencies: ["athletics", "perception"] }));
-      expect(frostGiantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-frost-axe-attack", label: "Frost Axe Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-great-bow-damage", label: "Great Bow Damage", formula: "2d10+6+2d6" }),
-          expect.objectContaining({ id: "monster-war-cry-effect", label: "War Cry Effect", formula: "0" })
-        ])
-      );
-      const fireGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "fire-giant", name: "SRD Fire Giant" }
-      });
-      expect(fireGiantMonster.statusCode).toBe(200);
-      expect(fireGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 162, max: 162 }, armorClass: 18, challengeRating: "9", xp: 5000, skillProficiencies: ["athletics", "perception"] }));
-      expect(fireGiantMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]));
-      expect(fireGiantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-flame-sword-attack", label: "Flame Sword Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-flame-sword-damage", label: "Flame Sword Damage", formula: "4d6+7+3d6" }),
-          expect.objectContaining({ id: "monster-hammer-throw-damage", label: "Hammer Throw Damage", formula: "3d10+7+1d8" })
-        ])
-      );
-      const shriekerFungusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "shrieker-fungus", name: "SRD Shrieker Fungus" }
-      });
-      expect(shriekerFungusMonster.statusCode).toBe(200);
-      expect(shriekerFungusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 5, challengeRating: "0", xp: 0 }));
-      expect(shriekerFungusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-shriek-effect", label: "Shriek Effect", formula: "0" })
-        ])
-      );
-      const violetFungusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "violet-fungus", name: "SRD Violet Fungus" }
-      });
-      expect(violetFungusMonster.statusCode).toBe(200);
-      expect(violetFungusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 18, max: 18 }, armorClass: 5, challengeRating: "1/4", xp: 50 }));
-      expect(violetFungusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rotting-touch-attack", label: "Rotting Touch Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-rotting-touch-damage", label: "Rotting Touch Damage", formula: "1d8" })
-        ])
-      );
-      const gargoyleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gargoyle", name: "SRD Gargoyle" }
-      });
-      expect(gargoyleMonster.statusCode).toBe(200);
-      expect(gargoyleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 67, max: 67 }, armorClass: 15, challengeRating: "2", xp: 450, skillProficiencies: ["stealth"] }));
-      expect(gargoyleMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Flyby" }), expect.objectContaining({ name: "Poison Immunity" })]));
-      expect(gargoyleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d4+2" })
-        ])
-      );
-      const deerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "deer", name: "SRD Deer" }
-      });
-      expect(deerMonster.statusCode).toBe(200);
-      expect(deerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 13, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(deerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "1d4" })
-        ])
-      );
-      const draftHorseMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "draft-horse", name: "SRD Draft Horse" }
-      });
-      expect(draftHorseMonster.statusCode).toBe(200);
-      expect(draftHorseMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 15, max: 15 }, armorClass: 10, challengeRating: "1/4", xp: 50 }));
-      expect(draftHorseMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-hooves-attack", label: "Hooves Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d4+4" })
-        ])
-      );
-      const eagleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "eagle", name: "SRD Eagle" }
-      });
-      expect(eagleMonster.statusCode).toBe(200);
-      expect(eagleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(eagleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-talons-attack", label: "Talons Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-talons-damage", label: "Talons Damage", formula: "1d4+2" })
-        ])
-      );
-      const elephantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "elephant", name: "SRD Elephant" }
-      });
-      expect(elephantMonster.statusCode).toBe(200);
-      expect(elephantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 76, max: 76 }, armorClass: 12, challengeRating: "4", xp: 1100 }));
-      expect(elephantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d8+6", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-trample-damage", label: "Trample Damage", formula: "2d10+6", metadata: expect.objectContaining({ action: "bonusAction", save: { ability: "dexterity", dc: 16, success: "half" } }) })
-        ])
-      );
-      const elkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "elk", name: "SRD Elk" }
-      });
-      expect(elkMonster.statusCode).toBe(200);
-      expect(elkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 10, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception"] }));
-      expect(elkMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "1d6+3", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const flyingSnakeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "flying-snake", name: "SRD Flying Snake" }
-      });
-      expect(flyingSnakeMonster.statusCode).toBe(200);
-      expect(flyingSnakeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 14, challengeRating: "1/8", xp: 25 }));
-      expect(flyingSnakeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1+2d4", metadata: expect.objectContaining({ damageType: "piercing/poison" }) })
-        ])
-      );
-      const frogMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "frog", name: "SRD Frog" }
-      });
-      expect(frogMonster.statusCode).toBe(200);
-      expect(frogMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 11, challengeRating: "0", xp: 10, skillProficiencies: ["perception", "stealth"] }));
-      expect(frogMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const giantBadgerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-badger", name: "SRD Giant Badger" }
-      });
-      expect(giantBadgerMonster.statusCode).toBe(200);
-      expect(giantBadgerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 15, max: 15 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception"] }));
-      expect(giantBadgerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d4+1" })
-        ])
-      );
-      const giantBatMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-bat", name: "SRD Giant Bat" }
-      });
-      expect(giantBatMonster.statusCode).toBe(200);
-      expect(giantBatMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 13, challengeRating: "1/4", xp: 50 }));
-      expect(giantBatMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d6+3" })
-        ])
-      );
-      const giantBoarMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-boar", name: "SRD Giant Boar" }
-      });
-      expect(giantBoarMonster.statusCode).toBe(200);
-      expect(giantBoarMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 42, max: 42 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(giantBoarMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d6+3", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const giantCentipedeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-centipede", name: "SRD Giant Centipede" }
-      });
-      expect(giantCentipedeMonster.statusCode).toBe(200);
-      expect(giantCentipedeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 9, max: 9 }, armorClass: 14, challengeRating: "1/4", xp: 50 }));
-      expect(giantCentipedeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+2", metadata: expect.objectContaining({ condition: "Poisoned" }) })
-        ])
-      );
-      const giantConstrictorSnakeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-constrictor-snake", name: "SRD Giant Constrictor Snake" }
-      });
-      expect(giantConstrictorSnakeMonster.statusCode).toBe(200);
-      expect(giantConstrictorSnakeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 60, max: 60 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(giantConstrictorSnakeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+4" }),
-          expect.objectContaining({ id: "monster-constrict-damage", label: "Constrict Damage", formula: "2d8+4", metadata: expect.objectContaining({ condition: "Grappled", save: { ability: "strength", dc: 14 } }) })
-        ])
-      );
-      const giantCrabMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-crab", name: "SRD Giant Crab" }
-      });
-      expect(giantCrabMonster.statusCode).toBe(200);
-      expect(giantCrabMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 15, challengeRating: "1/8", xp: 25, skillProficiencies: ["stealth"] }));
-      expect(giantCrabMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d6+1", metadata: expect.objectContaining({ condition: "Grappled" }) })
-        ])
-      );
-      const giantCrocodileMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-crocodile", name: "SRD Giant Crocodile" }
-      });
-      expect(giantCrocodileMonster.statusCode).toBe(200);
-      expect(giantCrocodileMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 85, max: 85 }, armorClass: 14, challengeRating: "5", xp: 1800, skillProficiencies: ["stealth"] }));
-      expect(giantCrocodileMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d10+5", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) }),
-          expect.objectContaining({ id: "monster-tail-attack", label: "Tail Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "3d8+5", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const giantElkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-elk", name: "SRD Giant Elk" }
-      });
-      expect(giantElkMonster.statusCode).toBe(200);
-      expect(giantElkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 42, max: 42 }, armorClass: 14, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(giantElkMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "2d6+4+2d4", metadata: expect.objectContaining({ condition: "Prone", damageType: "bludgeoning/radiant" }) })
-        ])
-      );
-      const giantFireBeetleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-fire-beetle", name: "SRD Giant Fire Beetle" }
-      });
-      expect(giantFireBeetleMonster.statusCode).toBe(200);
-      expect(giantFireBeetleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 13, challengeRating: "0", xp: 10 }));
-      expect(giantFireBeetleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+1" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const giantFrogMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-frog", name: "SRD Giant Frog" }
-      });
-      expect(giantFrogMonster.statusCode).toBe(200);
-      expect(giantFrogMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 18, max: 18 }, armorClass: 11, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(giantFrogMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d6+2", metadata: expect.objectContaining({ condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "2d4", metadata: expect.objectContaining({ condition: "Blinded/Restrained/Prone", damageType: "acid" }) })
-        ])
-      );
-      const giantGoatMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-goat", name: "SRD Giant Goat" }
-      });
-      expect(giantGoatMonster.statusCode).toBe(200);
-      expect(giantGoatMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception"] }));
-      expect(giantGoatMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "1d6+3+2d4", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const giantHyenaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-hyena", name: "SRD Giant Hyena" }
-      });
-      expect(giantHyenaMonster.statusCode).toBe(200);
-      expect(giantHyenaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 12, challengeRating: "1", xp: 200, skillProficiencies: ["perception"] }));
-      expect(giantHyenaMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+3" }),
-          expect.objectContaining({ id: "monster-rampage-effect", label: "Rampage Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", effectType: "utility" }) })
-        ])
-      );
-      const giantLizardMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-lizard", name: "SRD Giant Lizard" }
-      });
-      expect(giantLizardMonster.statusCode).toBe(200);
-      expect(giantLizardMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 12, challengeRating: "1/4", xp: 50 }));
-      expect(giantLizardMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]));
-      expect(giantLizardMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+2" })
-        ])
-      );
-      const giantOctopusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-octopus", name: "SRD Giant Octopus" }
-      });
-      expect(giantOctopusMonster.statusCode).toBe(200);
-      expect(giantOctopusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 11, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(giantOctopusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-tentacles-attack", label: "Tentacles Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-tentacles-damage", label: "Tentacles Damage", formula: "2d6+3", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) }),
-          expect.objectContaining({ id: "monster-ink-cloud-effect", label: "Ink Cloud Effect", formula: "0", metadata: expect.objectContaining({ action: "reaction", recharge: "1/day" }) })
-        ])
-      );
-      const giantOwlMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-owl", name: "SRD Giant Owl" }
-      });
-      expect(giantOwlMonster.statusCode).toBe(200);
-      expect(giantOwlMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 12, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(giantOwlMonster.json().actor.data.monster.statBlock).toEqual(expect.objectContaining({ creatureType: "Celestial", traits: expect.arrayContaining([expect.objectContaining({ name: "Flyby" })]) }));
-      expect(giantOwlMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-talons-attack", label: "Talons Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-talons-damage", label: "Talons Damage", formula: "1d10+2" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ action: "action", effectType: "utility" }) })
-        ])
-      );
-      const giantScorpionMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-scorpion", name: "SRD Giant Scorpion" }
-      });
-      expect(giantScorpionMonster.statusCode).toBe(200);
-      expect(giantScorpionMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 15, challengeRating: "3", xp: 700 }));
-      expect(giantScorpionMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d6+3", metadata: expect.objectContaining({ condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-sting-attack", label: "Sting Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "1d8+3+2d10" })
-        ])
-      );
-      const giantSeahorseMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-seahorse", name: "SRD Giant Seahorse" }
-      });
-      expect(giantSeahorseMonster.statusCode).toBe(200);
-      expect(giantSeahorseMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 16, max: 16 }, armorClass: 14, challengeRating: "1/2", xp: 100 }));
-      expect(giantSeahorseMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]));
-      expect(giantSeahorseMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "2d6+2" }),
-          expect.objectContaining({ id: "monster-bubble-dash-effect", label: "Bubble Dash Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", effectType: "utility" }) })
-        ])
-      );
-      const giantSharkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-shark", name: "SRD Giant Shark" }
-      });
-      expect(giantSharkMonster.statusCode).toBe(200);
-      expect(giantSharkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 92, max: 92 }, armorClass: 13, challengeRating: "5", xp: 1800, skillProficiencies: ["perception"] }));
-      expect(giantSharkMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Water Breathing" })]));
-      expect(giantSharkMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d10+6" })
-        ])
-      );
-      const giantToadMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-toad", name: "SRD Giant Toad" }
-      });
-      expect(giantToadMonster.statusCode).toBe(200);
-      expect(giantToadMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 39, max: 39 }, armorClass: 11, challengeRating: "1", xp: 200 }));
-      expect(giantToadMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Standing Leap" })]));
-      expect(giantToadMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d6+2+2d4" }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "3d6", metadata: expect.objectContaining({ action: "action", damageType: "acid", condition: "Blinded/Restrained/Prone" }) })
-        ])
-      );
-      const giantVenomousSnakeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-venomous-snake", name: "SRD Giant Venomous Snake" }
-      });
-      expect(giantVenomousSnakeMonster.statusCode).toBe(200);
-      expect(giantVenomousSnakeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 14, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception"] }));
-      expect(giantVenomousSnakeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+4+1d8" })
-        ])
-      );
-      const giantVultureMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-vulture", name: "SRD Giant Vulture" }
-      });
-      expect(giantVultureMonster.statusCode).toBe(200);
-      expect(giantVultureMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 25, max: 25 }, armorClass: 10, challengeRating: "1", xp: 200, skillProficiencies: ["perception"] }));
-      expect(giantVultureMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Necrotic Resistance" }), expect.objectContaining({ name: "Pack Tactics" })]));
-      expect(giantVultureMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gouge-attack", label: "Gouge Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-gouge-damage", label: "Gouge Damage", formula: "2d6+2" })
-        ])
-      );
-      const giantWaspMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-wasp", name: "SRD Giant Wasp" }
-      });
-      expect(giantWaspMonster.statusCode).toBe(200);
-      expect(giantWaspMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 13, challengeRating: "1/2", xp: 100 }));
-      expect(giantWaspMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Flyby" })]));
-      expect(giantWaspMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-sting-attack", label: "Sting Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "1d6+2+2d4" })
-        ])
-      );
-      const giantWeaselMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-weasel", name: "SRD Giant Weasel" }
-      });
-      expect(giantWeaselMonster.statusCode).toBe(200);
-      expect(giantWeaselMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 9, max: 9 }, armorClass: 13, challengeRating: "1/8", xp: 25, skillProficiencies: ["acrobatics", "perception", "stealth"] }));
-      expect(giantWeaselMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+3" })
-        ])
-      );
-      const giantWolfSpiderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-wolf-spider", name: "SRD Giant Wolf Spider" }
-      });
-      expect(giantWolfSpiderMonster.statusCode).toBe(200);
-      expect(giantWolfSpiderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(giantWolfSpiderMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]));
-      expect(giantWolfSpiderMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+3+2d4" })
-        ])
-      );
-      const goatMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "goat", name: "SRD Goat" }
-      });
-      expect(goatMonster.statusCode).toBe(200);
-      expect(goatMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 10, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(goatMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ram-attack", label: "Ram Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-ram-damage", label: "Ram Damage", formula: "1", metadata: expect.objectContaining({ summary: expect.stringContaining("1d4") }) })
-        ])
-      );
-      const hawkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hawk", name: "SRD Hawk" }
-      });
-      expect(hawkMonster.statusCode).toBe(200);
-      expect(hawkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 13, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(hawkMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-talons-attack", label: "Talons Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-talons-damage", label: "Talons Damage", formula: "1" })
-        ])
-      );
-      const jackalMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "jackal", name: "SRD Jackal" }
-      });
-      expect(jackalMonster.statusCode).toBe(200);
-      expect(jackalMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 3, max: 3 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["perception", "stealth"] }));
-      expect(jackalMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+1" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4-1" })
-        ])
-      );
-      const killerWhaleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "killer-whale", name: "SRD Killer Whale" }
-      });
-      expect(killerWhaleMonster.statusCode).toBe(200);
-      expect(killerWhaleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 90, max: 90 }, armorClass: 12, challengeRating: "3", xp: 700, skillProficiencies: ["perception", "stealth"] }));
-      expect(killerWhaleMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Hold Breath" })]));
-      expect(killerWhaleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "5d6+4" })
-        ])
-      );
-      const lionMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "lion", name: "SRD Lion" }
-      });
-      expect(lionMonster.statusCode).toBe(200);
-      expect(lionMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 12, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(lionMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" }), expect.objectContaining({ name: "Running Leap" })]));
-      expect(lionMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+3" }),
-          expect.objectContaining({ id: "monster-roar-effect", label: "Roar Effect", formula: "0", metadata: expect.objectContaining({ action: "action", range: "15 ft.", save: { ability: "wisdom", dc: 11 }, condition: "Frightened" }) })
-        ])
-      );
-      const lizardMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "lizard", name: "SRD Lizard" }
-      });
-      expect(lizardMonster.statusCode).toBe(200);
-      expect(lizardMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 2, max: 2 }, armorClass: 10, challengeRating: "0", xp: 10 }));
-      expect(lizardMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]));
-      expect(lizardMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const ghostMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ghost", name: "SRD Ghost" }
-      });
-      expect(ghostMonster.statusCode).toBe(200);
-      expect(ghostMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 11, challengeRating: "4", xp: 1100 }));
-      expect(ghostMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Incorporeal Movement" })]));
-      expect(ghostMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-withering-touch-attack", label: "Withering Touch Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-withering-touch-damage", label: "Withering Touch Damage", formula: "3d10+3" }),
-          expect.objectContaining({ id: "monster-horrific-visage-damage", label: "Horrific Visage Damage", formula: "2d6+3" }),
-          expect.objectContaining({ id: "monster-possession-effect", label: "Possession Effect", formula: "0" })
-        ])
-      );
-      const gibberingMoutherMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gibbering-mouther", name: "SRD Gibbering Mouther" }
-      });
-      expect(gibberingMoutherMonster.statusCode).toBe(200);
-      expect(gibberingMoutherMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 67, max: 67 }, armorClass: 9, challengeRating: "2", xp: 450 }));
-      expect(gibberingMoutherMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "4d6" }),
-          expect.objectContaining({ id: "monster-blinding-spittle-effect", label: "Blinding Spittle Effect", formula: "0", metadata: expect.objectContaining({ condition: "Blinded", recharge: "5-6" }) })
-        ])
-      );
-      const glabrezuMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "glabrezu", name: "SRD Glabrezu" }
-      });
-      expect(glabrezuMonster.statusCode).toBe(200);
-      expect(glabrezuMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 157, max: 157 }, armorClass: 17, challengeRating: "9", xp: 5000, skillProficiencies: ["perception"] }));
-      expect(glabrezuMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pincer-attack", label: "Pincer Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-pincer-damage", label: "Pincer Damage", formula: "2d10+5" }),
-          expect.objectContaining({ id: "monster-fist-attack", label: "Fist Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-fist-damage", label: "Fist Damage", formula: "2d4+5" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" })
-        ])
-      );
-      const gladiatorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gladiator", name: "SRD Gladiator" }
-      });
-      expect(gladiatorMonster.statusCode).toBe(200);
-      expect(gladiatorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 112, max: 112 }, armorClass: 16, challengeRating: "5", xp: 1800, skillProficiencies: ["athletics", "intimidation"] }));
-      expect(gladiatorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-spear-attack", label: "Spear Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-spear-damage", label: "Spear Damage", formula: "2d6+4" }),
-          expect.objectContaining({ id: "monster-shield-bash-damage", label: "Shield Bash Damage", formula: "2d4+4" }),
-          expect.objectContaining({ id: "monster-parry-effect", label: "Parry Effect", formula: "0" })
-        ])
-      );
-      const gnollWarriorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gnoll-warrior", name: "SRD Gnoll Warrior" }
-      });
-      expect(gnollWarriorMonster.statusCode).toBe(200);
-      expect(gnollWarriorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 15, challengeRating: "1/2", xp: 100 }));
-      expect(gnollWarriorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-spear-attack", label: "Spear Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-spear-damage", label: "Spear Damage", formula: "1d8+2" }),
-          expect.objectContaining({ id: "monster-longbow-attack", label: "Longbow Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-longbow-damage", label: "Longbow Damage", formula: "1d8+1" })
-        ])
-      );
-      const goldDragonWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gold-dragon-wyrmling", name: "SRD Gold Dragon Wyrmling" }
-      });
-      expect(goldDragonWyrmlingMonster.statusCode).toBe(200);
-      expect(goldDragonWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 60, max: 60 }, armorClass: 17, challengeRating: "3", xp: 700, skillProficiencies: ["perception", "stealth"] }));
-      expect(goldDragonWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d10+4" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "7d6", metadata: expect.objectContaining({ damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const youngGoldDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-gold-dragon", name: "SRD Young Gold Dragon" }
-      });
-      expect(youngGoldDragonMonster.statusCode).toBe(200);
-      expect(youngGoldDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 178, max: 178 }, armorClass: 18, challengeRating: "10", xp: 5900, skillProficiencies: ["insight", "perception", "persuasion", "stealth"] }));
-      expect(youngGoldDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d10+7" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "10d6", metadata: expect.objectContaining({ damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultGoldDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-gold-dragon", name: "SRD Adult Gold Dragon" }
-      });
-      expect(adultGoldDragonMonster.statusCode).toBe(200);
-      expect(adultGoldDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 243, max: 243 }, armorClass: 19, challengeRating: "17", xp: 18000, skillProficiencies: ["insight", "perception", "persuasion", "stealth"] }));
-      expect(adultGoldDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+8+1d8" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "12d10", metadata: expect.objectContaining({ damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-weakening-breath-effect", label: "Weakening Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Weakened", save: { ability: "strength", dc: 21 } }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const ancientGoldDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-gold-dragon", name: "SRD Ancient Gold Dragon" }
-      });
-      expect(ancientGoldDragonMonster.statusCode).toBe(200);
-      expect(ancientGoldDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 546, max: 546 }, armorClass: 22, challengeRating: "24", xp: 62000, skillProficiencies: ["insight", "perception", "persuasion", "stealth"] }));
-      expect(ancientGoldDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+17" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+10+2d8" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "13d10", metadata: expect.objectContaining({ damageType: "fire", save: { ability: "dexterity", dc: 24, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-weakening-breath-effect", label: "Weakening Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Weakened", save: { ability: "strength", dc: 24 } }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const gorgonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gorgon", name: "SRD Gorgon" }
-      });
-      expect(gorgonMonster.statusCode).toBe(200);
-      expect(gorgonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 114, max: 114 }, armorClass: 19, challengeRating: "5", xp: 1800, skillProficiencies: ["perception"] }));
-      expect(gorgonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d12+5" }),
-          expect.objectContaining({ id: "monster-petrifying-breath-effect", label: "Petrifying Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Restrained/Petrified", recharge: "5-6", save: { ability: "constitution", dc: 15 } }) }),
-          expect.objectContaining({ id: "monster-trample-damage", label: "Trample Damage", formula: "2d10+5", metadata: expect.objectContaining({ action: "bonusAction", save: { ability: "dexterity", dc: 16, success: "half" } }) })
-        ])
-      );
-      const grayOozeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gray-ooze", name: "SRD Gray Ooze" }
-      });
-      expect(grayOozeMonster.statusCode).toBe(200);
-      expect(grayOozeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 9, challengeRating: "1/2", xp: 100, skillProficiencies: ["stealth"] }));
-      expect(grayOozeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pseudopod-attack", label: "Pseudopod Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-pseudopod-damage", label: "Pseudopod Damage", formula: "2d8+1" })
-        ])
-      );
-      const greenHagMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "green-hag", name: "SRD Green Hag" }
-      });
-      expect(greenHagMonster.statusCode).toBe(200);
-      expect(greenHagMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 82, max: 82 }, armorClass: 17, challengeRating: "3", xp: 700, skillProficiencies: ["arcana", "deception", "perception", "stealth"] }));
-      expect(greenHagMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d8+4+1d6" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" })
-        ])
-      );
-      const grickMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "grick", name: "SRD Grick" }
-      });
-      expect(grickMonster.statusCode).toBe(200);
-      expect(grickMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 54, max: 54 }, armorClass: 14, challengeRating: "2", xp: 450, skillProficiencies: ["stealth"] }));
-      expect(grickMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-beak-attack", label: "Beak Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-beak-damage", label: "Beak Damage", formula: "2d6+2" }),
-          expect.objectContaining({ id: "monster-tentacles-attack", label: "Tentacles Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-tentacles-damage", label: "Tentacles Damage", formula: "1d10+2", metadata: expect.objectContaining({ condition: "Grappled" }) })
-        ])
-      );
-      const griffonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "griffon", name: "SRD Griffon" }
-      });
-      expect(griffonMonster.statusCode).toBe(200);
-      expect(griffonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 59, max: 59 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(griffonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+4", metadata: expect.objectContaining({ condition: "Grappled" }) })
-        ])
-      );
-      const grimlockMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "grimlock", name: "SRD Grimlock" }
-      });
-      expect(grimlockMonster.statusCode).toBe(200);
-      expect(grimlockMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 11, challengeRating: "1/4", xp: 50, skillProficiencies: ["athletics", "perception", "stealth"] }));
-      expect(grimlockMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bone-cudgel-attack", label: "Bone Cudgel Attack", formula: "1d20+5" }), expect.objectContaining({ id: "monster-bone-cudgel-damage", label: "Bone Cudgel Damage", formula: "1d6+3+1d4" })]));
-      const guardianNagaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "guardian-naga", name: "SRD Guardian Naga" }
-      });
-      expect(guardianNagaMonster.statusCode).toBe(200);
-      expect(guardianNagaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 136, max: 136 }, armorClass: 18, challengeRating: "10", xp: 5900, skillProficiencies: ["arcana", "history", "religion"] }));
-      expect(guardianNagaMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d12+4+4d10" }), expect.objectContaining({ id: "monster-poisonous-spittle-damage", label: "Poisonous Spittle Damage", formula: "7d8", metadata: expect.objectContaining({ condition: "Blinded" }) }), expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" })]));
-      const halfDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "half-dragon", name: "SRD Half-Dragon" }
-      });
-      expect(halfDragonMonster.statusCode).toBe(200);
-      expect(halfDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 105, max: 105 }, armorClass: 18, challengeRating: "5", xp: 1800, skillProficiencies: ["athletics", "perception", "stealth"] }));
-      expect(halfDragonMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d4+4+2d6" }), expect.objectContaining({ id: "monster-dragon-s-breath-damage", label: "Dragon's Breath Damage", formula: "8d6", metadata: expect.objectContaining({ recharge: "5-6" }) }), expect.objectContaining({ id: "monster-leap-effect", label: "Leap Effect", formula: "0" })]));
-      const harpyMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "harpy", name: "SRD Harpy" }
-      });
-      expect(harpyMonster.statusCode).toBe(200);
-      expect(harpyMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d4+1" }), expect.objectContaining({ id: "monster-luring-song-effect", label: "Luring Song Effect", formula: "0", metadata: expect.objectContaining({ condition: "Charmed/Incapacitated" }) })]));
-      const hellHoundMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hell-hound", name: "SRD Hell Hound" }
-      });
-      expect(hellHoundMonster.statusCode).toBe(200);
-      expect(hellHoundMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 58, max: 58 }, armorClass: 15, challengeRating: "3", xp: 700, skillProficiencies: ["perception"] }));
-      expect(hellHoundMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+3+1d6" }), expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "5d6", metadata: expect.objectContaining({ recharge: "5-6" }) })]));
-      const hezrouMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hezrou", name: "SRD Hezrou" }
-      });
-      expect(hezrouMonster.statusCode).toBe(200);
-      expect(hezrouMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 157, max: 157 }, armorClass: 18, challengeRating: "8", xp: 3900 }));
-      expect(hezrouMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d4+4+2d8" }), expect.objectContaining({ id: "monster-leap-effect", label: "Leap Effect", formula: "0" })]));
-      const hillGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hill-giant", name: "SRD Hill Giant" }
-      });
-      expect(hillGiantMonster.statusCode).toBe(200);
-      expect(hillGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 105, max: 105 }, armorClass: 13, challengeRating: "5", xp: 1800, skillProficiencies: ["perception"] }));
-      expect(hillGiantMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-tree-club-damage", label: "Tree Club Damage", formula: "3d8+5", metadata: expect.objectContaining({ condition: "Prone" }) }), expect.objectContaining({ id: "monster-trash-lob-damage", label: "Trash Lob Damage", formula: "2d10+5", metadata: expect.objectContaining({ condition: "Poisoned" }) })]));
-      const hippogriffMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hippogriff", name: "SRD Hippogriff" }
-      });
-      expect(hippogriffMonster.statusCode).toBe(200);
-      expect(hippogriffMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 26, max: 26 }, armorClass: 11, challengeRating: "1", xp: 200, skillProficiencies: ["perception"] }));
-      expect(hippogriffMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+3" })]));
-      const hippopotamusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hippopotamus", name: "SRD Hippopotamus" }
-      });
-      expect(hippopotamusMonster.statusCode).toBe(200);
-      expect(hippopotamusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 82, max: 82 }, armorClass: 14, challengeRating: "4", xp: 1100, skillProficiencies: ["perception"] }));
-      expect(hippopotamusMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d10+5" })]));
-      const hobgoblinWarriorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hobgoblin-warrior", name: "SRD Hobgoblin Warrior" }
-      });
-      expect(hobgoblinWarriorMonster.statusCode).toBe(200);
-      expect(hobgoblinWarriorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 18, challengeRating: "1/2", xp: 100 }));
-      expect(hobgoblinWarriorMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-longsword-damage", label: "Longsword Damage", formula: "2d10+1" }), expect.objectContaining({ id: "monster-longbow-damage", label: "Longbow Damage", formula: "1d8+1+3d4" })]));
-      const homunculusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "homunculus", name: "SRD Homunculus" }
-      });
-      expect(homunculusMonster.statusCode).toBe(200);
-      expect(homunculusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 4, max: 4 }, armorClass: 13, challengeRating: "0", xp: 10 }));
-      expect(homunculusMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1", metadata: expect.objectContaining({ condition: "Poisoned/Unconscious" }) })]));
-      const hunterSharkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hunter-shark", name: "SRD Hunter Shark" }
-      });
-      expect(hunterSharkMonster.statusCode).toBe(200);
-      expect(hunterSharkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(hunterSharkMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d6+4", metadata: expect.objectContaining({ summary: expect.stringContaining("Advantage") }) })]));
-      const hyenaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hyena", name: "SRD Hyena" }
-      });
-      expect(hyenaMonster.statusCode).toBe(200);
-      expect(hyenaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 11, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(hyenaMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d6" })]));
-      const iceMephitMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ice-mephit", name: "SRD Ice Mephit" }
-      });
-      expect(iceMephitMonster.statusCode).toBe(200);
-      expect(iceMephitMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 21, max: 21 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception", "stealth"] }));
-      expect(iceMephitMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d4+1+1d4" }), expect.objectContaining({ id: "monster-fog-cloud-effect", label: "Fog Cloud Effect", formula: "0" }), expect.objectContaining({ id: "monster-frost-breath-damage", label: "Frost Breath Damage", formula: "3d4", metadata: expect.objectContaining({ recharge: "6" }) })]));
-      const magmaMephitMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "magma-mephit", name: "SRD Magma Mephit" }
-      });
-      expect(magmaMephitMonster.statusCode).toBe(200);
-      expect(magmaMephitMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 18, max: 18 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["stealth"] }));
-      expect(magmaMephitMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d4+1+1d6" }), expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "2d6", metadata: expect.objectContaining({ recharge: "6" }) })]));
-      const steamMephitMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "steam-mephit", name: "SRD Steam Mephit" }
-      });
-      expect(steamMephitMonster.statusCode).toBe(200);
-      expect(steamMephitMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 17, max: 17 }, armorClass: 10, challengeRating: "1/4", xp: 50, skillProficiencies: ["stealth"] }));
-      expect(steamMephitMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d4+1d4" }), expect.objectContaining({ id: "monster-steam-breath-damage", label: "Steam Breath Damage", formula: "2d4", metadata: expect.objectContaining({ condition: "Slowed", recharge: "6" }) })]));
-      const merfolkSkirmisherMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "merfolk-skirmisher", name: "SRD Merfolk Skirmisher" }
-      });
-      expect(merfolkSkirmisherMonster.statusCode).toBe(200);
-      expect(merfolkSkirmisherMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 11, challengeRating: "1/8", xp: 25 }));
-      expect(merfolkSkirmisherMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-ocean-spear-damage", label: "Ocean Spear Damage", formula: "1d6+1d4", metadata: expect.objectContaining({ condition: "Slowed" }) })]));
-      const merrowMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "merrow", name: "SRD Merrow" }
-      });
-      expect(merrowMonster.statusCode).toBe(200);
-      expect(merrowMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(merrowMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+4", metadata: expect.objectContaining({ condition: "Poisoned" }) }), expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d4+4" }), expect.objectContaining({ id: "monster-harpoon-damage", label: "Harpoon Damage", formula: "2d6+4", metadata: expect.objectContaining({ summary: expect.stringContaining("pulls") }) })]));
-      const mimicMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mimic", name: "SRD Mimic" }
-      });
-      expect(mimicMonster.statusCode).toBe(200);
-      expect(mimicMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 58, max: 58 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["stealth"] }));
-      expect(mimicMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+3+1d8", metadata: expect.objectContaining({ summary: expect.stringContaining("Advantage") }) }), expect.objectContaining({ id: "monster-pseudopod-damage", label: "Pseudopod Damage", formula: "1d8+3+1d8", metadata: expect.objectContaining({ condition: "Grappled" }) }), expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })]));
-      const nalfeshneeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "nalfeshnee", name: "SRD Nalfeshnee" }
-      });
-      expect(nalfeshneeMonster.statusCode).toBe(200);
-      expect(nalfeshneeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 184, max: 184 }, armorClass: 18, challengeRating: "13", xp: 10000 }));
-      expect(nalfeshneeMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d10+5+2d10" }), expect.objectContaining({ id: "monster-horror-nimbus-damage", label: "Horror Nimbus Damage", formula: "8d6", metadata: expect.objectContaining({ condition: "Frightened", recharge: "5-6" }) }), expect.objectContaining({ id: "monster-pursuit-effect", label: "Pursuit Effect", formula: "0" })]));
-      const nightHagMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "night-hag", name: "SRD Night Hag" }
-      });
-      expect(nightHagMonster.statusCode).toBe(200);
-      expect(nightHagMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 112, max: 112 }, armorClass: 17, challengeRating: "5", xp: 1800, skillProficiencies: ["deception", "insight", "perception", "stealth"] }));
-      expect(nightHagMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d8+4" }), expect.objectContaining({ id: "monster-nightmare-haunting-effect", label: "Nightmare Haunting Effect", formula: "0" }), expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }), expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })]));
-      const nightmareMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "nightmare", name: "SRD Nightmare" }
-      });
-      expect(nightmareMonster.statusCode).toBe(200);
-      expect(nightmareMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 68, max: 68 }, armorClass: 13, challengeRating: "3", xp: 700 }));
-      expect(nightmareMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "2d8+4+3d6" }), expect.objectContaining({ id: "monster-ethereal-stride-effect", label: "Ethereal Stride Effect", formula: "0" })]));
-      const nobleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "noble", name: "SRD Noble" }
-      });
-      expect(nobleMonster.statusCode).toBe(200);
-      expect(nobleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 9, max: 9 }, armorClass: 15, challengeRating: "1/8", xp: 25, skillProficiencies: ["deception", "insight", "persuasion"] }));
-      expect(nobleMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rapier-damage", label: "Rapier Damage", formula: "1d8+1" }), expect.objectContaining({ id: "monster-parry-effect", label: "Parry Effect", formula: "0" })]));
-      const ochreJellyMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ochre-jelly", name: "SRD Ochre Jelly" }
-      });
-      expect(ochreJellyMonster.statusCode).toBe(200);
-      expect(ochreJellyMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 8, challengeRating: "2", xp: 450 }));
-      expect(ochreJellyMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-pseudopod-damage", label: "Pseudopod Damage", formula: "3d6+2" }), expect.objectContaining({ id: "monster-split-effect", label: "Split Effect", formula: "0" })]));
-      const oniMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "oni", name: "SRD Oni" }
-      });
-      expect(oniMonster.statusCode).toBe(200);
-      expect(oniMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 119, max: 119 }, armorClass: 17, challengeRating: "7", xp: 2900, skillProficiencies: ["arcana", "deception", "perception"] }));
-      expect(oniMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d12+4+2d8" }), expect.objectContaining({ id: "monster-nightmare-ray-damage", label: "Nightmare Ray Damage", formula: "2d6+2", metadata: expect.objectContaining({ condition: "Frightened" }) }), expect.objectContaining({ id: "monster-invisibility-effect", label: "Invisibility Effect", formula: "0" })]));
-      const otyughMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "otyugh", name: "SRD Otyugh" }
-      });
-      expect(otyughMonster.statusCode).toBe(200);
-      expect(otyughMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 104, max: 104 }, armorClass: 14, challengeRating: "5", xp: 1800 }));
-      expect(otyughMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d8+3", metadata: expect.objectContaining({ condition: "Poisoned" }) }), expect.objectContaining({ id: "monster-tentacle-damage", label: "Tentacle Damage", formula: "2d8+3", metadata: expect.objectContaining({ condition: "Grappled" }) }), expect.objectContaining({ id: "monster-tentacle-slam-damage", label: "Tentacle Slam Damage", formula: "3d8+3", metadata: expect.objectContaining({ condition: "Stunned" }) })]));
-      const pegasusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pegasus", name: "SRD Pegasus" }
-      });
-      expect(pegasusMonster.statusCode).toBe(200);
-      expect(pegasusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 59, max: 59 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["perception"] }));
-      expect(pegasusMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d6+4+2d4" })]));
-      const phaseSpiderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "phase-spider", name: "SRD Phase Spider" }
-      });
-      expect(phaseSpiderMonster.statusCode).toBe(200);
-      expect(phaseSpiderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 14, challengeRating: "3", xp: 700, skillProficiencies: ["stealth"] }));
-      expect(phaseSpiderMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d10+3+2d8", metadata: expect.objectContaining({ condition: "Poisoned/Paralyzed" }) }), expect.objectContaining({ id: "monster-ethereal-jaunt-effect", label: "Ethereal Jaunt Effect", formula: "0" })]));
-      const pirateMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pirate", name: "SRD Pirate" }
-      });
-      expect(pirateMonster.statusCode).toBe(200);
-      expect(pirateMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 33, max: 33 }, armorClass: 14, challengeRating: "1", xp: 200 }));
-      expect(pirateMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-dagger-damage", label: "Dagger Damage", formula: "1d4+3" }), expect.objectContaining({ id: "monster-enthralling-panache-effect", label: "Enthralling Panache Effect", formula: "0", metadata: expect.objectContaining({ condition: "Charmed" }) })]));
-      const pirateCaptainMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pirate-captain", name: "SRD Pirate Captain" }
-      });
-      expect(pirateCaptainMonster.statusCode).toBe(200);
-      expect(pirateCaptainMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 84, max: 84 }, armorClass: 17, challengeRating: "6", xp: 2300, skillProficiencies: ["acrobatics", "perception"] }));
-      expect(pirateCaptainMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rapier-damage", label: "Rapier Damage", formula: "2d8+4", metadata: expect.objectContaining({ summary: expect.stringContaining("Advantage") }) }), expect.objectContaining({ id: "monster-pistol-damage", label: "Pistol Damage", formula: "2d10+4" }), expect.objectContaining({ id: "monster-captain-s-charm-effect", label: "Captain's Charm Effect", formula: "0" }), expect.objectContaining({ id: "monster-riposte-effect", label: "Riposte Effect", formula: "0" })]));
-      const planetarMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "planetar", name: "SRD Planetar" }
-      });
-      expect(planetarMonster.statusCode).toBe(200);
-      expect(planetarMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 262, max: 262 }, armorClass: 19, challengeRating: "16", xp: 15000, skillProficiencies: ["perception"] }));
-      expect(planetarMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-radiant-sword-damage", label: "Radiant Sword Damage", formula: "2d6+7+4d8" }), expect.objectContaining({ id: "monster-holy-burst-damage", label: "Holy Burst Damage", formula: "7d6", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 20, success: "half" } }) }), expect.objectContaining({ id: "monster-divine-aid-effect", label: "Divine Aid Effect", formula: "0" })]));
-      const plesiosaurusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "plesiosaurus", name: "SRD Plesiosaurus" }
-      });
-      expect(plesiosaurusMonster.statusCode).toBe(200);
-      expect(plesiosaurusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 68, max: 68 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth"] }));
-      expect(plesiosaurusMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+4" })]));
-      const priestMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "priest", name: "SRD Priest" }
-      });
-      expect(priestMonster.statusCode).toBe(200);
-      expect(priestMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 38, max: 38 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["medicine", "perception", "religion"] }));
-      expect(priestMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-mace-damage", label: "Mace Damage", formula: "1d6+3+2d4" }), expect.objectContaining({ id: "monster-radiant-flame-damage", label: "Radiant Flame Damage", formula: "2d10" }), expect.objectContaining({ id: "monster-divine-aid-effect", label: "Divine Aid Effect", formula: "0" })]));
-      const pseudodragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pseudodragon", name: "SRD Pseudodragon" }
-      });
-      expect(pseudodragonMonster.statusCode).toBe(200);
-      expect(pseudodragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 10, max: 10 }, armorClass: 14, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(pseudodragonMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+2" }), expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "2d4", metadata: expect.objectContaining({ condition: "Poisoned/Unconscious" }) })]));
-      const ratMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "rat", name: "SRD Rat" }
-      });
-      expect(ratMonster.statusCode).toBe(200);
-      expect(ratMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 10, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(ratMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })]));
-      const ravenMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "raven", name: "SRD Raven" }
-      });
-      expect(ravenMonster.statusCode).toBe(200);
-      expect(ravenMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 2, max: 2 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(ravenMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-beak-damage", label: "Beak Damage", formula: "1" })]));
-      const swarmOfBatsMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-bats", name: "SRD Swarm of Bats" }
-      });
-      expect(swarmOfBatsMonster.statusCode).toBe(200);
-      expect(swarmOfBatsMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 12, challengeRating: "1/4", xp: 50 }));
-      expect(swarmOfBatsMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Swarm" })]));
-      expect(swarmOfBatsMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bites-damage", label: "Bites Damage", formula: "2d4", metadata: expect.objectContaining({ summary: expect.stringContaining("Bloodied") }) })]));
-      const swarmOfInsectsMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-insects", name: "SRD Swarm of Insects" }
-      });
-      expect(swarmOfInsectsMonster.statusCode).toBe(200);
-      expect(swarmOfInsectsMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/2", xp: 100 }));
-      expect(swarmOfInsectsMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bites-damage", label: "Bites Damage", formula: "2d4+1", metadata: expect.objectContaining({ damageType: "poison", summary: expect.stringContaining("Bloodied") }) })]));
-      const swarmOfPiranhasMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-piranhas", name: "SRD Swarm of Piranhas" }
-      });
-      expect(swarmOfPiranhasMonster.statusCode).toBe(200);
-      expect(swarmOfPiranhasMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 28, max: 28 }, armorClass: 13, challengeRating: "1", xp: 200 }));
-      expect(swarmOfPiranhasMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Condition Immunities" }), expect.objectContaining({ name: "Swarm" }), expect.objectContaining({ name: "Water Breathing" })]));
-      expect(swarmOfPiranhasMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bites-damage", label: "Bites Damage", formula: "2d4+3", metadata: expect.objectContaining({ summary: expect.stringContaining("Advantage") }) })]));
-      const swarmOfRatsMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-rats", name: "SRD Swarm of Rats" }
-      });
-      expect(swarmOfRatsMonster.statusCode).toBe(200);
-      expect(swarmOfRatsMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 14, max: 14 }, armorClass: 10, challengeRating: "1/4", xp: 50 }));
-      expect(swarmOfRatsMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bites-damage", label: "Bites Damage", formula: "2d4", metadata: expect.objectContaining({ summary: expect.stringContaining("Bloodied") }) })]));
-      const swarmOfRavensMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-ravens", name: "SRD Swarm of Ravens" }
-      });
-      expect(swarmOfRavensMonster.statusCode).toBe(200);
-      expect(swarmOfRavensMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 12, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception"] }));
-      expect(swarmOfRavensMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-beaks-damage", label: "Beaks Damage", formula: "1d6+2", metadata: expect.objectContaining({ summary: expect.stringContaining("Bloodied") }) })]));
-      const swarmOfVenomousSnakesMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "swarm-of-venomous-snakes", name: "SRD Swarm of Venomous Snakes" }
-      });
-      expect(swarmOfVenomousSnakesMonster.statusCode).toBe(200);
-      expect(swarmOfVenomousSnakesMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 36, max: 36 }, armorClass: 14, challengeRating: "2", xp: 450 }));
-      expect(swarmOfVenomousSnakesMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bites-damage", label: "Bites Damage", formula: "1d8+4+3d6", metadata: expect.objectContaining({ damageType: "piercing/poison", summary: expect.stringContaining("Bloodied") }) })]));
-      const reefSharkMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "reef-shark", name: "SRD Reef Shark" }
-      });
-      expect(reefSharkMonster.statusCode).toBe(200);
-      expect(reefSharkMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 12, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception"] }));
-      expect(reefSharkMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d4+2" })]));
-      const rhinocerosMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "rhinoceros", name: "SRD Rhinoceros" }
-      });
-      expect(rhinocerosMonster.statusCode).toBe(200);
-      expect(rhinocerosMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(rhinocerosMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d8+5", metadata: expect.objectContaining({ condition: "Prone" }) })]));
-      const ridingHorseMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "riding-horse", name: "SRD Riding Horse" }
-      });
-      expect(ridingHorseMonster.statusCode).toBe(200);
-      expect(ridingHorseMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 11, challengeRating: "1/4", xp: 50 }));
-      expect(ridingHorseMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d8+3" })]));
-      const rocMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "roc", name: "SRD Roc" }
-      });
-      expect(rocMonster.statusCode).toBe(200);
-      expect(rocMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 248, max: 248 }, armorClass: 15, challengeRating: "11", xp: 7200, skillProficiencies: ["perception"] }));
-      expect(rocMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-talons-damage", label: "Talons Damage", formula: "4d6+9", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) }), expect.objectContaining({ id: "monster-swoop-effect", label: "Swoop Effect", formula: "0" })]));
-      const roperMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "roper", name: "SRD Roper" }
-      });
-      expect(roperMonster.statusCode).toBe(200);
-      expect(roperMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 93, max: 93 }, armorClass: 20, challengeRating: "5", xp: 1800, skillProficiencies: ["perception", "stealth"] }));
-      expect(roperMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d8+4" }), expect.objectContaining({ id: "monster-tentacle-attack", label: "Tentacle Attack", formula: "1d20+7" }), expect.objectContaining({ id: "monster-tentacle-effect", label: "Tentacle Effect", formula: "0", metadata: expect.objectContaining({ condition: "Grappled/Poisoned" }) }), expect.objectContaining({ id: "monster-reel-effect", label: "Reel Effect", formula: "0" })]));
-      const saberToothedTigerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "saber-toothed-tiger", name: "SRD Saber-Toothed Tiger" }
-      });
-      expect(saberToothedTigerMonster.statusCode).toBe(200);
-      expect(saberToothedTigerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 13, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth"] }));
-      expect(saberToothedTigerMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+4" }), expect.objectContaining({ id: "monster-nimble-escape-effect", label: "Nimble Escape Effect", formula: "0" })]));
-      const scorpionMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "scorpion", name: "SRD Scorpion" }
-      });
-      expect(scorpionMonster.statusCode).toBe(200);
-      expect(scorpionMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 11, challengeRating: "0", xp: 10 }));
-      expect(scorpionMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "1+1d6" })]));
-      const seahorseMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "seahorse", name: "SRD Seahorse" }
-      });
-      expect(seahorseMonster.statusCode).toBe(200);
-      expect(seahorseMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 12, challengeRating: "0", xp: 0, skillProficiencies: ["perception", "stealth"] }));
-      expect(seahorseMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bubble-dash-effect", label: "Bubble Dash Effect", formula: "0" })]));
-      const spiderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "spider", name: "SRD Spider" }
-      });
-      expect(spiderMonster.statusCode).toBe(200);
-      expect(spiderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["stealth"] }));
-      expect(spiderMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" }), expect.objectContaining({ name: "Web Walker" })]));
-      expect(spiderMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1+1d4" })]));
-      const tigerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "tiger", name: "SRD Tiger" }
-      });
-      expect(tigerMonster.statusCode).toBe(200);
-      expect(tigerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 30, max: 30 }, armorClass: 13, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(tigerMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+3", metadata: expect.objectContaining({ condition: "Prone" }) }), expect.objectContaining({ id: "monster-nimble-escape-effect", label: "Nimble Escape Effect", formula: "0" })]));
-      const triceratopsMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "triceratops", name: "SRD Triceratops" }
-      });
-      expect(triceratopsMonster.statusCode).toBe(200);
-      expect(triceratopsMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 114, max: 114 }, armorClass: 14, challengeRating: "5", xp: 1800 }));
-      expect(triceratopsMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d12+6", metadata: expect.objectContaining({ condition: "Prone" }) })]));
-      const tyrannosaurusRexMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "tyrannosaurus-rex", name: "SRD Tyrannosaurus Rex" }
-      });
-      expect(tyrannosaurusRexMonster.statusCode).toBe(200);
-      expect(tyrannosaurusRexMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 136, max: 136 }, armorClass: 13, challengeRating: "8", xp: 3900, skillProficiencies: ["perception"] }));
-      expect(tyrannosaurusRexMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "4d12+7", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) }), expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "4d8+7", metadata: expect.objectContaining({ condition: "Prone" }) })]));
-      const venomousSnakeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "venomous-snake", name: "SRD Venomous Snake" }
-      });
-      expect(venomousSnakeMonster.statusCode).toBe(200);
-      expect(venomousSnakeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 12, challengeRating: "1/8", xp: 25 }));
-      expect(venomousSnakeMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+2+1d6" })]));
-      const vultureMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "vulture", name: "SRD Vulture" }
-      });
-      expect(vultureMonster.statusCode).toBe(200);
-      expect(vultureMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 10, challengeRating: "0", xp: 10, skillProficiencies: ["perception"] }));
-      expect(vultureMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Pack Tactics" })]));
-      expect(vultureMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-beak-damage", label: "Beak Damage", formula: "1d4" })]));
-      const warhorseMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "warhorse", name: "SRD Warhorse" }
-      });
-      expect(warhorseMonster.statusCode).toBe(200);
-      expect(warhorseMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/2", xp: 100 }));
-      expect(warhorseMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "2d4+4", metadata: expect.objectContaining({ condition: "Prone" }) })]));
-      const weaselMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "weasel", name: "SRD Weasel" }
-      });
-      expect(weaselMonster.statusCode).toBe(200);
-      expect(weaselMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 13, challengeRating: "0", xp: 10, skillProficiencies: ["acrobatics", "perception", "stealth"] }));
-      expect(weaselMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })]));
-      const wightMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "wight", name: "SRD Wight" }
-      });
-      expect(wightMonster.statusCode).toBe(200);
-      expect(wightMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 82, max: 82 }, armorClass: 14, challengeRating: "3", xp: 700, skillProficiencies: ["perception", "stealth"] }));
-      expect(wightMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-necrotic-sword-damage", label: "Necrotic Sword Damage", formula: "1d8+2+1d8" }), expect.objectContaining({ id: "monster-life-drain-damage", label: "Life Drain Damage", formula: "1d8+2", metadata: expect.objectContaining({ save: expect.objectContaining({ ability: "constitution", dc: 13 }) }) })]));
-      const willOWispMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "will-o-wisp", name: "SRD Will-o'-Wisp" }
-      });
-      expect(willOWispMonster.statusCode).toBe(200);
-      expect(willOWispMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 27, max: 27 }, armorClass: 19, challengeRating: "2", xp: 450 }));
-      expect(willOWispMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-shock-damage", label: "Shock Damage", formula: "2d8+2" }), expect.objectContaining({ id: "monster-consume-life-effect", label: "Consume Life Effect", formula: "0" }), expect.objectContaining({ id: "monster-vanish-effect", label: "Vanish Effect", formula: "0" })]));
-      const winterWolfMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "winter-wolf", name: "SRD Winter Wolf" }
-      });
-      expect(winterWolfMonster.statusCode).toBe(200);
-      expect(winterWolfMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 75, max: 75 }, armorClass: 13, challengeRating: "3", xp: 700, skillProficiencies: ["perception", "stealth"] }));
-      expect(winterWolfMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+4", metadata: expect.objectContaining({ condition: "Prone" }) }), expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "4d8", metadata: expect.objectContaining({ recharge: "5-6" }) })]));
-      const worgMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "worg", name: "SRD Worg" }
-      });
-      expect(worgMonster.statusCode).toBe(200);
-      expect(worgMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 26, max: 26 }, armorClass: 13, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception"] }));
-      expect(worgMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+3" })]));
-      const ogreZombieMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ogre-zombie", name: "SRD Ogre Zombie" }
-      });
-      expect(ogreZombieMonster.statusCode).toBe(200);
-      expect(ogreZombieMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 85, max: 85 }, armorClass: 8, challengeRating: "2", xp: 450 }));
-      expect(ogreZombieMonster.json().actor.data.monster.statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Undead Fortitude" })]));
-      expect(ogreZombieMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "2d8+4" })]));
-      const scoutMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "scout", name: "SRD Scout" }
-      });
-      expect(scoutMonster.statusCode).toBe(200);
-      expect(scoutMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 16, max: 16 }, armorClass: 13, challengeRating: "1/2", xp: 100, skillProficiencies: ["nature", "perception", "stealth", "survival"] }));
-      expect(scoutMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-shortsword-damage", label: "Shortsword Damage", formula: "1d6+2" }), expect.objectContaining({ id: "monster-longbow-damage", label: "Longbow Damage", formula: "1d8+2" })]));
-      const seaHagMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sea-hag", name: "SRD Sea Hag" }
-      });
-      expect(seaHagMonster.statusCode).toBe(200);
-      expect(seaHagMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 14, challengeRating: "2", xp: 450 }));
-      expect(seaHagMonster.json().sheet.quickRolls).toEqual(expect.arrayContaining([expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d6+3" }), expect.objectContaining({ id: "monster-death-glare-damage", label: "Death Glare Damage", formula: "3d8" }), expect.objectContaining({ id: "monster-illusory-appearance-effect", label: "Illusory Appearance Effect", formula: "0" })]));
-      const mummyMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mummy", name: "SRD Mummy" }
-      });
-      expect(mummyMonster.statusCode).toBe(200);
-      expect(mummyMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Mummy" }));
-      expect(mummyMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 58, max: 58 }, armorClass: 11, challengeRating: "3", xp: 700 }));
-      expect(mummyMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rotting-fist-attack", label: "Rotting Fist Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rotting-fist-damage", label: "Rotting Fist Damage", formula: "1d10+3+3d6" }),
-          expect.objectContaining({ id: "monster-dreadful-glare-effect", label: "Dreadful Glare Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "action", range: "60 ft.", save: { ability: "wisdom", dc: 11 }, condition: "Frightened" }) })
-        ])
-      );
-      const youngBlueDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-blue-dragon", name: "SRD Young Blue Dragon" }
-      });
-      expect(youngBlueDragonMonster.statusCode).toBe(200);
-      expect(youngBlueDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Young Blue Dragon" }));
-      expect(youngBlueDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 152, max: 152 }, armorClass: 18, challengeRating: "9", xp: 5000 }));
-      expect(youngBlueDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+5+1d10" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "10d10", metadata: expect.objectContaining({ action: "action", range: "60-foot line", damageType: "lightning", save: { ability: "dexterity", dc: 16, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultBlueDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-blue-dragon", name: "SRD Adult Blue Dragon" }
-      });
-      expect(adultBlueDragonMonster.statusCode).toBe(200);
-      expect(adultBlueDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Adult Blue Dragon" }));
-      expect(adultBlueDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 212, max: 212 }, armorClass: 19, challengeRating: "16", xp: 15000 }));
-      expect(adultBlueDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+7+1d10" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "11d10", metadata: expect.objectContaining({ action: "action", range: "90-foot line", damageType: "lightning", save: { ability: "dexterity", dc: 19, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Sonic Boom") }) })
-        ])
-      );
-      const youngGreenDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-green-dragon", name: "SRD Young Green Dragon" }
-      });
-      expect(youngGreenDragonMonster.statusCode).toBe(200);
-      expect(youngGreenDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Young Green Dragon" }));
-      expect(youngGreenDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 136, max: 136 }, armorClass: 18, challengeRating: "8", xp: 3900 }));
-      expect(youngGreenDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+4+2d6" }),
-          expect.objectContaining({ id: "monster-poison-breath-damage", label: "Poison Breath Damage", formula: "12d6", metadata: expect.objectContaining({ action: "action", range: "30-foot cone", damageType: "poison", save: { ability: "constitution", dc: 14, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultGreenDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-green-dragon", name: "SRD Adult Green Dragon" }
-      });
-      expect(adultGreenDragonMonster.statusCode).toBe(200);
-      expect(adultGreenDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Adult Green Dragon" }));
-      expect(adultGreenDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 207, max: 207 }, armorClass: 19, challengeRating: "15", xp: 13000 }));
-      expect(adultGreenDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+6+2d6" }),
-          expect.objectContaining({ id: "monster-poison-breath-damage", label: "Poison Breath Damage", formula: "16d6", metadata: expect.objectContaining({ action: "action", range: "60-foot cone", damageType: "poison", save: { ability: "constitution", dc: 18, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Noxious Miasma") }) })
-        ])
-      );
-      const youngBlackDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-black-dragon", name: "SRD Young Black Dragon" }
-      });
-      expect(youngBlackDragonMonster.statusCode).toBe(200);
-      expect(youngBlackDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Young Black Dragon" }));
-      expect(youngBlackDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 127, max: 127 }, armorClass: 18, challengeRating: "7", xp: 2900 }));
-      expect(youngBlackDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d4+4+1d6" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "14d6", metadata: expect.objectContaining({ action: "action", range: "30-foot line", damageType: "acid", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultBlackDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-black-dragon", name: "SRD Adult Black Dragon" }
-      });
-      expect(adultBlackDragonMonster.statusCode).toBe(200);
-      expect(adultBlackDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Adult Black Dragon" }));
-      expect(adultBlackDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 195, max: 195 }, armorClass: 19, challengeRating: "14", xp: 11500 }));
-      expect(adultBlackDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+6+1d8" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "12d8", metadata: expect.objectContaining({ action: "action", range: "60-foot line", damageType: "acid", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Cloud of Insects") }) })
-        ])
-      );
-      const youngWhiteDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-white-dragon", name: "SRD Young White Dragon" }
-      });
-      expect(youngWhiteDragonMonster.statusCode).toBe(200);
-      expect(youngWhiteDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Young White Dragon" }));
-      expect(youngWhiteDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 123, max: 123 }, armorClass: 17, challengeRating: "6", xp: 2300 }));
-      expect(youngWhiteDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d4+4+1d4" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "9d8", metadata: expect.objectContaining({ action: "action", range: "30-foot cone", damageType: "cold", save: { ability: "constitution", dc: 15, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultWhiteDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-white-dragon", name: "SRD Adult White Dragon" }
-      });
-      expect(adultWhiteDragonMonster.statusCode).toBe(200);
-      expect(adultWhiteDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Adult White Dragon" }));
-      expect(adultWhiteDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 200, max: 200 }, armorClass: 18, challengeRating: "13", xp: 10000 }));
-      expect(adultWhiteDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+6+1d8" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "12d8", metadata: expect.objectContaining({ action: "action", range: "60-foot cone", damageType: "cold", save: { ability: "constitution", dc: 19, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Freezing Burst") }) })
-        ])
-      );
-      const dragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-red-dragon", name: "SRD Young Red Dragon" }
-      });
-      expect(dragonMonster.statusCode).toBe(200);
-      expect(dragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Young Red Dragon" }));
-      expect(dragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 178, max: 178 }, armorClass: 18, challengeRating: "10", xp: 5900 }));
-      expect(dragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+10" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d6+6+1d6" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "16d6", metadata: expect.objectContaining({ action: "action", range: "30-foot cone", damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const adultDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-red-dragon", name: "SRD Adult Red Dragon" }
-      });
-      expect(adultDragonMonster.statusCode).toBe(200);
-      expect(adultDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Adult Red Dragon" }));
-      expect(adultDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 256, max: 256 }, armorClass: 19, challengeRating: "17", xp: 18000 }));
-      expect(adultDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d10+8+2d4" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "17d6", metadata: expect.objectContaining({ action: "action", range: "60-foot cone", damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const remorhazMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "remorhaz", name: "SRD Remorhaz" }
-      });
-      expect(remorhazMonster.statusCode).toBe(200);
-      expect(remorhazMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Remorhaz" }));
-      expect(remorhazMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 195, max: 195 }, armorClass: 17, challengeRating: "11", xp: 7200 }));
-      expect(remorhazMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d10+7+4d6" }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "3d6+3d6", metadata: expect.objectContaining({ action: "bonusAction", range: "one Large or smaller Grappled creature", damageType: "acid/fire", save: { ability: "strength", dc: 19 } }) })
-        ])
-      );
-      const purpleWormMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "purple-worm", name: "SRD Purple Worm" }
-      });
-      expect(purpleWormMonster.statusCode).toBe(200);
-      expect(purpleWormMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Purple Worm" }));
-      expect(purpleWormMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 247, max: 247 }, armorClass: 18, challengeRating: "15", xp: 13000 }));
-      expect(purpleWormMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "3d8+9" }),
-          expect.objectContaining({ id: "monster-tail-stinger-attack", label: "Tail Stinger Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-tail-stinger-damage", label: "Tail Stinger Damage", formula: "2d6+9+10d6" }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "5d6", metadata: expect.objectContaining({ action: "bonusAction", range: "one Large or smaller Grappled creature", damageType: "acid", save: { ability: "strength", dc: 19 } }) })
-        ])
-      );
-      const mummyLordMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mummy-lord", name: "SRD Mummy Lord" }
-      });
-      expect(mummyLordMonster.statusCode).toBe(200);
-      expect(mummyLordMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Mummy Lord" }));
-      expect(mummyLordMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 187, max: 187 }, armorClass: 17, challengeRating: "15", xp: 13000 }));
-      expect(mummyLordMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rotting-fist-attack", label: "Rotting Fist Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-rotting-fist-damage", label: "Rotting Fist Damage", formula: "2d10+4+3d6" }),
-          expect.objectContaining({ id: "monster-channel-negative-energy-attack", label: "Channel Negative Energy Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-channel-negative-energy-damage", label: "Channel Negative Energy Damage", formula: "6d6+4" }),
-          expect.objectContaining({ id: "monster-dreadful-glare-damage", label: "Dreadful Glare Damage", formula: "6d6+4", metadata: expect.objectContaining({ action: "action", range: "60 ft.", damageType: "psychic", save: { ability: "wisdom", dc: 17 }, condition: "Paralyzed" }) })
-        ])
-      );
-      const lichMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "lich", name: "SRD Lich" }
-      });
-      expect(lichMonster.statusCode).toBe(200);
-      expect(lichMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Lich" }));
-      expect(lichMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 315, max: 315 }, armorClass: 20, challengeRating: "21", xp: 33000 }));
-      expect(lichMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-paralyzing-touch-attack", label: "Paralyzing Touch Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-paralyzing-touch-damage", label: "Paralyzing Touch Damage", formula: "3d6+5", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "cold", condition: "Paralyzed" }) }),
-          expect.objectContaining({ id: "monster-deathly-teleport-damage", label: "Deathly Teleport Damage", formula: "2d10" }),
-          expect.objectContaining({ id: "monster-disrupt-life-damage", label: "Disrupt Life Damage", formula: "9d6", metadata: expect.objectContaining({ action: "action", range: "20-foot emanation", damageType: "necrotic", save: { ability: "constitution", dc: 20, success: "half" } }) }),
-          expect.objectContaining({ id: "monster-frightening-gaze-effect", label: "Frightening Gaze Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "action", range: "Fear spell", save: { ability: "wisdom", dc: 20 }, condition: "Frightened" }) })
-        ])
-      );
-      const vampireSpawnMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "vampire-spawn", name: "SRD Vampire Spawn" }
-      });
-      expect(vampireSpawnMonster.statusCode).toBe(200);
-      expect(vampireSpawnMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Vampire Spawn" }));
-      expect(vampireSpawnMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 90, max: 90 }, armorClass: 16, challengeRating: "5", xp: 1800 }));
-      expect(vampireSpawnMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d4+3", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "slashing", condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+3+3d6", metadata: expect.objectContaining({ action: "action", range: "5 ft.; willing, Grappled, Incapacitated, or Restrained creature", damageType: "piercing/necrotic", save: { ability: "constitution", dc: 14 } }) })
-        ])
-      );
-      const vampireMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "vampire", name: "SRD Vampire" }
-      });
-      expect(vampireMonster.statusCode).toBe(200);
-      expect(vampireMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Vampire" }));
-      expect(vampireMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 195, max: 195 }, armorClass: 16, challengeRating: "13", xp: 10000 }));
-      expect(vampireMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-grave-strike-attack", label: "Grave Strike Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-grave-strike-damage", label: "Grave Strike Damage", formula: "1d8+4+2d6", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "bludgeoning/necrotic", condition: "Grappled" }) }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d4+4+3d8", metadata: expect.objectContaining({ action: "action", range: "5 ft.; willing, Grappled, Incapacitated, or Restrained creature", damageType: "piercing/necrotic", save: { ability: "constitution", dc: 17 } }) }),
-          expect.objectContaining({ id: "monster-charm-effect", label: "Charm Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "bonusAction", range: "30 ft.", save: { ability: "wisdom", dc: 17 }, condition: "Charmed", recharge: "5-6" }) })
-        ])
-      );
-      const medusaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "medusa", name: "SRD Medusa" }
-      });
-      expect(medusaMonster.statusCode).toBe(200);
-      expect(medusaMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Medusa" }));
-      expect(medusaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 127, max: 127 }, armorClass: 15, challengeRating: "6", xp: 2300 }));
-      expect(medusaMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d6+3" }),
-          expect.objectContaining({ id: "monster-snake-hair-attack", label: "Snake Hair Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-snake-hair-damage", label: "Snake Hair Damage", formula: "1d4+3+4d6" }),
-          expect.objectContaining({ id: "monster-poison-ray-attack", label: "Poison Ray Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-poison-ray-damage", label: "Poison Ray Damage", formula: "2d8+2" }),
-          expect.objectContaining({ id: "monster-petrifying-gaze-effect", label: "Petrifying Gaze Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "bonusAction", range: "30-foot cone", save: { ability: "constitution", dc: 13 }, condition: "Restrained", recharge: "5-6" }) })
-        ])
-      );
-      const hydraMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "hydra", name: "SRD Hydra" }
-      });
-      expect(hydraMonster.statusCode).toBe(200);
-      expect(hydraMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Hydra" }));
-      expect(hydraMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 184, max: 184 }, armorClass: 15, challengeRating: "8", xp: 3900 }));
-      expect(hydraMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d10+5" })
-        ])
-      );
-      const wyvernMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "wyvern", name: "SRD Wyvern" }
-      });
-      expect(wyvernMonster.statusCode).toBe(200);
-      expect(wyvernMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Wyvern" }));
-      expect(wyvernMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 127, max: 127 }, armorClass: 14, challengeRating: "6", xp: 2300 }));
-      expect(wyvernMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d8+4" }),
-          expect.objectContaining({ id: "monster-sting-attack", label: "Sting Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "2d6+4+7d6", metadata: expect.objectContaining({ action: "action", range: "reach 10 ft.", damageType: "piercing/poison", condition: "Poisoned" }) })
-        ])
-      );
-      const gelatinousCubeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "gelatinous-cube", name: "SRD Gelatinous Cube" }
-      });
-      expect(gelatinousCubeMonster.statusCode).toBe(200);
-      expect(gelatinousCubeMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Gelatinous Cube" }));
-      expect(gelatinousCubeMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 63, max: 63 }, armorClass: 6, challengeRating: "2", xp: 450 }));
-      expect(gelatinousCubeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pseudopod-attack", label: "Pseudopod Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-pseudopod-damage", label: "Pseudopod Damage", formula: "3d6+2" }),
-          expect.objectContaining({ id: "monster-engulf-damage", label: "Engulf Damage", formula: "3d6", metadata: expect.objectContaining({ action: "action", range: "Speed", damageType: "acid", save: { ability: "dexterity", dc: 12, success: "half" }, condition: "Restrained" }) })
-        ])
-      );
-      const ghastMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ghast", name: "SRD Ghast" }
-      });
-      expect(ghastMonster.statusCode).toBe(200);
-      expect(ghastMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ghast" }));
-      expect(ghastMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 36, max: 36 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(ghastMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+3+2d8" }),
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d6+3", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "slashing", save: { ability: "constitution", dc: 10 }, condition: "Paralyzed" }) })
-        ])
-      );
-      const sphinxOfWonderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sphinx-of-wonder", name: "SRD Sphinx of Wonder" }
-      });
-      expect(sphinxOfWonderMonster.statusCode).toBe(200);
-      expect(sphinxOfWonderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 24, max: 24 }, armorClass: 13, challengeRating: "1", xp: 200, skillProficiencies: ["arcana", "religion", "stealth"] }));
-      expect(sphinxOfWonderMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d4+3+2d6" }),
-          expect.objectContaining({ id: "monster-burst-of-ingenuity-effect", label: "Burst of Ingenuity Effect", formula: "0", metadata: expect.objectContaining({ action: "reaction" }) })
-        ])
-      );
-      const sphinxOfLoreMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sphinx-of-lore", name: "SRD Sphinx of Lore" }
-      });
-      expect(sphinxOfLoreMonster.statusCode).toBe(200);
-      expect(sphinxOfLoreMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 170, max: 170 }, armorClass: 17, challengeRating: "11", xp: 7200, skillProficiencies: ["arcana", "history", "perception", "religion"] }));
-      expect(sphinxOfLoreMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "3d6+4" }),
-          expect.objectContaining({ id: "monster-mind-rending-roar-damage", label: "Mind-Rending Roar Damage", formula: "10d6", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 16 }, condition: "Incapacitated", recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const sphinxOfValorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sphinx-of-valor", name: "SRD Sphinx of Valor" }
-      });
-      expect(sphinxOfValorMonster.statusCode).toBe(200);
-      expect(sphinxOfValorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 199, max: 199 }, armorClass: 17, challengeRating: "17", xp: 18000, skillProficiencies: ["arcana", "perception", "religion"] }));
-      expect(sphinxOfValorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "4d6+6" }),
-          expect.objectContaining({ id: "monster-roar-damage", label: "Roar Damage", formula: "8d10", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 20, success: "half" }, condition: "Frightened/Paralyzed/Prone", recharge: "3/day" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const wraithMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "wraith", name: "SRD Wraith" }
-      });
-      expect(wraithMonster.statusCode).toBe(200);
-      expect(wraithMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Wraith" }));
-      expect(wraithMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 67, max: 67 }, armorClass: 13, challengeRating: "5", xp: 1800 }));
-      expect(wraithMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-life-drain-attack", label: "Life Drain Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-life-drain-damage", label: "Life Drain Damage", formula: "4d8+3", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "necrotic", summary: expect.stringContaining("Hit Point maximum decreases") }) }),
-          expect.objectContaining({ id: "monster-create-specter-effect", label: "Create Specter Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "action", range: "10 ft.; Humanoid corpse dead no longer than 1 minute", effects: expect.arrayContaining([expect.stringContaining("Raises a Specter")]) }) })
-        ])
-      );
-      const airElementalMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "air-elemental", name: "SRD Air Elemental" }
-      });
-      expect(airElementalMonster.statusCode).toBe(200);
-      expect(airElementalMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 90, max: 90 }, armorClass: 15, challengeRating: "5", xp: 1800 }));
-      expect(airElementalMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-thunderous-slam-attack", label: "Thunderous Slam Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-thunderous-slam-damage", label: "Thunderous Slam Damage", formula: "2d8+5" }),
-          expect.objectContaining({ id: "monster-whirlwind-damage", label: "Whirlwind Damage", formula: "4d10+2", metadata: expect.objectContaining({ action: "action", damageType: "thunder", save: { ability: "strength", dc: 13, success: "half" }, condition: "Prone", recharge: "4-6" }) })
-        ])
-      );
-      const earthElementalMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "earth-elemental", name: "SRD Earth Elemental" }
-      });
-      expect(earthElementalMonster.statusCode).toBe(200);
-      expect(earthElementalMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 147, max: 147 }, armorClass: 17, challengeRating: "5", xp: 1800 }));
-      expect(earthElementalMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "2d8+5" }),
-          expect.objectContaining({ id: "monster-rock-launch-damage", label: "Rock Launch Damage", formula: "1d6+5", metadata: expect.objectContaining({ action: "action", range: "60 ft.", damageType: "bludgeoning", condition: "Prone" }) })
-        ])
-      );
-      const fireElementalMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "fire-elemental", name: "SRD Fire Elemental" }
-      });
-      expect(fireElementalMonster.statusCode).toBe(200);
-      expect(fireElementalMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 93, max: 93 }, armorClass: 13, challengeRating: "5", xp: 1800 }));
-      expect(fireElementalMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-burn-attack", label: "Burn Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-burn-damage", label: "Burn Damage", formula: "2d6+3", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "fire", summary: expect.stringContaining("starts burning") }) })
-        ])
-      );
-      const waterElementalMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "water-elemental", name: "SRD Water Elemental" }
-      });
-      expect(waterElementalMonster.statusCode).toBe(200);
-      expect(waterElementalMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 114, max: 114 }, armorClass: 14, challengeRating: "5", xp: 1800 }));
-      expect(waterElementalMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "2d8+4", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "bludgeoning", condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-whelm-damage", label: "Whelm Damage", formula: "4d8+4", metadata: expect.objectContaining({ action: "action", range: "elemental's space", damageType: "bludgeoning", save: { ability: "strength", dc: 15, success: "half" }, condition: "Grappled", recharge: "4-6" }) })
-        ])
-      );
-      const basiliskMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "basilisk", name: "SRD Basilisk" }
-      });
-      expect(basiliskMonster.statusCode).toBe(200);
-      expect(basiliskMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Basilisk" }));
-      expect(basiliskMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 15, challengeRating: "3", xp: 700 }));
-      expect(basiliskMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d6+3+2d6" }),
-          expect.objectContaining({ id: "monster-petrifying-gaze-effect", label: "Petrifying Gaze Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", action: "bonusAction", range: "30-foot Cone", save: { ability: "constitution", dc: 12 }, condition: "Restrained", recharge: "4-6" }) })
-        ])
-      );
-      const cockatriceMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "cockatrice", name: "SRD Cockatrice" }
-      });
-      expect(cockatriceMonster.statusCode).toBe(200);
-      expect(cockatriceMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 11, challengeRating: "1/2", xp: 100 }));
-      expect(cockatriceMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-petrifying-bite-attack", label: "Petrifying Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-petrifying-bite-damage", label: "Petrifying Bite Damage", formula: "1d4+1", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "piercing", save: { ability: "constitution", dc: 11 }, condition: "Restrained", summary: expect.stringContaining("24 hours") }) })
-        ])
-      );
-      const manticoreMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "manticore", name: "SRD Manticore" }
-      });
-      expect(manticoreMonster.statusCode).toBe(200);
-      expect(manticoreMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 68, max: 68 }, armorClass: 14, challengeRating: "3", xp: 700 }));
-      expect(manticoreMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+3" }),
-          expect.objectContaining({ id: "monster-tail-spike-attack", label: "Tail Spike Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-tail-spike-damage", label: "Tail Spike Damage", formula: "1d8+3" })
-        ])
-      );
-      const minotaurMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "minotaur-of-baphomet", name: "SRD Minotaur of Baphomet" }
-      });
-      expect(minotaurMonster.statusCode).toBe(200);
-      expect(minotaurMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 85, max: 85 }, armorClass: 14, challengeRating: "3", xp: 700 }));
-      expect(minotaurMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-abyssal-glaive-attack", label: "Abyssal Glaive Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-abyssal-glaive-damage", label: "Abyssal Glaive Damage", formula: "1d12+4+3d6" }),
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "4d6+4", metadata: expect.objectContaining({ action: "action", range: "reach 5 ft.", damageType: "piercing", condition: "Prone", recharge: "5-6", summary: expect.stringContaining("extra 3d6") }) })
-        ])
-      );
-      const rustMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "rust-monster", name: "SRD Rust Monster" }
-      });
-      expect(rustMonster.statusCode).toBe(200);
-      expect(rustMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 33, max: 33 }, armorClass: 14, challengeRating: "1/2", xp: 100 }));
-      expect(rustMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+1" }),
-          expect.objectContaining({ id: "monster-antennae-effect", label: "Antennae Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "action", save: { ability: "dexterity", dc: 11 }, effects: expect.arrayContaining([expect.stringContaining("-1 penalty")]) }) })
-        ])
-      );
-      const sahuaginMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sahuagin-warrior", name: "SRD Sahuagin Warrior" }
-      });
-      expect(sahuaginMonster.statusCode).toBe(200);
-      expect(sahuaginMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 12, challengeRating: "1/2", xp: 100 }));
-      expect(sahuaginMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d6+1" }),
-          expect.objectContaining({ id: "monster-aquatic-charge-effect", label: "Aquatic Charge Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "bonusAction", range: "Swim Speed" }) })
-        ])
-      );
-      const salamanderMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "salamander", name: "SRD Salamander" }
-      });
-      expect(salamanderMonster.statusCode).toBe(200);
-      expect(salamanderMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 90, max: 90 }, armorClass: 15, challengeRating: "5", xp: 1800 }));
-      expect(salamanderMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-flame-spear-attack", label: "Flame Spear Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-flame-spear-damage", label: "Flame Spear Damage", formula: "2d8+4+2d6" }),
-          expect.objectContaining({ id: "monster-constrict-damage", label: "Constrict Damage", formula: "2d6+4+2d6", metadata: expect.objectContaining({ save: { ability: "strength", dc: 15 }, condition: "Grappled", summary: expect.stringContaining("Restrained") }) })
-        ])
-      );
-      const satyrMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "satyr", name: "SRD Satyr" }
-      });
-      expect(satyrMonster.statusCode).toBe(200);
-      expect(satyrMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 31, max: 31 }, armorClass: 13, challengeRating: "1/2", xp: 100 }));
-      expect(satyrMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-hooves-attack", label: "Hooves Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d4+3", metadata: expect.objectContaining({ summary: expect.stringContaining("pushes") }) }),
-          expect.objectContaining({ id: "monster-mockery-damage", label: "Mockery Damage", formula: "1d6+2", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 12 } }) })
-        ])
-      );
-      const shadowMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "shadow", name: "SRD Shadow" }
-      });
-      expect(shadowMonster.statusCode).toBe(200);
-      expect(shadowMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 27, max: 27 }, armorClass: 12, challengeRating: "1/2", xp: 100 }));
-      expect(shadowMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-draining-swipe-attack", label: "Draining Swipe Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-draining-swipe-damage", label: "Draining Swipe Damage", formula: "1d6+2", metadata: expect.objectContaining({ summary: expect.stringContaining("Strength score decreases") }) }),
-          expect.objectContaining({ id: "monster-shadow-stealth-effect", label: "Shadow Stealth Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "bonusAction" }) })
-        ])
-      );
-      const shamblingMoundMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "shambling-mound", name: "SRD Shambling Mound" }
-      });
-      expect(shamblingMoundMonster.statusCode).toBe(200);
-      expect(shamblingMoundMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 110, max: 110 }, armorClass: 15, challengeRating: "5", xp: 1800 }));
-      expect(shamblingMoundMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-charged-tendril-attack", label: "Charged Tendril Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-charged-tendril-damage", label: "Charged Tendril Damage", formula: "1d6+4+2d4", metadata: expect.objectContaining({ summary: expect.stringContaining("pulls") }) }),
-          expect.objectContaining({ id: "monster-engulf-damage", label: "Engulf Damage", formula: "3d6", metadata: expect.objectContaining({ save: { ability: "strength", dc: 15 }, condition: "Grappled", summary: expect.stringContaining("Blinded and Restrained") }) })
-        ])
-      );
-      const shieldGuardianMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "shield-guardian", name: "SRD Shield Guardian" }
-      });
-      expect(shieldGuardianMonster.statusCode).toBe(200);
-      expect(shieldGuardianMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 142, max: 142 }, armorClass: 17, challengeRating: "7", xp: 2900 }));
-      expect(shieldGuardianMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-fist-attack", label: "Fist Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-fist-damage", label: "Fist Damage", formula: "2d6+4+2d6" }),
-          expect.objectContaining({ id: "monster-protection-effect", label: "Protection Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "reaction" }) })
-        ])
-      );
-      const brassDragonWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "brass-dragon-wyrmling", name: "SRD Brass Dragon Wyrmling" }
-      });
-      expect(brassDragonWyrmlingMonster.statusCode).toBe(200);
-      expect(brassDragonWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 15, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(brassDragonWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "4d6" }),
-          expect.objectContaining({ id: "monster-sleep-breath-effect", label: "Sleep Breath Effect", formula: "0" })
-        ])
-      );
-      const youngBrassDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-brass-dragon", name: "SRD Young Brass Dragon" }
-      });
-      expect(youngBrassDragonMonster.statusCode).toBe(200);
-      expect(youngBrassDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 110, max: 110 }, armorClass: 17, challengeRating: "6", xp: 2300, skillProficiencies: ["perception", "persuasion", "stealth"] }));
-      expect(youngBrassDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "11d6" }),
-          expect.objectContaining({ id: "monster-sleep-breath-effect", label: "Sleep Breath Effect", formula: "0" })
-        ])
-      );
-      const adultBrassDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-brass-dragon", name: "SRD Adult Brass Dragon" }
-      });
-      expect(adultBrassDragonMonster.statusCode).toBe(200);
-      expect(adultBrassDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 172, max: 172 }, armorClass: 18, challengeRating: "13", xp: 10000, skillProficiencies: ["history", "perception", "persuasion", "stealth"] }));
-      expect(adultBrassDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "10d8" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const ancientBrassDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-brass-dragon", name: "SRD Ancient Brass Dragon" }
-      });
-      expect(ancientBrassDragonMonster.statusCode).toBe(200);
-      expect(ancientBrassDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 332, max: 332 }, armorClass: 20, challengeRating: "20", xp: 25000, skillProficiencies: ["history", "perception", "persuasion", "stealth"] }));
-      expect(ancientBrassDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "13d8" }),
-          expect.objectContaining({ id: "monster-sleep-breath-effect", label: "Sleep Breath Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const bronzeDragonWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bronze-dragon-wyrmling", name: "SRD Bronze Dragon Wyrmling" }
-      });
-      expect(bronzeDragonWyrmlingMonster.statusCode).toBe(200);
-      expect(bronzeDragonWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 39, max: 39 }, armorClass: 15, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth"] }));
-      expect(bronzeDragonWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "3d10" }),
-          expect.objectContaining({ id: "monster-repulsion-breath-effect", label: "Repulsion Breath Effect", formula: "0" })
-        ])
-      );
-      const youngBronzeDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-bronze-dragon", name: "SRD Young Bronze Dragon" }
-      });
-      expect(youngBronzeDragonMonster.statusCode).toBe(200);
-      expect(youngBronzeDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 142, max: 142 }, armorClass: 17, challengeRating: "8", xp: 3900, skillProficiencies: ["insight", "perception", "stealth"] }));
-      expect(youngBronzeDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+8" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "9d10" }),
-          expect.objectContaining({ id: "monster-repulsion-breath-effect", label: "Repulsion Breath Effect", formula: "0" })
-        ])
-      );
-      const adultBronzeDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-bronze-dragon", name: "SRD Adult Bronze Dragon" }
-      });
-      expect(adultBronzeDragonMonster.statusCode).toBe(200);
-      expect(adultBronzeDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 212, max: 212 }, armorClass: 18, challengeRating: "15", xp: 13000, skillProficiencies: ["insight", "perception", "stealth"] }));
-      expect(adultBronzeDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "10d10" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const ancientBronzeDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-bronze-dragon", name: "SRD Ancient Bronze Dragon" }
-      });
-      expect(ancientBronzeDragonMonster.statusCode).toBe(200);
-      expect(ancientBronzeDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 444, max: 444 }, armorClass: 22, challengeRating: "22", xp: 41000, skillProficiencies: ["insight", "perception", "stealth"] }));
-      expect(ancientBronzeDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+16" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "15d10" }),
-          expect.objectContaining({ id: "monster-repulsion-breath-effect", label: "Repulsion Breath Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const copperDragonWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "copper-dragon-wyrmling", name: "SRD Copper Dragon Wyrmling" }
-      });
-      expect(copperDragonWyrmlingMonster.statusCode).toBe(200);
-      expect(copperDragonWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 16, challengeRating: "1", xp: 200, skillProficiencies: ["perception", "stealth"] }));
-      expect(copperDragonWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "4d8" }),
-          expect.objectContaining({ id: "monster-slowing-breath-effect", label: "Slowing Breath Effect", formula: "0" })
-        ])
-      );
-      const youngCopperDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-copper-dragon", name: "SRD Young Copper Dragon" }
-      });
-      expect(youngCopperDragonMonster.statusCode).toBe(200);
-      expect(youngCopperDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 119, max: 119 }, armorClass: 17, challengeRating: "7", xp: 2900, skillProficiencies: ["deception", "perception", "stealth"] }));
-      expect(youngCopperDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "9d8" }),
-          expect.objectContaining({ id: "monster-slowing-breath-effect", label: "Slowing Breath Effect", formula: "0" })
-        ])
-      );
-      const adultCopperDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-copper-dragon", name: "SRD Adult Copper Dragon" }
-      });
-      expect(adultCopperDragonMonster.statusCode).toBe(200);
-      expect(adultCopperDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 184, max: 184 }, armorClass: 18, challengeRating: "14", xp: 11500, skillProficiencies: ["deception", "perception", "stealth"] }));
-      expect(adultCopperDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "12d8" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const ancientCopperDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-copper-dragon", name: "SRD Ancient Copper Dragon" }
-      });
-      expect(ancientCopperDragonMonster.statusCode).toBe(200);
-      expect(ancientCopperDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 367, max: 367 }, armorClass: 21, challengeRating: "21", xp: 33000, skillProficiencies: ["deception", "perception", "stealth"] }));
-      expect(ancientCopperDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+15" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "14d8" }),
-          expect.objectContaining({ id: "monster-slowing-breath-effect", label: "Slowing Breath Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const silverDragonWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "silver-dragon-wyrmling", name: "SRD Silver Dragon Wyrmling" }
-      });
-      expect(silverDragonWyrmlingMonster.statusCode).toBe(200);
-      expect(silverDragonWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 45, max: 45 }, armorClass: 17, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth"] }));
-      expect(silverDragonWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d10+4" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "4d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 13, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-paralyzing-breath-effect", label: "Paralyzing Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Incapacitated/Paralyzed" }) })
-        ])
-      );
-      const youngSilverDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "young-silver-dragon", name: "SRD Young Silver Dragon" }
-      });
-      expect(youngSilverDragonMonster.statusCode).toBe(200);
-      expect(youngSilverDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 168, max: 168 }, armorClass: 18, challengeRating: "9", xp: 5000, skillProficiencies: ["history", "perception", "stealth"] }));
-      expect(youngSilverDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+10" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+6" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "11d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 17, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-paralyzing-breath-effect", label: "Paralyzing Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Incapacitated/Paralyzed" }) })
-        ])
-      );
-      const adultSilverDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "adult-silver-dragon", name: "SRD Adult Silver Dragon" }
-      });
-      expect(adultSilverDragonMonster.statusCode).toBe(200);
-      expect(adultSilverDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 216, max: 216 }, armorClass: 19, challengeRating: "16", xp: 15000, skillProficiencies: ["history", "perception", "stealth"] }));
-      expect(adultSilverDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+13" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+8+1d8" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "12d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 20, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-paralyzing-breath-effect", label: "Paralyzing Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Incapacitated/Paralyzed" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const ancientSilverDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-silver-dragon", name: "SRD Ancient Silver Dragon" }
-      });
-      expect(ancientSilverDragonMonster.statusCode).toBe(200);
-      expect(ancientSilverDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 468, max: 468 }, armorClass: 22, challengeRating: "23", xp: 50000, skillProficiencies: ["history", "perception", "stealth"] }));
-      expect(ancientSilverDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+17" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+10+2d8" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "15d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 24, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-paralyzing-breath-effect", label: "Paralyzing Breath Effect", formula: "0", metadata: expect.objectContaining({ condition: "Incapacitated/Paralyzed" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const solarMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "solar", name: "SRD Solar" }
-      });
-      expect(solarMonster.statusCode).toBe(200);
-      expect(solarMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 297, max: 297 }, armorClass: 21, challengeRating: "21", xp: 33000, skillProficiencies: ["perception"] }));
-      expect(solarMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-flying-sword-attack", label: "Flying Sword Attack", formula: "1d20+15" }),
-          expect.objectContaining({ id: "monster-flying-sword-damage", label: "Flying Sword Damage", formula: "4d6+8+8d8", metadata: expect.objectContaining({ damageType: "slashing/radiant" }) }),
-          expect.objectContaining({ id: "monster-slaying-bow-damage", label: "Slaying Bow Damage", formula: "4d8+6+8d8", metadata: expect.objectContaining({ condition: "Slain", save: { ability: "dexterity", dc: 21 } }) }),
-          expect.objectContaining({ id: "monster-divine-aid-effect", label: "Divine Aid Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0" })
-        ])
-      );
-      const spriteMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "sprite", name: "SRD Sprite" }
-      });
-      expect(spriteMonster.statusCode).toBe(200);
-      expect(spriteMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 10, max: 10 }, armorClass: 15, challengeRating: "1/4", xp: 50 }));
-      expect(spriteMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-needle-sword-attack", label: "Needle Sword Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-needle-sword-damage", label: "Needle Sword Damage", formula: "1d4+4" }),
-          expect.objectContaining({ id: "monster-enchanting-bow-damage", label: "Enchanting Bow Damage", formula: "1", metadata: expect.objectContaining({ condition: "Charmed" }) }),
-          expect.objectContaining({ id: "monster-heart-sight-effect", label: "Heart Sight Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "charisma", dc: 10 } }) }),
-          expect.objectContaining({ id: "monster-invisibility-effect", label: "Invisibility Effect", formula: "0" })
-        ])
-      );
-      const stoneGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "stone-giant", name: "SRD Stone Giant" }
-      });
-      expect(stoneGiantMonster.statusCode).toBe(200);
-      expect(stoneGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 126, max: 126 }, armorClass: 17, challengeRating: "7", xp: 2900 }));
-      expect(stoneGiantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-stone-club-attack", label: "Stone Club Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-stone-club-damage", label: "Stone Club Damage", formula: "3d10+6" }),
-          expect.objectContaining({ id: "monster-boulder-damage", label: "Boulder Damage", formula: "2d8+6", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-deflect-missile-damage", label: "Deflect Missile Damage", formula: "1d10+6", metadata: expect.objectContaining({ action: "reaction", recharge: "5-6" }) })
-        ])
-      );
-      const stoneGolemMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "stone-golem", name: "SRD Stone Golem" }
-      });
-      expect(stoneGolemMonster.statusCode).toBe(200);
-      expect(stoneGolemMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 220, max: 220 }, armorClass: 18, challengeRating: "10", xp: 5900 }));
-      expect(stoneGolemMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-slam-attack", label: "Slam Attack", formula: "1d20+10" }),
-          expect.objectContaining({ id: "monster-slam-damage", label: "Slam Damage", formula: "2d8+6+2d8" }),
-          expect.objectContaining({ id: "monster-force-bolt-damage", label: "Force Bolt Damage", formula: "4d10" }),
-          expect.objectContaining({ id: "monster-slow-effect", label: "Slow Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction", recharge: "5-6" }) })
-        ])
-      );
-      const stormGiantMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "storm-giant", name: "SRD Storm Giant" }
-      });
-      expect(stormGiantMonster.statusCode).toBe(200);
-      expect(stormGiantMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 230, max: 230 }, armorClass: 16, challengeRating: "13", xp: 10000 }));
-      expect(stormGiantMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-storm-sword-attack", label: "Storm Sword Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-storm-sword-damage", label: "Storm Sword Damage", formula: "4d6+9+3d8" }),
-          expect.objectContaining({ id: "monster-thunderbolt-damage", label: "Thunderbolt Damage", formula: "2d12+9", metadata: expect.objectContaining({ condition: "Blinded/Deafened" }) }),
-          expect.objectContaining({ id: "monster-lightning-storm-damage", label: "Lightning Storm Damage", formula: "10d10", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const succubusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "succubus", name: "SRD Succubus" }
-      });
-      expect(succubusMonster.statusCode).toBe(200);
-      expect(succubusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 71, max: 71 }, armorClass: 15, challengeRating: "4", xp: 1100 }));
-      expect(succubusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-fiendish-touch-attack", label: "Fiendish Touch Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-fiendish-touch-damage", label: "Fiendish Touch Damage", formula: "2d10+5" }),
-          expect.objectContaining({ id: "monster-charm-effect", label: "Charm Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-draining-kiss-damage", label: "Draining Kiss Damage", formula: "3d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 15, success: "half" }, summary: expect.stringContaining("Hit Point maximum decreases") }) }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction" }) })
-        ])
-      );
-      const balorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "balor", name: "SRD Balor" }
-      });
-      expect(balorMonster.statusCode).toBe(200);
-      expect(balorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 287, max: 287 }, armorClass: 19, challengeRating: "19", xp: 22000 }));
-      expect(balorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-flame-whip-damage", label: "Flame Whip Damage", formula: "3d6+8+5d6", metadata: expect.objectContaining({ condition: "Prone", summary: expect.stringContaining("pulled up to 25 feet") }) }),
-          expect.objectContaining({ id: "monster-lightning-blade-damage", label: "Lightning Blade Damage", formula: "3d8+8+4d10", metadata: expect.objectContaining({ summary: expect.stringContaining("can't take Reactions") }) }),
-          expect.objectContaining({ id: "monster-teleport-effect", label: "Teleport Effect", formula: "0" })
-        ])
-      );
-      const dretchMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "dretch", name: "SRD Dretch" }
-      });
-      expect(dretchMonster.statusCode).toBe(200);
-      expect(dretchMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 18, max: 18 }, armorClass: 11, challengeRating: "1/4", xp: 50 }));
-      expect(dretchMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d6+1" }),
-          expect.objectContaining({ id: "monster-fetid-cloud-effect", label: "Fetid Cloud Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 11 }, condition: "Poisoned", summary: expect.stringContaining("Once per day") }) })
-        ])
-      );
-      const quasitMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "quasit", name: "SRD Quasit" }
-      });
-      expect(quasitMonster.statusCode).toBe(200);
-      expect(quasitMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 25, max: 25 }, armorClass: 13, challengeRating: "1", xp: 200 }));
-      expect(quasitMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d4+3", metadata: expect.objectContaining({ condition: "Poisoned", summary: expect.stringContaining("quasit's next turn") }) }),
-          expect.objectContaining({ id: "monster-invisibility-effect", label: "Invisibility Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-scare-effect", label: "Scare Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 10 }, condition: "Frightened" }) }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const vrockMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "vrock", name: "SRD Vrock" }
-      });
-      expect(vrockMonster.statusCode).toBe(200);
-      expect(vrockMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 152, max: 152 }, armorClass: 15, challengeRating: "6", xp: 2300 }));
-      expect(vrockMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-shred-attack", label: "Shred Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-shred-damage", label: "Shred Damage", formula: "2d6+3+3d6" }),
-          expect.objectContaining({ id: "monster-spores-damage", label: "Spores Damage", formula: "1d10", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 15 }, condition: "Poisoned", recharge: "6", summary: expect.stringContaining("Holy Water") }) }),
-          expect.objectContaining({ id: "monster-stunning-screech-damage", label: "Stunning Screech Damage", formula: "3d6", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 15 }, condition: "Stunned", summary: expect.stringContaining("Once per day") }) })
-        ])
-      );
-      const lemureMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "lemure", name: "SRD Lemure" }
-      });
-      expect(lemureMonster.statusCode).toBe(200);
-      expect(lemureMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 9, max: 9 }, armorClass: 9, challengeRating: "0", xp: 10 }));
-      expect(lemureMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-vile-slime-attack", label: "Vile Slime Attack", formula: "1d20+2" }),
-          expect.objectContaining({ id: "monster-vile-slime-damage", label: "Vile Slime Damage", formula: "1d4" })
-        ])
-      );
-      const impMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "imp", name: "SRD Imp" }
-      });
-      expect(impMonster.statusCode).toBe(200);
-      expect(impMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 21, max: 21 }, armorClass: 13, challengeRating: "1", xp: 200 }));
-      expect(impMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-sting-attack", label: "Sting Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-sting-damage", label: "Sting Damage", formula: "1d6+3+2d6" }),
-          expect.objectContaining({ id: "monster-invisibility-effect", label: "Invisibility Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const incubusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "incubus", name: "SRD Incubus" }
-      });
-      expect(incubusMonster.statusCode).toBe(200);
-      expect(incubusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 66, max: 66 }, armorClass: 15, challengeRating: "4", xp: 1100, skillProficiencies: ["deception", "insight", "perception", "persuasion", "stealth"] }));
-      expect(incubusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-restless-touch-attack", label: "Restless Touch Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-restless-touch-damage", label: "Restless Touch Damage", formula: "3d6+5", metadata: expect.objectContaining({ condition: "Cursed" }) }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-nightmare-damage", label: "Nightmare Damage", formula: "4d8", metadata: expect.objectContaining({ condition: "Unconscious", recharge: "6" }) })
-        ])
-      );
-      const invisibleStalkerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "invisible-stalker", name: "SRD Invisible Stalker" }
-      });
-      expect(invisibleStalkerMonster.statusCode).toBe(200);
-      expect(invisibleStalkerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 97, max: 97 }, armorClass: 14, challengeRating: "6", xp: 2300, skillProficiencies: ["perception", "stealth"] }));
-      expect(invisibleStalkerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-wind-swipe-attack", label: "Wind Swipe Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-wind-swipe-damage", label: "Wind Swipe Damage", formula: "2d6+4" }),
-          expect.objectContaining({ id: "monster-vortex-damage", label: "Vortex Damage", formula: "1d8+3", metadata: expect.objectContaining({ condition: "Grappled" }) })
-        ])
-      );
-      const ironGolemMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "iron-golem", name: "SRD Iron Golem" }
-      });
-      expect(ironGolemMonster.statusCode).toBe(200);
-      expect(ironGolemMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 252, max: 252 }, armorClass: 20, challengeRating: "16", xp: 15000 }));
-      expect(ironGolemMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bladed-arm-attack", label: "Bladed Arm Attack", formula: "1d20+12" }),
-          expect.objectContaining({ id: "monster-bladed-arm-damage", label: "Bladed Arm Damage", formula: "3d8+7+3d6" }),
-          expect.objectContaining({ id: "monster-fiery-bolt-damage", label: "Fiery Bolt Damage", formula: "8d8" }),
-          expect.objectContaining({ id: "monster-poison-breath-damage", label: "Poison Breath Damage", formula: "10d10", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 18, success: "half" }, recharge: "6" }) })
-        ])
-      );
-      const koboldWarriorMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "kobold-warrior", name: "SRD Kobold Warrior" }
-      });
-      expect(koboldWarriorMonster.statusCode).toBe(200);
-      expect(koboldWarriorMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 7, max: 7 }, armorClass: 14, challengeRating: "1/8", xp: 25 }));
-      expect(koboldWarriorMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-dagger-attack", label: "Dagger Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-dagger-damage", label: "Dagger Damage", formula: "1d4+2" })
-        ])
-      );
-      const krakenMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "kraken", name: "SRD Kraken" }
-      });
-      expect(krakenMonster.statusCode).toBe(200);
-      expect(krakenMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 481, max: 481 }, armorClass: 18, challengeRating: "23", xp: 50000, skillProficiencies: ["history", "perception"] }));
-      expect(krakenMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-tentacle-attack", label: "Tentacle Attack", formula: "1d20+17" }),
-          expect.objectContaining({ id: "monster-tentacle-damage", label: "Tentacle Damage", formula: "4d6+10", metadata: expect.objectContaining({ condition: "Grappled/Restrained" }) }),
-          expect.objectContaining({ id: "monster-fling-damage", label: "Fling Damage", formula: "4d8", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 25, success: "half" }, condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-lightning-strike-damage", label: "Lightning Strike Damage", formula: "6d10", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 23, success: "half" } }) }),
-          expect.objectContaining({ id: "monster-swallow-damage", label: "Swallow Damage", formula: "3d8+10+7d6", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 25 }, condition: "Restrained" }) }),
-          expect.objectContaining({ id: "monster-storm-bolt-damage", label: "Storm Bolt Damage", formula: "6d10" }),
-          expect.objectContaining({ id: "monster-toxic-ink-effect", label: "Toxic Ink Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 23 }, condition: "Blinded/Poisoned" }) })
-        ])
-      );
-      const lamiaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "lamia", name: "SRD Lamia" }
-      });
-      expect(lamiaMonster.statusCode).toBe(200);
-      expect(lamiaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 97, max: 97 }, armorClass: 13, challengeRating: "4", xp: 1100, skillProficiencies: ["deception", "insight", "stealth"] }));
-      expect(lamiaMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d8+3+2d6" }),
-          expect.objectContaining({ id: "monster-corrupting-touch-damage", label: "Corrupting Touch Damage", formula: "3d8", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 13 }, condition: "Charmed/Poisoned" }) }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "charisma", dc: 13 } }) }),
-          expect.objectContaining({ id: "monster-leap-effect", label: "Leap Effect", formula: "0" })
-        ])
-      );
-      const mageMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mage", name: "SRD Mage" }
-      });
-      expect(mageMonster.statusCode).toBe(200);
-      expect(mageMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 81, max: 81 }, armorClass: 15, challengeRating: "6", xp: 2300, skillProficiencies: ["arcana", "history", "perception"] }));
-      expect(mageMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-arcane-burst-attack", label: "Arcane Burst Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-arcane-burst-damage", label: "Arcane Burst Damage", formula: "3d8+3" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "intelligence", dc: 14 } }) })
-        ])
-      );
-      const mammothMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mammoth", name: "SRD Mammoth" }
-      });
-      expect(mammothMonster.statusCode).toBe(200);
-      expect(mammothMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 126, max: 126 }, armorClass: 13, challengeRating: "6", xp: 2300 }));
-      expect(mammothMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-attack", label: "Gore Attack", formula: "1d20+10" }),
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d10+7", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-trample-damage", label: "Trample Damage", formula: "4d10+7", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 18, success: "half" }, action: "bonusAction" }) })
-        ])
-      );
-      const mastiffMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mastiff", name: "SRD Mastiff" }
-      });
-      expect(mastiffMonster.statusCode).toBe(200);
-      expect(mastiffMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 5, max: 5 }, armorClass: 12, challengeRating: "1/8", xp: 25, skillProficiencies: ["perception"] }));
-      expect(mastiffMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d6+1", metadata: expect.objectContaining({ condition: "Prone" }) })
-        ])
-      );
-      const muleMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "mule", name: "SRD Mule" }
-      });
-      expect(muleMonster.statusCode).toBe(200);
-      expect(muleMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 10, challengeRating: "1/8", xp: 25 }));
-      expect(muleMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-hooves-attack", label: "Hooves Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d4+2" })
-        ])
-      );
-      const octopusMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "octopus", name: "SRD Octopus" }
-      });
-      expect(octopusMonster.statusCode).toBe(200);
-      expect(octopusMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 3, max: 3 }, armorClass: 12, challengeRating: "0", xp: 10, skillProficiencies: ["perception", "stealth"] }));
-      expect(octopusMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-tentacles-attack", label: "Tentacles Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-tentacles-damage", label: "Tentacles Damage", formula: "1" }),
-          expect.objectContaining({ id: "monster-ink-cloud-effect", label: "Ink Cloud Effect", formula: "0", metadata: expect.objectContaining({ action: "reaction" }) })
-        ])
-      );
-      const owlMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "owl", name: "SRD Owl" }
-      });
-      expect(owlMonster.statusCode).toBe(200);
-      expect(owlMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 11, challengeRating: "0", xp: 10, skillProficiencies: ["perception", "stealth"] }));
-      expect(owlMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-talons-attack", label: "Talons Attack", formula: "1d20+3" }),
-          expect.objectContaining({ id: "monster-talons-damage", label: "Talons Damage", formula: "1" })
-        ])
-      );
-      const pantherMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "panther", name: "SRD Panther" }
-      });
-      expect(pantherMonster.statusCode).toBe(200);
-      expect(pantherMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception", "stealth"] }));
-      expect(pantherMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d6+3" }),
-          expect.objectContaining({ id: "monster-nimble-escape-effect", label: "Nimble Escape Effect", formula: "0" })
-        ])
-      );
-      const piranhaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "piranha", name: "SRD Piranha" }
-      });
-      expect(piranhaMonster.statusCode).toBe(200);
-      expect(piranhaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 1, max: 1 }, armorClass: 13, challengeRating: "0", xp: 10 }));
-      expect(piranhaMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1" })
-        ])
-      );
-      const polarBearMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "polar-bear", name: "SRD Polar Bear" }
-      });
-      expect(polarBearMonster.statusCode).toBe(200);
-      expect(polarBearMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 42, max: 42 }, armorClass: 12, challengeRating: "2", xp: 450, skillProficiencies: ["perception", "stealth"] }));
-      expect(polarBearMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+7" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+5" })
-        ])
-      );
-      const ponyMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pony", name: "SRD Pony" }
-      });
-      expect(ponyMonster.statusCode).toBe(200);
-      expect(ponyMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 11, max: 11 }, armorClass: 10, challengeRating: "1/8", xp: 25 }));
-      expect(ponyMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-hooves-attack", label: "Hooves Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-hooves-damage", label: "Hooves Damage", formula: "1d4+2" })
-        ])
-      );
-      const pteranodonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "pteranodon", name: "SRD Pteranodon" }
-      });
-      expect(pteranodonMonster.statusCode).toBe(200);
-      expect(pteranodonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 13, max: 13 }, armorClass: 13, challengeRating: "1/4", xp: 50, skillProficiencies: ["perception"] }));
-      expect(pteranodonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+4" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d8+2" })
-        ])
-      );
-      const beardedDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bearded-devil", name: "SRD Bearded Devil" }
-      });
-      expect(beardedDevilMonster.statusCode).toBe(200);
-      expect(beardedDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 58, max: 58 }, armorClass: 13, challengeRating: "3", xp: 700 }));
-      expect(beardedDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-beard-damage", label: "Beard Damage", formula: "1d8+3", metadata: expect.objectContaining({ condition: "Poisoned", summary: expect.stringContaining("can't regain Hit Points") }) }),
-          expect.objectContaining({ id: "monster-infernal-glaive-attack", label: "Infernal Glaive Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-infernal-glaive-damage", label: "Infernal Glaive Damage", formula: "1d10+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 12 }, summary: expect.stringContaining("infernal wound") }) })
-        ])
-      );
-      const barbedDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "barbed-devil", name: "SRD Barbed Devil" }
-      });
-      expect(barbedDevilMonster.statusCode).toBe(200);
-      expect(barbedDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 110, max: 110 }, armorClass: 15, challengeRating: "5", xp: 1800 }));
-      expect(barbedDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claws-damage", label: "Claws Damage", formula: "2d6+3", metadata: expect.objectContaining({ condition: "Grappled", summary: expect.stringContaining("Grappled") }) }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "2d10+3" }),
-          expect.objectContaining({ id: "monster-hurl-flame-attack", label: "Hurl Flame Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-hurl-flame-damage", label: "Hurl Flame Damage", formula: "5d6" })
-        ])
-      );
-      const boneDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bone-devil", name: "SRD Bone Devil" }
-      });
-      expect(boneDevilMonster.statusCode).toBe(200);
-      expect(boneDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 161, max: 161 }, armorClass: 16, challengeRating: "9", xp: 5000 }));
-      expect(boneDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "2d8+4" }),
-          expect.objectContaining({ id: "monster-infernal-sting-damage", label: "Infernal Sting Damage", formula: "2d10+4+4d8", metadata: expect.objectContaining({ condition: "Poisoned", summary: expect.stringContaining("can't regain Hit Points") }) })
-        ])
-      );
-      const chainDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "chain-devil", name: "SRD Chain Devil" }
-      });
-      expect(chainDevilMonster.statusCode).toBe(200);
-      expect(chainDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 85, max: 85 }, armorClass: 15, challengeRating: "8", xp: 3900 }));
-      expect(chainDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-chain-damage", label: "Chain Damage", formula: "2d6+4", metadata: expect.objectContaining({ condition: "Grappled/Restrained", summary: expect.stringContaining("escape DC 14") }) }),
-          expect.objectContaining({ id: "monster-conjure-infernal-chain-damage", label: "Conjure Infernal Chain Damage", formula: "2d4+4", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 15 }, condition: "Restrained" }) }),
-          expect.objectContaining({ id: "monster-unnerving-gaze-effect", label: "Unnerving Gaze Effect", formula: "0", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 15 }, condition: "Frightened" }) })
-        ])
-      );
-      const hornedDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "horned-devil", name: "SRD Horned Devil" }
-      });
-      expect(hornedDevilMonster.statusCode).toBe(200);
-      expect(hornedDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 199, max: 199 }, armorClass: 18, challengeRating: "11", xp: 7200 }));
-      expect(hornedDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-searing-fork-damage", label: "Searing Fork Damage", formula: "2d8+6+2d8" }),
-          expect.objectContaining({ id: "monster-hurl-flame-damage", label: "Hurl Flame Damage", formula: "5d8+4" }),
-          expect.objectContaining({ id: "monster-infernal-tail-damage", label: "Infernal Tail Damage", formula: "1d8+6", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 17 }, summary: expect.stringContaining("infernal wound") }) })
-        ])
-      );
-      const iceDevilMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ice-devil", name: "SRD Ice Devil" }
-      });
-      expect(iceDevilMonster.statusCode).toBe(200);
-      expect(iceDevilMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 228, max: 228 }, armorClass: 18, challengeRating: "14", xp: 11500 }));
-      expect(iceDevilMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-ice-spear-damage", label: "Ice Spear Damage", formula: "2d8+5+3d6", metadata: expect.objectContaining({ summary: expect.stringContaining("can't take a Bonus Action") }) }),
-          expect.objectContaining({ id: "monster-tail-damage", label: "Tail Damage", formula: "3d6+5+4d8" }),
-          expect.objectContaining({ id: "monster-ice-wall-effect", label: "Ice Wall Effect", formula: "0", metadata: expect.objectContaining({ effects: expect.arrayContaining([expect.stringContaining("Wall of Ice")]) }) })
-        ])
-      );
-      const erinyesMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "erinyes", name: "SRD Erinyes" }
-      });
-      expect(erinyesMonster.statusCode).toBe(200);
-      expect(erinyesMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 178, max: 178 }, armorClass: 18, challengeRating: "12", xp: 8400 }));
-      expect(erinyesMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-withering-sword-damage", label: "Withering Sword Damage", formula: "2d8+4+2d10" }),
-          expect.objectContaining({ id: "monster-entangling-rope-damage", label: "Entangling Rope Damage", formula: "4d6", metadata: expect.objectContaining({ save: { ability: "strength", dc: 16 }, condition: "Restrained", summary: expect.stringContaining("Requires Magic Rope") }) }),
-          expect.objectContaining({ id: "monster-parry-effect", label: "Parry Effect", formula: "0" })
-        ])
-      );
-      const couatlMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "couatl", name: "SRD Couatl" }
-      });
-      expect(couatlMonster.statusCode).toBe(200);
-      expect(couatlMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 60, max: 60 }, armorClass: 19, challengeRating: "4", xp: 1100 }));
-      expect(couatlMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d12+5", metadata: expect.objectContaining({ condition: "Poisoned" }) }),
-          expect.objectContaining({ id: "monster-constrict-damage", label: "Constrict Damage", formula: "1d6+5", metadata: expect.objectContaining({ save: { ability: "strength", dc: 15 }, condition: "Grappled/Restrained" }) }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-divine-aid-effect", label: "Divine Aid Effect", formula: "0" })
-        ])
-      );
-      const devaMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "deva", name: "SRD Deva" }
-      });
-      expect(devaMonster.statusCode).toBe(200);
-      expect(devaMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 229, max: 229 }, armorClass: 17, challengeRating: "10", xp: 5900 }));
-      expect(devaMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-holy-mace-damage", label: "Holy Mace Damage", formula: "1d6+4+4d8" }),
-          expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0" }),
-          expect.objectContaining({ id: "monster-divine-aid-effect", label: "Divine Aid Effect", formula: "0" })
-        ])
-      );
-      const werebearMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "werebear", name: "SRD Werebear" }
-      });
-      expect(werebearMonster.statusCode).toBe(200);
-      expect(werebearMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 135, max: 135 }, armorClass: 15, challengeRating: "5", xp: 1800 }));
-      expect(werebearMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d12+4", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 14 }, summary: expect.stringContaining("curses") }) }),
-          expect.objectContaining({ id: "monster-handaxe-damage", label: "Handaxe Damage", formula: "3d6+4" }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const wereboarMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "wereboar", name: "SRD Wereboar" }
-      });
-      expect(wereboarMonster.statusCode).toBe(200);
-      expect(wereboarMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 97, max: 97 }, armorClass: 15, challengeRating: "4", xp: 1100 }));
-      expect(wereboarMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-gore-damage", label: "Gore Damage", formula: "2d8+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 12 }, summary: expect.stringContaining("Wereboar") }) }),
-          expect.objectContaining({ id: "monster-tusk-damage", label: "Tusk Damage", formula: "2d6+3", metadata: expect.objectContaining({ condition: "Prone" }) }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const wereratMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "wererat", name: "SRD Wererat" }
-      });
-      expect(wereratMonster.statusCode).toBe(200);
-      expect(wereratMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 60, max: 60 }, armorClass: 13, challengeRating: "2", xp: 450 }));
-      expect(wereratMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d4+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 11 } }) }),
-          expect.objectContaining({ id: "monster-hand-crossbow-damage", label: "Hand Crossbow Damage", formula: "1d6+3" }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const weretigerMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "weretiger", name: "SRD Weretiger" }
-      });
-      expect(weretigerMonster.statusCode).toBe(200);
-      expect(weretigerMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 120, max: 120 }, armorClass: 12, challengeRating: "4", xp: 1100 }));
-      expect(weretigerMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d8+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 13 } }) }),
-          expect.objectContaining({ id: "monster-prowl-effect", label: "Prowl Effect", formula: "0", metadata: expect.objectContaining({ action: "bonusAction" }) }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const werewolfMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "werewolf", name: "SRD Werewolf" }
-      });
-      expect(werewolfMonster.statusCode).toBe(200);
-      expect(werewolfMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 71, max: 71 }, armorClass: 15, challengeRating: "3", xp: 700 }));
-      expect(werewolfMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "2d8+3", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 12 }, summary: expect.stringContaining("Werewolf") }) }),
-          expect.objectContaining({ id: "monster-scratch-damage", label: "Scratch Damage", formula: "2d6+3" }),
-          expect.objectContaining({ id: "monster-shape-shift-effect", label: "Shape-Shift Effect", formula: "0" })
-        ])
-      );
-      const whiteWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "white-dragon-wyrmling", name: "SRD White Dragon Wyrmling" }
-      });
-      expect(whiteWyrmlingMonster.statusCode).toBe(200);
-      expect(whiteWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 32, max: 32 }, armorClass: 16, challengeRating: "2", xp: 450 }));
-      expect(whiteWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d8+2+1d4" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "5d8", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 12, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const blueWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "blue-dragon-wyrmling", name: "SRD Blue Dragon Wyrmling" }
-      });
-      expect(blueWyrmlingMonster.statusCode).toBe(200);
-      expect(blueWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 65, max: 65 }, armorClass: 17, challengeRating: "3", xp: 700 }));
-      expect(blueWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d10+3+1d6" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "6d6", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 12, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const greenWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "green-dragon-wyrmling", name: "SRD Green Dragon Wyrmling" }
-      });
-      expect(greenWyrmlingMonster.statusCode).toBe(200);
-      expect(greenWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 38, max: 38 }, armorClass: 17, challengeRating: "2", xp: 450 }));
-      expect(greenWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d10+2+1d6" }),
-          expect.objectContaining({ id: "monster-poison-breath-damage", label: "Poison Breath Damage", formula: "6d6", metadata: expect.objectContaining({ save: { ability: "constitution", dc: 11, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const blackWyrmlingMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "black-dragon-wyrmling", name: "SRD Black Dragon Wyrmling" }
-      });
-      expect(blackWyrmlingMonster.statusCode).toBe(200);
-      expect(blackWyrmlingMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 33, max: 33 }, armorClass: 17, challengeRating: "2", xp: 450 }));
-      expect(blackWyrmlingMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d6+2+1d4" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "5d8", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 11, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const xornMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "xorn", name: "SRD Xorn" }
-      });
-      expect(xornMonster.statusCode).toBe(200);
-      expect(xornMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Xorn" }));
-      expect(xornMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 84, max: 84 }, armorClass: 19, challengeRating: "5", xp: 1800 }));
-      expect(xornMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "4d6+3" }),
-          expect.objectContaining({ id: "monster-claw-attack", label: "Claw Attack", formula: "1d20+6" }),
-          expect.objectContaining({ id: "monster-claw-damage", label: "Claw Damage", formula: "1d10+3" }),
-          expect.objectContaining({ id: "monster-charge-effect", label: "Charge Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", action: "bonusAction", range: "Speed or Burrow Speed", effects: expect.arrayContaining([expect.stringContaining("Moves up to its Speed or Burrow Speed")]) }) })
-        ])
-      );
-      const ancientWhiteDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-white-dragon", name: "SRD Ancient White Dragon" }
-      });
-      expect(ancientWhiteDragonMonster.statusCode).toBe(200);
-      expect(ancientWhiteDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ancient White Dragon" }));
-      expect(ancientWhiteDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 333, max: 333 }, armorClass: 20, challengeRating: "20", xp: 25000 }));
-      expect(ancientWhiteDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+14" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+8+2d6" }),
-          expect.objectContaining({ id: "monster-cold-breath-damage", label: "Cold Breath Damage", formula: "14d8", metadata: expect.objectContaining({ action: "action", range: "90-foot cone", damageType: "cold", save: { ability: "constitution", dc: 22, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Pounce") }) })
-        ])
-      );
-      const ancientBlackDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-black-dragon", name: "SRD Ancient Black Dragon" }
-      });
-      expect(ancientBlackDragonMonster.statusCode).toBe(200);
-      expect(ancientBlackDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ancient Black Dragon" }));
-      expect(ancientBlackDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 367, max: 367 }, armorClass: 22, challengeRating: "21", xp: 33000 }));
-      expect(ancientBlackDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+15" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+8+2d8" }),
-          expect.objectContaining({ id: "monster-acid-breath-damage", label: "Acid Breath Damage", formula: "15d8", metadata: expect.objectContaining({ action: "action", range: "90-foot line", damageType: "acid", save: { ability: "dexterity", dc: 22, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Cloud of Insects") }) })
-        ])
-      );
-      const ancientBlueDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-blue-dragon", name: "SRD Ancient Blue Dragon" }
-      });
-      expect(ancientBlueDragonMonster.statusCode).toBe(200);
-      expect(ancientBlueDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ancient Blue Dragon" }));
-      expect(ancientBlueDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 481, max: 481 }, armorClass: 22, challengeRating: "23", xp: 50000 }));
-      expect(ancientBlueDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+16" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+9+2d10" }),
-          expect.objectContaining({ id: "monster-lightning-breath-damage", label: "Lightning Breath Damage", formula: "16d10", metadata: expect.objectContaining({ action: "action", range: "120-foot line", damageType: "lightning", save: { ability: "dexterity", dc: 23, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Tail Swipe") }) })
-        ])
-      );
-      const ancientGreenDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-green-dragon", name: "SRD Ancient Green Dragon" }
-      });
-      expect(ancientGreenDragonMonster.statusCode).toBe(200);
-      expect(ancientGreenDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ancient Green Dragon" }));
-      expect(ancientGreenDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 402, max: 402 }, armorClass: 21, challengeRating: "22", xp: 41000 }));
-      expect(ancientGreenDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+15" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+8+3d6" }),
-          expect.objectContaining({ id: "monster-poison-breath-damage", label: "Poison Breath Damage", formula: "22d6", metadata: expect.objectContaining({ action: "action", range: "90-foot cone", damageType: "poison", save: { ability: "constitution", dc: 22, success: "half" }, recharge: "5-6" }) }),
-          expect.objectContaining({ id: "monster-legendary-actions-effect", label: "Legendary Actions Effect", formula: "0", metadata: expect.objectContaining({ summary: expect.stringContaining("Mind Invasion") }) })
-        ])
-      );
-      const ancientDragonMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "ancient-red-dragon", name: "SRD Ancient Red Dragon" }
-      });
-      expect(ancientDragonMonster.statusCode).toBe(200);
-      expect(ancientDragonMonster.json().actor).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", type: "monster", name: "SRD Ancient Red Dragon" }));
-      expect(ancientDragonMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 507, max: 507 }, armorClass: 22, challengeRating: "24", xp: 62000 }));
-      expect(ancientDragonMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+17" }),
-          expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d8+10+3d6" }),
-          expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "26d6", metadata: expect.objectContaining({ action: "action", range: "90-foot cone", damageType: "fire", save: { ability: "dexterity", dc: 24, success: "half" }, recharge: "5-6" }) })
-        ])
-      );
-      const giantApeMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "giant-ape", name: "SRD Giant Ape" }
-      });
-      expect(giantApeMonster.statusCode).toBe(200);
-      expect(giantApeMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-fist-attack", label: "Fist Attack", formula: "1d20+9" }),
-          expect.objectContaining({ id: "monster-fist-damage", label: "Fist Damage", formula: "3d10+6" }),
-          expect.objectContaining({ id: "monster-boulder-toss-damage", label: "Boulder Toss Damage", formula: "7d6", metadata: expect.objectContaining({ action: "action", range: "90 ft.", damageType: "bludgeoning", save: { ability: "dexterity", dc: 17, success: "half" }, condition: "Prone", recharge: "6" }) })
-        ])
-      );
-      const banditCaptainMonster = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/monsters",
-        headers: authHeaders,
-        payload: { threatId: "bandit-captain", name: "SRD Bandit Captain" }
-      });
-      expect(banditCaptainMonster.statusCode).toBe(200);
-      expect(banditCaptainMonster.json().actor.data).toEqual(expect.objectContaining({ hp: { current: 52, max: 52 }, armorClass: 15, challengeRating: "2", xp: 450 }));
-      expect(banditCaptainMonster.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "monster-pistol-attack", label: "Pistol Attack", formula: "1d20+5" }),
-          expect.objectContaining({ id: "monster-pistol-damage", label: "Pistol Damage", formula: "1d10+3" })
         ])
       );
       const giantSpiderMonster = await app.inject({
@@ -24219,24 +17056,14 @@ describe("api", () => {
         ])
       );
 
-      const purchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${cleric.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "longsword", quantity: 2 }
-      });
+      const purchase = await srd.purchase(cleric.json().actor.id, "longsword", 2);
       expect(purchase.statusCode).toBe(200);
       expect(purchase.json().purchase).toEqual(expect.objectContaining({ entryId: "longsword", quantity: 2, unitCostGp: 15, totalCostGp: 30, currency: { gp: 20, sp: 0, cp: 0 } }));
       expect(purchase.json().actor.data.currency).toEqual({ gp: 20, sp: 0, cp: 0 });
       expect(purchase.json().item).toEqual(expect.objectContaining({ name: "Longsword", data: expect.objectContaining({ quantity: 2, purchasedForGp: 30 }) }));
       expect(purchase.json().sheet.inventory.map((item: { name: string }) => item.name)).toContain("Longsword");
 
-      const shieldPurchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${cleric.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "shield-armor", quantity: 1 }
-      });
+      const shieldPurchase = await srd.purchase(cleric.json().actor.id, "shield-armor", 1);
       expect(shieldPurchase.statusCode).toBe(200);
       expect(shieldPurchase.json().purchase).toEqual(expect.objectContaining({ entryId: "shield-armor", quantity: 1, unitCostGp: 10, totalCostGp: 10, currency: { gp: 10, sp: 0, cp: 0 } }));
       expect(shieldPurchase.json().sheet.data).toEqual(
@@ -24246,21 +17073,11 @@ describe("api", () => {
         })
       );
 
-      const insufficientPurchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${cleric.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "longsword", quantity: 2 }
-      });
+      const insufficientPurchase = await srd.purchase(cleric.json().actor.id, "longsword", 2);
       expect(insufficientPurchase.statusCode).toBe(409);
       expect(store.state.actors.find((actor) => actor.id === cleric.json().actor.id)?.data.currency).toEqual({ gp: 10, sp: 0, cp: 0 });
 
-      const handaxePurchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${cleric.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "handaxe", quantity: 2 }
-      });
+      const handaxePurchase = await srd.purchase(cleric.json().actor.id, "handaxe", 2);
       expect(handaxePurchase.statusCode).toBe(200);
       expect(handaxePurchase.json().purchase).toEqual(expect.objectContaining({ entryId: "handaxe", quantity: 2, unitCostGp: 5, totalCostGp: 10, currency: { gp: 0, sp: 0, cp: 0 } }));
       expect(handaxePurchase.json().item).toEqual(expect.objectContaining({ name: "Handaxe", data: expect.objectContaining({ quantity: 2, purchasedForGp: 10, damage: "1d6", mastery: "vex" }) }));
@@ -24270,32 +17087,6 @@ describe("api", () => {
           expect.objectContaining({ id: `item-${handaxePurchase.json().item.id}-damage`, label: "Handaxe Damage", formula: "1d6+0" })
         ])
       );
-
-      const gearBuyer = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Gear Buyer", ownerUserId: "usr_demo_player" }
-      });
-      expect(gearBuyer.statusCode).toBe(200);
-      const healersKitPurchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${gearBuyer.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "healers-kit", quantity: 1 }
-      });
-      expect(healersKitPurchase.statusCode).toBe(200);
-      expect(healersKitPurchase.json().purchase).toEqual(expect.objectContaining({ entryId: "healers-kit", quantity: 1, unitCostGp: 5, totalCostGp: 5, currency: { gp: 45, sp: 0, cp: 0 } }));
-      expect(healersKitPurchase.json().item).toEqual(expect.objectContaining({ name: "Healer's Kit", data: expect.objectContaining({ uses: 10, stabilizesAtZeroHp: true, purchasedForGp: 5 }) }));
-      const arrowsPurchase = await injectPurchaseMutation(app, store, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${gearBuyer.json().actor.id}/purchase`,
-        headers: authHeaders,
-        payload: { entryId: "arrows", quantity: 2 }
-      });
-      expect(arrowsPurchase.statusCode).toBe(200);
-      expect(arrowsPurchase.json().purchase).toEqual(expect.objectContaining({ entryId: "arrows", quantity: 2, unitCostGp: 1, totalCostGp: 2, currency: { gp: 43, sp: 0, cp: 0 } }));
-      expect(arrowsPurchase.json().item).toEqual(expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 2, purchasedForGp: 2, ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" }) }));
 
       const target = await app.inject({
         method: "POST",
@@ -24319,1097 +17110,11 @@ describe("api", () => {
       });
       expect(target.statusCode).toBe(200);
 
-      const monsterTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Monster Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
+      const monsterTarget = await srd.createTarget("SRD Monster Target", 10);
       expect(monsterTarget.statusCode).toBe(200);
 
-      const spellTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Spell Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
+      const spellTarget = await srd.createTarget("SRD Spell Target", 10);
       expect(spellTarget.statusCode).toBe(200);
-
-      const divineSparkTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Divine Spark Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 3, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(divineSparkTarget.statusCode).toBe(200);
-
-      const searUndeadTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Sear Undead Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(searUndeadTarget.statusCode).toBe(200);
-
-      const rogueTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Rogue Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(rogueTarget.statusCode).toBe(200);
-
-      const barbarianTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_gm",
-          type: "character",
-          name: "SRD Barbarian Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(barbarianTarget.statusCode).toBe(200);
-
-      const paladinTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_player",
-          type: "character",
-          name: "SRD Paladin Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 3, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(paladinTarget.statusCode).toBe(200);
-
-      const paladinSmiteTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_player",
-          type: "character",
-          name: "SRD Paladin Smite Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(paladinSmiteTarget.statusCode).toBe(200);
-
-      const rangerTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_player",
-          type: "character",
-          name: "SRD Ranger Mark Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(rangerTarget.statusCode).toBe(200);
-
-      const monkTarget = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/actors",
-        headers: authHeaders,
-        payload: {
-          systemId: "dnd-5e-srd",
-          ownerUserId: "usr_demo_player",
-          type: "character",
-          name: "SRD Monk Target",
-          data: {
-            ruleset: "SRD 5.2.1",
-            hp: { current: 10, max: 12 },
-            attributes: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-            conditions: []
-          }
-        }
-      });
-      expect(monkTarget.statusCode).toBe(200);
-
-      const pendingSneakAttack = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRogue.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-sneak-attack-damage", applyEffect: true, targetActorId: rogueTarget.json().id }
-      });
-      expect(pendingSneakAttack.statusCode).toBe(409);
-      expect(pendingSneakAttack.json()).toMatchObject({
-        message: expect.stringContaining("Choose one option"),
-        resolution: { action: { kind: "free", metadata: { activation: "on-hit" } }, pendingChoice: { kind: "damageType", options: ["Bludgeoning", "Piercing", "Slashing"] } }
-      });
-      expect(store.state.actors.find((actor) => actor.id === rogueTarget.json().id)?.data.hp).toEqual({ current: 10, max: 12 });
-
-      const sneakAttack = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRogue.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-sneak-attack-damage", applyEffect: true, effectChoice: "Piercing", targetActorId: rogueTarget.json().id }
-      });
-      expect(sneakAttack.statusCode).toBe(200);
-      expect(sneakAttack.json().resolution).toMatchObject({ action: { kind: "free", metadata: { activation: "on-hit" } }, effects: [expect.objectContaining({ type: "damage", damageType: "piercing", effectChoice: "Piercing", choiceKind: "damageType" })] });
-      expect(Number((store.state.actors.find((actor) => actor.id === rogueTarget.json().id)?.data.hp as { current: number }).current)).toBeLessThan(10);
-
-      const cunningStrike = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRogue.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-cunning-strike" }
-      });
-      expect(cunningStrike.statusCode).toBe(200);
-      expect(cunningStrike.json().roll.formula).toBe("0");
-      expect(cunningStrike.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-cunning-strike", formula: "0", metadata: expect.objectContaining({ saveDc: 14, sneakAttackDice: 3 }) }));
-
-      const rage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-rage", consumeResources: true }
-      });
-      expect(rage.statusCode).toBe(200);
-      expect(rage.json().roll.formula).toBe("0");
-      expect(rage.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-rage", metadata: expect.objectContaining({ resource: "rage", damageBonus: 2 }) }));
-      expect(rage.json().usage.consumed).toEqual([{ type: "resource", key: "rage", label: "Rage", amount: 1, remaining: 1 }]);
-      expect(store.state.actors.find((actor) => actor.id === barbarian.json().actor.id)?.data.resources).toEqual({ rage: { current: 1, max: 2, recovery: "short" } });
-
-      const endFirstRage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-rage-end", consumeResources: true }
-      });
-      expect(endFirstRage.statusCode).toBe(200);
-
-      const rageAgain = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-rage", consumeResources: true }
-      });
-      expect(rageAgain.statusCode).toBe(200);
-      expect(rageAgain.json().usage.consumed).toEqual([{ type: "resource", key: "rage", label: "Rage", amount: 1, remaining: 0 }]);
-
-      const endSecondRage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-rage-end", consumeResources: true }
-      });
-      expect(endSecondRage.statusCode).toBe(200);
-
-      const depletedRage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-rage", consumeResources: true }
-      });
-      expect(depletedRage.statusCode).toBe(409);
-      expect(depletedRage.json().message).toContain("Insufficient rage");
-
-      const barbarianShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(barbarianShortRest.statusCode).toBe(200);
-      expect(barbarianShortRest.json().actor.data.resources).toEqual({ rage: { current: 1, max: 2, recovery: "short" } });
-      expect(barbarianShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ rage: 1 }));
-
-      const barbarianLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${barbarian.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(barbarianLongRest.statusCode).toBe(200);
-      expect(barbarianLongRest.json().actor.data.resources).toEqual({ rage: { current: 2, max: 2, recovery: "short" } });
-
-      const layOnHands = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${paladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-lay-on-hands-healing", resourceAmount: 4, consumeResources: true, applyEffect: true, targetActorId: paladinTarget.json().id }
-      });
-      expect(layOnHands.statusCode).toBe(200);
-      expect(layOnHands.json().roll.formula).toBe("4");
-      expect(layOnHands.json().usage.consumed).toEqual([{ type: "resource", key: "layOnHands", label: "Lay On Hands", amount: 4, remaining: 1 }]);
-      expect(layOnHands.json().effect).toEqual(expect.objectContaining({ type: "healing", targetActorId: paladinTarget.json().id, pool: "hp", before: 3, max: 12, amount: 4, after: 7 }));
-      expect(store.state.actors.find((actor) => actor.id === paladin.json().actor.id)?.data.resources).toEqual({ layOnHands: { current: 1, max: 5, recovery: "long" } });
-
-      const depletedLayOnHands = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${paladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-lay-on-hands-healing", resourceAmount: 2, consumeResources: true }
-      });
-      expect(depletedLayOnHands.statusCode).toBe(409);
-      expect(depletedLayOnHands.json().message).toContain("Insufficient lay on hands");
-
-      const divineSmite = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-divine-smite-damage", spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: paladinSmiteTarget.json().id }
-      });
-      expect(divineSmite.statusCode).toBe(200);
-      expect(divineSmite.json().roll.formula).toBe("3d8");
-      expect(divineSmite.json().usage).toEqual(expect.objectContaining({ slotLevel: 2 }));
-      expect(divineSmite.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 1 }]);
-      expect(divineSmite.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: paladinSmiteTarget.json().id, pool: "hp", before: 10, max: 12 }));
-      expect(store.state.actors.find((actor) => actor.id === levelFivePaladin.json().actor.id)?.data.spellSlots).toEqual({
-        level1: { current: 2, max: 4, recovery: "long" },
-        level2: { current: 1, max: 2, recovery: "long" }
-      });
-
-      const freeDivineSmite = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-divine-smite-damage", useFreeResource: true, consumeResources: true }
-      });
-      expect(freeDivineSmite.statusCode).toBe(200);
-      expect(freeDivineSmite.json().roll.formula).toBe("2d8");
-      expect(freeDivineSmite.json().usage.consumed).toEqual([{ type: "resource", key: "paladinsSmite", label: "Paladin's Smite", amount: 1, remaining: 0 }]);
-
-      const sacredWeapon = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-devotion-sacred-weapon", consumeResources: true }
-      });
-      expect(sacredWeapon.statusCode).toBe(200);
-      expect(sacredWeapon.json().roll.formula).toBe("0");
-      expect(sacredWeapon.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-devotion-sacred-weapon", metadata: expect.objectContaining({ resource: "channelDivinity", attackBonus: 2 }) }));
-      expect(sacredWeapon.json().usage.consumed).toEqual([{ type: "resource", key: "channelDivinity", label: "Channel Divinity", amount: 1, remaining: 1 }]);
-
-      const faithfulSteed = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/roll`,
-        headers: { ...authHeaders, "idempotency-key": "faithful-steed-prepare" },
-        payload: { rollId: "feature-faithful-steed", spellSlotLevel: 2, consumeResources: true, prepare: true, controlledCreature: { sceneId: "scn_vault_entry", token: { x: 100, y: 100, width: 50, height: 50, disposition: "friendly" } } }
-      });
-      expect(faithfulSteed.statusCode).toBe(200);
-      const faithfulSteedRequest = { ...structuredClone(faithfulSteed.json().controlledCreatureHandoff.prefill), manualReviewConfirmed: true };
-      const faithfulSteedPreview = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/controlled-creatures/preview", headers: authHeaders, payload: faithfulSteedRequest });
-      expect(faithfulSteedPreview.statusCode).toBe(200);
-      const confirmedFaithfulSteed = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/controlled-creatures", headers: { ...authHeaders, "idempotency-key": "faithful-steed-confirm" }, payload: { request: faithfulSteedRequest, previewToken: faithfulSteedPreview.json().previewToken, expectedUpdatedAt: faithfulSteedPreview.json().requiredRevisions } });
-      expect(confirmedFaithfulSteed.statusCode, confirmedFaithfulSteed.body).toBe(200);
-      expect(confirmedFaithfulSteed.json().records).toEqual(expect.arrayContaining([expect.objectContaining({ controllerActorId: levelFivePaladin.json().actor.id, kind: "persistent_companion", status: "active" })]));
-      expect(store.state.actors.find((actor) => actor.id === levelFivePaladin.json().actor.id)?.data.resources).toEqual({
-        layOnHands: { current: 5, max: 25, recovery: "long" },
-        paladinsSmite: { current: 0, max: 1, recovery: "long" },
-        channelDivinity: { current: 1, max: 2, recovery: "short" },
-        faithfulSteed: { current: 0, max: 1, recovery: "long" }
-      });
-
-      const paladinLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFivePaladin.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(paladinLongRest.statusCode).toBe(200);
-      expect(paladinLongRest.json().actor.data.resources).toEqual({
-        layOnHands: { current: 25, max: 25, recovery: "long" },
-        paladinsSmite: { current: 1, max: 1, recovery: "long" },
-        channelDivinity: { current: 2, max: 2, recovery: "short" },
-        faithfulSteed: { current: 1, max: 1, recovery: "long" }
-      });
-      expect(paladinLongRest.json().actor.data.spellSlots).toEqual({
-        level1: { current: 4, max: 4, recovery: "long" },
-        level2: { current: 2, max: 2, recovery: "long" }
-      });
-
-      const holyNimbus = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwentyPaladin.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-devotion-holy-nimbus-damage", consumeResources: true }
-      });
-      expect(holyNimbus.statusCode).toBe(200);
-      expect(holyNimbus.json().roll.formula).toBe("8");
-      expect(holyNimbus.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-devotion-holy-nimbus-damage", metadata: expect.objectContaining({ resource: "holyNimbus", damageType: "Radiant" }) }));
-      expect(holyNimbus.json().usage.consumed).toEqual([{ type: "resource", key: "holyNimbus", label: "Holy Nimbus", amount: 1, remaining: 0 }]);
-
-      const wildShape = await injectPreparedDndControlledAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-wild-shape", consumeResources: true }
-      }, (prefill) => ({
-        ...prefill,
-        actor: { ...prefill.actor!, name: "Reviewed Wolf", type: "beast", data: { ...prefill.actor?.data, armorClass: 13, speed: 40 } },
-        transformation: { ...prefill.transformation!, equipmentCarryover: "suppress" },
-        manualReviewConfirmed: true
-      }) as DndControlledCreatureCreateRequest);
-      expect(wildShape.prepared.statusCode).toBe(200);
-      expect(wildShape.lifecyclePreview?.statusCode).toBe(200);
-      expect(wildShape.confirmed?.statusCode).toBe(200);
-      expect(wildShape.prepared.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-wild-shape", formula: "0", metadata: expect.objectContaining({ resource: "wildShape", temporaryHitPoints: 5 }) }));
-      expect(store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)?.data.resources).toEqual({
-        wildShape: { current: 1, max: 2, recovery: "short" },
-        wildResurgence: { current: 1, max: 1, recovery: "long" }
-      });
-      if (!wildShape.confirmed || !wildShape.base) throw new Error("Expected confirmed Wild Shape lifecycle");
-      const endedWildShape = await endDndControlledCreature(app, wildShape.base, wildShape.confirmed.json().records[0].linkedActorId, { "x-user-id": "usr_demo_player" }, "wild-shape-end");
-      expect(endedWildShape.statusCode).toBe(200);
-
-      const wildCompanion = await injectPreparedDndControlledAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-wild-companion", spellSlotLevel: 1, consumeResources: true, controlledCreature: { sceneId: "scn_vault_entry", token: { x: 150, y: 100, width: 50, height: 50, disposition: "friendly" } } }
-      }, (prefill) => ({ ...prefill, manualReviewConfirmed: true }) as DndControlledCreatureCreateRequest);
-      expect(wildCompanion.confirmed?.statusCode).toBe(200);
-      expect(store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)?.data.spellSlots).toEqual(expect.objectContaining({ level1: { current: 1, max: 4, recovery: "long" } }));
-      if (!wildCompanion.confirmed || !wildCompanion.base) throw new Error("Expected confirmed Wild Companion lifecycle");
-      const endedWildCompanion = await endDndControlledCreature(app, wildCompanion.base, wildCompanion.confirmed.json().records[0].linkedActorId, authHeaders, "wild-companion-end-slot");
-      expect(endedWildCompanion.statusCode).toBe(200);
-
-      const wildCompanionWithShape = await injectPreparedDndControlledAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-wild-companion", spellSlotLevel: 1, useFreeResource: true, consumeResources: true, controlledCreature: { sceneId: "scn_vault_entry", token: { x: 200, y: 100, width: 50, height: 50, disposition: "friendly" } } }
-      }, (prefill) => ({ ...prefill, manualReviewConfirmed: true }) as DndControlledCreatureCreateRequest);
-      expect(wildCompanionWithShape.confirmed?.statusCode).toBe(200);
-      expect(store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)?.data.resources).toEqual({
-        wildShape: { current: 0, max: 2, recovery: "short" },
-        wildResurgence: { current: 1, max: 1, recovery: "long" }
-      });
-      if (!wildCompanionWithShape.confirmed || !wildCompanionWithShape.base) throw new Error("Expected confirmed Wild Companion free-use lifecycle");
-      const endedFreeWildCompanion = await endDndControlledCreature(app, wildCompanionWithShape.base, wildCompanionWithShape.confirmed.json().records[0].linkedActorId, authHeaders, "wild-companion-end-shape");
-      expect(endedFreeWildCompanion.statusCode).toBe(200);
-
-      const depletedWildShape = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-wild-shape", consumeResources: true }
-      });
-      expect(depletedWildShape.statusCode).toBe(409);
-      expect(depletedWildShape.json().message).toContain("Insufficient wild shape");
-
-      const wildShapeResurgence = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-wild-resurgence-wild-shape", consumeResources: true }
-      });
-      expect(wildShapeResurgence.statusCode).toBe(200);
-      expect(wildShapeResurgence.json().usage).toEqual(expect.objectContaining({ slotLevel: 1 }));
-      expect(wildShapeResurgence.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level1", label: "Level 1 Spell Slot", amount: 1, remaining: 0 }]);
-      expect(store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)?.data.resources).toEqual({
-        wildShape: { current: 1, max: 2, recovery: "short" },
-        wildResurgence: { current: 1, max: 1, recovery: "long" }
-      });
-
-      const storedLevelFiveDruid = store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)!;
-      storedLevelFiveDruid.data = {
-        ...storedLevelFiveDruid.data,
-        resources: {
-          wildShape: { current: 1, max: 2, recovery: "short" },
-          wildResurgence: { current: 1, max: 1, recovery: "long" }
-        },
-        spellSlots: {
-          level1: { current: 3, max: 4, recovery: "long" },
-          level2: { current: 2, max: 3, recovery: "long" },
-          level3: { current: 2, max: 2, recovery: "long" }
-        }
-      };
-      const wildSpellSlot = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-wild-resurgence-spell-slot", consumeResources: true }
-      });
-      expect(wildSpellSlot.statusCode).toBe(200);
-      expect(wildSpellSlot.json().usage).toEqual(expect.objectContaining({ slotLevel: 1 }));
-      expect(wildSpellSlot.json().usage.consumed).toEqual([
-        { type: "resource", key: "wildShape", label: "Wild Shape", amount: 1, remaining: 0 },
-        { type: "resource", key: "wildResurgence", label: "Wild Resurgence", amount: 1, remaining: 0 }
-      ]);
-      expect(store.state.actors.find((actor) => actor.id === levelFiveDruid.json().actor.id)?.data.spellSlots).toEqual({
-        level1: { current: 4, max: 4, recovery: "long" },
-        level2: { current: 2, max: 3, recovery: "long" },
-        level3: { current: 2, max: 2, recovery: "long" }
-      });
-
-      const druidShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(druidShortRest.statusCode).toBe(200);
-      expect(druidShortRest.json().actor.data.resources).toEqual({
-        wildShape: { current: 1, max: 2, recovery: "short" },
-        wildResurgence: { current: 0, max: 1, recovery: "long" }
-      });
-      expect(druidShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ wildShape: 1 }));
-
-      const druidLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveDruid.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(druidLongRest.statusCode).toBe(200);
-      expect(druidLongRest.json().actor.data.resources).toEqual({
-        wildShape: { current: 2, max: 2, recovery: "short" },
-        wildResurgence: { current: 1, max: 1, recovery: "long" }
-      });
-      expect(druidLongRest.json().actor.data.spellSlots).toEqual({
-        level1: { current: 4, max: 4, recovery: "long" },
-        level2: { current: 3, max: 3, recovery: "long" },
-        level3: { current: 2, max: 2, recovery: "long" }
-      });
-
-      const huntersMarkFree = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRanger.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-hunters-mark-damage", useFreeResource: true, consumeResources: true, applyEffect: true, targetActorId: rangerTarget.json().id }
-      });
-      expect(huntersMarkFree.statusCode).toBe(200);
-      expect(huntersMarkFree.json().roll.formula).toBe("1d6");
-      expect(huntersMarkFree.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-hunters-mark-damage", metadata: expect.objectContaining({ resource: "favoredEnemy", damageType: "Force" }) }));
-      expect(huntersMarkFree.json().usage.consumed).toEqual([{ type: "resource", key: "favoredEnemy", label: "Favored Enemy", amount: 1, remaining: 1 }]);
-      expect(huntersMarkFree.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: rangerTarget.json().id, pool: "hp", before: 10, max: 12 }));
-
-      const huntersMarkSlot = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRanger.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-hunters-mark-damage", spellSlotLevel: 2, consumeResources: true }
-      });
-      expect(huntersMarkSlot.statusCode).toBe(200);
-      expect(huntersMarkSlot.json().usage).toEqual(expect.objectContaining({ slotLevel: 2 }));
-      expect(huntersMarkSlot.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 1 }]);
-
-      const storedLevelFiveRanger = store.state.actors.find((actor) => actor.id === levelFiveRanger.json().actor.id)!;
-      storedLevelFiveRanger.data = {
-        ...storedLevelFiveRanger.data,
-        resources: { favoredEnemy: { current: 0, max: 3, recovery: "long" } },
-        spellSlots: { level1: { current: 0, max: 4, recovery: "long" }, level2: { current: 0, max: 2, recovery: "long" } }
-      };
-      const depletedFavoredEnemy = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRanger.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-hunters-mark-damage", useFreeResource: true, consumeResources: true }
-      });
-      expect(depletedFavoredEnemy.statusCode).toBe(409);
-      expect(depletedFavoredEnemy.json().message).toContain("Insufficient favored enemy");
-
-      const rangerLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveRanger.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(rangerLongRest.statusCode).toBe(200);
-      expect(rangerLongRest.json().actor.data.resources).toEqual({ favoredEnemy: { current: 3, max: 3, recovery: "long" } });
-      expect(rangerLongRest.json().actor.data.spellSlots).toEqual({
-        level1: { current: 4, max: 4, recovery: "long" },
-        level2: { current: 2, max: 2, recovery: "long" }
-      });
-
-      const flurryOfBlows = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-flurry-of-blows", consumeResources: true }
-      });
-      expect(flurryOfBlows.statusCode).toBe(200);
-      expect(flurryOfBlows.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-flurry-of-blows", metadata: expect.objectContaining({ resource: "focus", unarmedStrikes: 2 }) }));
-      expect(flurryOfBlows.json().usage.consumed).toEqual([{ type: "resource", key: "focus", label: "Focus Point", amount: 1, remaining: 1 }]);
-
-      const openHandTechnique = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-open-hand-technique", consumeResources: true }
-      });
-      expect(openHandTechnique.statusCode).toBe(200);
-      expect(openHandTechnique.json().roll.formula).toBe("0");
-      expect(openHandTechnique.json().usage.consumed).toEqual([]);
-
-      const deflectAttacks = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-deflect-attacks-damage", consumeResources: true, applyEffect: true, targetActorId: monkTarget.json().id, saveOutcomes: { [monkTarget.json().id]: "failure" } }
-      });
-      expect(deflectAttacks.statusCode).toBe(200);
-      expect(deflectAttacks.json().roll.formula).toBe("2d8+3");
-      expect(deflectAttacks.json().usage.consumed).toEqual([{ type: "resource", key: "focus", label: "Focus Point", amount: 1, remaining: 0 }]);
-      expect(deflectAttacks.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: monkTarget.json().id, pool: "hp", before: 10, max: 12 }));
-
-      const depletedFocus = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-stunning-strike", consumeResources: true }
-      });
-      expect(depletedFocus.statusCode).toBe(409);
-      expect(depletedFocus.json().message).toContain("Insufficient focus point");
-
-      const monkShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(monkShortRest.statusCode).toBe(200);
-      expect(monkShortRest.json().actor.data.resources).toEqual({
-        focus: { current: 5, max: 5, recovery: "short" },
-        uncannyMetabolism: { current: 1, max: 1, recovery: "long" }
-      });
-      expect(monkShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ focus: 5 }));
-
-      const stunningStrike = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-stunning-strike", consumeResources: true, applyEffect: true, targetActorId: monkTarget.json().id, saveOutcomes: { [monkTarget.json().id]: "failure" } }
-      });
-      expect(stunningStrike.statusCode).toBe(200);
-      expect(stunningStrike.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-stunning-strike", metadata: expect.objectContaining({ failure: expect.objectContaining({ condition: "Stunned" }) }) }));
-      expect(stunningStrike.json().usage.consumed).toEqual([{ type: "resource", key: "focus", label: "Focus Point", amount: 1, remaining: 4 }]);
-      expect(stunningStrike.json().effect).toEqual(expect.objectContaining({ type: "condition", targetActorId: monkTarget.json().id, conditionId: "stunned", conditionName: "Stunned" }));
-      expect(store.state.actors.find((actor) => actor.id === monkTarget.json().id)?.data.conditions).toEqual(
-        expect.arrayContaining([{ id: "stunned", appliedAt: expect.any(String) }])
-      );
-
-      const uncannyMetabolism = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-uncanny-metabolism-healing", consumeResources: true, applyEffect: true }
-      });
-      expect(uncannyMetabolism.statusCode).toBe(200);
-      expect(uncannyMetabolism.json().roll.formula).toBe("1d8+5");
-      expect(uncannyMetabolism.json().usage.consumed).toEqual([{ type: "resource", key: "uncannyMetabolism", label: "Uncanny Metabolism", amount: 1, remaining: 0 }]);
-      expect(uncannyMetabolism.json().actor.data.resources).toEqual({
-        focus: { current: 5, max: 5, recovery: "short" },
-        uncannyMetabolism: { current: 0, max: 1, recovery: "long" }
-      });
-
-      const monkLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveMonk.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(monkLongRest.statusCode).toBe(200);
-      expect(monkLongRest.json().actor.data.resources).toEqual({
-        focus: { current: 5, max: 5, recovery: "short" },
-        uncannyMetabolism: { current: 1, max: 1, recovery: "long" }
-      });
-
-      const openHandLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenMonk.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(openHandLongRest.statusCode).toBe(200);
-      expect(openHandLongRest.json().actor.data.resources).toEqual(expect.objectContaining({
-        focus: { current: 17, max: 17, recovery: "short" },
-        wholenessOfBody: { current: 3, max: 3, recovery: "long" }
-      }));
-
-      const wholenessOfBody = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-open-hand-wholeness-of-body", consumeResources: true }
-      });
-      expect(wholenessOfBody.statusCode).toBe(200);
-      expect(wholenessOfBody.json().roll.formula).toBe("1d12+3");
-      expect(wholenessOfBody.json().usage.consumed).toEqual([{ type: "resource", key: "wholenessOfBody", label: "Wholeness of Body", amount: 1, remaining: 2 }]);
-
-      const quiveringPalm = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelSeventeenMonk.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-open-hand-quivering-palm-damage", consumeResources: true }
-      });
-      expect(quiveringPalm.statusCode).toBe(200);
-      expect(quiveringPalm.json().roll.formula).toBe("10d12");
-      expect(quiveringPalm.json().usage.consumed).toEqual([{ type: "resource", key: "focus", label: "Focus Point", amount: 4, remaining: 13 }]);
-
-      const innateSorcery = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-innate-sorcery", consumeResources: true }
-      });
-      expect(innateSorcery.statusCode).toBe(200);
-      expect(innateSorcery.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-innate-sorcery", metadata: expect.objectContaining({ spellSaveDc: 15, spellAttackAdvantage: true }) }));
-      expect(innateSorcery.json().usage.consumed).toEqual([{ type: "resource", key: "innateSorcery", label: "Innate Sorcery", amount: 1, remaining: 1 }]);
-
-      const quickenedSpell = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-metamagic-quickened-spell", consumeResources: true }
-      });
-      expect(quickenedSpell.statusCode).toBe(200);
-      expect(quickenedSpell.json().usage.consumed).toEqual([{ type: "resource", key: "sorceryPoints", label: "Sorcery Points", amount: 2, remaining: 0 }]);
-
-      const storedLevelFiveSorcerer = store.state.actors.find((actor) => actor.id === levelFiveSorcerer.json().actor.id)!;
-      storedLevelFiveSorcerer.data = {
-        ...storedLevelFiveSorcerer.data,
-        resources: {
-          innateSorcery: { current: 2, max: 2, recovery: "long" },
-          sorceryPoints: { current: 2, max: 5, recovery: "long" },
-          sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-        },
-        spellSlots: {
-          level1: { current: 2, max: 4, recovery: "long" },
-          level2: { current: 2, max: 3, recovery: "long" },
-          level3: { current: 2, max: 2, recovery: "long" }
-        }
-      };
-      const createdSlot = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-create-spell-slot", spellSlotLevel: 1, consumeResources: true }
-      });
-      expect(createdSlot.statusCode).toBe(200);
-      expect(createdSlot.json().usage.consumed).toEqual([{ type: "resource", key: "sorceryPoints", label: "Sorcery Points", amount: 2, remaining: 0 }]);
-      expect(createdSlot.json().actor.data.spellSlots).toEqual({
-        level1: { current: 3, max: 4, recovery: "long" },
-        level2: { current: 2, max: 3, recovery: "long" },
-        level3: { current: 2, max: 2, recovery: "long" }
-      });
-
-      storedLevelFiveSorcerer.data = {
-        ...storedLevelFiveSorcerer.data,
-        resources: {
-          innateSorcery: { current: 2, max: 2, recovery: "long" },
-          sorceryPoints: { current: 3, max: 5, recovery: "long" },
-          sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-        },
-        spellSlots: {
-          level1: { current: 3, max: 4, recovery: "long" },
-          level2: { current: 2, max: 3, recovery: "long" },
-          level3: { current: 2, max: 2, recovery: "long" }
-        }
-      };
-      const convertedSlot = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-convert-spell-slot-to-sorcery-points", spellSlotLevel: 2, consumeResources: true }
-      });
-      expect(convertedSlot.statusCode).toBe(200);
-      expect(convertedSlot.json().usage).toEqual(expect.objectContaining({ slotLevel: 2 }));
-      expect(convertedSlot.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 1 }]);
-      expect(convertedSlot.json().actor.data.resources).toEqual({
-        innateSorcery: { current: 2, max: 2, recovery: "long" },
-        sorceryPoints: { current: 5, max: 5, recovery: "long" },
-        sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-      });
-
-      storedLevelFiveSorcerer.data = {
-        ...storedLevelFiveSorcerer.data,
-        resources: {
-          innateSorcery: { current: 2, max: 2, recovery: "long" },
-          sorceryPoints: { current: 1, max: 5, recovery: "long" },
-          sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-        }
-      };
-      const depletedSorceryPoints = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-metamagic-quickened-spell", consumeResources: true }
-      });
-      expect(depletedSorceryPoints.statusCode).toBe(409);
-      expect(depletedSorceryPoints.json().message).toContain("Insufficient sorcery points");
-
-      storedLevelFiveSorcerer.data = {
-        ...storedLevelFiveSorcerer.data,
-        resources: {
-          innateSorcery: { current: 0, max: 2, recovery: "long" },
-          sorceryPoints: { current: 0, max: 5, recovery: "long" },
-          sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-        }
-      };
-      const sorcererShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(sorcererShortRest.statusCode).toBe(200);
-      expect(sorcererShortRest.json().actor.data.resources).toEqual({
-        innateSorcery: { current: 0, max: 2, recovery: "long" },
-        sorceryPoints: { current: 2, max: 5, recovery: "long" },
-        sorcerousRestoration: { current: 0, max: 1, recovery: "long" }
-      });
-      expect(sorcererShortRest.json().rest.recovered).toEqual(expect.objectContaining({ resources: { sorceryPoints: 2 }, sorcerousRestoration: { restoredSorceryPoints: 2, limit: 2 }, resourcesSpent: { sorcerousRestoration: 1 } }));
-
-      const sorcererLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveSorcerer.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(sorcererLongRest.statusCode).toBe(200);
-      expect(sorcererLongRest.json().actor.data.resources).toEqual({
-        innateSorcery: { current: 2, max: 2, recovery: "long" },
-        sorceryPoints: { current: 5, max: 5, recovery: "long" },
-        sorcerousRestoration: { current: 1, max: 1, recovery: "long" }
-      });
-      expect(sorcererLongRest.json().actor.data.spellSlots).toEqual({
-        level1: { current: 4, max: 4, recovery: "long" },
-        level2: { current: 3, max: 3, recovery: "long" },
-        level3: { current: 2, max: 2, recovery: "long" }
-      });
-
-      const warlockHex = levelFiveWarlock.json().items.find((item: { name: string }) => item.name === "Hex");
-      const hexDamage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: `spell-${warlockHex.id}-damage`, consumeResources: true }
-      });
-      expect(hexDamage.statusCode).toBe(200);
-      expect(hexDamage.json().usage).toEqual(expect.objectContaining({ slotLevel: 3 }));
-      expect(hexDamage.json().usage.consumed).toEqual([{ type: "pactSlot", key: "level3", label: "Level 3 Pact Magic Slot", amount: 1, remaining: 1 }]);
-
-      const storedLevelFiveWarlock = store.state.actors.find((actor) => actor.id === levelFiveWarlock.json().actor.id)!;
-      storedLevelFiveWarlock.data = {
-        ...storedLevelFiveWarlock.data,
-        resources: { magicalCunning: { current: 1, max: 1, recovery: "long" } },
-        spellSlots: { level3: { current: 0, max: 2, recovery: "short" } }
-      };
-      const magicalCunning = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-magical-cunning", consumeResources: true }
-      });
-      expect(magicalCunning.statusCode).toBe(200);
-      expect(magicalCunning.json().usage.consumed).toEqual([{ type: "resource", key: "magicalCunning", label: "Magical Cunning", amount: 1, remaining: 0 }]);
-      expect(magicalCunning.json().actor.data.resources).toEqual({ magicalCunning: { current: 0, max: 1, recovery: "long" } });
-      expect(magicalCunning.json().actor.data.spellSlots).toEqual({ level3: { current: 1, max: 2, recovery: "short" } });
-
-      storedLevelFiveWarlock.data = {
-        ...storedLevelFiveWarlock.data,
-        resources: { magicalCunning: { current: 0, max: 1, recovery: "long" } },
-        spellSlots: { level3: { current: 0, max: 2, recovery: "short" } }
-      };
-      const depletedMagicalCunning = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-magical-cunning", consumeResources: true }
-      });
-      expect(depletedMagicalCunning.statusCode).toBe(409);
-      expect(depletedMagicalCunning.json().message).toContain("Insufficient magical cunning");
-
-      const warlockShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(warlockShortRest.statusCode).toBe(200);
-      expect(warlockShortRest.json().actor.data.resources).toEqual({ magicalCunning: { current: 0, max: 1, recovery: "long" } });
-      expect(warlockShortRest.json().actor.data.spellSlots).toEqual({ level3: { current: 2, max: 2, recovery: "short" } });
-      expect(warlockShortRest.json().rest.recovered.spellSlots).toEqual({ level3: 2 });
-
-      const warlockLongRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveWarlock.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(warlockLongRest.statusCode).toBe(200);
-      expect(warlockLongRest.json().actor.data.resources).toEqual({ magicalCunning: { current: 1, max: 1, recovery: "long" } });
-      expect(warlockLongRest.json().actor.data.spellSlots).toEqual({ level3: { current: 2, max: 2, recovery: "short" } });
-
-      const bardicInspiration = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${bard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-bardic-inspiration", consumeResources: true }
-      });
-      expect(bardicInspiration.statusCode).toBe(200);
-      expect(bardicInspiration.json().roll.formula).toBe("1d6");
-      expect(bardicInspiration.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-bardic-inspiration", metadata: expect.objectContaining({ resource: "bardicInspiration", die: "d6" }) }));
-      expect(bardicInspiration.json().usage.consumed).toEqual([{ type: "resource", key: "bardicInspiration", label: "Bardic Inspiration", amount: 1, remaining: 2 }]);
-      expect(store.state.actors.find((actor) => actor.id === bard.json().actor.id)?.data.resources).toEqual({ bardicInspiration: { current: 2, max: 3, recovery: "long" } });
-
-      const storedBard = store.state.actors.find((actor) => actor.id === bard.json().actor.id)!;
-      storedBard.data = { ...storedBard.data, resources: { bardicInspiration: { current: 0, max: 3, recovery: "long" } } };
-      const depletedBardicInspiration = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${bard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-bardic-inspiration", consumeResources: true }
-      });
-      expect(depletedBardicInspiration.statusCode).toBe(409);
-      expect(depletedBardicInspiration.json().message).toContain("Insufficient bardic inspiration");
-
-      const storedLevelFiveBard = store.state.actors.find((actor) => actor.id === levelFiveBard.json().actor.id)!;
-      storedLevelFiveBard.data = {
-        ...storedLevelFiveBard.data,
-        resources: { bardicInspiration: { current: 4, max: 5, recovery: "short" } },
-        spellSlots: {
-          level1: { current: 1, max: 4, recovery: "long" },
-          level2: { current: 3, max: 3, recovery: "long" },
-          level3: { current: 2, max: 2, recovery: "long" }
-        }
-      };
-      const cuttingWords = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-lore-cutting-words", consumeResources: true }
-      });
-      expect(cuttingWords.statusCode).toBe(200);
-      expect(cuttingWords.json().roll.formula).toBe("1d8");
-      expect(cuttingWords.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-lore-cutting-words", metadata: expect.objectContaining({ action: "Reaction", range: 60 }) }));
-      expect(cuttingWords.json().usage.consumed).toEqual([{ type: "resource", key: "bardicInspiration", label: "Bardic Inspiration", amount: 1, remaining: 3 }]);
-      storedLevelFiveBard.data = {
-        ...storedLevelFiveBard.data,
-        resources: { bardicInspiration: { current: 4, max: 5, recovery: "short" } },
-        spellSlots: {
-          level1: { current: 1, max: 4, recovery: "long" },
-          level2: { current: 3, max: 3, recovery: "long" },
-          level3: { current: 2, max: 2, recovery: "long" }
-        }
-      };
-      const fontOfInspiration = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBard.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-font-of-inspiration", consumeResources: true }
-      });
-      expect(fontOfInspiration.statusCode).toBe(200);
-      expect(fontOfInspiration.json().roll.formula).toBe("0");
-      expect(fontOfInspiration.json().usage).toEqual(expect.objectContaining({ slotLevel: 1 }));
-      expect(fontOfInspiration.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level1", label: "Level 1 Spell Slot", amount: 1, remaining: 0 }]);
-      expect(store.state.actors.find((actor) => actor.id === levelFiveBard.json().actor.id)?.data.resources).toEqual({ bardicInspiration: { current: 5, max: 5, recovery: "short" } });
-      expect(store.state.actors.find((actor) => actor.id === levelFiveBard.json().actor.id)?.data.spellSlots).toEqual({
-        level1: { current: 0, max: 4, recovery: "long" },
-        level2: { current: 3, max: 3, recovery: "long" },
-        level3: { current: 2, max: 2, recovery: "long" }
-      });
-      storedLevelFiveBard.data = { ...storedLevelFiveBard.data, resources: { bardicInspiration: { current: 0, max: 5, recovery: "short" } } };
-      const bardShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBard.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(bardShortRest.statusCode).toBe(200);
-      expect(bardShortRest.json().actor.data.resources).toEqual({ bardicInspiration: { current: 5, max: 5, recovery: "short" } });
-      expect(bardShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ bardicInspiration: 5 }));
-
-      const rageDamage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBarbarian.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-rage-damage-bonus", applyEffect: true, targetActorId: barbarianTarget.json().id }
-      });
-      expect(rageDamage.statusCode).toBe(409);
-      expect(rageDamage.json().message).toContain("unsupported damage type weapon");
-      expect(store.state.actors.find((actor) => actor.id === barbarianTarget.json().id)?.data.hp).toEqual({ current: 10, max: 12 });
-
-      const recklessAttack = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBarbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-reckless-attack" }
-      });
-      expect(recklessAttack.statusCode).toBe(200);
-      expect(recklessAttack.json().roll.formula).toBe("0");
-      expect(recklessAttack.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-reckless-attack", formula: "0", metadata: expect.objectContaining({ advantage: { attacksUsing: "Strength", until: "start of your next turn" } }) }));
-
-      const berserkerFrenzy = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveBarbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-berserker-frenzy-damage" }
-      });
-      expect(berserkerFrenzy.statusCode).toBe(200);
-      expect(berserkerFrenzy.json().roll.formula).toBe("2d6");
-      expect(berserkerFrenzy.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-berserker-frenzy-damage", metadata: expect.objectContaining({ diceEqualToRageDamageBonus: 2 }) }));
-
-      const intimidatingPresence = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFourteenBarbarian.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-berserker-intimidating-presence" }
-      });
-      expect(intimidatingPresence.statusCode).toBe(200);
-      expect(intimidatingPresence.json().roll.formula).toBe("0");
-      expect(intimidatingPresence.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-berserker-intimidating-presence", metadata: expect.objectContaining({ restoreUse: { resource: "rage", actionRequired: false } }) }));
-
-      const preserveLife = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelThreeLifeCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-life-preserve-life", consumeResources: true }
-      });
-      expect(preserveLife.statusCode).toBe(200);
-      expect(preserveLife.json().roll.formula).toBe("15");
-      expect(preserveLife.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-life-preserve-life", metadata: expect.objectContaining({ target: "Bloodied creatures", maximumPerTarget: "half Hit Point maximum" }) }));
-      expect(preserveLife.json().usage.consumed).toEqual([{ type: "resource", key: "channelDivinity", label: "Channel Divinity", amount: 1, remaining: 1 }]);
-
-      const searTurnUndead = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-turn-undead", consumeResources: true }
-      });
-      expect(searTurnUndead.statusCode).toBe(200);
-      expect(searTurnUndead.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-turn-undead", metadata: expect.objectContaining({ searUndead: { formula: "3d8", damageType: "Radiant" } }) }));
-      expect(searTurnUndead.json().usage.consumed).toEqual([{ type: "resource", key: "channelDivinity", label: "Channel Divinity", amount: 1, remaining: 1 }]);
-
-      const searUndeadDamage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-sear-undead-damage", applyEffect: true, targetActorId: searUndeadTarget.json().id }
-      });
-      expect(searUndeadDamage.statusCode).toBe(200);
-      expect(searUndeadDamage.json().roll.formula).toBe("3d8");
-      expect(searUndeadDamage.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-sear-undead-damage", formula: "3d8", metadata: expect.objectContaining({ damageType: "Radiant" }) }));
-      expect(searUndeadDamage.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: searUndeadTarget.json().id, pool: "hp", before: 10, max: 12 }));
-      expect(store.state.actors.find((actor) => actor.id === searUndeadTarget.json().id)?.data.hp).toEqual({ current: searUndeadDamage.json().effect.after, max: 12 });
-
-      const divineSpark = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-divine-spark-healing", consumeResources: true, applyEffect: true, targetActorId: divineSparkTarget.json().id }
-      });
-      expect(divineSpark.statusCode).toBe(200);
-      expect(divineSpark.json().roll.formula).toBe("1d8+3");
-      expect(divineSpark.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-divine-spark-healing", formula: "1d8+3", metadata: expect.objectContaining({ resource: "channelDivinity" }) }));
-      expect(divineSpark.json().usage.consumed).toEqual([{ type: "resource", key: "channelDivinity", label: "Channel Divinity", amount: 1, remaining: 1 }]);
-      expect(divineSpark.json().effect).toEqual(expect.objectContaining({ type: "healing", targetActorId: divineSparkTarget.json().id, pool: "hp", before: 3, max: 12 }));
-
-      const turnUndead = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-turn-undead", consumeResources: true }
-      });
-      expect(turnUndead.statusCode).toBe(200);
-      expect(turnUndead.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-turn-undead", formula: "0", metadata: expect.objectContaining({ save: { ability: "wisdom", dc: 13 } }) }));
-      expect(turnUndead.json().usage.consumed).toEqual([{ type: "resource", key: "channelDivinity", label: "Channel Divinity", amount: 1, remaining: 0 }]);
-
-      const depletedChannelDivinity = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoCleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "feature-divine-spark-damage", consumeResources: true }
-      });
-      expect(depletedChannelDivinity.statusCode).toBe(409);
-      expect(depletedChannelDivinity.json().message).toContain("Insufficient channel divinity");
-
-      const clericShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoCleric.json().actor.id}/rest`,
-        headers: authHeaders,
-        payload: { restType: "short" }
-      });
-      expect(clericShortRest.statusCode).toBe(200);
-      expect(clericShortRest.json().actor.data.resources).toEqual({ channelDivinity: { current: 1, max: 2, recovery: "short" } });
-      expect(clericShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ channelDivinity: 1 }));
 
       const poisonedMonster = await app.inject({
         method: "POST",
@@ -25434,23 +17139,13 @@ describe("api", () => {
       expect(monsterAttack.json().quickRoll).toEqual(expect.objectContaining({ id: "monster-scimitar-attack", formula: "2d20kl1+4" }));
       expect(monsterAttack.json().chat.body).toContain("SRD Goblin Boss Scimitar Attack [Disadvantage: Poisoned]: 2d20kl1+4");
 
-      const monsterDamage = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${monster.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "monster-scimitar-damage", applyEffect: true, targetActorId: monsterTarget.json().id }
-      });
+      const monsterDamage = await srd.roll(monster.json().actor.id, { rollId: "monster-scimitar-damage", applyEffect: true, targetActorId: monsterTarget.json().id }, authHeaders);
       expect(monsterDamage.statusCode).toBe(200);
       expect(monsterDamage.json().quickRoll).toEqual(expect.objectContaining({ id: "monster-scimitar-damage", formula: "1d6+2" }));
       expect(monsterDamage.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: monsterTarget.json().id, pool: "hp", before: 10, max: 12 }));
       expect(store.state.actors.find((actor) => actor.id === monsterTarget.json().id)?.data.hp).toEqual({ current: monsterDamage.json().effect.after, max: 12 });
 
-      const monsterWebEffect = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${giantSpiderMonster.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: "monster-web-effect", applyEffect: true, targetActorId: monsterTarget.json().id, saveOutcomes: { [monsterTarget.json().id]: "failure" } }
-      });
+      const monsterWebEffect = await srd.roll(giantSpiderMonster.json().actor.id, { rollId: "monster-web-effect", applyEffect: true, targetActorId: monsterTarget.json().id, saveOutcomes: { [monsterTarget.json().id]: "failure" } }, authHeaders);
       expect(monsterWebEffect.statusCode).toBe(200);
       expect(monsterWebEffect.json().quickRoll).toEqual(expect.objectContaining({ id: "monster-web-effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", save: { ability: "dexterity", dc: 13 }, condition: "Restrained" }) }));
       expect(monsterWebEffect.json().effect).toEqual(
@@ -25488,207 +17183,6 @@ describe("api", () => {
       expect(toolRoll.json().quickRoll).toEqual(expect.objectContaining({ id: "tool-calligraphers-supplies", formula: "1d20+3" }));
       expect(toolRoll.json().chat.body).toContain("Calligrapher's Supplies Check: 1d20+3");
 
-      const secondWind = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-second-wind-healing", consumeResources: true, applyEffect: true }
-      });
-      expect(secondWind.statusCode).toBe(200);
-      expect(secondWind.json().roll.formula).toBe("1d10+1");
-      expect(secondWind.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd" }));
-      expect(secondWind.json().usage.consumed).toEqual([{ type: "resource", key: "secondWind", label: "Second Wind", amount: 1, remaining: 1 }]);
-      expect(secondWind.json().effect).toEqual(expect.objectContaining({ type: "healing", targetActorId: fighter.json().actor.id, pool: "hp", before: 4, max: 12 }));
-      expect(store.state.actors.find((actor) => actor.id === fighter.json().actor.id)?.data.resources).toEqual({ secondWind: { current: 1, max: 2, recovery: "short" } });
-
-      const secondWindAgain = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-second-wind-healing", consumeResources: true }
-      });
-      expect(secondWindAgain.statusCode).toBe(200);
-      expect(secondWindAgain.json().usage.consumed).toEqual([{ type: "resource", key: "secondWind", label: "Second Wind", amount: 1, remaining: 0 }]);
-
-      const depletedSecondWind = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-second-wind-healing", consumeResources: true }
-      });
-      expect(depletedSecondWind.statusCode).toBe(409);
-      expect(depletedSecondWind.json().message).toBe("Insufficient second wind");
-
-      const shortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(shortRest.statusCode).toBe(200);
-      expect(shortRest.json().actor.data.resources).toEqual({ secondWind: { current: 1, max: 2, recovery: "short" } });
-      expect(shortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ secondWind: 1 }));
-
-      const storedFighterAfterShortRest = store.state.actors.find((actor) => actor.id === fighter.json().actor.id)!;
-      storedFighterAfterShortRest.data = { ...storedFighterAfterShortRest.data, resources: { secondWind: { current: 0, max: 2, recovery: "short" } } };
-      const longRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "long" }
-      });
-      expect(longRest.statusCode).toBe(200);
-      expect(longRest.json().actor.data.resources).toEqual({ secondWind: { current: 2, max: 2, recovery: "short" } });
-
-      const levelTwoFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Level Two Fighter", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelTwoFighter.statusCode).toBe(200);
-      const levelTwoAdvance = await injectPreparedDndAdvancement(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/advance`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: dnd5eSrdTestAdvancementPayload(2)
-      });
-      expect(levelTwoAdvance.statusCode).toBe(200);
-      expect(levelTwoAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 2,
-          features: expect.arrayContaining(["Action Surge", "Tactical Mind"]),
-          resources: {
-            secondWind: { current: 2, max: 2, recovery: "short" },
-            actionSurge: { current: 1, max: 1, recovery: "short" }
-          }
-        })
-      );
-      expect(levelTwoAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "feature-action-surge", label: "Action Surge", formula: "0" }),
-          expect.objectContaining({ id: "feature-tactical-mind-bonus", label: "Tactical Mind Bonus", formula: "1d10" })
-        ])
-      );
-
-      const actionSurge = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-action-surge", consumeResources: true }
-      });
-      expect(actionSurge.statusCode).toBe(200);
-      expect(actionSurge.json().roll.formula).toBe("0");
-      expect(actionSurge.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-action-surge", formula: "0" }));
-      expect(actionSurge.json().usage.consumed).toEqual([{ type: "resource", key: "actionSurge", label: "Action Surge", amount: 1, remaining: 0 }]);
-      expect(store.state.actors.find((actor) => actor.id === levelTwoFighter.json().actor.id)?.data.resources).toEqual({
-        secondWind: { current: 2, max: 2, recovery: "short" },
-        actionSurge: { current: 0, max: 1, recovery: "short" }
-      });
-
-      const depletedActionSurge = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-action-surge", consumeResources: true }
-      });
-      expect(depletedActionSurge.statusCode).toBe(409);
-      expect(depletedActionSurge.json().message).toBe("Insufficient action surge");
-
-      const tacticalMindFailedCheck = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "ability-strength" }
-      });
-      expect(tacticalMindFailedCheck.statusCode).toBe(200);
-      const tacticalMindFailedRoll = tacticalMindFailedCheck.json().roll as { id: string; total: number };
-      const tacticalMind = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: "feature-tactical-mind-bonus", consumeResources: true, tacticalMindCheck: { failedCheckRollId: tacticalMindFailedRoll.id, dc: tacticalMindFailedRoll.total + 1 } }
-      });
-      expect(tacticalMind.statusCode).toBe(200);
-      expect(tacticalMind.json().roll.formula).toBe("1d10");
-      expect(tacticalMind.json().usage.consumed).toEqual([{ type: "resource", key: "secondWind", label: "Second Wind", amount: 1, remaining: 1 }]);
-
-      const storedLevelTwoFighter = store.state.actors.find((actor) => actor.id === levelTwoFighter.json().actor.id)!;
-      storedLevelTwoFighter.data = {
-        ...storedLevelTwoFighter.data,
-        resources: {
-          secondWind: { current: 0, max: 2, recovery: "short" },
-          actionSurge: { current: 0, max: 1, recovery: "short" }
-        }
-      };
-      const levelTwoShortRest = await injectPreparedDndRest(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelTwoFighter.json().actor.id}/rest`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { restType: "short" }
-      });
-      expect(levelTwoShortRest.statusCode).toBe(200);
-      expect(levelTwoShortRest.json().actor.data.resources).toEqual({
-        secondWind: { current: 1, max: 2, recovery: "short" },
-        actionSurge: { current: 1, max: 1, recovery: "short" }
-      });
-      expect(levelTwoShortRest.json().rest.recovered.resources).toEqual(expect.objectContaining({ secondWind: 1, actionSurge: 1 }));
-
-      const levelFiveFighter = await app.inject({
-        method: "POST",
-        url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters",
-        headers: authHeaders,
-        payload: { templateId: "fighter", name: "SRD Level Five Fighter", ownerUserId: "usr_demo_player" }
-      });
-      expect(levelFiveFighter.statusCode).toBe(200);
-      let levelFiveAdvance = levelFiveFighter;
-      for (let level = 2; level <= 5; level += 1) {
-        levelFiveAdvance = await injectPreparedDndAdvancement(app, {
-          method: "POST",
-          url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveFighter.json().actor.id}/advance`,
-          headers: { "x-user-id": "usr_demo_player" },
-          payload: dnd5eSrdTestAdvancementPayload(level)
-        });
-        expect(levelFiveAdvance.statusCode).toBe(200);
-      }
-      const levelFiveLongsword = levelFiveFighter.json().items.find((item: { name: string }) => item.name === "Longsword");
-      const levelFiveLongswordAttackRollId = `item-${levelFiveLongsword.id}-attack`;
-      const levelFiveLongswordRollId = `item-${levelFiveLongsword.id}-damage`;
-      expect(levelFiveAdvance.json().actor.data).toEqual(
-        expect.objectContaining({
-          level: 5,
-          features: expect.arrayContaining(["Champion", "Improved Critical", "Remarkable Athlete", "Extra Attack", "Tactical Shift"]),
-          combat: expect.objectContaining({ attacksPerAction: 2, tacticalShift: { movementFt: 15, opportunityAttacks: false } })
-        })
-      );
-      expect(levelFiveAdvance.json().sheet.quickRolls).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "initiative", label: "Initiative", formula: "2d20kh1+1", metadata: expect.objectContaining({ feature: "Remarkable Athlete", advantage: true }) }),
-          expect.objectContaining({ id: "skill-athletics", label: "Athletics Check", formula: "2d20kh1+7", metadata: expect.objectContaining({ feature: "Remarkable Athlete", advantage: true }) }),
-          expect.objectContaining({ id: "feature-champion-critical-range", label: "Improved Critical", formula: "0", metadata: expect.objectContaining({ minimumD20: 19, range: "19-20" }) }),
-          expect.objectContaining({ id: "feature-champion-remarkable-athlete", label: "Remarkable Athlete", formula: "0", metadata: expect.objectContaining({ criticalHitMovement: { movementFt: 15, opportunityAttacks: false } }) }),
-          expect.objectContaining({ id: "feature-second-wind-healing", formula: "1d10+5", metadata: expect.objectContaining({ action: "Bonus Action", tacticalShift: { movementFt: 15, opportunityAttacks: false } }) }),
-          expect.objectContaining({ id: levelFiveLongswordAttackRollId, formula: "1d20+7", metadata: expect.objectContaining({ attacksPerAction: 2, feature: "Extra Attack", attackType: "weapon", proficiencyBonus: 3, criticalHitOn: "19-20", criticalRange: expect.objectContaining({ minimumD20: 19 }) }) }),
-          expect.objectContaining({ id: levelFiveLongswordRollId, formula: "1d8+4", metadata: expect.objectContaining({ activation: "on-hit", attacksPerAction: 2, feature: "Extra Attack" }) })
-        ])
-      );
-      const levelFiveWeaponAttackRoll = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: levelFiveLongswordAttackRollId }
-      });
-      expect(levelFiveWeaponAttackRoll.statusCode).toBe(200);
-      expect(levelFiveWeaponAttackRoll.json().quickRoll).toEqual(expect.objectContaining({ id: levelFiveLongswordAttackRollId, formula: "1d20+7", metadata: expect.objectContaining({ attacksPerAction: 2, feature: "Extra Attack", criticalHitOn: "19-20" }) }));
-      const levelFiveWeaponRoll = await app.inject({
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${levelFiveFighter.json().actor.id}/roll`,
-        headers: { "x-user-id": "usr_demo_player" },
-        payload: { rollId: levelFiveLongswordRollId }
-      });
-      expect(levelFiveWeaponRoll.statusCode).toBe(200);
-      expect(levelFiveWeaponRoll.json().quickRoll).toEqual(expect.objectContaining({ id: levelFiveLongswordRollId, formula: "1d8+4", metadata: expect.objectContaining({ activation: "on-hit", attacksPerAction: 2, feature: "Extra Attack" }) }));
-
       const chromaticAttackRoll = await app.inject({
         method: "POST",
         url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
@@ -25709,12 +17203,7 @@ describe("api", () => {
       expect(baneEffectRoll.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) }));
       expect(baneEffectRoll.json().chat.body).toContain("SRD Criminal Orc Wizard Bane Effect: 1d4");
 
-      const baneEffectUse = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: baneEffectRollId, consumeResources: true }
-      });
+      const baneEffectUse = await srd.roll(criminalOrc.json().actor.id, { rollId: baneEffectRollId, consumeResources: true }, authHeaders);
       expect(baneEffectUse.statusCode).toBe(200);
       expect(baneEffectUse.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) }));
       expect(baneEffectUse.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 1 }));
@@ -25723,12 +17212,7 @@ describe("api", () => {
         expect.objectContaining({ level1: { current: 1, max: 2, recovery: "long" } })
       );
 
-      const colorSprayEffect = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: colorSprayEffectRollId, consumeResources: true, applyEffect: true, targetActorId: spellTarget.json().id, saveOutcomes: { [spellTarget.json().id]: "failure" } }
-      });
+      const colorSprayEffect = await srd.roll(criminalOrc.json().actor.id, { rollId: colorSprayEffectRollId, consumeResources: true, applyEffect: true, targetActorId: spellTarget.json().id, saveOutcomes: { [spellTarget.json().id]: "failure" } }, authHeaders);
       expect(colorSprayEffect.statusCode).toBe(200);
       expect(colorSprayEffect.json().quickRoll).toEqual(expect.objectContaining({ id: colorSprayEffectRollId, formula: "0", metadata: expect.objectContaining({ effectType: "condition", condition: "Blinded" }) }));
       expect(colorSprayEffect.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 1 }));
@@ -25741,24 +17225,14 @@ describe("api", () => {
         expect.objectContaining({ level1: { current: 0, max: 2, recovery: "long" } })
       );
 
-      const superiorHealingPotionUse = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: `item-${superiorHealingPotion.json().item.id}-healing`, consumeResources: true }
-      });
+      const superiorHealingPotionUse = await srd.roll(criminalOrc.json().actor.id, { rollId: `item-${superiorHealingPotion.json().item.id}-healing`, consumeResources: true }, authHeaders);
       expect(superiorHealingPotionUse.statusCode).toBe(200);
       expect(superiorHealingPotionUse.json().quickRoll).toEqual(expect.objectContaining({ id: `item-${superiorHealingPotion.json().item.id}-healing`, formula: "8d4+8" }));
       expect(superiorHealingPotionUse.json().usage.consumed).toEqual([{ type: "itemQuantity", key: superiorHealingPotion.json().item.id, label: "Potion of Healing (superior)", amount: 1, remaining: 0 }]);
       expect(superiorHealingPotionUse.json().effect).toBeUndefined();
       expect(store.state.items.find((item) => item.id === superiorHealingPotion.json().item.id)?.data).toEqual(expect.objectContaining({ quantity: 0 }));
 
-      const potionOfInvisibilityUse = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: potionOfInvisibilityEffectRollId, consumeResources: true, applyEffect: true, targetActorId: criminalOrc.json().actor.id }
-      });
+      const potionOfInvisibilityUse = await srd.roll(criminalOrc.json().actor.id, { rollId: potionOfInvisibilityEffectRollId, consumeResources: true, applyEffect: true, targetActorId: criminalOrc.json().actor.id }, authHeaders);
       expect(potionOfInvisibilityUse.statusCode).toBe(200);
       expect(potionOfInvisibilityUse.json().quickRoll).toEqual(expect.objectContaining({ id: potionOfInvisibilityEffectRollId, formula: "0", metadata: expect.objectContaining({ effectType: "condition", condition: "Invisible" }) }));
       expect(potionOfInvisibilityUse.json().usage.consumed).toEqual([{ type: "itemQuantity", key: potionOfInvisibility.json().item.id, label: "Potion of Invisibility", amount: 1, remaining: 0 }]);
@@ -25768,34 +17242,19 @@ describe("api", () => {
       expect(store.state.items.find((item) => item.id === potionOfInvisibility.json().item.id)?.data).toEqual(expect.objectContaining({ quantity: 0 }));
       expect(store.state.actors.find((actor) => actor.id === criminalOrc.json().actor.id)?.data.conditions).toEqual([{ id: "invisible", appliedAt: expect.any(String) }]);
 
-      const potionOfClimbingUse = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: potionOfClimbingEffectRollId, consumeResources: true }
-      });
+      const potionOfClimbingUse = await srd.roll(criminalOrc.json().actor.id, { rollId: potionOfClimbingEffectRollId, consumeResources: true }, authHeaders);
       expect(potionOfClimbingUse.statusCode).toBe(200);
       expect(potionOfClimbingUse.json().quickRoll).toEqual(expect.objectContaining({ id: potionOfClimbingEffectRollId, formula: "0", metadata: expect.objectContaining({ effectType: "utility", climbSpeedEqualsSpeed: true }) }));
       expect(potionOfClimbingUse.json().usage.consumed).toEqual([{ type: "itemQuantity", key: potionOfClimbing.json().item.id, label: "Potion of Climbing", amount: 1, remaining: 0 }]);
       expect(potionOfClimbingUse.json().effect).toBeUndefined();
       expect(store.state.items.find((item) => item.id === potionOfClimbing.json().item.id)?.data).toEqual(expect.objectContaining({ quantity: 0 }));
 
-      const chromaticCast = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: chromaticAttackRollId, spellSlotLevel: 2, consumeResources: true, targetActorId: spellTarget.json().id }
-      });
+      const chromaticCast = await srd.roll(criminalOrc.json().actor.id, { rollId: chromaticAttackRollId, spellSlotLevel: 2, consumeResources: true, targetActorId: spellTarget.json().id }, authHeaders);
       expect(chromaticCast.statusCode).toBe(200);
       expect(chromaticCast.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 2 }));
       expect(chromaticCast.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 0 }]);
 
-      const chromaticRoll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: chromaticRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: spellTarget.json().id }
-      });
+      const chromaticRoll = await srd.roll(criminalOrc.json().actor.id, { rollId: chromaticRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: spellTarget.json().id }, authHeaders);
       expect(chromaticRoll.statusCode).toBe(200);
       expect(chromaticRoll.json().roll.formula).toBe("3d8+1d8");
       expect(chromaticRoll.json().quickRoll).toEqual(expect.objectContaining({ id: chromaticRollId, formula: "3d8+1d8", metadata: expect.objectContaining({ activation: "on-hit" }) }));
@@ -25805,12 +17264,7 @@ describe("api", () => {
       expect(store.state.actors.find((actor) => actor.id === criminalOrc.json().actor.id)?.data.spellSlots).toEqual(
         expect.objectContaining({ level2: { current: 0, max: 1, recovery: "long" } })
       );
-      const dissonantRoll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: dissonantRollId, spellSlotLevel: 3, consumeResources: true }
-      });
+      const dissonantRoll = await srd.roll(criminalOrc.json().actor.id, { rollId: dissonantRollId, spellSlotLevel: 3, consumeResources: true }, authHeaders);
       expect(dissonantRoll.statusCode).toBe(200);
       expect(dissonantRoll.json().roll.formula).toBe("3d6+2d6");
       expect(dissonantRoll.json().quickRoll).toEqual(expect.objectContaining({ id: dissonantRollId, formula: "3d6+2d6" }));
@@ -25825,12 +17279,7 @@ describe("api", () => {
       expect(magicMissileRoll.statusCode).toBe(200);
       expect(magicMissileRoll.json().roll.formula).toBe("3d4+3+2d4+2");
       expect(magicMissileRoll.json().quickRoll).toEqual(expect.objectContaining({ id: magicMissileRollId, formula: "3d4+3+2d4+2" }));
-      const vitriolicRoll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${criminalOrc.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: vitriolicRollId, spellSlotLevel: 5, consumeResources: true }
-      });
+      const vitriolicRoll = await srd.roll(criminalOrc.json().actor.id, { rollId: vitriolicRollId, spellSlotLevel: 5, consumeResources: true }, authHeaders);
       expect(vitriolicRoll.statusCode).toBe(200);
       expect(vitriolicRoll.json().roll.formula).toBe("10d4+2d4");
       expect(vitriolicRoll.json().quickRoll).toEqual(expect.objectContaining({ id: vitriolicRollId, formula: "10d4+2d4" }));
@@ -25847,12 +17296,7 @@ describe("api", () => {
       expect(clampedSpellSlotRoll.json().roll.formula).toBe("1d4+3+16d4");
       expect(clampedSpellSlotRoll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+16d4" }));
 
-      const roll = await injectPreparedDndAction(app, {
-        method: "POST",
-        url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${cleric.json().actor.id}/roll`,
-        headers: authHeaders,
-        payload: { rollId: healingRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: target.json().id }
-      });
+      const roll = await srd.roll(cleric.json().actor.id, { rollId: healingRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: target.json().id }, authHeaders);
       expect(roll.statusCode).toBe(200);
       expect(roll.json().roll.formula).toBe("1d4+3+2d4");
       expect(roll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+2d4" }));

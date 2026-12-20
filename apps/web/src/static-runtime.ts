@@ -19,6 +19,8 @@ export interface WebStaticRuntimeOptions {
   assetCdnBaseUrl?: string;
   /** OTTE_CALL_EMBED_URL: the voice and video room the operator allows the client to frame. */
   callEmbedUrl?: string;
+  /** First-party, opt-in WebRTC. Both API and web host must enable the same mode. */
+  tableCalls?: string;
   closeTimeoutMs?: number;
 }
 
@@ -104,25 +106,23 @@ export function createWebContentSecurityPolicy(assetCdnBaseUrl?: string, callEmb
 export const webContentSecurityPolicy = createWebContentSecurityPolicy();
 
 /**
- * Camera, microphone and screen capture are denied to every origin unless the
- * operator configured a call provider; then they are delegated to that origin
- * alone. The page itself is listed because a frame can only be granted what
- * its embedding page is allowed.
+ * Devices stay disabled until the operator enables native calls or an embedded
+ * provider. A trusted frame can only receive what its parent is allowed.
  */
-export function createWebPermissionsPolicy(callEmbedUrl?: string): string {
+export function createWebPermissionsPolicy(callEmbedUrl?: string, tableCalls?: string): string {
   const callEmbedOrigin = configuredCallEmbedOrigin(callEmbedUrl);
-  if (!callEmbedOrigin) return "camera=(), geolocation=(), microphone=()";
-  const delegated = `(self "${callEmbedOrigin}")`;
+  if (!callEmbedOrigin && tableCalls !== "direct" && tableCalls !== "relay") return "camera=(), geolocation=(), microphone=()";
+  const delegated = callEmbedOrigin ? `(self "${callEmbedOrigin}")` : "(self)";
   return `camera=${delegated}, geolocation=(), microphone=${delegated}, display-capture=${delegated}`;
 }
 
-export function createWebSecurityHeaders(assetCdnBaseUrl?: string, callEmbedUrl?: string): Record<string, string> {
+export function createWebSecurityHeaders(assetCdnBaseUrl?: string, callEmbedUrl?: string, tableCalls?: string): Record<string, string> {
   return {
   "content-security-policy": createWebContentSecurityPolicy(assetCdnBaseUrl, callEmbedUrl),
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
-  "permissions-policy": createWebPermissionsPolicy(callEmbedUrl),
+  "permissions-policy": createWebPermissionsPolicy(callEmbedUrl, tableCalls),
   };
 }
 
@@ -134,12 +134,14 @@ const contentTypes = new Map([
   [".jpeg", "image/jpeg"],
   [".jpg", "image/jpeg"],
   [".js", "text/javascript; charset=utf-8"],
+  [".mjs", "text/javascript; charset=utf-8"],
   [".json", "application/json"],
   [".map", "application/json"],
   [".mp3", "audio/mpeg"],
   [".png", "image/png"],
   [".svg", "image/svg+xml"],
   [".wasm", "application/wasm"],
+  [".webmanifest", "application/manifest+json"],
   [".webp", "image/webp"],
   [".woff2", "font/woff2"],
 ]);
@@ -152,7 +154,7 @@ export async function startWebStaticRuntime(
   const host = options.host ?? "0.0.0.0";
   const port = options.port ?? 4173;
   const sockets = new Set<Socket>();
-  const securityHeaders = createWebSecurityHeaders(options.assetCdnBaseUrl, options.callEmbedUrl);
+  const securityHeaders = createWebSecurityHeaders(options.assetCdnBaseUrl, options.callEmbedUrl, options.tableCalls);
   const server = createServer((request, response) => {
     void handleStaticRequest(server, options, request, response, sockets, securityHeaders).catch(
       (error) => {
@@ -354,7 +356,21 @@ function proxyApiUpgrade(
   proxy.on("socket", (proxySocket) =>
     trackStaticRuntimeSocket(sockets, proxySocket),
   );
+  // Once upgraded, Node's HTTP layer no longer owns socket errors. A phone
+  // switching networks can reset either half of this tunnel at any time.
+  let upstream: Duplex | undefined;
+  const closePair = () => {
+    socket.destroy();
+    if (upstream) upstream.destroy();
+    else proxy.destroy();
+  };
+  socket.on("error", closePair);
+  socket.once("close", closePair);
   proxy.on("upgrade", (proxyResponse, proxySocket, proxyHead) => {
+    upstream = proxySocket;
+    proxySocket.on("error", closePair);
+    proxySocket.once("close", closePair);
+    if (socket.destroyed) return closePair();
     socket.write(
       `HTTP/${proxyResponse.httpVersion} ${proxyResponse.statusCode} ${proxyResponse.statusMessage}\r\n`,
     );
@@ -370,7 +386,13 @@ function proxyApiUpgrade(
     if (head.length > 0) proxySocket.write(head);
     proxySocket.pipe(socket).pipe(proxySocket);
   });
-  proxy.on("error", () => socket.destroy());
+  proxy.on("error", closePair);
+  proxy.on("response", (response) => {
+    // A refused upgrade is a regular HTTP response. Don't leave the browser
+    // waiting indefinitely for a 101 that will never arrive.
+    response.resume();
+    socket.end(`HTTP/1.1 ${response.statusCode ?? 502} Upgrade refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  });
   proxy.end();
 }
 

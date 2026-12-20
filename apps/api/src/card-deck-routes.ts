@@ -1,0 +1,172 @@
+import { createHash } from "node:crypto";
+import { createEvent, createTimestamped, type CardDeck, type CardDeckActionRequest, type ChatMessage, type EngineEvent, type StoredCardDeck } from "@open-tabletop/core";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { applyCardDeckAction, cardDeckForSeat, cardDeckSeat, cardDeckSummary, freshCardGame, visibleCardDecks } from "./card-deck.js";
+import { readCardDeckInput } from "./card-deck-validation.js";
+import type { StateStore } from "./store.js";
+
+type Headers = FastifyRequest["headers"];
+type DeckParams = { campaignId: string; deckId: string };
+
+interface Dependencies {
+  store: StateStore;
+  authorize(reply: FastifyReply, headers: Headers, campaignId: string): true | FastifyReply;
+  currentUserId(headers: Headers): string;
+  requireExpectedRevision(reply: FastifyReply, input: {
+    resourceType: "card_deck"; resourceId: string; currentUpdatedAt: string;
+    expectedUpdatedAt: unknown; current: CardDeck; label: string;
+  }): true | FastifyReply;
+  appendAudit(userId: string, input: {
+    campaignId: string; action: string; targetType: "card_deck"; targetId: string; before?: unknown; after: unknown;
+  }): void;
+  broadcast(event: EngineEvent): void;
+}
+
+function error(reply: FastifyReply, status: 400 | 403 | 404 | 409, message: string) {
+  const codes = { 400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict" };
+  return reply.code(status).send({ error: codes[status], message });
+}
+
+function hash(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export function cardDeckReplayAllowed(store: StateStore, request: FastifyRequest, userId: string) {
+  if (request.routeOptions.url !== "/api/v1/campaigns/:campaignId/card-decks/:deckId/actions") return true;
+  const { campaignId, deckId } = request.params as DeckParams;
+  const deck = store.state.cardDecks.find((item) => item.campaignId === campaignId && item.id === deckId);
+  const seat = cardDeckSeat(store.state, campaignId, userId);
+  return deck && seat.canRead && (seat.canManage || deck.input.visibility === "public");
+}
+
+function changed(before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, actorUserId: string) {
+  const { id: targetId, campaignId } = (after ?? before)!;
+  return createEvent({
+    campaignId, actorUserId, targetId, type: after ? "cardDeck.updated" : "cardDeck.deleted",
+    payload: { wasPublic: before?.input.visibility === "public" },
+  });
+}
+
+/** Archive imports and rollbacks may replace an entire live deck in one commit. */
+export function broadcastCardDeckChanges(before: StoredCardDeck[], after: StoredCardDeck[], actor: string, broadcast: Dependencies["broadcast"]) {
+  if (before === after) return;
+  const previous = new Map(before.map((deck) => [deck.id, deck]));
+  for (const deck of after) {
+    const prior = previous.get(deck.id);
+    previous.delete(deck.id);
+    if (prior?.updatedAt !== deck.updatedAt) broadcast(changed(prior, deck, actor));
+  }
+  for (const deck of previous.values()) broadcast(changed(deck, undefined, actor));
+}
+
+/** The shared event contains no cards. Each authenticated socket gets a projection after durable commit. */
+export function cardDeckEventForUser(store: StateStore, event: EngineEvent, userId: string): EngineEvent | undefined {
+  const seat = cardDeckSeat(store.state, event.campaignId, userId);
+  if (!seat.canRead) return;
+  const deck = store.state.cardDecks.find((item) => item.id === event.targetId && item.campaignId === event.campaignId);
+  const view = deck && cardDeckForSeat(deck, seat);
+  if (view) return { ...event, type: "cardDeck.updated", payload: view };
+  // Hiding a previously public deck must remove it from every player's local state.
+  if (seat.canManage || (event.payload as { wasPublic?: boolean }).wasPublic) {
+    return { ...event, type: "cardDeck.deleted", payload: { id: event.targetId, campaignId: event.campaignId, viewerUserId: userId } };
+  }
+}
+
+export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Dependencies) {
+  const { store, authorize, currentUserId, broadcast, appendAudit, requireExpectedRevision } = dependencies;
+  const deckFor = ({ campaignId, deckId }: DeckParams) => store.state.cardDecks.find((deck) => deck.id === deckId && deck.campaignId === campaignId);
+  const checkRevision = (reply: FastifyReply, current: CardDeck, expectedUpdatedAt: unknown) => requireExpectedRevision(reply, {
+    resourceType: "card_deck", resourceId: current.id, currentUpdatedAt: current.updatedAt, expectedUpdatedAt, current, label: "Card deck",
+  });
+
+  function commit(userId: string, action: string, before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, shuffled = false, body?: string) {
+    const { id, campaignId } = (after ?? before)!;
+    if (before && after) store.state.cardDecks[store.state.cardDecks.indexOf(before)] = after;
+    else if (after) store.state.cardDecks.push(after);
+    else store.state.cardDecks = store.state.cardDecks.filter((deck) => deck !== before);
+    appendAudit(userId, {
+      campaignId, action: "cardDeck." + action, targetType: "card_deck", targetId: id,
+      before: before && cardDeckSummary(before),
+      after: after ? { ...cardDeckSummary(after), ...(shuffled ? { shuffle: "fisher-yates-crypto-random-int-v1" } : {}) } : { deleted: true },
+    });
+    broadcast(changed(before, after, userId));
+    if (body && after?.input.visibility === "public") {
+      const message = createTimestamped("msg", {
+        campaignId, userId, body, type: "system" as const, visibility: "public" as const, recipientUserIds: [], cardDeckId: id,
+      }) satisfies ChatMessage;
+      store.state.chat.push(message);
+      broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
+    }
+    store.save();
+  }
+
+  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/card-decks", async (request, reply) => {
+    const { campaignId } = request.params;
+    const allowed = authorize(reply, request.headers, campaignId);
+    if (allowed !== true) return allowed;
+    reply.header("cache-control", "private, no-store");
+    return visibleCardDecks(store.state, campaignId, currentUserId(request.headers));
+  });
+
+  app.post<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/card-decks", async (request, reply) => {
+    const { campaignId } = request.params;
+    const allowed = authorize(reply, request.headers, campaignId);
+    if (allowed !== true) return allowed;
+    const userId = currentUserId(request.headers);
+    const seat = cardDeckSeat(store.state, campaignId, userId);
+    if (!seat.canManage) return error(reply, 403, "Only campaign managers can create decks.");
+    const key = request.headers["idempotency-key"];
+    if (typeof key !== "string" || !key.trim()) return error(reply, 400, "Creating a deck requires an Idempotency-Key header.");
+    const input = readCardDeckInput(request.body);
+    if (!input) return error(reply, 400, "Choose a name, back, visibility and draw rule. Use a standard deck or 1–200 custom cards.");
+    // Retain the creation identity beyond the bounded HTTP replay ledger. Subsequent moves
+    // also carry exact revisions, so an expired response can never consume a second card.
+    const creation = { keyHash: hash([campaignId, userId, key.trim()]), inputHash: hash(input) };
+    const prior = store.state.cardDecks.find((deck) => deck.campaignId === campaignId && deck.creation?.keyHash === creation.keyHash);
+    if (prior) {
+      if (prior.creation?.inputHash !== creation.inputHash) return error(reply, 409, "Idempotency-Key was already used for a different deck.");
+      return reply.header("Idempotency-Replayed", "true").send(cardDeckForSeat(prior, seat));
+    }
+    const deck = createTimestamped("deck", { campaignId, input, creation, game: freshCardGame(input.contents) });
+    commit(userId, "create", undefined, deck, true);
+    return cardDeckForSeat(deck, seat);
+  });
+
+  app.post<{ Params: DeckParams; Body: CardDeckActionRequest }>("/api/v1/campaigns/:campaignId/card-decks/:deckId/actions", async (request, reply) => {
+    const { campaignId } = request.params;
+    const allowed = authorize(reply, request.headers, campaignId);
+    if (allowed !== true) return allowed;
+    const userId = currentUserId(request.headers);
+    const seat = cardDeckSeat(store.state, campaignId, userId);
+    const current = deckFor(request.params);
+    const view = current && cardDeckForSeat(current, seat);
+    if (!current || !view) return error(reply, 404, "Deck unavailable.");
+    const key = request.headers["idempotency-key"];
+    if (typeof key !== "string" || !key.trim()) return error(reply, 400, "A card action requires an Idempotency-Key header.");
+    const revision = checkRevision(reply, view, request.body?.expectedUpdatedAt);
+    if (revision !== true) return revision;
+    // The executable OpenAPI union validates types, counts and distinct recipients before this handler.
+    const { action } = request.body;
+    const move = applyCardDeckAction(store.state, current, seat, action);
+    if (!move.ok) return error(reply, move.status, move.message);
+    commit(userId, action.type, current, move.deck, move.shuffled, move.message);
+    return cardDeckForSeat(move.deck, seat);
+  });
+
+  app.delete<{ Params: DeckParams; Querystring: { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/card-decks/:deckId", async (request, reply) => {
+    const { campaignId } = request.params;
+    const allowed = authorize(reply, request.headers, campaignId);
+    if (allowed !== true) return allowed;
+    const userId = currentUserId(request.headers);
+    const seat = cardDeckSeat(store.state, campaignId, userId);
+    if (!seat.canManage) return error(reply, 403, "Only campaign managers can delete decks.");
+    const deck = deckFor(request.params);
+    if (!deck) return error(reply, 404, "Deck unavailable.");
+    const key = request.headers["idempotency-key"];
+    if (typeof key !== "string" || !key.trim()) return error(reply, 400, "Deleting a deck requires an Idempotency-Key header.");
+    const revision = checkRevision(reply, cardDeckForSeat(deck, seat)!, request.query.expectedUpdatedAt);
+    if (revision !== true) return revision;
+    commit(userId, "delete", deck, undefined);
+    return { id: deck.id };
+  });
+}

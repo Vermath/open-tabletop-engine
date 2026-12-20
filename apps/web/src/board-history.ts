@@ -1,8 +1,15 @@
-import { createId, nowIso, type Scene, type Token } from "@open-tabletop/core";
+import { createId, nowIso, type Scene, type Token, type TokenMoveBatchRequest, type TokenMovementPlan } from "@open-tabletop/core";
+
+export type UndoBoardMove = () => Promise<void>;
+export interface ReviewedMove {
+  sceneId: string;
+  plan: TokenMovementPlan;
+  next: TokenMoveBatchRequest;
+}
 
 export type BoardTokenPositionChange = { tokenId: string; before: Pick<Token, "x" | "y">; after: Pick<Token, "x" | "y"> };
 export type BoardTokenFrameChange = { tokenId: string; before: Pick<Token, "x" | "y" | "width" | "height">; after: Pick<Token, "x" | "y" | "width" | "height"> };
-export type BoardHistoryAction = { kind: "tokens.create" | "tokens.delete"; tokens: Token[] } | { kind: "tokens.move"; changes: BoardTokenPositionChange[] } | { kind: "tokens.resize"; changes: BoardTokenFrameChange[] };
+export type BoardHistoryAction = { kind: "tokens.create" | "tokens.delete"; tokens: Token[] } | { kind: "tokens.move"; changes: BoardTokenPositionChange[]; reviewed?: ReviewedMove } | { kind: "tokens.resize"; changes: BoardTokenFrameChange[] };
 export type BoardHistoryDirection = "undo" | "redo";
 
 export function boardHistoryStatus(action: BoardHistoryAction, direction: BoardHistoryDirection): string {

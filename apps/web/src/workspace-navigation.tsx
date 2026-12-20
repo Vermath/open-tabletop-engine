@@ -1,22 +1,25 @@
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { assetThumbnailUrl } from "./api.js";
-import { isUsableImageAsset, TabButton } from "./scene-canvas.js";
+import { MapThumbnail } from "./animated-map.js";
+import { isMapBackground } from "./map-media.js";
+import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
 import { ActionMenu } from "./action-menu.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
 import "./inspector-tabs.css";
 import { formatNumber } from "./sheet-format.js";
 
-export type InspectorTab = "actors" | "compendium" | "sessions" | "worlds" | "handouts" | "journal" | "memory" | "search" | "chat" | "combat" | "content" | "plugins";
+import type { InspectorTab } from "./workspace-ui-constants.js";
+export type { InspectorTab } from "./workspace-ui-constants.js";
 export const inspectorPanelNames: Record<InspectorTab, string> = {
   actors: "Actors", compendium: "Compendium", sessions: "Sessions", worlds: "Worlds", handouts: "Handouts", journal: "Journal", memory: "Canon", search: "Search", chat: "Chat", combat: "Combat", content: "Assets", plugins: "Plugins"
 };
 
-const shortPhoneWorkspaceQuery = "(max-width: 640px) and (max-height: 680px)";
-
 /** Preserves the current editor while small phones show one workspace surface at a time. */
-export function useWorkspacePanelVisibility() {
+export function useWorkspacePanelVisibility(guided = false) {
+  // The guided adventure also needs its roll and movement controls on the map.
+  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px)";
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [prepScenePreview, setPrepScenePreview] = useState(false);
   const [shortPhone, setShortPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(shortPhoneWorkspaceQuery).matches);
@@ -27,7 +30,7 @@ export function useWorkspacePanelVisibility() {
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, []);
+  }, [shortPhoneWorkspaceQuery]);
 
   const showScene = () => {
     setPrepScenePreview(true);
@@ -99,7 +102,7 @@ export function WorkspaceSceneTabs({
   return (
     <div className="scene-tabs">
       {visibleScenes.map((scene, index) => {
-        const backgroundAsset = assets.find((asset) => asset.id === scene.backgroundAssetId && isUsableImageAsset(asset));
+        const backgroundAsset = assets.find((asset) => asset.id === scene.backgroundAssetId && isMapBackground(asset));
         const sceneSelected = canSelectPrepScenes && selectedPrepSceneIds.includes(scene.id);
         return (
           <Fragment key={scene.id}>
@@ -119,7 +122,7 @@ export function WorkspaceSceneTabs({
                 />
               )}
               <button className={scene.id === sceneId ? "scene-tab active" : "scene-tab"} onClick={() => onSelectScene(scene.id)} aria-pressed={scene.id === sceneId}>
-                <span className="scene-tab-thumb">{backgroundAsset ? <img src={assetThumbnailUrl(backgroundAsset)} alt="" /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
+                <span className="scene-tab-thumb">{backgroundAsset ? <MapThumbnail asset={backgroundAsset} /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
                 <span>{scene.name}</span>
                 {scene.folder && <small>{scene.folder}</small>}
               </button>
@@ -129,6 +132,7 @@ export function WorkspaceSceneTabs({
                 </button>
               )}
             </div>
+            {scene.id === sceneId && <WorkspaceLinkButton campaignId={scene.campaignId} kind="scene" id={scene.id} label="Copy scene link" />}
           </Fragment>
         );
       })}
@@ -170,9 +174,9 @@ export function WorkspaceViewControls({
           <MapIcon size={15} /> {prepScenePreview ? "Hide scene" : "Show scene"}
         </button>
       )}
-      <button className="ghost-button inspector-toggle" type="button" aria-label={viewAction} aria-controls={targetsScene ? "scene-workspace" : "workspace-inspector"} aria-expanded={targetsScene ? false : inspectorVisible} aria-describedby={!inspectorVisible && chatUnreadCount > 0 ? "inspector-chat-unread" : undefined} onClick={onToggleInspector}>
+      <button className="ghost-button inspector-toggle" type="button" aria-label={viewAction} title={viewAction} aria-controls={targetsScene ? "scene-workspace" : "workspace-inspector"} aria-expanded={targetsScene ? false : inspectorVisible} aria-describedby={!inspectorVisible && chatUnreadCount > 0 ? "inspector-chat-unread" : undefined} onClick={onToggleInspector}>
         {targetsScene ? <MapIcon size={15} /> : inspectorVisible ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-        {viewAction}
+        <span className="inspector-toggle-label">{viewAction}</span>
         {!inspectorVisible && chatUnreadCount > 0 && <>
           <span className="inspector-unread-badge" aria-hidden="true">Chat {formatNumber(chatUnreadCount)}</span>
           <span id="inspector-chat-unread" className="sr-only">{formatNumber(chatUnreadCount)} unread chat {chatUnreadCount === 1 ? "message" : "messages"}</span>
@@ -183,7 +187,7 @@ export function WorkspaceViewControls({
 }
 
 interface WorkspaceInspectorTabsProps {
-  inspectorTabs: InspectorTab[];
+  inspectorTabs: readonly InspectorTab[];
   tab: InspectorTab;
   chatUnreadCount: number;
   onSelectTab: (tab: InspectorTab) => void;
@@ -287,22 +291,24 @@ interface WorkspaceHeadingProps {
   sessionPulseStatus: string;
   onlineParticipantLabel: string;
   onlineCount: number;
+  localDemo?: boolean;
   sceneActive?: boolean;
 }
 
 export function WorkspaceHeading({
   campaignName, workspaceEyebrow, heading, realtimeUiState,
-  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive
+  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
 }: WorkspaceHeadingProps) {
   return (
     <div className="workspace-heading">
       <div className="eyebrow"><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
       <h1>{heading}</h1>
+      {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
         <span aria-hidden="true" />
         {sessionPulseStatus} · {formatNumber(onlineCount)} online
-      </div>
-      {sceneActive !== undefined && (
+      </div>}
+      {!localDemo && sceneActive !== undefined && (
         <div className={sceneActive ? "scene-visibility-badge live" : "scene-visibility-badge draft"} role="status">
           {sceneActive ? <Eye size={13} aria-hidden="true" /> : <PencilLine size={13} aria-hidden="true" />}
           {sceneActive ? "Live to players" : "Draft preview"}

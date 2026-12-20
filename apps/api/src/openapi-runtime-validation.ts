@@ -1,6 +1,6 @@
 import { openApiSpec } from "@open-tabletop/api-contracts";
 import AjvCompiler from "@fastify/ajv-compiler";
-import type { FastifyInstance, FastifySchema, RouteOptions } from "fastify";
+import type { FastifyInstance, FastifySchema, FastifySchemaCompiler, RouteOptions } from "fastify";
 
 type JsonSchema = Record<string, unknown>;
 type OpenApiParameter = {
@@ -24,11 +24,18 @@ const componentRefPrefix = "#/components/schemas/";
 const components = openApiSpec.components.schemas as Record<string, JsonSchema>;
 const operations = openApiSpec.paths as Record<string, Partial<Record<string, OpenApiOperation>>>;
 const responseValidationFailureSymbol = Symbol("otte.openApiResponseValidationFailure");
+// Keep shared component references intact. Expanding a whole snapshot into one
+// inlined schema recompiles large subtrees for every response that includes it.
+const responseId = "urn:otte:response";
 const responseValidatorPool = AjvCompiler();
-const responseCompiler = responseValidatorPool({}, {
-  customOptions: { coerceTypes: false, removeAdditional: false },
+const responseCompiler = responseValidatorPool({
+  components: { $id: responseId, definitions: responseSchemaRefs(components) },
+}, {
+  customOptions: { coerceTypes: false, removeAdditional: false, inlineRefs: false, code: { optimize: false } },
 });
-const responseValidators = new Map<string, ReturnType<ReturnType<ReturnType<typeof AjvCompiler>>>>();
+type CompiledValidator = ReturnType<typeof responseCompiler>;
+const responseValidators = new Map<string, CompiledValidator>();
+const requestValidators = new Map<string, CompiledValidator>();
 
 /**
  * Makes the published OpenAPI request contract executable at the Fastify
@@ -36,7 +43,8 @@ const responseValidators = new Map<string, ReturnType<ReturnType<ReturnType<type
  * idempotency decisions; this hook rejects structurally malformed input first.
  */
 export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
-  installLocationAwareValidatorCompiler(app);
+  const published = new WeakMap<object, string>();
+  installLocationAwareValidatorCompiler(app, published);
   app.addHook("onRoute", (routeOptions) => {
     const openApiPath = fastifyPathToOpenApiPath(routeOptions.url);
     if (isRuntimeValidationException(openApiPath)) return;
@@ -44,6 +52,9 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
     if (!operation) return;
     const runtimeSchema = runtimeSchemaForOperation(operation);
     if (Object.keys(runtimeSchema).length === 0) return;
+    for (const part of Object.values(runtimeSchema)) {
+      if (isRecord(part)) published.set(part, JSON.stringify(part));
+    }
     routeOptions.schema = mergeRouteSchemas(routeOptions.schema, runtimeSchema);
   });
   app.addHook("onSend", async (request, reply, payload) => {
@@ -58,7 +69,7 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
     let validate = responseValidators.get(cacheKey);
     if (!validate) {
       validate = responseCompiler({
-        schema: dereferenceSchema(responseSchema),
+        schema: responseSchemaRefs(responseSchema),
         method: request.method,
         url: openApiPath,
         httpPart: "body",
@@ -79,21 +90,38 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
   });
 }
 
-function installLocationAwareValidatorCompiler(app: FastifyInstance): void {
+function installLocationAwareValidatorCompiler(app: FastifyInstance, published: WeakMap<object, string>): void {
   const validatorPool = AjvCompiler();
   const externalSchemas = app.getSchemas() as Parameters<typeof validatorPool>[0];
   const strictBodyCompiler = validatorPool(externalSchemas, {
-    customOptions: { coerceTypes: false, removeAdditional: false },
+    customOptions: { coerceTypes: false, removeAdditional: false, code: { optimize: false } },
   });
   const parameterCompiler = validatorPool(externalSchemas, {
-    customOptions: { coerceTypes: "array", removeAdditional: false },
+    customOptions: { coerceTypes: "array", removeAdditional: false, code: { optimize: false } },
   });
   const defaultCompiler = validatorPool(externalSchemas, { customOptions: {} });
+  const standalone = Object.keys(externalSchemas).length === 0;
+  // The generated contracts are finite, plain JSON and are identical across
+  // hosts. Keep application schemas, external refs and later onRoute changes
+  // local. Coercion differs between JSON bodies and URL/header parameters.
+  function compile(route: Parameters<FastifySchemaCompiler<FastifySchema>>[0]) {
+    const body = route.httpPart === "body";
+    const compiler = body ? strictBodyCompiler : parameterCompiler;
+    const signature = standalone && isRecord(route.schema) && published.get(route.schema);
+    if (!signature || signature !== JSON.stringify(route.schema)) return compiler(route);
+    const key = (body ? "body:" : "parameter:") + signature;
+    const cached = requestValidators.get(key);
+    if (cached) return cached;
+    const validate = compiler(route);
+    requestValidators.set(key, validate);
+    return validate;
+  }
   app.setValidatorCompiler((route) => {
-    if (isRuntimeValidationException(fastifyPathToOpenApiPath(route.url))) return defaultCompiler(route);
-    if (route.httpPart !== "body") return parameterCompiler(route);
-    const validate = strictBodyCompiler(route);
-    const operation = operationForRoute(fastifyPathToOpenApiPath(route.url), route.method);
+    const path = fastifyPathToOpenApiPath(route.url);
+    if (isRuntimeValidationException(path)) return defaultCompiler(route);
+    const validate = compile(route);
+    if (route.httpPart !== "body") return validate;
+    const operation = operationForRoute(path, route.method);
     if (operation?.requestBody?.required !== false) return validate;
     const optionalValidate = ((data: unknown) => {
       if (data === undefined || data === null) {
@@ -225,22 +253,28 @@ function parameterObjectSchema(parameters: readonly OpenApiParameter[], location
   };
 }
 
+function responseSchemaRefs(schema: JsonSchema): JsonSchema {
+  return mapComponentRefs(schema, (name) => ({ $ref: `${responseId}#/definitions/${name}` }));
+}
+
 function dereferenceSchema(schema: JsonSchema, stack: readonly string[] = []): JsonSchema {
-  const ref = typeof schema.$ref === "string" ? schema.$ref : undefined;
-  if (ref?.startsWith(componentRefPrefix)) {
-    const name = ref.slice(componentRefPrefix.length);
+  return mapComponentRefs(schema, (name) => {
     const component = components[name];
     if (!component) throw new Error(`OpenAPI request schema references missing component ${name}`);
     if (stack.includes(name)) throw new Error(`OpenAPI request schema contains a component cycle: ${[...stack, name].join(" -> ")}`);
     return dereferenceSchema(component, [...stack, name]);
-  }
-  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, dereferenceValue(value, stack)]));
+  });
 }
 
-function dereferenceValue(value: unknown, stack: readonly string[]): unknown {
-  if (Array.isArray(value)) return value.map((entry) => dereferenceValue(entry, stack));
-  if (isRecord(value)) return dereferenceSchema(value, stack);
-  return value;
+function mapComponentRefs(schema: JsonSchema, resolve: (name: string) => JsonSchema): JsonSchema {
+  const ref = schema.$ref;
+  if (typeof ref === "string" && ref.startsWith(componentRefPrefix)) return resolve(ref.slice(componentRefPrefix.length));
+  function visit(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(visit);
+    if (isRecord(value)) return mapComponentRefs(value, resolve);
+    return value;
+  }
+  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, visit(value)]));
 }
 
 function mergeRouteSchemas(existing: FastifySchema | undefined, runtime: FastifySchema): FastifySchema {

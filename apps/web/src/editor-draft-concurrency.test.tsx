@@ -8,6 +8,7 @@ const hooks = vi.hoisted(() => ({
   changed: false,
   effects: [] as (() => void)[],
   apiPatch: vi.fn(),
+  apiPost: vi.fn(),
   apiGet: vi.fn()
 }));
 
@@ -48,6 +49,7 @@ vi.mock("react", async () => {
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
   apiPatch: hooks.apiPatch,
+  apiPost: hooks.apiPost,
   apiGet: hooks.apiGet
 }));
 
@@ -155,6 +157,7 @@ beforeEach(() => {
   hooks.cursor = 0;
   hooks.effects = [];
   hooks.apiPatch.mockReset();
+  hooks.apiPost.mockReset();
   hooks.apiGet.mockReset();
   const storage = new Map<string, string>();
   vi.stubGlobal("window", { localStorage: {
@@ -286,6 +289,51 @@ describe("handout editor revision safety", () => {
 });
 
 describe("world editor revision safety", () => {
+  it.each([false, true])("hands off the campaign revision unless a newer snapshot arrived first (%s)", async (newerSnapshot) => {
+    const onCampaignRevision = vi.fn();
+    const onSelectWorld = vi.fn();
+    const onRefreshSharedState = vi.fn(asyncNoop);
+    let props = { ...worldProps(), selectedWorldId: "all", onCampaignRevision, onSelectWorld, onRefreshSharedState };
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    const created = { ...world(), id: "world-2", name: "Gull Rock" };
+    hooks.apiPost.mockResolvedValue({ ...created, campaignUpdatedAt: newRevision });
+    change(atlas(), "New world name", created.name);
+    submit(atlas());
+    if (newerSnapshot) {
+      props = { ...props, campaignUpdatedAt: "2026-09-05T12:02:00.000Z" };
+      atlas();
+    }
+    await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
+    if (newerSnapshot) {
+      expect(onCampaignRevision).not.toHaveBeenCalled();
+      expect(props.onWorldsChange).not.toHaveBeenCalled();
+      expect(onSelectWorld).not.toHaveBeenCalled();
+    } else {
+      expect(onCampaignRevision).toHaveBeenCalledWith(newRevision);
+      expect(props.onWorldsChange).toHaveBeenCalledWith([world(), created]);
+      expect(onSelectWorld).toHaveBeenCalledWith(created.id);
+    }
+  });
+
+  it("does not show a late atlas refresh failure to the next seat", async () => {
+    let current = true;
+    let rejectRefresh!: (error: Error) => void;
+    const pending = new Promise<void>((_, reject) => { rejectRefresh = reject; });
+    const onRefreshSharedState = vi.fn(() => pending);
+    const onStatus = vi.fn();
+    const props = { ...worldProps(), selectedWorldId: "all", isCurrent: () => current, onRefreshSharedState, onStatus };
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    hooks.apiPost.mockResolvedValue({ ...world(), id: "world-2", name: "Gull Rock", campaignUpdatedAt: newRevision });
+    change(atlas(), "New world name", "Gull Rock");
+    submit(atlas());
+    await vi.waitFor(() => expect(onRefreshSharedState).toHaveBeenCalledOnce());
+    expect(onStatus).toHaveBeenCalledWith("Gull Rock added to the atlas");
+    current = false;
+    rejectRefresh(new Error("Disconnected"));
+    await expect(pending).rejects.toThrow("Disconnected");
+    expect(onStatus).toHaveBeenCalledOnce();
+  });
+
   it("hydrates untouched world fields when an updated record arrives", () => {
     const props = worldProps();
     render(() => WorldAtlasPanel(props));

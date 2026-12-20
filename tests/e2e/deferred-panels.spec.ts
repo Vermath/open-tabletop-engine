@@ -1,11 +1,12 @@
+import { expectEmberTable } from "./table-seats.js";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 async function loginAsDemoGm(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 async function openServerAdmin(page: Page) {
@@ -20,7 +21,7 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
 
   let releaseChunk!: () => void;
   const chunkReleased = new Promise<void>((resolve) => { releaseChunk = resolve; });
-  const chunkPattern = /\/src\/admin-panel\.tsx(?:\?|$)/;
+  const chunkPattern = /\/(?:src\/admin-panel\.tsx|assets\/admin-panel-[\w-]+\.js)(?:\?|$)/;
   const failOnce = async (route: Route) => {
     await chunkReleased;
     await route.abort("failed");
@@ -36,7 +37,7 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
   await page.unroute(chunkPattern, failOnce);
   await failure.getByRole("button", { name: "Reload workspace" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openServerAdmin(page);
   await expect(page.locator(".admin-panel")).toBeVisible();

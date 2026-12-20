@@ -1,11 +1,12 @@
 import { diceBoxNotation, type DiceCastPlan } from "./dice-3d.js";
+import { tableRoot } from "./table-path.js";
 
 export const diceBoxContainerId = "dice-box-stage";
 export const physicsDiceLingerMs = 2000;
 export const physicsDiceLabelDelayMs = 1700;
 export const physicsDiceReadyWaitMs = 3200;
 export const physicsDiceBoxConfig = {
-  assetPath: "/assets/dice-box/",
+  assetPath: tableRoot + "assets/dice-box/",
   framerate: 1 / 45,
   sounds: false,
   shadows: false,

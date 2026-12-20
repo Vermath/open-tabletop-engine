@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { deferredPanelImporters, DeferredPanelErrorBoundary } from "./deferred-panels.js";
+import { deferredPanelImporters } from "./deferred-panels.js";
+import { DeferredPanelErrorBoundary } from "./deferred-panel-boundary.js";
 
 describe("deferred workspace panels", () => {
   it("resolves every direct-navigation module without the App entry eagerly importing it", async () => {

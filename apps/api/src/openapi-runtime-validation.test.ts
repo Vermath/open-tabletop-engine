@@ -29,6 +29,34 @@ describe("OpenAPI runtime request validation", () => {
     }
   });
 
+  it("keeps route extensions, hooks and independent hosts separate after warming the published schema", async () => {
+    const url = "/api/v1/campaigns";
+    const servers = ["published", "extension", "hook", "published"].map((mode) => {
+      const app = Fastify();
+      registerOpenApiRuntimeValidation(app);
+      if (mode === "hook") app.addHook("onRoute", ({ schema }) => {
+        if (schema?.body) Object.assign(schema.body, { required: ["description"] });
+      });
+      const options = mode === "extension" ? { schema: { body: { type: "object", required: ["description"] } } } : {};
+      app.post(url, options, async (_request, reply) => reply.code(202).send({ ok: true }));
+      return app;
+    });
+    const create = (app: typeof servers[number], payload: object) => app.inject({ method: "POST", url, payload });
+    try {
+      for (const app of servers) await app.ready();
+      const responses = await Promise.all(servers.map((app) => create(app, { name: "Lighthouse" })));
+      expect(responses.map((response) => response.statusCode)).toEqual([202, 400, 400, 202]);
+      const [invalid, valid] = await Promise.all([
+        create(servers[0]!, { name: 55 }), create(servers[3]!, { name: "Harbor" }),
+      ]);
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().message).toContain("name");
+      expect(valid.statusCode).toBe(202);
+    } finally {
+      await Promise.all(servers.map((app) => app.close()));
+    }
+  });
+
   it("accepts structurally valid input and leaves domain decisions to the handler", async () => {
     const app = Fastify();
     registerOpenApiRuntimeValidation(app);
@@ -197,6 +225,35 @@ describe("OpenAPI runtime request validation", () => {
     } finally {
       if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = originalNodeEnv;
+      await app.close();
+    }
+  });
+
+  it("validates nested component types and formats on both fresh and cached responses", async () => {
+    const app = Fastify();
+    registerOpenApiRuntimeValidation(app);
+    const campaign = {
+      id: "camp_1", ownerUserId: "usr_1", name: "Lanterns", description: "",
+      defaultSystemId: "fantasy", visibility: "private",
+      createdAt: "2026-03-01T16:00:00Z", updatedAt: "2026-03-02T16:00:00Z",
+    };
+    let item: unknown = campaign;
+    const url = "/api/v1/campaigns";
+    app.get(url, async () => [item]);
+    try {
+      expect((await app.inject({ url })).statusCode).toBe(200);
+      for (const [key, value] of [["name", 47], ["updatedAt", "yesterday"]] as const) {
+        item = { ...campaign, [key]: value };
+        const invalid = await app.inject({ url });
+        expect(invalid.statusCode).toBe(500);
+        expect(invalid.json()).toMatchObject({
+          code: "OPENAPI_RESPONSE_VALIDATION_FAILED",
+          message: expect.stringContaining(`/0/${key}`),
+        });
+      }
+      item = campaign;
+      expect((await app.inject({ url })).json()).toEqual([campaign]);
+    } finally {
       await app.close();
     }
   });

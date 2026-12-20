@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -28,12 +29,6 @@ function statusMessage(page: Page, text: string | RegExp): Locator {
   return page.getByRole("status").filter({ hasText: text }).first();
 }
 
-async function expectCampaignReady(page: Page): Promise<void> {
-  const campaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(campaign).toBeVisible();
-  await expect(campaign).toHaveText("The Ember Vault");
-}
-
 async function apiJson<T>(
   page: Page,
   method: "GET" | "POST" | "PATCH" | "DELETE",
@@ -57,8 +52,8 @@ async function apiJson<T>(
 
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
-  await expectCampaignReady(page);
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);
 }
@@ -243,9 +238,16 @@ test.describe("final strict browser acceptance", () => {
     const checkedOriginChoices = await creator.locator('input[type="checkbox"]:checked').count();
     expect(checkedOriginChoices).toBeGreaterThan(0);
     await expect(creator.getByRole("status").filter({ hasText: "Draft saved in this browser." })).toBeVisible();
+    const closeCreator = creator.getByRole("button", { name: "Close character creator" });
+    await closeCreator.press("Enter");
+    const decision = page.getByRole("dialog", { name: "Keep this character draft?" });
+    await expect(decision.getByRole("button", { name: "Continue editing" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(decision).toBeHidden();
+    await expect(closeCreator).toBeFocused();
 
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await page.getByRole("button", { name: "Open character creator", exact: true }).click();
     const recovery = page.getByRole("dialog", { name: "Recover character draft?" });
     await expect(recovery).toContainText("A saved character is waiting in this browser");

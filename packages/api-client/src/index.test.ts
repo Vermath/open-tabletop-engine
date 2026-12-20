@@ -18,6 +18,7 @@ import {
   type EncounterUpdateInput,
   type PluginCampaignInfo,
   type PluginInstallResult,
+  type SceneCreationReceipt,
   type SceneVisionOptions,
   type SystemActorAdvanceResult,
   type SystemActorAdvancementInfo,
@@ -41,6 +42,7 @@ const entryId = "jnl_client";
 const messageId = "msg_client";
 const macroId = "mac_client";
 const tableId = "tbl_client";
+const deckId = "deck_client";
 const rollId = "roll_client";
 const audioTrackId = "aud_client";
 const combatId = "cmb_client";
@@ -83,6 +85,35 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("keeps the campaign revision separate from the newly created world's revision", async () => {
+    const world = { id: "world-1", campaignId, name: "Gull Rock", updatedAt: "2026-07-13T10:00:00.001Z" };
+    const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
+    const client = new OpenTabletopClient("https://table.test", {
+      fetch: async (_url, init) => Response.json(
+        new Headers(init?.headers).get("Idempotency-Key") === "legacy" ? world : { ...world, campaignUpdatedAt },
+      ),
+    });
+    const draft = { name: world.name, expectedUpdatedAt: "2026-07-13T10:00:00.000Z" };
+    const receipt = await client.createWorld(campaignId, draft, "create");
+    expectTypeOf(receipt.campaignUpdatedAt).toEqualTypeOf<string | undefined>();
+    expect(receipt).toEqual({ ...world, campaignUpdatedAt });
+    expect(await client.createWorld(campaignId, draft, "legacy")).toEqual(world);
+  });
+
+  it("requests a board activation preview only when explicitly selected", async () => {
+    const requests: string[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (input) => {
+        requests.push(input.toString());
+        return Response.json({ readOnly: true });
+      },
+    });
+    await client.scenePlayerPreview("a/b", "p&1");
+    await client.scenePlayerPreview("a/b", "p&1", { projection: "activation" });
+    const base = "https://api.test/api/v1/scenes/a%2Fb/player-preview?userId=p%261";
+    expect(requests).toEqual([base, base + "&projection=activation"]);
+  });
+
   it("upgrades a legacy bearer to a confirmed cookie session without crossing user identity", async () => {
     const requests: Array<{ url: URL; init?: RequestInit }> = [];
     const client = new OpenTabletopClient("https://api.test", {
@@ -1314,6 +1345,22 @@ describe("OpenTabletopClient", () => {
     );
   });
 
+  it("keeps the post-create campaign revision separate from the scene revision", async () => {
+    const scene = { id: sceneId, campaignId, updatedAt: "2026-07-13T10:00:00.001Z" };
+    const campaignUpdatedAt = "2026-07-13T10:00:00.002Z";
+    const client = new OpenTabletopClient("https://table.test", {
+      fetch: async (_url, init) => Response.json(
+        new Headers(init?.headers).get("Idempotency-Key") === "legacy" ? scene : { ...scene, campaignUpdatedAt },
+      ),
+    });
+    const draft = { name: "Bridge", expectedUpdatedAt: "2026-07-13T10:00:00.000Z" };
+    const receipt = await client.createScene(campaignId, draft, "create");
+    expectTypeOf(receipt).toEqualTypeOf<SceneCreationReceipt>();
+    expectTypeOf(receipt.campaignUpdatedAt).toEqualTypeOf<string | undefined>();
+    expect(receipt).toEqual({ ...scene, campaignUpdatedAt });
+    expect(await client.createScene(campaignId, draft, "legacy")).toEqual(scene);
+  });
+
   it("sends scene tactical revisions and stable replay keys", async () => {
     const captured: Array<{ url: string; init?: RequestInit }> = [];
     const client = new OpenTabletopClient("http://api.test", {
@@ -1332,6 +1379,7 @@ describe("OpenTabletopClient", () => {
       sceneId,
       {
         label: "Rubble",
+        surface: "rubble",
         points: [
           { x: 0, y: 0 },
           { x: 100, y: 0 },
@@ -1346,6 +1394,7 @@ describe("OpenTabletopClient", () => {
       terrainRegionId,
       {
         label: "Deep rubble",
+        surface: "plain",
         expectedUpdatedAt: revision,
       },
       "terrain-update-client-1",
@@ -1390,6 +1439,8 @@ describe("OpenTabletopClient", () => {
     expect(captured[1]?.init?.body).toContain(
       `"expectedUpdatedAt":"${revision}"`,
     );
+    expect(captured[0]?.init?.body).toContain('"surface":"rubble"');
+    expect(captured[1]?.init?.body).toContain('"surface":"plain"');
     expect(captured[2]?.url).toBe(
       `http://api.test/api/v1/scenes/${sceneId}/difficult-terrain/${terrainRegionId}?expectedUpdatedAt=${encodeURIComponent(revision)}`,
     );
@@ -1864,6 +1915,10 @@ describe("OpenTabletopClient", () => {
       client.partyRollChoices(campaignId),
       client.requestPartyRoll(campaignId, { rollId: "skill-perception", actorIds: [actorId] }, "party-roll-client"),
       client.answerPartyRoll(campaignId, partyRequestId, actorId),
+      client.tableRules(campaignId),
+      client.updateTableRules(campaignId, { action: "pause", paused: true, expectedUserId: "gm", expectedUpdatedAt: null }, "table-rules-client"),
+      client.tableTools(campaignId),
+      client.updateTableTools(campaignId, { action: "pause.request" }, "table-tools-client"),
       client.campaignSessions(campaignId),
       client.createCampaignSession(
         campaignId,
@@ -1997,6 +2052,28 @@ describe("OpenTabletopClient", () => {
         { name: "Scene", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "scene-create-client",
       ),
+      client.importUniversalVtt(
+        campaignId,
+        { name: "Vault", sourceFileName: "vault.uvtt", document: "{}", options: { rotation: 90 }, expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
+        "scene-map-import-client",
+      ),
+      client.createPageClip(
+        campaignId,
+        { destination: "handout", title: "Harbor path", width: 80, height: 40, pngBase64: "iVBORw==", expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
+        "private-page-clip",
+      ),
+      client.libraryCatalog(campaignId, "other-campaign"),
+      client.previewLibraryCopy(campaignId, {
+        sourceCampaignId: "other-campaign", expectedSourceUpdatedAt: "2026-07-13T00:00:00.000Z",
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", credit: "Original work",
+        selection: [{ kind: "scene", id: sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }],
+      }),
+      client.copyLibraryItems(campaignId, {
+        sourceCampaignId: "other-campaign", expectedSourceUpdatedAt: "2026-07-13T00:00:00.000Z",
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", credit: "Original work",
+        selection: [{ kind: "scene", id: sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }],
+        fingerprint: "a".repeat(64), confirmRights: true,
+      }, "library-copy-client"),
       client.duplicateScenes(
         campaignId,
         {
@@ -2020,6 +2097,12 @@ describe("OpenTabletopClient", () => {
         sceneId,
         { name: "Scene 2", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "scene-update-client",
+      ),
+      client.updateSceneLevels(
+        sceneId,
+        { action: "travel", linkId: "stairs", expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+          tokens: [{ id: tokenId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }] },
+        "scene-levels-client",
       ),
       client.deleteScene(
         sceneId,
@@ -2101,6 +2184,7 @@ describe("OpenTabletopClient", () => {
         "annotation-delete-client",
       ),
       client.campaignCall(campaignId),
+      client.campaignTableDisplay(campaignId),
       client.fogPresets(campaignId),
       client.createFogPreset(
         campaignId,
@@ -2365,6 +2449,10 @@ describe("OpenTabletopClient", () => {
       client.rolls(campaignId),
       client.verifyRoll(campaignId, rollId),
       client.rollableTables(campaignId),
+      client.cardDecks(campaignId),
+      client.createCardDeck(campaignId, { name: "Cards", visibility: "public", allowPlayerDraw: true, back: "jade", contents: { kind: "standard", jokers: true } }, "deck-create-client"),
+      client.actOnCardDeck(campaignId, deckId, { action: { type: "draw", count: 1 }, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "deck-draw-client"),
+      client.deleteCardDeck(campaignId, deckId, "2026-07-13T00:00:00.000Z", "deck-delete-client"),
       client.createRollableTable(campaignId, { name: "Vault", category: "loot", visibility: "gm_only", entries: [{ text: "Ruby", weight: 2 }] }, "table-create-client"),
       client.updateRollableTable(campaignId, tableId, { name: "Treasure", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "table-update-client"),
       client.drawRollableTable(campaignId, tableId, "gm_only", "table-draw-client"),
@@ -2386,6 +2474,11 @@ describe("OpenTabletopClient", () => {
         "macro-delete-client",
       ),
       client.audioTracks(campaignId),
+      client.applyAudioCue(campaignId, {
+        mode: "mix",
+        layers: [{ sound: "rain", volume: 0.5 }],
+        expectedPlaying: [],
+      }, "audio-cue-client"),
       client.createAudioTrack(
         campaignId,
         {
@@ -2729,6 +2822,8 @@ describe("OpenTabletopClient", () => {
         },
         "encounter-monster-placement-client",
       ),
+      client.previewSystemCharacterImport(campaignId, systemId, { name: "Import", data: {}, items: [], conditions: [], calculated: {} }),
+      client.exportSystemCharacter(campaignId, systemId, actorId),
       client.importSystemCharacter(
         campaignId,
         systemId,
@@ -3258,6 +3353,7 @@ function normalizeCall(call: string): string {
     .replace(messageId, "{messageId}")
     .replace(macroId, "{macroId}")
     .replace(tableId, "{tableId}")
+    .replace(deckId, "{deckId}")
     .replace(rollId, "{rollId}")
     .replace(audioTrackId, "{trackId}")
     .replace(combatId, "{combatId}")

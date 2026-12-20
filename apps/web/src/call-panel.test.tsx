@@ -156,7 +156,9 @@ describe("how the call is wired", () => {
     const app = source("App.tsx");
     expect(app.match(/<CampaignCallControl /g)).toHaveLength(1);
     const mount = app.indexOf("<CampaignCallControl ");
-    expect(mount).toBeGreaterThan(app.indexOf('aria-label="Soundboard"'));
+    const audio = app.indexOf("open={audioSoundboardOpen}");
+    expect(audio).toBeGreaterThan(0);
+    expect(mount).toBeGreaterThan(audio);
     expect(mount).toBeLessThan(app.indexOf('<section className="party-rail" aria-label="Party">'));
     // The line before it closes the Soundboard's own condition, so the control is not inside one.
     expect(app.slice(0, mount).trimEnd().endsWith(")}")).toBe(true);

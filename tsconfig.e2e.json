@@ -9,6 +9,9 @@
     "playwright.crossbrowser.config.ts",
     "playwright.demo.config.ts",
     "playwright.multiplayer.config.ts",
-    "tests/e2e/**/*.ts"
+    "playwright.web-build.config.ts",
+    "playwright.calls.config.ts",
+    "tests/e2e/**/*.ts",
+    "tests/web-build/**/*.ts"
   ]
 }

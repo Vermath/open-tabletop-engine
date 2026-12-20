@@ -4,7 +4,7 @@ import type { Combat } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { combatRewardRemainderLabel, combatRewardSummary } from "./combat-panel.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const panelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
 
 const reward: NonNullable<Combat["rewards"]>[number] = {
@@ -31,11 +31,11 @@ describe("combat reward history UI", () => {
   });
 
   it("wires atomic award responses into actors, combat, and the durable ledger", () => {
-    expect(appSource).toContain("async function awardCombatRewards");
-    expect(appSource).toContain("combatRewardAttemptForIntent(combatRewardAttemptRef.current");
-    expect(appSource).toContain("idempotencyKey: attempt.idempotencyKey");
-    expect(appSource).toContain("expectedActorUpdatedAt: Object.fromEntries(actorRevisions)");
-    expect(appSource).toContain("combats: snapshot.combats.map");
+    expect(combatSource).toContain("async function awardCombatRewards");
+    expect(combatSource).toContain("combatRewardAttemptForIntent(combatRewardAttemptRef.current");
+    expect(combatSource).toContain("idempotencyKey: attempt.idempotencyKey");
+    expect(combatSource).toContain("expectedActorUpdatedAt: Object.fromEntries(actorRevisions)");
+    expect(combatSource).toContain("combats: snapshot.combats.map");
     expect(panelSource).toContain('aria-label="Combat reward history"');
     expect(panelSource).toContain('aria-label="Combat loot award"');
     expect(panelSource).toContain("reward.unallocatedXp");

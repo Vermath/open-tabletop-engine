@@ -24,6 +24,12 @@ describe("roll highlight", () => {
     expect(rollHighlight([{ type: "die", sides: 20, results: [1, 20], kept: [1] }])).toBe("fumble");
   });
 
+  it.each([1, 20])("does not highlight a %i when every result was dropped", (face) => {
+    const term = { type: "die" as const, sides: 20, results: [face], kept: [] };
+    expect(rollHighlight([term])).toBeNull();
+    expect(rollTermHighlight(term)).toBeNull();
+  });
+
   it("ignores non-d20 dice and modifiers", () => {
     expect(rollHighlight([{ type: "die", sides: 6, results: [6] }])).toBe(null);
     expect(rollHighlight([{ type: "modifier", value: 20 }])).toBe(null);

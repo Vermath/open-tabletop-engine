@@ -1,6 +1,7 @@
 import type { MapAsset, Scene } from "@open-tabletop/core";
 import { Eye, FileText } from "lucide-react";
-import { assetThumbnailUrl } from "./api.js";
+import { MapThumbnail } from "./animated-map.js";
+import { isMapBackground } from "./map-media.js";
 import { sceneTabWrapClass } from "./scene-tabs.js";
 
 export interface SceneManagerTabsProps {
@@ -14,9 +15,7 @@ export interface SceneManagerTabsProps {
 }
 
 function usableSceneBackground(scene: Scene, assets: MapAsset[]): MapAsset | undefined {
-  return assets.find((asset) => asset.id === scene.backgroundAssetId
-    && asset.mimeType.startsWith("image/")
-    && asset.lifecycle?.status !== "deleted");
+  return assets.find((asset) => asset.id === scene.backgroundAssetId && isMapBackground(asset));
 }
 
 /** Keeps Manage scene navigation inside the fixed Manage workspace. */
@@ -38,7 +37,7 @@ export function SceneManagerTabs(props: SceneManagerTabsProps) {
               />
             )}
             <button className={scene.id === props.selectedSceneId ? "scene-tab active" : "scene-tab"} type="button" onClick={() => void props.onSelectScene(scene.id)} aria-pressed={scene.id === props.selectedSceneId}>
-              <span className="scene-tab-thumb">{backgroundAsset ? <img src={assetThumbnailUrl(backgroundAsset)} alt="" /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
+              <span className="scene-tab-thumb">{backgroundAsset ? <MapThumbnail asset={backgroundAsset} /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
               <span>{scene.name}</span>
               {scene.folder && <small>{scene.folder}</small>}
             </button>

@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { parseChatCommand } from "./chat-command.js";
 
 describe("parseChatCommand", () => {
+  it("opens the macro library or looks up a named macro without sending a chat message", () => {
+    expect(parseChatCommand("/macros")).toEqual({ kind: "macro", query: "" });
+    expect(parseChatCommand("/macro Hold the bridge")).toEqual({ kind: "macro", query: "Hold the bridge" });
+  });
+
+  it.each(["/r /gmroll 1d20", "/roll /gr d6", "/gmroll /r d20", "/GR /macro Secret"])("rejects nested roll commands in %s", (raw) => {
+    expect(parseChatCommand(raw)).toMatchObject({ kind: "error" });
+  });
+
   it("treats a slash-prefixed dice expression as a roll command", () => {
     expect(parseChatCommand("/1d20 + 2")).toEqual({ kind: "roll", formula: "1d20 + 2", visibility: "public" });
   });

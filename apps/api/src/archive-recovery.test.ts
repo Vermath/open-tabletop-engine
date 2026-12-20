@@ -20,7 +20,8 @@ describe("campaign archive recovery", () => {
     const sourceApp = await buildApp({ store: new MemoryStateStore(), uploadDir: sourceUploadDir });
     // Non-multiple-of-three size exercises base64 carry/padding at 99.99% of
     // the configured aggregate limit without requiring a production-sized fixture.
-    const assetBytes = Buffer.alloc(2 * 1024 * 1024 - 2, 0x61);
+    const assetBytes = Buffer.alloc(2 * 1024 * 1024 - 1, 0x61);
+    assetBytes[assetBytes.length - 1] = 0xff;
 
     try {
       const uploaded = await sourceApp.inject({
@@ -66,7 +67,10 @@ describe("campaign archive recovery", () => {
         expect(targetStore.state.assets.find((candidate) => candidate.id === asset.id)).toEqual(
           expect.objectContaining({ id: asset.id, sizeBytes: assetBytes.length })
         );
-        expect(readFileSync(join(targetUploadDir, "camp_demo", `${asset.id}.png`))).toEqual(assetBytes);
+        // Native Buffer equality compares every byte without enumerating two
+        // million numeric properties in the test runner's object matcher.
+        const restoredBytes = readFileSync(join(targetUploadDir, "camp_demo", `${asset.id}.png`));
+        expect(restoredBytes.equals(assetBytes), "restored map bytes match the upload").toBe(true);
       } finally {
         await targetApp.close();
       }

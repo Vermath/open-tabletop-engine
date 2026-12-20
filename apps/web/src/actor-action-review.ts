@@ -2,6 +2,8 @@ import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesM
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber } from "./sheet-format.js";
+import { concentrationCheck } from "./typed-damage-plan.js";
+import type { TemplateHit } from "./templates/damage.js";
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
@@ -131,7 +133,16 @@ export function committedActionStatus(actorName: string, used: CommittedActorAct
 export interface PreparedTypedDamageResponse {
   status: "ready" | "blocked";
   blockers: Array<{ message: string }>;
-  batch: { targets: Array<{ actorId: string; actorName: string; preview: { blockers?: Array<{ code?: string; message: string }>; changes?: Array<{ path: string; operation: "add" | "remove" | "replace"; before?: unknown; after?: unknown }>; details?: Record<string, unknown> } }> };
+  batch: { targets: Array<{
+    actorId: string;
+    actorName: string;
+    preview: {
+      blockers?: Array<{ code?: string; message: string }>;
+      changes?: Array<{ path: string; operation: "add" | "remove" | "replace"; before?: unknown; after?: unknown }>;
+      details?: Record<string, unknown>;
+      proposedData?: Record<string, unknown>;
+    };
+  }> };
   preparation?: {
     preparedPreviewKey: string;
     actorUpdatedAt: Record<string, string>;
@@ -235,21 +246,36 @@ export function typedDamageConsequenceReview(input: {
   damageType: string;
   amount: number;
   prepared: PreparedTypedDamageResponse;
-  targetAmounts?: ReadonlyMap<string, number>;
+  roll?: TemplateHit["roll"];
+  saves?: TemplateHit["saves"];
+  ended?: string[];
 }): ConsequenceReviewRequest {
+  const roll = input.roll ?? input.prepared.preparation?.damageRoll;
   const damageItems: ConsequenceReviewItem[] = [
     { label: "Damage", value: `${formatNumber(input.amount)} ${input.damageType}` },
-    ...(input.prepared.preparation?.damageRoll ? [{ label: "Server roll", value: `${input.prepared.preparation.damageRoll.formula} = ${formatNumber(input.prepared.preparation.damageRoll.total)}` }] : [])
+    ...(roll ? [{ label: "Server roll", value: `${roll.formula} = ${formatNumber(roll.total)}` }] : [])
   ];
   const targetItems = input.prepared.batch.targets.flatMap((target) => {
     const changes = target.preview.changes ?? [];
-    const heading: ConsequenceReviewItem = { label: target.actorName, value: input.targetAmounts?.has(target.actorId) ? `${formatNumber(input.targetAmounts.get(target.actorId)!)} ${input.damageType}` : `${formatNumber(input.amount)} ${input.damageType}` };
+    const save = input.saves?.get(target.actorId);
+    const check = concentrationCheck(target);
+    const heading: ConsequenceReviewItem = {
+      label: target.actorName, value: formatNumber(save?.damage ?? input.amount) + " " + input.damageType,
+      detail: [
+        save?.outcomeLabel,
+        check?.passed && "Concentration kept · DC " + check.dc + " save recorded",
+        input.ended?.includes(target.actorId) && "Concentration already ended"
+      ].filter(Boolean).join(" · ")
+    };
     return [heading, ...changes.map((change) => ({ label: `${target.actorName} ${change.path}`, value: `${displayValue(change.before)} to ${displayValue(change.after)}`, detail: change.operation }))];
   });
   const blockingIssues = input.prepared.batch.targets.flatMap((target) => (target.preview.blockers ?? []).map((blocker) => `${target.actorName}: ${blocker.message}`));
   return {
     title: input.label,
-    summary: "Every visible target was validated together. Commit applies all prepared hit point and rules changes atomically; cancel applies none.",
+    summary: "Check each character’s damage and saves. Confirm to apply the changes together.",
+    notice: input.ended?.length
+      ? "Damage is still pending. Cancelling leaves any concentration changes you already confirmed in place."
+      : "Damage is still pending. Cancel or press Escape to leave HP unchanged.",
     source: "D&D 5e SRD typed-damage resolver",
     boundary: { status: "automated", label: "Automated", explanation: "The server calculated each target's typed damage and defenses.", sources: ["D&D 5e SRD typed-damage resolver"] },
     sections: [section("damage", "Damage", damageItems), section("targets", "Targets and exact changes", targetItems)].filter((value): value is ConsequenceReviewSection => Boolean(value)),

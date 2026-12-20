@@ -7,6 +7,8 @@ export interface RealtimeClient {
   connectedAt?: string;
   lastSeenAt?: string;
   activeSceneId?: string;
+  nextSignalAt?: number;
+  onRemoved?(): void;
   isOpen?(): boolean;
   presentation?: { id: string; expiresAt: number; handoutId?: string; assetIds: Set<string> };
   send(data: string): void;
@@ -28,10 +30,15 @@ export class RealtimeHub {
     if (this.clients.size !== size) this.observeLifecycle?.("connected");
   }
 
+  private drop(client: RealtimeClient, event: Exclude<RealtimeHubLifecycleEvent, "connected">): boolean {
+    if (!this.clients.delete(client)) return false;
+    this.observeLifecycle?.(event);
+    client.onRemoved?.();
+    return true;
+  }
+
   remove(client: RealtimeClient): boolean {
-    const removed = this.clients.delete(client);
-    if (removed) this.observeLifecycle?.("disconnected");
-    return removed;
+    return this.drop(client, "disconnected");
   }
 
   clientsMatching(input: { campaignId: string; userId?: string }): RealtimeClient[] {
@@ -55,9 +62,7 @@ export class RealtimeHub {
   disconnectWhere(predicate: (client: RealtimeClient) => boolean): RealtimeClient[] {
     const removed: RealtimeClient[] = [];
     for (const client of this.clients) {
-      if (!predicate(client)) continue;
-      this.clients.delete(client);
-      this.observeLifecycle?.("revoked");
+      if (!predicate(client) || !this.drop(client, "revoked")) continue;
       removed.push(client);
       try {
         client.close?.();
@@ -69,15 +74,25 @@ export class RealtimeHub {
     return removed;
   }
 
-  broadcastPresence(envelope: RealtimePresenceEnvelope, filter?: (client: RealtimeClient) => boolean): void {
+  deliver(client: RealtimeClient, serialized: string) {
+    try {
+      client.send(serialized);
+    } catch {
+      // A socket can disappear during a broadcast. Continue to the other seats.
+      this.drop(client, "send_failure");
+    }
+  }
+
+  broadcastPresence(
+    envelope: RealtimePresenceEnvelope,
+    filter?: (client: RealtimeClient) => boolean,
+    project?: (client: RealtimeClient, envelope: RealtimePresenceEnvelope) => RealtimePresenceEnvelope,
+  ): void {
     const serialized = JSON.stringify(envelope);
     for (const client of this.clients) {
       if (client.campaignId !== envelope.campaignId || (filter && !filter(client))) continue;
-      try {
-        client.send(serialized);
-      } catch {
-        if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
-      }
+      const visible = project?.(client, envelope) ?? envelope;
+      this.deliver(client, visible === envelope ? serialized : JSON.stringify(visible));
     }
   }
 
@@ -86,14 +101,7 @@ export class RealtimeHub {
       if (client.campaignId === event.campaignId) {
         const filtered = filter ? filter(event, client) : event;
         if (!filtered) continue;
-        const serialized = JSON.stringify(filtered);
-        try {
-          client.send(serialized);
-        } catch {
-          // A socket can close between route dispatch and broadcast. Do not let
-          // one stale connection abort delivery to the rest of the campaign.
-          if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
-        }
+        this.deliver(client, JSON.stringify(filtered));
       }
     }
   }

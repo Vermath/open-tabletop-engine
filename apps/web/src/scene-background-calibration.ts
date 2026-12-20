@@ -23,7 +23,7 @@ export function sceneMapConfigurationChanged(scene: Scene, next: SceneMapConfigu
     || scene.gridType !== next.gridType
     || scene.width !== next.width
     || scene.height !== next.height
-    || (next.gridType === "square" && scene.gridSize !== next.gridSize);
+    || (next.gridType !== "gridless" && scene.gridSize !== next.gridSize);
 }
 
 export function sceneMapConfigurationMetadata(scene: Scene, next: SceneMapConfiguration, gridOverlayVisible: boolean): Scene["metadata"] {
@@ -73,7 +73,7 @@ export function sceneBackgroundChangePlan(scene: Scene, assetName: string, optio
   }
   if (!options.selected) return { navigateToPrep: false, status: `${assetName} is now the background for ${scene.name}. Select that scene to calibrate it.` };
   if (options.navigateToPrep === false) return { navigateToPrep: false, status: `${assetName} is set as the background for ${scene.name}. Open Prep to calibrate the grid.` };
-  return { calibrationOpen: true, navigateToPrep: true, status: `${assetName} is set as the background. Click two grid intersections to calibrate.` };
+  return { calibrationOpen: true, navigateToPrep: true, status: `${assetName} is set as the background. Click two ${scene.gridType === "square" ? "grid intersections" : "cell centers"} to calibrate.` };
 }
 
 export async function resetSceneMapCalibration(scene: Scene, signal?: AbortSignal): Promise<Scene> {

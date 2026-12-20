@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseUniversalVtt, UNIVERSAL_VTT_LIMITS, UniversalVttError } from "./universal-vtt.js";
+import { wallBlocksMovement } from "./movement-geometry.js";
+import { layoutUniversalVtt, parseUniversalVtt, UNIVERSAL_VTT_LIMITS, UniversalVttError } from "./universal-vtt.js";
+import { wallBlocksVision } from "./vision.js";
 
 // Original solid-blue pixels generated for these tests; no third-party map art.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCKj4DwADhAHwaWoWWwAAAABJRU5ErkJggg==";
@@ -16,6 +18,23 @@ const light = () => ({ position: { x: 0.5, y: 0.25 }, range: 2.5, intensity: 0.3
 const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 describe("classic Universal VTT import plan", () => {
+  it("keeps dense sources reviewable and validates only the chosen layers against scene vision limits", () => {
+    const walls = Array.from({ length: 513 }, (_, i) => [{ x: 0, y: i / 513 }, { x: 1, y: i / 513 }]);
+    const plan = parseUniversalVtt({ ...fixture(), line_of_sight: walls, lights: Array.from({ length: 257 }, light) });
+    expect(plan.walls).toHaveLength(513);
+    expect(plan.lights).toHaveLength(257);
+    expect(() => layoutUniversalVtt(plan, { includeWalls: false })).toThrow("vision budget");
+    expect(() => layoutUniversalVtt(plan, { includeLights: false })).toThrow("vision budget");
+    expect(layoutUniversalVtt(plan, { includeWalls: false, includeLights: false })).toMatchObject({ walls: [], lights: [] });
+    const dense = parseUniversalVtt({ ...fixture(), line_of_sight: walls.slice(0, 450), lights: [{ ...light(), shadows: true }] });
+    expect(() => layoutUniversalVtt(dense)).toThrow("vision budget");
+    expect(layoutUniversalVtt(dense, { includeLights: false }).walls).toHaveLength(450);
+  });
+
+  it.each(["hex-flat", "hex-pointy", "isometric", "dimetric", "gridless"])("recognizes the optional %s grid extension", (grid_type) => {
+    const file = { ...fixture(), resolution: { ...fixture().resolution, grid_type } };
+    expect(parseUniversalVtt(file)).toMatchObject({ gridType: grid_type, gridSize: 100 });
+  });
   it.each([0.2, 0.3])("accepts classic format %s as a deterministic id-free plan", (format) => {
     const input = { ...fixture(), format, software: "Test Cartographer", creator: "Original fixture" };
     const before = structuredClone(input);
@@ -51,7 +70,11 @@ describe("classic Universal VTT import plan", () => {
   it("preserves closed and open portals without silently converting openings into blocking windows", () => {
     const result = parseUniversalVtt({ ...fixture(), portals: [portal(true), portal(false)] });
     expect(result.walls[0]).toMatchObject({ kind: "door", open: false, blocksVision: true, blocksMovement: true });
-    expect(result.walls[1]).toMatchObject({ kind: "door", open: true, blocksVision: false, blocksMovement: false });
+    expect(result.walls[1]).toMatchObject({ kind: "door", open: true, blocksVision: true, blocksMovement: true });
+    const door = { ...result.walls[1]!, id: "opening" };
+    expect([wallBlocksVision(door), wallBlocksMovement(door)]).toEqual([false, false]);
+    const shut = { ...door, open: false };
+    expect([wallBlocksVision(shut), wallBlocksMovement(shut)]).toEqual([true, true]);
     expect(result.warnings).toContain("Open portals are imported as open doors. Some exporters also use these for windows; review their movement blocking after import.");
   });
 
@@ -85,6 +108,59 @@ describe("classic Universal VTT import plan", () => {
     expect(result.image.width).toBe(1);
     expect(result.image.height).toBe(1);
     expect(result.image.byteLength).toBe(Buffer.from(image, "base64").length);
+  });
+});
+
+describe("reviewed Universal VTT layout", () => {
+  const file = {
+    ...fixture(), line_of_sight: [[{ x: .1, y: .2 }, { x: .7, y: .9 }]],
+    portals: [portal(true), portal(false)], lights: [light()], environment: { baked_lighting: true },
+  };
+
+  it.each([
+    [0, 10, 20, 70, 90], [90, 80, 10, 10, 70], [180, 90, 80, 30, 10], [270, 20, 90, 90, 30],
+  ] as const)("turns every edge clockwise by %i degrees before scaling", (rotation, x1, y1, x2, y2) => {
+    const source = parseUniversalVtt(file);
+    const before = structuredClone(source);
+    const result = layoutUniversalVtt(source, { rotation, gridSize: 50 });
+    expect(result.walls[0]).toMatchObject({ x1: x1 / 2, y1: y1 / 2, x2: x2 / 2, y2: y2 / 2 });
+    expect(result.lights[0]).toMatchObject({ radius: 125, shadows: false, intensity: .35 });
+    expect(result).toMatchObject({ width: 50, height: 50 });
+    expect(result).not.toHaveProperty("image");
+    expect(source).toEqual(before);
+  });
+
+  it("preserves the crop phase, transposes hexes and honors explicit orientation", () => {
+    const source = parseUniversalVtt({ ...fixture(), resolution: { ...fixture().resolution, map_origin: { x: 4.25, y: 6.5 } } });
+    expect(layoutUniversalVtt(source, { rotation: 90, gridSize: 60 }).gridOrigin).toEqual({ x: 30, y: 45 });
+    const hex = { ...source, gridType: "hex-flat" as const };
+    expect(layoutUniversalVtt(hex, { rotation: 90 }).settings.gridType).toBe("hex-pointy");
+    expect(layoutUniversalVtt(hex, { rotation: 180 }).settings.gridType).toBe("hex-flat");
+    expect(layoutUniversalVtt(hex, { rotation: 270, gridType: "gridless" }).settings).toMatchObject({ gridType: "gridless", showGrid: false });
+  });
+
+  it("filters layers independently and makes open portal handling explicit", () => {
+    const source = parseUniversalVtt(file);
+    const windows = layoutUniversalVtt(source, { includeWalls: false, includeLights: false, portals: "open_as_windows", visibilityMode: "fog" });
+    expect(windows.walls).toMatchObject([
+      { kind: "door", blocksVision: true, open: false },
+      { kind: "window", blocksVision: false, blocksMovement: true, open: false },
+    ]);
+    expect(windows.lights).toEqual([]);
+    expect(windows.warnings).toEqual([]);
+    expect(layoutUniversalVtt(source, { portals: "omit" }).walls).toHaveLength(1);
+    expect(layoutUniversalVtt(source)).toMatchObject({ lights: source.lights, walls: source.walls, warnings: source.warnings });
+  });
+
+  it("bounds adjusted dimensions, scale and light range before allocating an image", () => {
+    for (const gridSize of [0, -1, NaN, 1.25, 4097]) expect(() => layoutUniversalVtt(parseUniversalVtt(file), { gridSize })).toThrow(UniversalVttError);
+    const large = parseUniversalVtt({ ...fixture(), resolution: { ...fixture().resolution, map_size: { x: 100, y: 100 }, pixels_per_grid: 1 } });
+    expect(() => layoutUniversalVtt(large, { gridSize: 128 })).toThrow(/40 million/);
+    const wide = { ...large, height: 1, image: { ...large.image, contentType: "image/webp" as const } };
+    expect(() => layoutUniversalVtt(wide, { gridSize: 164 })).toThrow(/WebP maps/);
+    const bright = parseUniversalVtt({ ...file, lights: [{ ...light(), range: 10_000 }] });
+    expect(() => layoutUniversalVtt(bright, { gridSize: 200 })).toThrow(/light/);
+    expect(layoutUniversalVtt(bright, { gridSize: 200, includeLights: false }).lights).toEqual([]);
   });
 });
 

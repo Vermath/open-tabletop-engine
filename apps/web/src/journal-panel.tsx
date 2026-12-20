@@ -10,13 +10,17 @@ import type {
   Visibility,
 } from "@open-tabletop/core";
 import { writePinDrag } from "./scene-pin-drag.js";
-import { BookOpenCheck, Folder, History, Link2, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { BookOpenCheck, Film, Folder, History, Link2, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPatch, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
+import { workspaceSharePath } from "./workspace-route.js";
 import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
 import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
+import type { SessionRecapSnapshot } from "./session-recap.js";
+import { DeferredPanel, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
 
 export interface JournalLinkTargetOption {
   type: JournalEntityType;
@@ -173,11 +177,14 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 
 interface JournalPanelProps {
   campaignId: string;
+  activeJournalId?: string;
+  onOpenJournal?(id: string): void;
   currentUserId: string;
   journals: JournalEntry[];
   members: Snapshot["members"];
   actors: Actor[];
   sessions?: CampaignSessionInfo[];
+  recapSource?: SessionRecapSnapshot;
   linkTargets: JournalLinkTargetOption[];
   onCreate(options: JournalCreateOptions): Promise<void>;
   onUpdate(journal: JournalEntry, input: JournalDraft): Promise<void>;
@@ -219,6 +226,7 @@ export function JournalPanel(props: JournalPanelProps) {
   const [recapBusy, setRecapBusy] = useState(false);
   const [recapError, setRecapError] = useState("");
   const [recapSessionId, setRecapSessionId] = useState(() => recapSessions[0]?.id ?? "");
+  const [reviewingRecap, setReviewingRecap] = useState<string>();
   const createAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const recapAttemptRef = useRef<string | null>(null);
   const targetsValid = journalVisibilityHasTargets(visibility, visibleToUserIds, visibleToActorIds);
@@ -306,11 +314,12 @@ export function JournalPanel(props: JournalPanelProps) {
 
   async function generateRecap() {
     if (recapBusy) return;
+    if (props.recapSource) return setReviewingRecap(recapSessionId);
     recapAttemptRef.current ??= requestKey("journal-recap");
     setRecapBusy(true);
     setRecapError("");
     try {
-      await props.onGenerateRecap(visibility, recapAttemptRef.current, recapSessionId || undefined);
+      await props.onGenerateRecap(props.canReadHistory ? "gm_only" : "public", recapAttemptRef.current, recapSessionId || undefined);
       recapAttemptRef.current = null;
     } catch (failure) {
       setRecapError(errorMessage(failure));
@@ -327,12 +336,17 @@ export function JournalPanel(props: JournalPanelProps) {
       {props.canCreate && (
         <div className="button-row wrap">
           <label><span>Recap scope</span><select aria-label="Recap scope" value={recapSessionId} disabled={recapBusy} onChange={(event) => setRecapSessionId(event.target.value)}><option value="">Campaign activity</option>{recapSessions.map((session) => <option key={session.id} value={session.id}>Session {session.number}: {session.title}</option>)}</select></label>
-          <button className="ghost-button" type="button" disabled={recapBusy} onClick={() => void generateRecap()}>
+          <button className="ghost-button" type="button" aria-haspopup={props.recapSource && "dialog"} disabled={recapBusy} onClick={() => void generateRecap()}>
             <ScrollText size={15} /> {recapBusy ? "Generating recap..." : recapSession ? `Generate Session ${recapSession.number} recap` : "Generate campaign activity recap"}
           </button>
         </div>
       )}
       {recapError && <p className="creator-error" role="alert">Recap failed: {recapError}</p>}
+      {props.canCreate && props.recapSource && reviewingRecap !== undefined && (!reviewingRecap || recapSessions.some((item) => item.id === reviewingRecap)) &&
+        <DeferredPanel label="session highlights">
+          <LazySessionReplayEditor campaignId={props.campaignId} sessionId={reviewingRecap || undefined} source={props.recapSource}
+            canReadPrivate={props.canReadHistory} onCreate={props.onCreate} onClose={() => setReviewingRecap(undefined)} />
+        </DeferredPanel>}
       <p className="panel-status-line" aria-label="Journal summary">
         <span>{formatNumber(props.journals.length)} records</span>
         <span>{formatNumber(folderCount)} folders</span>
@@ -368,6 +382,8 @@ export function JournalPanel(props: JournalPanelProps) {
           <JournalEntryCard
             key={journal.id}
             campaignId={props.campaignId}
+            current={props.activeJournalId === journal.id}
+            onOpenJournal={props.onOpenJournal}
             currentUserId={props.currentUserId}
             journal={journal}
             depth={depth}
@@ -437,6 +453,8 @@ function JournalLinksEditor({ links, setLinks, targets, disabled = false }: Jour
 
 interface JournalEntryCardProps {
   campaignId: string;
+  current: boolean;
+  onOpenJournal?(id: string): void;
   currentUserId: string;
   journal: JournalEntry;
   depth: number;
@@ -454,6 +472,15 @@ interface JournalEntryCardProps {
 }
 
 function JournalEntryCard(props: JournalEntryCardProps) {
+  const article = useRef<HTMLElement>(null);
+  const [replaying, setReplaying] = useState(false);
+  const replay = props.journal.kind !== "folder" && props.journal.tags.includes("session-highlights");
+  const path = workspaceSharePath(props.campaignId, "journal", props.journal.id);
+  useEffect(() => {
+    if (!props.current) return;
+    article.current?.focus({ preventScroll: true });
+    article.current?.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [props.current]);
   const [editing, setEditing] = useState(false);
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -530,10 +557,24 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   }
 
   return (
-    <article draggable={props.canUpdate && kind !== "folder" && !editing} onDragStart={(event) => writePinDrag(event.dataTransfer, { targetType: "journal", targetId: props.journal.id })} id={campaignSearchAnchorId("journal", props.journal.id)} className="journal-entry" data-depth={Math.min(props.depth, 6)} aria-label={`Journal ${kind} ${props.journal.title}`} tabIndex={-1}>
+    <article ref={article} data-current={props.current || undefined} draggable={props.canUpdate && kind !== "folder" && !editing} onDragStart={(event) => writePinDrag(event.dataTransfer, { targetType: "journal", targetId: props.journal.id })} id={campaignSearchAnchorId("journal", props.journal.id)} className="journal-entry" data-depth={Math.min(props.depth, 6)} aria-label={`Journal ${kind} ${props.journal.title}`} tabIndex={-1}>
       <div className="operator-heading"><span>{kind === "folder" ? <><Folder size={14} /> Folder</> : props.journal.visibility}</span><strong>{(props.journal.canonStatus ?? "draft").replace("_", " ")}</strong></div>
-      <h3>{props.journal.title}</h3>
-      {props.journal.body && <p>{props.journal.body}</p>}
+      <h3>{props.onOpenJournal && path ? (
+        <a href={path} draggable={false} aria-current={props.current ? "location" : undefined} onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          props.onOpenJournal?.(props.journal.id);
+        }}>{props.journal.title}</a>
+      ) : props.journal.title}</h3>
+      {replay ? <>
+        <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => setReplaying(true)}>
+          <Film size={15} aria-hidden="true" /> Replay highlights
+        </button>
+        <details><summary>Read transcript</summary><p style={{ whiteSpace: "pre-wrap" }}>{props.journal.body}</p></details>
+        {replaying && <DeferredPanel label="session replay">
+          <LazySessionReplayViewer key={props.journal.updatedAt} journal={props.journal} onClose={() => setReplaying(false)} />
+        </DeferredPanel>}
+      </> : props.journal.body && <p>{props.journal.body}</p>}
       {outgoingLinks.length > 0 && (
         <section className="journal-knowledge-graph" aria-label={`Knowledge graph links from ${props.journal.title}`}>
           <h4>Knowledge graph</h4>
@@ -544,6 +585,7 @@ function JournalEntryCard(props: JournalEntryCardProps) {
       )}
       <p className="muted-copy">Revision {formatNumber(props.journal.revision ?? 1)} · Updated {formatDateTime(props.journal.updatedAt)}</p>
       <div className="button-row wrap journal-entry-actions">
+        <WorkspaceLinkButton campaignId={props.journal.campaignId} kind="journal" id={props.journal.id} label={`Copy journal link for ${props.journal.title}`} />
         <button className="ghost-button" type="button" disabled={busy} aria-expanded={backlinks !== null} onClick={() => backlinks === null ? void loadBacklinks() : setBacklinks(null)}><Link2 size={14} /> {backlinks === null ? "Backlinks" : "Hide backlinks"}</button>
         {props.canReadHistory && <button className="ghost-button" type="button" disabled={busy} aria-expanded={history !== null} onClick={() => history === null ? void loadHistory() : setHistory(null)}><History size={14} /> {history === null ? "History" : "Hide history"}</button>}
         {props.canUpdate && <button className="ghost-button" type="button" disabled={busy} onClick={() => { setEditing((open) => !open); setDeleteArmed(false); }}><PencilLine size={14} /> {editing ? "Close edit" : "Edit"}</button>}
@@ -631,6 +673,8 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
       <label><span>Parent folder</span><select aria-label="Edit journal parent folder" value={draft.parentId ?? ""} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, parentId: event.target.value || undefined }))}><option value="">Top level</option>{folders.filter((folder) => folder.id !== journal.id).map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>
       <label><span>Title</span><input aria-label="Edit journal title" value={draft.title} required disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} /></label>
       <label><span>Visibility</span><select aria-label="Edit journal visibility" value={draft.visibility} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, visibility: event.target.value as Visibility }))}><option value="gm_only">GM only</option><option value="public">Public</option><option value="specific_players">Specific players</option><option value="specific_characters">Specific characters</option></select></label>
+      {journal.tags.includes("recap") && journal.visibility === "gm_only" && draft.visibility !== "gm_only" &&
+        <label className="inline-check"><input type="checkbox" required disabled={busy} /><span>I reviewed the title and transcript for private rolls and GM notes before sharing.</span></label>}
       <JournalAudienceFields visibility={draft.visibility} members={members} actors={actors} visibleToUserIds={draft.visibleToUserIds} visibleToActorIds={draft.visibleToActorIds} setVisibleToUserIds={(value) => updateDraft((current) => ({ ...current, visibleToUserIds: value }))} setVisibleToActorIds={(value) => updateDraft((current) => ({ ...current, visibleToActorIds: value }))} disabled={busy} />
       <label><span>Tags</span><input aria-label="Edit journal tags" value={draft.tags} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, tags: event.target.value }))} /></label>
       <label><span>Body</span><textarea aria-label="Edit journal body" value={draft.body} rows={5} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, body: event.target.value }))} /></label>

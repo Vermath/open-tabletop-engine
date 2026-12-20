@@ -1,6 +1,8 @@
+import { tableStorageKey } from "./table-path.js";
+
 export type UiTheme = "midnight" | "ember";
 
-export const uiThemeStorageKey = "otte:uiTheme";
+export const uiThemeStorageKey = tableStorageKey("otte:uiTheme");
 
 const uiThemes: readonly UiTheme[] = ["midnight", "ember"];
 

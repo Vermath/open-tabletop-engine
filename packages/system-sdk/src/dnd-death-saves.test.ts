@@ -125,6 +125,12 @@ describe("natural d20 extraction", () => {
     expect(dnd5eSrdNaturalD20FromRollTerms([{ type: "modifier", value: 3 }])).toBeUndefined();
     expect(dnd5eSrdNaturalD20FromRollTerms([])).toBeUndefined();
   });
+
+  it("uses legacy raw results only when the kept array is absent", () => {
+    const die = { type: "die", sides: 20, results: [20] };
+    expect(dnd5eSrdNaturalD20FromRollTerms([die])).toBe(20);
+    expect(dnd5eSrdNaturalD20FromRollTerms([{ ...die, kept: [] }])).toBeUndefined();
+  });
 });
 
 describe("death-save chat suffix", () => {

@@ -89,7 +89,8 @@ describe("ControlledCreaturesPanel", () => {
     expect(source).not.toContain("console.");
 
     const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-    expect(appSource).toContain("if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };");
+    const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8");
+    expect(actorActionsSource).toContain("if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };");
     expect(appSource).toContain("handoff={controlledCreatureHandoff}");
     expect(appSource).toContain("onHandoffConsumed={() => setControlledCreatureHandoff(undefined)}");
     const clearHandoff = vi.fn();
@@ -100,9 +101,9 @@ describe("ControlledCreaturesPanel", () => {
     expect(closeCharacterCreator).toHaveBeenCalledWith(false);
     expect(closeAnotherDialog).toHaveBeenCalledWith(false);
     // The handoff is checked before either the one-step decision or the review dialog.
-    expect(appSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeGreaterThan(-1);
-    expect(appSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeLessThan(appSource.indexOf("preparedActionIsRoutine(prepared, review)"));
-    expect(appSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeLessThan(appSource.indexOf("consequenceReview.review(review)"));
+    expect(actorActionsSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeGreaterThan(-1);
+    expect(actorActionsSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeLessThan(actorActionsSource.indexOf("preparedActionIsRoutine(prepared, review)"));
+    expect(actorActionsSource.indexOf("if (prepared.controlledCreatureHandoff)")).toBeLessThan(actorActionsSource.indexOf("consequenceReview.review(review)"));
     expect(source).toContain('consumeHandoff("confirmed")');
     expect(source).toContain('consumeHandoff("cancelled")');
   });

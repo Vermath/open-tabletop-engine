@@ -1,5 +1,11 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { configureMemory, memoryForScene } from "./scene-memory.js";
+import { restoreCardDeck } from "./card-deck.js";
+import { remapRuleReferences } from "./table-rules-validation.js";
+import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
+import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
+import { foundryAdapterId } from "@open-tabletop/core";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
@@ -91,9 +97,12 @@ export const exportSelectableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
+  "tableClocks",
   "combats",
   "compendia",
   "proposals",
@@ -239,6 +248,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("worldRelations", relatedRelationIds) || changed;
 
     const sceneIds = [
+      ...data.scenes.flatMap((scene) => scene.levels?.links.map((link) => link.destinationSceneId) ?? []),
       ...data.tokens.map((record) => record.sceneId),
       ...data.chat.map((record) => record.sceneId),
       ...data.fogPresets.map((record) => record.sourceSceneId),
@@ -247,6 +257,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("scenes", sceneIds) || changed;
 
     const tokenIds = [
+      ...data.scenes.flatMap((scene) => scene.levels?.arrivals ?? []),
       ...data.encounters.flatMap((record) => record.tokenIds),
       ...data.combats.flatMap((record) => record.combatants.map((combatant) => combatant.tokenId))
     ];
@@ -292,6 +303,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("rolls", rollIds) || changed;
 
     changed = add("rollableTables", data.chat.flatMap((record) => record.rollableTableId ? [record.rollableTableId] : [])) || changed;
+    changed = add("cardDecks", data.chat.flatMap((record) => record.cardDeckId ? [record.cardDeckId] : [])) || changed;
 
     const messageIds = data.chat.map((record) => record.replyToMessageId).filter((id): id is string => Boolean(id));
     changed = add("chat", messageIds) || changed;
@@ -321,6 +333,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
 
     const assetIds = [
       ...data.scenes.map((record) => record.backgroundAssetId),
+      ...data.scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
       ...data.tokens.map((record) => record.imageAssetId),
       ...data.actors.map((record) => record.imageAssetId),
       ...data.handouts.flatMap((record) => record.assetIds ?? [])
@@ -376,6 +389,12 @@ export function archiveForExportScope(
   );
   data.scenes = archive.data.scenes.filter((scene) => scene.worldId === worldId);
   const sceneIds = new Set(data.scenes.map((scene) => scene.id));
+  // A world-only export must not smuggle another world through a portal.
+  data.scenes = data.scenes.map((scene) => {
+    if (!scene.levels) return scene;
+    const links = scene.levels.links.filter((link) => sceneIds.has(link.destinationSceneId));
+    return { ...scene, levels: links.length ? { ...scene.levels, links } : undefined };
+  });
   data.tokens = archive.data.tokens.filter((token) => sceneIds.has(token.sceneId));
   const tokenIds = new Set(data.tokens.map((token) => token.id));
   data.encounters = archive.data.encounters.filter((encounter) => encounter.worldId === worldId || encounter.tokenIds.some((id) => tokenIds.has(id)));
@@ -450,7 +469,10 @@ export function archiveForExportScope(
   data.auditLogs = archive.data.auditLogs.filter((log) => log.targetId !== undefined && includedIds.has(log.targetId));
   closeArchiveRecordDependencies(data, archive.data);
   const assetIds = new Set<string>();
-  for (const scene of data.scenes) if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
+  for (const scene of data.scenes) {
+    if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
+    for (const tile of scene.foregroundTiles ?? []) if (tile.imageAssetId) assetIds.add(tile.imageAssetId);
+  }
   for (const token of data.tokens) if (token.imageAssetId) assetIds.add(token.imageAssetId);
   for (const actor of data.actors) if (actor.imageAssetId) assetIds.add(actor.imageAssetId);
   for (const handout of data.handouts) for (const assetId of handout.assetIds ?? []) assetIds.add(assetId);
@@ -618,7 +640,8 @@ export function normalizeContentImportSource(source: Partial<Omit<ContentImportS
 }
 
 export function normalizeContentImportEntity(input: Partial<ContentImportEntity> & { kind: ContentImportEntityKind; name: string }, source: ContentImportSource): ContentImportEntity {
-  if (!["actor", "item", "journal", "handout", "encounter"].includes(input.kind)) throw new Error(`Unsupported content import entity kind: ${input.kind}`);
+  const worldKind = source.adapterId === foundryAdapterId && (input.kind === "scene" || input.kind === "rollable_table");
+  if (!worldKind && !["actor", "item", "journal", "handout", "encounter"].includes(input.kind)) throw new Error(`Unsupported content import entity kind: ${input.kind}`);
   const id = input.id?.trim() || createId("cie");
   const warnings = [...(input.warnings ?? []), ...contentImportEntityWarnings(input, source)];
   return {
@@ -643,6 +666,9 @@ export function contentImportEntityWarnings(input: Pick<ContentImportEntity, "ki
 }
 
 export function applyContentImportEntity(state: EngineState, campaign: Campaign, entity: ContentImportEntity, userId: string): ContentImportAppliedRecord {
+  if (entity.kind === "scene" || entity.kind === "rollable_table" || entity.provenance.adapterId === foundryAdapterId) {
+    throw new Error("World documents require a reviewed Foundry batch.");
+  }
   const recordId = contentImportRecordId(campaign.id, entity);
   if (state.actors.some((item) => item.id === recordId) || state.items.some((item) => item.id === recordId) || state.journals.some((item) => item.id === recordId) || state.handouts.some((item) => item.id === recordId) || state.encounters.some((item) => item.id === recordId)) {
     throw new Error(`Imported record already exists: ${recordId}`);
@@ -755,7 +781,7 @@ export interface ContentImportRollbackConflict {
   dependencies?: ContentImportRollbackDependency[];
 }
 
-function appliedContentImportRecord(
+export function appliedContentImportRecord(
   collection: ContentImportAppliedRecord["collection"],
   entityId: string,
   record: { id: string },
@@ -791,16 +817,8 @@ function nestedContentImportValueContainsExactString(value: unknown, expected: s
     .some((entry) => nestedContentImportValueContainsExactString(entry, expected, seen));
 }
 
-function appliedContentImportCollection(state: EngineState, collection: ContentImportAppliedRecord["collection"]): Array<{ id: string }> {
-  return collection === "actors"
-    ? state.actors
-    : collection === "items"
-      ? state.items
-      : collection === "journals"
-        ? state.journals
-        : collection === "handouts"
-          ? state.handouts
-          : state.encounters;
+function appliedContentImportCollection(state: EngineState, collection: ContentImportAppliedRecord["collection"]): Array<{ id: string; campaignId?: string; sceneId?: string }> {
+  return state[collection];
 }
 
 /**
@@ -839,7 +857,8 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     seen.add(key);
     const current = appliedContentImportCollection(state, record.collection).find((candidate) => candidate.id === record.id);
     if (!current) continue;
-    if (!record.fingerprint) {
+    const currentCampaign = current.campaignId ?? state.scenes.find((scene) => scene.id === current.sceneId)?.campaignId;
+    if (!record.fingerprint || currentCampaign !== campaignId) {
       conflicts.push({ collection: record.collection, id: record.id, entityId: record.entityId, reason: "fingerprint_unavailable" });
       continue;
     }
@@ -851,10 +870,19 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
 
   const campaignScenes = state.scenes.filter((scene) => scene.campaignId === campaignId);
   for (const scene of campaignScenes) {
+    for (const link of scene.levels?.links ?? []) addDependency("scenes", link.destinationSceneId, "scenes", scene.id, "levels.links.destinationSceneId");
     for (const pin of scene.mapPins ?? []) addDependency(pin.targetType === "journal" ? "journals" : "handouts", pin.targetId, "scenes", scene.id, "mapPins.targetId");
   }
   const campaignSceneIds = new Set(campaignScenes.map((scene) => scene.id));
-  for (const token of state.tokens.filter((token) => campaignSceneIds.has(token.sceneId))) addDependency("actors", token.actorId, "tokens", token.id, "actorId");
+  for (const token of state.tokens.filter((token) => campaignSceneIds.has(token.sceneId))) {
+    addDependency("actors", token.actorId, "tokens", token.id, "actorId");
+    addDependency("scenes", token.sceneId, "tokens", token.id, "sceneId");
+  }
+  for (const preset of state.fogPresets.filter((preset) => preset.campaignId === campaignId)) addDependency("scenes", preset.sourceSceneId, "fogPresets", preset.id, "sourceSceneId");
+  for (const message of state.chat.filter((entry) => entry.campaignId === campaignId)) {
+    addDependency("scenes", message.sceneId, "chat", message.id, "sceneId");
+    addDependency("rollableTables", message.rollableTableId, "chat", message.id, "rollableTableId");
+  }
   for (const actor of state.actors.filter((actor) => actor.campaignId === campaignId)) {
     const controlledCreature = isRecord(actor.data.dnd5eControlledCreature) && actor.data.dnd5eControlledCreature.status === "active" ? actor.data.dnd5eControlledCreature : undefined;
     if (controlledCreature) {
@@ -886,6 +914,9 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   }
   for (const item of state.items.filter((item) => item.campaignId === campaignId)) {
     addDependency("actors", item.actorId, "items", item.id, "actorId");
+    const inventory = isRecord(item.data.dnd5eInventory) ? item.data.dnd5eInventory : undefined;
+    addDependency("items", typeof inventory?.parentItemId === "string" ? inventory.parentItemId : undefined, "items", item.id, "data.dnd5eInventory.parentItemId");
+    addDependency("items", typeof inventory?.ammunitionSourceItemId === "string" ? inventory.ammunitionSourceItemId : undefined, "items", item.id, "data.dnd5eInventory.ammunitionSourceItemId");
     const loot = isRecord(item.data.dnd5eLoot) ? item.data.dnd5eLoot : undefined;
     addDependency("actors", typeof loot?.claimedForActorId === "string" ? loot.claimedForActorId : undefined, "items", item.id, "data.dnd5eLoot.claimedForActorId");
     addDependency("actors", typeof loot?.assignedToActorId === "string" ? loot.assignedToActorId : undefined, "items", item.id, "data.dnd5eLoot.assignedToActorId");
@@ -901,19 +932,19 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     addDependency("journals", journal.parentId, "journals", journal.id, "parentId");
     for (const actorId of journal.visibleToActorIds) addDependency("actors", actorId, "journals", journal.id, "visibleToActorIds");
     for (const link of journal.links ?? []) {
-      if (link.targetType === "actor" || link.targetType === "item" || link.targetType === "journal" || link.targetType === "handout" || link.targetType === "encounter") {
-        const targetCollection = link.targetType === "actor" ? "actors" : link.targetType === "item" ? "items" : link.targetType === "journal" ? "journals" : link.targetType === "handout" ? "handouts" : "encounters";
-        addDependency(targetCollection, link.targetId, "journals", journal.id, "links.targetId");
-      }
+      const target = { actor: "actors", scene: "scenes", item: "items", journal: "journals", handout: "handouts", encounter: "encounters" } as const;
+      addDependency(target[link.targetType], link.targetId, "journals", journal.id, "links.targetId");
     }
   }
   for (const handout of state.handouts.filter((handout) => handout.campaignId === campaignId)) {
     for (const actorId of handout.visibleToActorIds ?? []) addDependency("actors", actorId, "handouts", handout.id, "visibleToActorIds");
   }
   for (const encounter of state.encounters.filter((encounter) => encounter.campaignId === campaignId)) {
+    for (const tokenId of encounter.tokenIds) addDependency("tokens", tokenId, "encounters", encounter.id, "tokenIds");
     for (const actorId of encounter.partyActorIds ?? []) addDependency("actors", actorId, "encounters", encounter.id, "partyActorIds");
   }
   for (const session of state.campaignSessions.filter((session) => session.campaignId === campaignId)) {
+    for (const sceneId of session.sceneIds) addDependency("scenes", sceneId, "campaignSessions", session.id, "sceneIds");
     addDependency("journals", session.recapJournalId, "campaignSessions", session.id, "recapJournalId");
     for (const encounterId of session.encounterIds) addDependency("encounters", encounterId, "campaignSessions", session.id, "encounterIds");
   }
@@ -923,6 +954,7 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   }
   for (const combat of state.combats.filter((combat) => combat.campaignId === campaignId)) {
     addDependency("encounters", combat.encounterId, "combats", combat.id, "encounterId");
+    for (const combatant of combat.combatants) addDependency("tokens", combatant.tokenId, "combats", combat.id, "combatants.tokenId");
     for (const combatant of combat.combatants) addDependency("actors", combatant.actorId, "combats", combat.id, "combatants.actorId");
     for (const prompt of combat.legendaryActionPrompts ?? []) addDependency("actors", prompt.actorId, "combats", combat.id, "legendaryActionPrompts.actorId");
     for (const event of combat.effectScheduleEvents ?? []) addDependency("actors", event.actorId, "combats", combat.id, "effectScheduleEvents.actorId");
@@ -968,13 +1000,9 @@ export function rollbackAppliedContentImportRecords(
     ids.add(record.id);
     idsByCollection.set(record.collection, ids);
   }
-  Object.assign(state, {
-    actors: state.actors.filter((record) => !idsByCollection.get("actors")?.has(record.id)),
-    items: state.items.filter((record) => !idsByCollection.get("items")?.has(record.id)),
-    journals: state.journals.filter((record) => !idsByCollection.get("journals")?.has(record.id)),
-    handouts: state.handouts.filter((record) => !idsByCollection.get("handouts")?.has(record.id)),
-    encounters: state.encounters.filter((record) => !idsByCollection.get("encounters")?.has(record.id)),
-  });
+  for (const [collection, ids] of idsByCollection) {
+    Object.assign(state, { [collection]: appliedContentImportCollection(state, collection).filter((record) => !ids.has(record.id)) });
+  }
   return {
     ok: true,
     removed: records.filter((record) => existing.has(`${record.collection}:${record.id}`)),
@@ -996,7 +1024,9 @@ export function contentImportRecordId(campaignId: string, entity: ContentImportE
     item: "item_imp",
     journal: "jnl_imp",
     handout: "hnd_imp",
-    encounter: "enc_imp"
+    encounter: "enc_imp",
+    scene: "scn_imp",
+    rollable_table: "tbl_imp"
   };
   return `${prefix[entity.kind]}_${campaignId.replace(/[^a-zA-Z0-9_]/g, "_")}_${entity.id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
 }
@@ -1034,9 +1064,12 @@ export const operatorSelectableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
+  "tableClocks",
   "combats",
   "contentImports",
   "fogPresets"
@@ -1066,11 +1099,13 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
     items: ["worlds", "actors"],
     journals: ["worlds", "assets"],
     handouts: ["worlds", "assets"],
-    chat: archive.data.chat.some((message) => message.rollableTableId) ? ["rolls", "rollableTables"] : ["rolls"],
+    chat: ["rolls", ...(archive.data.chat.some((message) => message.rollableTableId) ? ["rollableTables" as const] : []),
+      ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
+    tableRules: ["scenes", "tableClocks"],
     combats: ["actors", "tokens", "scenes"],
-    contentImports: ["actors", "items", "journals", "handouts", "encounters"]
+    contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
   return collections.flatMap((collection) => {
     if ((archive.data[collection] as Array<{ id: string }>).length === 0) return [];
@@ -1112,9 +1147,12 @@ export const regeneratableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
+  "tableClocks",
   "combats",
   "proposals",
   "aiThreads",
@@ -1146,9 +1184,12 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   rolls: "roll",
   diceMacros: "mac",
   rollableTables: "tbl",
+  cardDecks: "deck",
   audioTracks: "audio",
   encounters: "enc",
   campaignSessions: "cses",
+  tableRules: "rules",
+  tableClocks: "clock",
   combats: "cmb",
   proposals: "prop",
   aiThreads: "thr",
@@ -1180,12 +1221,27 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  for (const [index, board] of data.tableRules.entries()) {
+    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
+  }
+  for (const [index, clock] of data.tableClocks.entries()) {
+    Object.assign(remappedData.tableClocks[index]!, { label: clock.label, color: clock.color });
+  }
   // Package identities live outside the campaign-record ID namespace. Restore
   // only known domain fields; retain historical remapping inside arbitrary data.
   for (const [index, table] of data.rollableTables.entries()) {
     Object.assign(remappedData.rollableTables[index]!, { name: table.name, entries: table.entries, category: table.category, visibility: table.visibility });
   }
+  // A card name or description can happen to equal a campaign record ID.
+  for (const [index, deck] of data.cardDecks.entries()) remappedData.cardDecks[index]!.input = deck.input;
   for (const [index, scene] of data.scenes.entries()) {
+    if (scene.levels) remappedData.scenes[index]!.levels = {
+      links: scene.levels.links.map((link) => ({ ...link, destinationSceneId: idMap.get(link.destinationSceneId) ?? link.destinationSceneId })),
+      arrivals: scene.levels.arrivals?.map((id) => idMap.get(id) ?? id),
+    };
+    if (scene.foregroundTiles) remappedData.scenes[index]!.foregroundTiles = scene.foregroundTiles.map((tile) => ({
+      ...tile, ...(tile.imageAssetId ? { imageAssetId: idMap.get(tile.imageAssetId) ?? tile.imageAssetId } : {}),
+    }));
     if (scene.mapPins) remappedData.scenes[index]!.mapPins = scene.mapPins.map((pin) => ({ ...pin, targetId: idMap.get(pin.targetId) ?? pin.targetId }));
   }
   for (const [index, campaign] of data.campaigns.entries()) {
@@ -1455,6 +1511,21 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
 }
 
 export function mergeArchive(state: EngineState, archive: CampaignArchive): Record<keyof EngineState, number> {
+  const restoredScenes = new Set(archive.data.scenes.map((row) => row.id));
+  state.doorRequests = state.doorRequests.filter((request) => !restoredScenes.has(request.sceneId));
+  // A replacement may reuse IDs and dimensions with different artwork.
+  // Retain this host's visibility mode, but discard past discoveries.
+  if (state.sceneMemories.length) {
+    for (const scene of archive.data.scenes) {
+      if (memoryForScene(state, scene)) configureMemory(state, scene, { reset: true });
+    }
+  }
+  if (archive.data.campaignSessions?.length && state.tableTools.some((entry) => entry.schedules?.length)) {
+    const dates = new Map(state.campaignSessions.map((session) => [session.id, session.scheduledFor]));
+    retireSharedDates(state, archive.data.campaignSessions.filter((incoming) => incoming.status !== "planned"
+      || dates.get(incoming.id) !== incoming.scheduledFor));
+  }
+  const existingDecks = new Map(state.cardDecks.map((deck) => [deck.id, deck]));
   const archivedFileAssetIds = new Set((archive.files ?? []).map((file) => file.assetId));
   const importedAssets = archive.data.assets.map((asset) => {
     if (!archivedFileAssetIds.has(asset.id)) {
@@ -1507,6 +1578,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     chat: upsertRecords(state.chat, archive.data.chat),
     rolls: upsertRecords(state.rolls, archive.data.rolls),
     rollableTables: upsertRecords(state.rollableTables, archive.data.rollableTables ?? []),
+    cardDecks: upsertRecords(state.cardDecks, (archive.data.cardDecks ?? []).map((deck) => restoreCardDeck(deck, existingDecks.get(deck.id)))),
     diceMacros: upsertRecords(state.diceMacros, archive.data.diceMacros ?? []),
     audioTracks: upsertRecords(state.audioTracks, archive.data.audioTracks ?? []),
     encounters: upsertRecords(state.encounters, archive.data.encounters),
@@ -1529,6 +1601,11 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
+    tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
+    tableTools: 0,
+    sceneMemories: 0,
+    doorRequests: 0,
+    tableClocks: upsertRecords(state.tableClocks, archive.data.tableClocks ?? []),
     campaignWebhooks: 0,
     campaignWebhookDeliveries: 0,
     idempotencyRecords: 0,
@@ -1634,6 +1711,24 @@ export function archiveReferenceProtection(
   const protectedCampaignIds = new Set<string>();
   const existingCampaignIds = new Set(state.campaigns.map((campaign) => campaign.id));
   const knownCampaignIds = new Set([...existingCampaignIds, ...archive.data.campaigns.map((campaign) => campaign.id)]);
+  if (archive.data.tableRules.length) {
+    const byCampaign = new Map(state.tableRules.map((row) => [row.campaignId, row.id]));
+    for (const board of archive.data.tableRules) {
+      if (byCampaign.has(board.campaignId) && byCampaign.get(board.campaignId) !== board.id) {
+        return { ok: false, error: "A campaign can have only one table rule collection." };
+      }
+      byCampaign.set(board.campaignId, board.id);
+    }
+  }
+  if (archive.data.tableClocks.length) {
+    const byCampaign = new Map<string, Set<string>>();
+    for (const clock of [...state.tableClocks, ...archive.data.tableClocks]) {
+      const ids = byCampaign.get(clock.campaignId) ?? new Set<string>();
+      ids.add(clock.id);
+      if (ids.size > TABLE_CLOCK_LIMIT) return { ok: false, error: "Too many progress clocks for one campaign" };
+      byCampaign.set(clock.campaignId, ids);
+    }
+  }
   const resolving = new Set<string>();
 
   const recordFor = (collection: ReferenceCollection, id: string): ReferenceRecord | undefined => {
@@ -1694,6 +1789,14 @@ export function archiveReferenceProtection(
   }
 
   for (const scene of archive.data.scenes) {
+    for (const link of scene.levels?.links ?? []) {
+      const error = validateReference(scene.campaignId, "scenes", link.destinationSceneId, `Passage ${link.id}`, true);
+      if (error) return { ok: false, error };
+    }
+    for (const tile of scene.foregroundTiles ?? []) {
+      const error = validateReference(scene.campaignId, "assets", tile.imageAssetId, `Foreground ${tile.id}`, true);
+      if (error) return { ok: false, error };
+    }
     for (const pin of scene.mapPins ?? []) {
       const error = validateReference(scene.campaignId, pin.targetType === "journal" ? "journals" : "handouts", pin.targetId, `Map pin ${pin.id}`);
       if (error) return { ok: false, error };
@@ -1745,6 +1848,7 @@ export function archiveReferenceProtection(
       validateReference(message.campaignId, "scenes", message.sceneId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rolls", message.rollId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rollableTables", message.rollableTableId, `Chat message ${message.id}`, false) ??
+      validateReference(message.campaignId, "cardDecks", message.cardDeckId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "chat", message.replyToMessageId, `Chat message ${message.id}`, false);
     if (error) return { ok: false, error };
   }

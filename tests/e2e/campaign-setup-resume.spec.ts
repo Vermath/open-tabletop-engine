@@ -23,7 +23,7 @@ async function openCampaignDraft(page: Page) {
 
 test("campaign setup survives reload and sign-out without crossing users", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   let panel = await openCampaignDraft(page);
   await panel.getByRole("textbox", { name: "Campaign name", exact: true }).fill("T12 Resumable Campaign");
@@ -41,7 +41,7 @@ test("campaign setup survives reload and sign-out without crossing users", async
 
   await panel.locator(".manage-category-button", { hasText: "Account" }).click();
   await panel.getByRole("button", { name: "Logout", exact: true }).click();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await page.getByRole("combobox", { name: "Session user" }).selectOption("usr_demo_player");
   await expect(page.getByRole("combobox", { name: "Session user" })).toHaveValue("usr_demo_player");
   await page.getByRole("button", { name: "Account", exact: true }).click();
@@ -52,7 +52,7 @@ test("campaign setup survives reload and sign-out without crossing users", async
   await expect(panel.getByText("Resumed the setup draft saved in this browser.")).toHaveCount(0);
 
   await panel.getByRole("button", { name: "Logout", exact: true }).click();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   panel = await openCampaignDraft(page);
   await expect(panel.getByRole("textbox", { name: "Setup initial scene name" })).toHaveValue("Twelve Bells Opening");
   await panel.getByRole("button", { name: "Next: Invitation" }).click();

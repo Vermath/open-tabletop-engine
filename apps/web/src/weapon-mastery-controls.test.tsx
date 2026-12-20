@@ -50,12 +50,12 @@ describe("Weapon Mastery combat controls", () => {
 
   it("passes the reviewed declaration through preview and prepared commit", () => {
     const actorPanelSource = readFileSync(new URL("./actor-panel.tsx", import.meta.url), "utf8");
-    const appSource = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+    const actorActionsSource = readFileSync(new URL("./use-actor-actions.ts", import.meta.url), "utf8");
 
     expect(actorPanelSource).toContain("weaponMastery: weaponMasteryUseForSelection");
     expect(actorPanelSource).toContain("weaponMastery: previewWeaponMasteryUse");
-    expect(appSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
+    expect(actorActionsSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
     expect(readFileSync(new URL("./actor-action-review.ts", import.meta.url), "utf8")).toContain("weaponMastery: options.weaponMastery");
-    expect(appSource).toContain("options.applyEffect || options.weaponMastery?.use");
+    expect(actorActionsSource).toContain("options.applyEffect || options.weaponMastery?.use");
   });
 });

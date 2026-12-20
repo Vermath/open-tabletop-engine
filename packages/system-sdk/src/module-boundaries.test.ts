@@ -12,7 +12,11 @@ function physicalLineCount(source: string): number {
 
 describe("System SDK module boundaries", () => {
   it("keeps the public orchestration entrypoint below the remediated architecture budget", () => {
-    expect(physicalLineCount(indexSource)).toBeLessThanOrEqual(18_000);
+    expect(physicalLineCount(indexSource)).toBeLessThanOrEqual(17_250);
+    expect(indexSource).toContain('from "./dnd-monster-catalog.js"');
+    expect(indexSource).not.toContain("function dnd5eSrdMonsterThreat(");
+    expect(indexSource).toContain('from "./dnd-equipment-catalog.js"');
+    expect(indexSource).not.toContain("interface Dnd5eSrdMagicItemEntrySeed");
     expect(indexSource).toContain('from "./dnd-monster-stat-blocks.js"');
     expect(indexSource).toContain('from "./dnd-static-content.js"');
     expect(indexSource).toContain('from "./dnd-roll-identifiers.js"');

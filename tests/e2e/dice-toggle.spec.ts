@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -51,7 +52,7 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   const textOnlyToggle = await ensure3dDiceEnabled(page);
@@ -76,7 +77,7 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
@@ -96,7 +97,7 @@ test("the layered dice cast reveals one result without progress or fallback toas
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
@@ -464,4 +465,27 @@ test("a profile save in flight preserves a newer rail mute", async ({ page }) =>
     data: { expectedUpdatedAt: saved.updatedAt, displayName: saved.displayName, preferences: original.preferences },
   });
   expect(restore.ok(), await restore.text()).toBe(true);
+});
+
+test("a late HTTP receipt cannot leave an already settled realtime roll pending", async ({ page }) => {
+  await loginSeededDemo(page);
+  await openInspectorPanel(page, "Chat");
+  await ensure3dDiceEnabled(page);
+  await expect(page.getByRole("status", { name: /Session connection: Connected/ })).toBeVisible();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/dice/roll", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await wait;
+    await route.fulfill({ response });
+  });
+  const formula = "1d6+987";
+  await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
+  try {
+    await page.getByRole("button", { name: "Roll dice" }).click();
+    const card = page.locator(".chat-roll-card").filter({ hasText: formula }).last();
+    await expect(card.locator(".chat-roll-total")).toHaveText(/^99[0-3]$|^98[89]$/);
+  } finally { release(); }
+  await expect(page.locator(".rail > .status")).toHaveText(/^Rolled (99[0-3]|98[89])$/);
 });

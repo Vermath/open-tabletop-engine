@@ -18,10 +18,10 @@ describe("journal visibility targeting", () => {
   });
 
   it("submits both scoped ids and character-owner user ids", () => {
-    const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-    expect(appSource).toContain("const actorOwnerUserIds = options.visibleToActorIds");
-    expect(appSource).toContain("visibleToUserIds,");
-    expect(appSource).toContain("visibleToActorIds: options.visibleToActorIds");
+    const journalSource = readFileSync(resolve(__dirname, "use-journal-actions.ts"), "utf8");
+    expect(journalSource).toContain("const actorOwnerUserIds = options.visibleToActorIds");
+    expect(journalSource).toContain("visibleToUserIds,");
+    expect(journalSource).toContain("visibleToActorIds: options.visibleToActorIds");
   });
 
   it("keeps create failures visible and retryable instead of logging them only to the console", () => {

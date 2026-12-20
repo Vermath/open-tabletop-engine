@@ -2,15 +2,21 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const librarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8").replace(/\r\n/g, "\n");
+const editorSource = readFileSync(resolve(__dirname, "use-scene-editor.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 
-function functionSource(name: string, nextName: string): string {
-  return appSource.slice(appSource.indexOf(`  async function ${name}`), appSource.indexOf(`  async function ${nextName}`));
+function functionSource(name: string, nextName: string, module: string): string {
+  const start = module.indexOf(`  async function ${name}`);
+  const end = module.indexOf(`function ${nextName}(`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return module.slice(start, end);
 }
 
 describe("scene and campaign duplication UI", () => {
   it("uses the dedicated campaign duplication command instead of browser export/import", () => {
-    const source = functionSource("duplicateSelectedCampaign", "deleteSelectedCampaign");
+    const source = functionSource("duplicateSelectedCampaign", "deleteSelectedCampaign", campaignSource);
     expect(source).toContain("/duplicate");
     expect(source).toContain("expectedUpdatedAt: sourceCampaign.updatedAt");
     expect(source).not.toContain("/export?");
@@ -18,7 +24,7 @@ describe("scene and campaign duplication UI", () => {
   });
 
   it("previews and commits one selected scene graph command", () => {
-    const source = functionSource("duplicateSelectedPrepScenes", "moveSelectedScene");
+    const source = functionSource("duplicateSelectedPrepScenes", "renderSceneFilters", librarySource);
     expect(source).toContain("/scene-duplications");
     expect(source).toContain("dryRun: true");
     expect(source).toContain("dryRun: false");
@@ -28,11 +34,11 @@ describe("scene and campaign duplication UI", () => {
   });
 
   it("keeps single-scene duplication on the same atomic graph API and renders exact review controls", () => {
-    const source = functionSource("duplicateSelectedScene", "deleteScene");
+    const source = functionSource("duplicateSelectedScene", "deleteScene", editorSource);
     expect(source).toContain("/scene-duplications");
     expect(source).toContain("name: sceneDuplicateName.trim()");
-    expect(appSource).toContain('aria-label="Scene duplication review"');
-    expect(appSource).toContain("Confirm duplicate selected scenes");
-    expect(appSource).toContain('aria-label="Skipped scene duplication references"');
+    expect(librarySource).toContain('aria-label="Scene duplication review"');
+    expect(librarySource).toContain("Confirm duplicate selected scenes");
+    expect(librarySource).toContain('aria-label="Skipped scene duplication references"');
   });
 });

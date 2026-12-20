@@ -1,3 +1,5 @@
+import { envText } from "./runtime-settings.js";
+import { isRecord } from "./route-input.js";
 import { createHash } from "node:crypto";
 import {
   nowIso,
@@ -414,13 +416,16 @@ export function transitionAdminJob(job: WorkerJobRecord, nextStatus: JobStatus, 
     job.completedAt = now;
     job.cancelledByUserId = adminUserId!;
   }
-  if (["succeeded", "failed", "cancelled"].includes(nextStatus)) {
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-  }
+  if (["succeeded", "failed", "cancelled"].includes(nextStatus)) clearJobLease(job);
   appendJobLog(job, { at: now, level: nextStatus === "failed" || nextStatus === "cancelled" ? "warning" : "info", message: `Job marked ${nextStatus}` });
   return { ok: true };
+}
+
+/** The lease request and revision remain available to fence old requests. */
+export function clearJobLease(job: WorkerJobRecord): void {
+  job.leasedBy = undefined;
+  job.leaseExpiresAt = undefined;
+  job.lastHeartbeatAt = undefined;
 }
 
 export function appendJobLog(job: WorkerJobRecord, log: JobLogEntry): void {
@@ -446,15 +451,6 @@ function jobAlertWebhookTimeoutMs(): number {
   return Number.isFinite(value) && value > 0 ? value : 5000;
 }
 
-function envText(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value || undefined;
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }

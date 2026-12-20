@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
+
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const sdkPanelSource = readFileSync(resolve(__dirname, "sdk-panel.tsx"), "utf8");
 const advancementFlowPath = resolve(__dirname, "advancement-flow.tsx");
 const advancementFlowSource = existsSync(advancementFlowPath) ? readFileSync(advancementFlowPath, "utf8") : "";
@@ -17,11 +21,12 @@ describe("player seat polish", () => {
     expect(advancementFlowSource).toContain("export type AdvancementFlowProps");
     expect(advancementFlowSource).toContain('aria-label="Actor advancement choices"');
     expect(sdkPanelSource).toContain("<AdvancementFlow");
-    expect(appSource).toContain("advancementModalOpen");
-    expect(appSource).toContain('aria-label="Level up actor"');
-    expect(appSource).toContain("modal-dialog advancement-modal");
+    expect(advancementSource).toContain("advancementModalOpen");
+    expect(advancementSource).toContain('aria-label="Level up actor"');
+    expect(advancementSource).toContain("modal-dialog advancement-modal");
     expect(stylesSource).toContain(".advancement-modal");
     expect(appSource).not.toContain("Ask the GM to run your advancement from the Prep workspace");
+    expect(advancementSource).not.toContain("Ask the GM to run your advancement from the Prep workspace");
   });
 
   it("requires a fresh review and deduplicates advancement submission", () => {
@@ -48,8 +53,8 @@ describe("player seat polish", () => {
     expect(appSource).toContain('canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"))');
     expect(appSource).toContain("canUpdateActor={canUpdateSelectedActor}");
     expect(appSource).toContain('canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")}');
-    expect(appSource).toContain("function canAssignItemFromSheet(item: Item)");
-    expect(appSource).toContain("if (!canAssignItemFromSheet(item)) return;");
+    expect(inventorySource).toContain("function canAssignItemFromSheet(item: Item)");
+    expect(inventorySource).toContain("if (!canAssignItemFromSheet(item)) return;");
     expect(journalPanelSource).toContain("{props.canCreate &&");
     expect(appSource).toContain('canCreate={hasPermission("journal.create")}');
   });
@@ -59,7 +64,7 @@ describe("player seat polish", () => {
     expect(appSource).toContain('if (canUseAiAgent) commands.push({ id: "action:ai-agent"');
     expect(appSource).toContain('{canUseAiAgent && (');
     expect(appSource).toContain('{canUseAiAgent && aiAgentOpen && (');
-    expect(appSource).toContain('? ["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]');
+    expect(workspaceInspectorTabs.live).toEqual(["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]);
   });
 
   it("marks the current and next token with shape-aware, non-color-only turn cues", () => {

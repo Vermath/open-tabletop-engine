@@ -1,10 +1,11 @@
+import { expectEmberTable } from "./table-seats.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 async function openDemoTable(page: Page): Promise<Locator> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
   const board = page.locator(".scene-board");
   await expect(board).toBeVisible();
   await (await board.elementHandle())!.waitForElementState("stable");

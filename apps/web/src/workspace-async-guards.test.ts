@@ -4,6 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const pluginSource = readFileSync(resolve(__dirname, "campaign-plugin-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
+const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
+const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const credentialsSource = readFileSync(resolve(__dirname, "use-session-credentials.ts"), "utf8").replace(/\r\n/g, "\n");
+const workspaceAdminSource = readFileSync(resolve(__dirname, "use-workspace-admin.tsx"), "utf8").replace(/\r\n/g, "\n");
+const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
 const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const adminSource = readFileSync(resolve(__dirname, "admin-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const adminPluginClientSource = readFileSync(resolve(__dirname, "admin-plugin-client.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -11,18 +24,20 @@ const workspaceBoundActionSource = readFileSync(resolve(__dirname, "workspace-bo
 
 describe("workspace-bound async operations", () => {
   it("aborts registered work and drops results from an old campaign or user", () => {
-    expect(appSource).toContain("async function runWorkspaceBoundAction<T>(");
-    expect(appSource).toContain("const request = beginWorkspaceBoundRequest();");
-    expect(appSource).toContain("await settleWorkspaceBoundAction(request, workspaceBoundRequestIsCurrent, task, onCurrentResult, finishWorkspaceBoundRequest);");
+    expect(requestsSource).toContain("async function runWorkspaceBoundAction<T>(");
+    expect(requestsSource).toContain("const request = beginWorkspaceBoundRequest();");
+    expect(requestsSource).toContain("await settleWorkspaceBoundAction(request, workspaceBoundRequestIsCurrent, task, onCurrentResult, finishWorkspaceBoundRequest);");
     expect(workspaceBoundActionSource).toContain("if (!isCurrent(request)) return;");
     expect(workspaceBoundActionSource).toContain("if (isCurrent(request)) throw error;");
-    expect(appSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
+    expect(appSource).toContain("abortWorkspaceRequests();");
+    expect(requestsSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
   });
 
   it("clears workspace-specific operation state during identity changes", () => {
     expect(appSource).toContain("setAiAgentReferenceAssetId(undefined);");
-    expect(appSource).toContain('setAdminStatus("Admin idle");');
-    expect(appSource).toContain("setAdminSnapshot(undefined);");
+    expect(appSource).toContain("clearAdminState();");
+    expect(workspaceAdminSource).toContain('setAdminStatus("Admin idle");');
+    expect(workspaceAdminSource).toContain("setAdminSnapshot(undefined);");
     expect(appSource).toContain("setFailedAssetUpload(undefined);");
     expect(appSource).toContain('setAssetStatus("No asset action this session");');
     const clearTransientState = vi.fn();
@@ -33,33 +48,36 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards admin, asset, audio, and plugin completion paths", () => {
-    expect(appSource).toContain("async function runWorkspaceAdminAction<T>(");
-    expect(appSource).toContain("loadAdminSnapshot({ signal: request.controller.signal })");
+    expect(workspaceAdminSource).toContain("async function runWorkspaceAdminAction<T>(");
+    expect(workspaceAdminSource).toContain("loadAdminSnapshot({ signal: request.controller.signal })");
     expect(appSource).toContain("apiUploadAsset({");
     expect(appSource).toContain("idempotencyKey: uploadAttempt.idempotencyKey");
-    const audioBody = appSource.slice(appSource.indexOf("async function toggleAudioTrack"), appSource.indexOf("function createBlankCanvasDemoRoll"));
+    const audioBody = soundboardSource.slice(soundboardSource.indexOf("async function toggleAudioTrack"), soundboardSource.indexOf("audioSoundboardOpen, setAudioSoundboardOpen,", soundboardSource.indexOf("async function deleteAudioTrack")));
+    expect(soundboardSource).toContain("idempotencyKey: uploadAttempt.idempotencyKey");
     expect(audioBody).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(audioBody).toContain("signal: request.controller.signal");
     expect(audioBody).toContain("idempotencyKey:");
-    expect(appSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
-    expect(appSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
+    expect(pluginSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
+    expect(pluginSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
+    expect(pluginSource).toContain("idempotencyKey: attempt.idempotencyKey");
+    expect(pluginSource).toContain("signal: request.controller.signal");
     expect(adminPluginClientSource).toContain('"/api/v1/plugins/registry/sync"');
     expect(adminPluginClientSource).toContain('"plugin-registry-sync"');
     expect(appSource).toContain("idempotencyKey: attempt.idempotencyKey");
   });
 
   it("binds the map file picker to the named selected scene", () => {
-    expect(appSource).toContain("`Upload map to ${selectedScene.name} and calibrate`");
-    expect(appSource).toContain("`Choose map file for ${selectedScene.name}`");
-    expect(appSource).toContain("data-scene-id={selectedScene?.id}");
-    expect(appSource).toContain('key={`map-upload-file:${selectedScene?.id ?? "none"}`}');
+    expect(sceneFieldsSource).toContain("`Upload map to ${selectedScene.name} and calibrate`");
+    expect(sceneFieldsSource).toContain("`Choose map file for ${selectedScene.name}`");
+    expect(sceneFieldsSource).toContain("data-scene-id={selectedScene?.id}");
+    expect(sceneFieldsSource).toContain('key={`map-upload-file:${selectedScene?.id ?? "none"}`}');
   });
 
   it("reports committed plugin, character-import, and proposal actions separately from reconciliation failures", () => {
-    expect(appSource).toContain("Reload to reconcile plugin state.");
-    const installPluginSource = appSource.slice(appSource.indexOf("async function installPlugin"), appSource.indexOf("async function syncPluginRegistries"));
+    expect(pluginSource).toContain("Reload to reconcile plugin state.");
+    const installPluginSource = pluginSource.slice(pluginSource.indexOf("async function installPlugin"), pluginSource.indexOf("async function syncPluginRegistries"));
     expect(installPluginSource).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });");
-    expect(appSource).toContain("applyActorToSnapshot(imported.actor);");
+    expect(characterCreationSource).toContain("applyActorToSnapshot(imported.actor);");
     expect(appSource).toContain("Proposal changes reverted; background refresh failed:");
     expect(appSource).toContain('key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}');
   });
@@ -73,7 +91,7 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards admin-panel-owned requests and local form state with a workspace epoch", () => {
-    expect(appSource).toContain('workspaceKey={`${campaignId}:${currentUserId}`}');
+    expect(workspaceAdminSource).toContain('workspaceKey={`${campaignId}:${currentUserId}`}');
     expect(adminSource).toContain("const workspaceEpochRef = useRef(0);");
     expect(adminSource).toContain("for (const controller of workspaceControllersRef.current) controller.abort();");
     expect(adminSource).toContain("async function runAdminWorkspaceRequest<T>(");
@@ -84,10 +102,10 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards actor actions and non-abortable board rendering across workspace switches", () => {
-    expect(appSource).toContain("async function rollSystemCheck()");
-    expect(appSource).toContain("async function useActorAction(rollId: string");
-    expect(appSource).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`");
-    expect(appSource).toContain("}, { signal: request.controller.signal })");
+    expect(actorActionsSource).toContain("async function rollSystemCheck()");
+    expect(actorActionsSource).toContain("async function commitActorAction(rollId: string");
+    expect(actorActionsSource).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`");
+    expect(actorActionsSource).toContain("}, { signal: request.controller.signal })");
     expect(appSource).toContain("const dataUrl = await withDomBoardForCapture(board, (filter) => toPng(board");
     expect(appSource).toContain('if (!workspaceBoundRequestIsCurrent(request)) return "stale" as const;');
     expect(appSource).toContain("setAiAgentStatus(\"Agent ready\");");
@@ -95,16 +113,16 @@ describe("workspace-bound async operations", () => {
   });
 
   it("drops token-vision mutation responses after the campaign or user changes", () => {
-    expect(appSource).toContain("const tokenId = selectedToken.id;");
-    expect(appSource).toContain("`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey:");
-    expect(appSource).toContain("const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };");
-    expect(appSource).toContain("if (updated.id !== tokenId) return;");
-    expect(appSource).toContain("return applied;");
+    expect(tokenSource).toContain("const tokenId = selectedToken.id;");
+    expect(tokenSource).toContain("`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey:");
+    expect(tokenSource).toContain("const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };");
+    expect(tokenSource).toContain("if (updated.id !== tokenId) return;");
+    expect(tokenSource).toContain("return applied;");
   });
 
   it("routes item mutations through abortable workspace-bound requests", () => {
-    const updateItemBody = appSource.slice(appSource.indexOf("async function updateItemData"), appSource.indexOf("async function assignItemToActor"));
-    const assignItemBody = appSource.slice(appSource.indexOf("async function assignItemToActor"), appSource.indexOf("function canAssignItemFromSheet"));
+    const updateItemBody = inventorySource.slice(inventorySource.indexOf("async function updateItemData"), inventorySource.indexOf("async function assignItemToActor"));
+    const assignItemBody = inventorySource.slice(inventorySource.indexOf("async function assignItemToActor"), inventorySource.indexOf("function canAssignItemFromSheet"));
     for (const body of [updateItemBody, assignItemBody]) {
       expect(body).toContain("await runWorkspaceBoundAction(");
       expect(body).toContain("signal: request.controller.signal");
@@ -115,8 +133,8 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards item-producing compendium imports and purchases across identity changes", () => {
-    const importBody = appSource.slice(appSource.indexOf("async function importCompendiumEntry"), appSource.indexOf("async function purchaseCompendiumEntry"));
-    const purchaseBody = appSource.slice(appSource.indexOf("async function purchaseCompendiumEntry"), appSource.indexOf("async function createCharacterFromTemplate"));
+    const importBody = compendiumSource.slice(compendiumSource.indexOf("async function importCompendiumEntry"), compendiumSource.indexOf("async function purchaseCompendiumEntry"));
+    const purchaseBody = compendiumSource.slice(compendiumSource.indexOf("async function purchaseCompendiumEntry"), compendiumSource.indexOf("function reportCompendiumError"));
     for (const body of [importBody, purchaseBody]) {
       expect(body).toContain("await runWorkspaceBoundAction(");
       expect(body).toContain("request.campaignId");
@@ -147,62 +165,70 @@ describe("workspace-bound async operations", () => {
   });
 
   it("drops stale demo-session login completions before they can overwrite credentials", () => {
-    expect(appSource).toContain("const sessionSwitchSeqRef = useRef(0);");
+    expect(credentialsSource).toContain("const sessionSwitchSeqRef = useRef(0);");
     expect(appSource).toContain("const requestId = beginSessionSwitch(sessionSwitchSeqRef, realtimeSelectionRef.current.userId, userId);");
     expect(appSource).toContain("if (requestId === undefined) return;");
     expect(appSource).toContain("const requestIsCurrent = () => {");
     expect(appSource).toContain("const login = await loginSession(userId, { persist: false, signal: controller.signal }).catch");
     expect(appSource).toContain("if (!requestIsCurrent()) return undefined;");
     expect(appSource).toContain("if (!login || !requestIsCurrent()) return;");
-    const switchBody = appSource.slice(appSource.indexOf("async function switchSession"), appSource.indexOf("async function switchActiveOrganization"));
+    const switchBody = appSource.slice(appSource.indexOf("async function switchSession"), appSource.indexOf("function nextBlankCanvasDemoId"));
     expect(switchBody).toContain("commitDeferredCredential(login, credentialTicket, requestIsCurrent");
-    const demoBody = appSource.slice(appSource.indexOf("async function startDemoGmSession"), appSource.indexOf("async function submitLogin"));
+    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoGmSession"), sessionEntrySource.indexOf("function startLocalDemo"));
     expect(demoBody).toContain('loginSession("usr_demo_gm", { persist: false })');
-    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf("setBlankCanvasDemoOpen(false)"));
+    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeGreaterThan(0);
+    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf('setLaunch({ kind: "demo"'));
+    expect(appSource).toContain('if (launch.kind === "demo")');
   });
 
   it("invalidates pending credential work on logout and identity changes", () => {
-    expect(appSource).toContain("function invalidatePendingSessionSwitch()");
-    expect(appSource).toContain("sessionSwitchAbortRef.current?.abort();");
-    const logoutBody = appSource.slice(appSource.indexOf("async function submitLogout()"), appSource.indexOf("async function submitPasswordChange()"));
+    expect(credentialsSource).toContain("function invalidatePendingSessionSwitch()");
+    expect(credentialsSource).toContain("sessionSwitchAbortRef.current?.abort();");
+    const logoutStart = appSource.indexOf("async function submitLogout()");
+    expect(logoutStart).toBeGreaterThanOrEqual(0);
+    const logoutBody = appSource.slice(logoutStart, appSource.indexOf("\n  }", logoutStart));
+    expect(logoutBody).toContain("invalidatePendingSessionSwitch();");
     expect(logoutBody.indexOf("invalidatePendingSessionSwitch();")).toBeLessThan(logoutBody.indexOf("await logoutSession();"));
     expect(appSource).toContain("loginSession(userId, { persist: false, signal: controller.signal })");
-    expect(appSource).toContain("changePasswordSession({");
-    expect(appSource).toContain("}, { persist: false, signal: request.controller.signal })");
+    expect(accountSource).toContain("changePasswordSession({");
+    expect(accountSource).toContain("}, { persist: false, signal: request.controller.signal })");
   });
 
   it("cancels delayed invite acceptance before every authenticated credential or workspace rotation", () => {
-    for (const [start, end] of ([
-      ["async function switchSession(userId: string)", "async function switchActiveOrganization"],
-      ["async function switchActiveOrganization", "async function createWorkspace"],
-      ["async function createWorkspace", "function nextBlankCanvasDemoId"],
-      ["async function submitPasswordChange", "async function startMfaEnrollment"]
+    for (const [source, start, end] of ([
+      [appSource, "async function switchSession(userId: string)", "function nextBlankCanvasDemoId"],
+      [accountSource, "async function switchActiveOrganization", "async function createWorkspace"],
+      [accountSource, "async function createWorkspace", "async function submitPasswordChange"],
+      [accountSource, "async function submitPasswordChange", "async function startMfaEnrollment"]
     ] as const)) {
-      const body = appSource.slice(appSource.indexOf(start), appSource.indexOf(end));
+      expect(source.indexOf(start)).toBeGreaterThanOrEqual(0);
+      expect(source.indexOf(end)).toBeGreaterThan(source.indexOf(start));
+      const body = source.slice(source.indexOf(start), source.indexOf(end));
       expect(body).toContain("cancelInviteAcceptance();");
     }
   });
 
   it("commits an accepted invite session before loading the invited campaign", () => {
-    const body = appSource.slice(appSource.indexOf("async function acceptInvite()"), appSource.indexOf("async function createCampaignFromSetup"));
+    const body = sessionEntrySource.slice(sessionEntrySource.indexOf("async function acceptInvite()"), sessionEntrySource.indexOf("function renderSessionEntry"));
     expect(body.indexOf("await commitDeferredCredential(result")).toBeGreaterThanOrEqual(0);
-    expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('await refresh(result.campaign.id, "")'));
+    expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" })'));
   });
 
   it("clears account secrets and scopes MFA completions to the active session", () => {
-    expect(appSource).toContain("function clearAccountSecurityState()");
-    expect(appSource).toContain('setMfaSecret("");');
-    expect(appSource).toContain("setMfaRecoveryCodes([]);");
-    expect(appSource).toContain("loadMfaStatus({ signal: request.controller.signal })");
-    expect(appSource).toContain("enrollTotpMfa({ currentPassword: mfaPassword }, { signal: request.controller.signal })");
-    expect(appSource).toContain("confirmTotpMfa({ code: mfaCode.trim() }, { signal: request.controller.signal })");
+    expect(appSource).toContain("clearAccountSecurityState();");
+    expect(accountSource).toContain("function clearAccountSecurityState()");
+    expect(accountSource).toContain('setMfaSecret("");');
+    expect(accountSource).toContain("setMfaRecoveryCodes([]);");
+    expect(accountSource).toContain("loadMfaStatus({ signal: request.controller.signal })");
+    expect(accountSource).toContain("enrollTotpMfa({ currentPassword: mfaPassword }, { signal: request.controller.signal })");
+    expect(accountSource).toContain("confirmTotpMfa({ code: mfaCode.trim() }, { signal: request.controller.signal })");
     expect(apiSource).toContain("export async function loadMfaStatus(options: ApiRequestOptions = {})");
   });
 
   it("protects unsaved Scene Manager drafts from indirect workspace changes", () => {
     expect(appSource).toContain("const hasUnsavedSceneDraft = workspaceMode === \"manage\" && manageCategory === \"scenes\" && sceneEditDirty;");
     expect(appSource).toContain('blockUnsavedSceneDraft("switching sessions")');
-    expect(appSource).toContain('blockUnsavedSceneDraft("switching workspaces")');
+    expect(accountSource).toContain('blockUnsavedSceneDraft("switching workspaces")');
     expect(appSource).toContain('blockUnsavedSceneDraft("applying a scene proposal")');
     expect(appSource).toContain('window.addEventListener("beforeunload", warnBeforeUnload);');
   });

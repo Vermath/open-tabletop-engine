@@ -1,0 +1,145 @@
+.typed-damage {
+  container: damage-card / inline-size;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  color: var(--paper);
+  padding: 10px;
+  font-size: var(--type-body);
+  overflow-wrap: anywhere;
+  scroll-margin-block: 16px;
+}
+
+.typed-damage :is(form, fieldset, .damage-recipients, .damage-results, .damage-result) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+}
+
+.typed-damage :is(form, fieldset, p) { margin: 0; }
+.typed-damage fieldset { border: 0; padding: 0; }
+.typed-damage :is(button, select, input, label, span, strong) { min-width: 0; }
+.typed-damage :is(select, input:not([type="checkbox"])) {
+  width: 100%;
+  min-height: 36px;
+  background: var(--surface-1);
+  color: var(--paper);
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+
+.typed-damage :is(button, input, select, summary):focus-visible,
+.typed-damage:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.typed-damage :is(small, summary, .damage-values label > span, .damage-step, .damage-changes) {
+  line-height: 1.45;
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+.typed-damage .damage-mode,
+.typed-damage .damage-split,
+.typed-damage .damage-heading,
+.typed-damage .damage-check,
+.typed-damage .damage-submit {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.typed-damage .damage-heading,
+.typed-damage .damage-mode > span { font-weight: 700; }
+.typed-damage .damage-mode > span { flex: 1 0 auto; }
+.typed-damage .damage-mode > select { flex: 1 1 170px; max-width: 230px; }
+.typed-damage .damage-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
+  align-items: end;
+  gap: 6px;
+}
+.typed-damage .damage-values:not(:has(button)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.typed-damage .damage-values label { display: grid; gap: 4px; }
+.typed-damage .damage-check { cursor: pointer; min-height: 32px; }
+.typed-damage .damage-check input { flex: none; margin: 0; width: 16px; height: 16px; }
+.typed-damage .damage-split { justify-content: space-between; flex-wrap: wrap; }
+.typed-damage .damage-recipients { border-top: 1px solid var(--line); padding-top: 9px; }
+.typed-damage .damage-recipient {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+.typed-damage .damage-recipient strong { flex: 1; }
+.typed-damage .damage-recipient select { flex: 0 1 105px; font-variant-numeric: tabular-nums; }
+.typed-damage .icon-button { flex: none; }
+.typed-damage summary {
+  cursor: pointer;
+  color: var(--accent-strong);
+  padding-block: 6px;
+}
+.typed-damage .damage-choices > div {
+  display: grid;
+  max-height: 185px;
+  padding: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.typed-damage .damage-choices [type="search"] { margin-block: 2px 4px; }
+.typed-damage .damage-source { color: var(--accent-strong); font-weight: 600; }
+.typed-damage .damage-result {
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+
+.typed-damage .damage-hp { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-strong); }
+.typed-damage :is(.damage-step b, .damage-changes code) { color: var(--paper); }
+.typed-damage .damage-changes > div { padding-block: 3px; border-top: 1px solid var(--line); }
+.typed-damage .damage-changes code { white-space: pre-wrap; }
+.typed-damage .damage-submit { flex-wrap: wrap; }
+.typed-damage .damage-submit > button { flex: 1 1 auto; }
+.typed-damage .damage-save {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--surface-2);
+  border-radius: var(--radius-s);
+}
+.typed-damage .damage-save button { min-height: 36px; white-space: normal; }
+.actor-vitals-row .actor-concentration {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.actor-vitals-row .actor-concentration button { min-height: 32px; }
+.typed-damage :is(.damage-warning, p[role="alert"], p[role="status"]) {
+  color: var(--red);
+  line-height: 1.45;
+}
+@container damage-card (width < 270px) {
+  .typed-damage .damage-submit > button { width: 100%; }
+  .typed-damage .damage-values { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+  .typed-damage .damage-recipient { flex-wrap: wrap; }
+  .typed-damage .damage-recipient strong { min-width: 65px; }
+}
+@media (pointer: coarse) {
+  .actor-vitals-row .actor-concentration button, .typed-damage .damage-save button { min-height: 44px; }
+  .typed-damage :is(button, select, summary, .damage-check, input:not([type="checkbox"])) { min-height: 44px; }
+  .typed-damage .icon-button { min-width: 44px; }
+}
+@media (forced-colors: active) {
+  .typed-damage .damage-result { border: 1px solid CanvasText; }
+}

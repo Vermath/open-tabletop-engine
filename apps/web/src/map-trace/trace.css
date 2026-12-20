@@ -1,0 +1,104 @@
+.trace-dialog {
+  --trace-wall: color-mix(in srgb, var(--turn-next) 82%, var(--paper));
+  --trace-door: var(--accent-strong);
+  width: min(1220px, calc(100vw - 24px));
+  height: min(820px, calc(100dvh - 24px));
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  color: var(--paper);
+  box-shadow: var(--shadow-3);
+  font: var(--type-control)/1.4 var(--font-sans);
+  overflow: hidden;
+}
+/* Let the one-line scene name truncate instead of widening the map. */
+.trace-dialog[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.trace-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 64%, transparent); }
+.trace-dialog p { margin: 0; color: var(--muted); font-size: var(--type-small); overflow-wrap: anywhere; }
+.trace-dialog :is(header, footer) { display: flex; align-items: center; padding: 12px 16px; gap: 12px; }
+.trace-dialog header { border-bottom: 1px solid var(--line); }
+.trace-dialog header > svg { color: var(--accent-strong); }
+.trace-dialog header > div { min-width: 0; flex: 1; }
+.trace-dialog header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.trace-dialog h2 { margin: 0; font: 620 var(--type-heading)/1.15 var(--font-display); }
+.trace-dialog footer { border-top: 1px solid var(--line); justify-content: space-between; }
+.trace-dialog footer button { flex: none; }
+.trace-dialog footer strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.trace-dialog button { min-height: 36px; touch-action: manipulation; }
+.trace-dialog .trace-warning { color: color-mix(in srgb, var(--red) 65%, var(--paper)); }
+.trace-loading { display: grid; padding: 24px; gap: 12px; place-content: center; text-align: center; }
+.trace-body { display: grid; grid-template-columns: minmax(0, 1fr) min(320px, 35%); min-width: 0; }
+.trace-stage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+.trace-stage p { padding: 9px 14px; }
+.trace-tools, .trace-tools [role="group"], .trace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trace-tools { justify-content: space-between; padding: 10px 12px; }
+.trace-tools .ghost-button { padding: 5px 9px; }
+.trace-tools button[aria-pressed="true"] { color: var(--accent-strong); border-color: var(--accent-border); background: var(--accent-soft); }
+.trace-scroll, .trace-inspector { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.trace-scroll { background: var(--surface-0); }
+.trace-drawing { position: relative; user-select: none; }
+.trace-map-image, .trace-drawing svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trace-map-image canvas { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.trace-drawing svg :is(circle, line) { vector-effect: non-scaling-stroke; }
+.trace-existing { stroke: var(--paper); fill: none; stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
+.trace-proposal { cursor: pointer; fill: none; stroke-linecap: round; }
+.trace-proposal[data-picked="false"]:not([data-active="true"], :hover) { opacity: 0.42; }
+.trace-under { stroke: var(--color-black); stroke-width: 5; opacity: 0.74; }
+.trace-line { stroke: var(--trace-wall); stroke-width: 2.75; }
+.trace-proposal[data-kind="door"] .trace-line { stroke: var(--trace-door); stroke-dasharray: 5 5; }
+.trace-proposal:is([data-active="true"], :hover) .trace-line { stroke: var(--paper); stroke-width: 4; }
+.trace-core { stroke: var(--paper); stroke-width: 1.75; }
+.trace-hit { fill: transparent; stroke: transparent; stroke-width: 14; }
+.trace-light-radius { opacity: 0.22; pointer-events: none; }
+.trace-grip { stroke: var(--color-black); stroke-width: 2; fill: var(--paper); cursor: grab; touch-action: none; }
+.trace-grip:active { cursor: grabbing; }
+.trace-pencil { fill: var(--accent); stroke: var(--paper); stroke-width: 3; stroke-dasharray: 4 4; pointer-events: none; }
+.trace-drawing svg:not([data-mode="select"]) { cursor: crosshair; }
+.trace-drawing svg:not([data-mode="select"]) .trace-proposal { pointer-events: none; }
+.trace-inspector, .trace-focus { display: grid; align-content: start; gap: 12px; }
+.trace-inspector { padding: 14px; border-left: 1px solid var(--line); background: var(--surface-2); }
+.trace-inspector :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 35px;
+  padding: 5px 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.trace-inspector input[type="color"] { padding: 1px; cursor: pointer; }
+.trace-inspector .trace-detail, .trace-switcher { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.trace-groups { display: grid; }
+.trace-inspector .trace-check { display: flex; gap: 8px; min-height: 34px; align-items: center; cursor: pointer; }
+.trace-check input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.trace-check[data-kind="wall"] input { accent-color: var(--trace-wall); }
+.trace-check span { margin-left: auto; color: var(--muted); font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+.trace-focus { border-top: 1px solid var(--line); padding-top: 12px; }
+.trace-switcher { grid-template-columns: auto minmax(0, 1fr) auto; }
+.trace-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trace-numbers label { display: grid; gap: 4px; color: var(--muted); }
+@media (max-width: 780px) {
+  .trace-dialog { width: calc(100vw - 10px); height: calc(100dvh - 10px); }
+  .trace-dialog :is(header, footer) { padding: 8px 12px; gap: 6px; }
+  .trace-dialog footer { flex-wrap: wrap; }
+  .trace-body { overflow: auto; overscroll-behavior: contain; display: block; }
+  .trace-stage { min-height: 350px; height: 58dvh; }
+  .trace-scroll { overscroll-behavior: auto; }
+  .trace-inspector { border: 0; border-top: 1px solid var(--line); }
+  .trace-tools { padding: 7px; }
+  .trace-tools .ghost-button { padding: 5px; gap: 4px; }
+  .trace-tools [role="group"] { gap: 3px; }
+  .trace-tools [role="group"]:last-child { margin-left: auto; }
+  .trace-dialog button, .trace-inspector .trace-check { min-height: 40px; }
+  .trace-grip { stroke-width: 5; }
+}
+@media (max-height: 450px) {
+  .trace-dialog :is(header, footer) { padding-block: 5px; }
+  .trace-dialog footer strong + p { display: none; }
+}

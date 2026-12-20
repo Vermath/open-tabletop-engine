@@ -1,0 +1,91 @@
+# Rollable tables
+
+Open **Chat → Rollable tables**. Campaign managers can choose **New table**, enter results, paste a list or start with a preset. New tables default to **GM only**. A public table exposes every result and its odds to players who can roll dice.
+
+Opening the table controls temporarily hides the dice tray so you can see new results. Close the controls to restore your previous layout or choose **Show dice** to switch back.
+
+## Make an encounter in a minute
+
+1. Choose **Presets → On the night watch**. Review the six outcomes, choose **Add to draft** and save the table.
+2. Make another table from **Low tide finds**. Both tables use twenty weighted chances. A result with a weight of 6 has a 30% chance on the first draw.
+3. Select the encounter table, choose **Mix**, select the loot table and draw privately. The encounter and the find appear together in one chat message. Add **Whispers on the quay** for a third roll.
+
+Each of the three settings offers a loot, encounter and rumor table. Edit any wording or weight in the draft. **Odds** shows exact roll ranges alongside the percentage for each outcome. Select a row to highlight it. Use the arrow keys to move between outcomes.
+
+## Bring your own results
+
+**Paste or import** reads UTF-8 plain text, CSV and TSV locally, up to 256 KiB. Review the preview, then choose **Add to draft** or **Replace results**. **Undo import** restores the previous draft until your next edit. Only **Save table** writes the definition to the campaign. A table holds 1–100 results, each with 1–500 characters and an integer weight of 1–10,000.
+
+A plain list takes one result per line. A vertical bar can separate the result from a weight. Weights default to 1.
+
+```text
+A sealed letter
+A folded map | 3
+2 | A brass key
+```
+
+For spreadsheet data, prefer a header naming the `result` and optional `weight` columns in either order. `text` and `entry` are aliases for `result`. Headerless two-column lists can put a numeric weight first or last. Choose the format explicitly if a comma or number in the first result makes automatic detection ambiguous. Quoted fields support commas, line breaks and doubled quotes.
+
+```csv
+result,weight
+"Salt, silver",3
+Copper,2
+"An engraved ""K""",1
+```
+
+Die ranges become weights. The faces must start at 1, run in order without gaps or overlaps and cover the entire die when a size is given. Use `d100` or `d%` for percentile tables where `00` means 100.
+
+```text
+d6
+1–2 | Chalk
+3–5 | Wax
+6 | A lantern
+```
+
+**Export CSV** and **Export TSV** download only the result text and weights of the current draft. The same spreadsheet helpers protect [card exports](./card-decks.md). Data cells are quoted, and formula-like values receive a leading apostrophe that the importer removes. Original leading apostrophes are escaped for round trips. Text stays literal in chat.
+
+## Draw modes
+
+| Mode | What the server draws |
+| --- | --- |
+| One | One weighted result. Existing hotbar shortcuts still draw once. |
+| Unique | Two to six different results from one table. Matching text shares all its weight on the first draw. After a hit the server removes every matching row from the temporary pool and recalculates the odds. |
+| Mix | A result from each of two or three different tables in the same campaign, in selection order. |
+
+The server chooses a uniform integer ticket using `crypto.randomInt`. Matching ignores surrounding whitespace and normalizes Unicode to NFC. Matching is case-sensitive. A fresh draw starts with the full table. Previously posted messages keep their audience and text when the source table changes or is removed.
+
+**Draw GM only** uses the campaign's existing GM chat audience. With chat access, the author and seats with `chat.moderate`, `journal.readSecret` or `ai.readGmMemory` can read those results. The table definition itself still requires `campaign.update` when private.
+
+## REST and SDK
+
+Paths below are relative to `/api/v1/campaigns/{campaignId}/rollable-tables`. Send an `Idempotency-Key` with each write. Reuse the same key only for the same request after an uncertain response.
+
+| Request | Contract |
+| --- | --- |
+| `GET` | Return visible definitions. Requires `campaign.read` and either `dice.roll` or `campaign.update`. |
+| `POST` | Create a table with `name`, `category` (`loot`, `encounter` or `rumor`), `visibility` (`gm_only` or `public`) and `entries` containing `text` and `weight`. Requires `campaign.update`. |
+| `PATCH /{tableId}` | Send the changed fields and the table's `expectedUpdatedAt` in the body. Requires `campaign.update`. |
+| `DELETE /{tableId}` | Send `expectedUpdatedAt` in the query. Requires `campaign.update`. |
+| `POST /{tableId}/draw` | Requires `campaign.read`, `dice.roll` and `chat.write`. Private definitions and private draws also require `campaign.update`. |
+
+The client accepts the original audience string or a typed `RollableTableDraw`. The examples assume `encounters` and `finds` are definitions returned by `client.rollableTables(campaignId)`. For retries, keep each generated key with its original request.
+
+```ts
+const singleKey = crypto.randomUUID();
+await client.drawRollableTable(campaignId, encounters.id, "gm_only", singleKey);
+
+const uniqueKey = crypto.randomUUID();
+await client.drawRollableTable(campaignId, encounters.id, {
+  visibility: "gm_only", expectedUpdatedAt: encounters.updatedAt, count: 3,
+}, uniqueKey);
+
+const mixKey = crypto.randomUUID();
+await client.drawRollableTable(campaignId, encounters.id, {
+  visibility: "gm_only", expectedUpdatedAt: encounters.updatedAt,
+  linked: [{ tableId: finds.id, expectedUpdatedAt: finds.updatedAt }],
+}, mixKey);
+```
+
+The JSON body for a single draw is `{"visibility":"gm_only"}` or `{"visibility":"public"}`. For a batch send the object shown above. `count` and `linked` are mutually exclusive. A public draw requires every selected table to be public. The server validates access and all supplied revisions before drawing. Success persists a single system `ChatMessage` with the primary `rollableTableId`. The same authorized retry can recover this recorded draw even after the general idempotency ledger rotates, while the tables and message remain available.
+
+A bad count, duplicate table or invalid audience returns `400`. A disallowed seat returns `403`. An inaccessible or unknown table returns `404`. A stale definition or reused key with different input returns `409`. Reopen or reload changed definitions and review them before submitting a new draw.

@@ -1,9 +1,15 @@
-import { AlertTriangle, Check, FileJson, LoaderCircle, MapPinPlus, Upload, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import type { UniversalVttImportOptions } from "@open-tabletop/core";
+import { AlertTriangle, FileJson, LoaderCircle, MapPinPlus, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiImportUniversalVtt, getSessionTransportEpoch, type UniversalVttImportInput, type UniversalVttImportResult } from "./api.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
-import { reviewUniversalVttFile, universalVttSceneName, type UniversalVttReview } from "./universal-vtt-import.js";
+import {
+  previewUniversalVttLayout, reviewUniversalVttFile, universalVttRecovery,
+  universalVttSceneName, type UniversalVttReview
+} from "./universal-vtt-import.js";
+import { UniversalVttPreview } from "./universal-vtt-preview.js";
+import { UniversalVttSettings } from "./universal-vtt-settings.js";
 import "./universal-vtt-import.css";
 
 interface ImportAttempt {
@@ -32,9 +38,12 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
   const [reviewContextKey, setReviewContextKey] = useState("");
   const [sourceFileName, setSourceFileName] = useState("");
   const [sceneName, setSceneName] = useState("");
+  const [options, setOptions] = useState<UniversalVttImportOptions>({});
+  const [reviewedAt, setReviewedAt] = useState("");
+  const [serverCampaign, setServerCampaign] = useState<{ updatedAt: string; name?: string }>();
   const [phase, setPhase] = useState<"idle" | "reviewing" | "importing">("idle");
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState(false);
+  const [recovery, setRecovery] = useState<"none" | "retry" | "applied">("none");
   const operationRef = useRef<ImportOperation | undefined>(undefined);
   const attemptRef = useRef<ImportAttempt | undefined>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,7 +52,14 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
   const contextRef = useRef({ key: contextKey, canImport: props.canImport });
   contextRef.current = { key: contextKey, canImport: props.canImport };
   const busy = phase !== "idle";
-  const currentReview = review && reviewContextKey === contextKey ? review : undefined;
+  const currentReview = props.canImport && reviewContextKey === contextKey ? review : undefined;
+  const preview = useMemo(() => currentReview && previewUniversalVttLayout(currentReview.plan, options), [currentReview, options]);
+  const layout = preview?.layout;
+  const latest = serverCampaign && serverCampaign.updatedAt > props.campaignUpdatedAt
+    ? serverCampaign : { updatedAt: props.campaignUpdatedAt, name: props.campaignName };
+  const stale = currentReview && !busy && recovery === "none" && reviewedAt !== latest.updatedAt;
+  const canChoose = props.canImport && !busy && recovery !== "retry";
+  const canSubmit = props.canImport && !busy && recovery !== "applied" && !stale && Boolean(layout && sceneName.trim());
 
   function closeDialog() {
     if (phase === "importing") return;
@@ -59,9 +75,11 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
     setReviewContextKey("");
     setSourceFileName("");
     setSceneName("");
+    setOptions({});
+    setServerCampaign(undefined);
     setPhase("idle");
     setError("");
-    setRetry(false);
+    setRecovery("none");
     attemptRef.current = undefined;
     return () => {
       operationRef.current?.controller.abort();
@@ -70,7 +88,7 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
   }, [contextKey, props.canImport]);
 
   useEffect(() => {
-    if (currentReview) nameInputRef.current?.focus();
+    if (currentReview && window.matchMedia("(min-width: 760px)").matches) nameInputRef.current?.focus({ preventScroll: true });
   }, [currentReview]);
 
   function isCurrent(operation: ImportOperation): boolean {
@@ -82,14 +100,15 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
   }
 
   async function chooseFile(file: File) {
-    if (!props.canImport || busy || operationRef.current) return;
+    if (!canChoose || operationRef.current) return;
     const operation = { controller: new AbortController(), contextKey };
     operationRef.current = operation;
     attemptRef.current = undefined;
     setSourceFileName(file.name);
     setReview(undefined);
     setSceneName("");
-    setRetry(false);
+    setOptions({});
+    setRecovery("none");
     setError("");
     setPhase("reviewing");
     try {
@@ -97,6 +116,7 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
       if (!isCurrent(operation)) return;
       setReview(nextReview);
       setReviewContextKey(contextKey);
+      setReviewedAt(latest.updatedAt);
       setSceneName(universalVttSceneName(file.name));
     } catch (fileError) {
       if (isCurrent(operation)) setError(errorMessage(fileError));
@@ -115,15 +135,15 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
     operation.controller.abort();
     setPhase("idle");
     if (phase === "importing") {
-      setRetry(true);
-      setError("Request stopped. Retry to check whether the scene was created; the same import will not create a duplicate.");
+      setRecovery("retry");
+      setError("Request stopped before confirmation.");
     } else {
       setError("Map review cancelled. Choose a file when you are ready.");
     }
   }
 
   async function importScene() {
-    if (!props.canImport || busy || operationRef.current || !currentReview || !sceneName.trim()) return;
+    if (!canSubmit || operationRef.current || !currentReview) return;
     const existingAttempt = attemptRef.current;
     const attempt = existingAttempt && existingAttempt.contextKey === contextKey
       ? existingAttempt
@@ -134,7 +154,8 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
           name: sceneName.trim(),
           sourceFileName: currentReview.sourceFileName,
           document: currentReview.document,
-          expectedCampaignUpdatedAt: props.campaignUpdatedAt
+          options,
+          expectedCampaignUpdatedAt: reviewedAt
         },
         idempotencyKey: `universal-vtt:${globalThis.crypto.randomUUID()}`
       };
@@ -157,13 +178,12 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
       props.onImported(result);
     } catch (importError) {
       if (!isCurrent(operation)) return;
-      setError(errorMessage(importError));
-      setRetry(true);
-      if (importError instanceof ApiError && [400, 403, 404, 409, 413, 415, 422].includes(importError.status)) {
-        // A definitive validation or permission rejection did not import a scene.
-        // Allow corrected input or the next campaign revision from the parent.
-        attemptRef.current = undefined;
-      }
+      const failure = importError instanceof ApiError ? importError : undefined;
+      const result = universalVttRecovery(attempt.campaignId, failure?.status, failure?.body);
+      if (result.action !== "retry") attemptRef.current = undefined;
+      setRecovery(result.action === "retry" || result.action === "applied" ? result.action : "none");
+      if (result.action === "review") setServerCampaign(result);
+      else setError(errorMessage(importError));
     } finally {
       if (operationRef.current === operation) {
         operationRef.current = undefined;
@@ -172,85 +192,107 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
     }
   }
 
-  const doors = currentReview?.plan.walls.filter((wall) => wall.kind === "door").length ?? 0;
-  const walls = (currentReview?.plan.walls.length ?? 0) - doors;
-  const pendingRetry = retry && Boolean(attemptRef.current);
+
+  const filePicker = <label className={currentReview ? "ghost-button universal-vtt-replace" : "universal-vtt-file"}>
+    <input ref={fileInputRef} type="file" accept=".uvtt,.dd2vtt,.df2vtt" aria-label="Universal VTT map file"
+      disabled={!canChoose} onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void chooseFile(file);
+      }} />
+    <Upload size={currentReview ? 15 : 24} aria-hidden="true" />
+    {currentReview ? "Replace file" : <>
+      <strong>Choose or drop your map file</strong>
+      <span>.uvtt, .dd2vtt or .df2vtt · up to 8 MiB</span>
+      <span>Universal VTT 0.2 or 0.3 with an embedded PNG or WebP</span>
+    </>}
+  </label>;
 
   return (
-    <div className="modal-backdrop universal-vtt-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
-      <div ref={dialogRef} className="modal-dialog universal-vtt-import" role="dialog" aria-modal="true" aria-labelledby="universal-vtt-title" aria-describedby="universal-vtt-guidance" tabIndex={-1}>
+    <div className="modal-backdrop universal-vtt-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) closeDialog();
+    }}>
+      <div ref={dialogRef} className="modal-dialog universal-vtt-import" data-review={Boolean(currentReview)} role="dialog"
+        aria-modal="true" aria-labelledby="universal-vtt-title" aria-describedby="universal-vtt-guidance" tabIndex={-1}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = canChoose ? "copy" : "none";
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!canChoose) return;
+          if (event.dataTransfer.files.length > 1) setError("Choose one map at a time.");
+          else void chooseFile(event.dataTransfer.files[0]!);
+        }}
+      >
         <header className="universal-vtt-header">
           <div>
-            <div className="section-title">Map import</div>
-            <h2 id="universal-vtt-title">Bring your map to the table</h2>
-            <p id="universal-vtt-guidance">Import a Universal VTT export as a new scene{props.campaignName ? ` in ${props.campaignName}` : ""}.</p>
+            <h2 id="universal-vtt-title">{currentReview ? "Review map import" : "Bring your map to the table"}</h2>
+            <p id="universal-vtt-guidance">Prepare a new scene{latest.name ? <> in <strong>{latest.name}</strong></> : ""}. Your active scene stays unchanged.</p>
           </div>
           <button className="icon-button" type="button" aria-label="Close map import" disabled={phase === "importing"} onClick={closeDialog}><X size={18} aria-hidden="true" /></button>
         </header>
 
         <div className="universal-vtt-body">
           {!props.canImport ? (
-            <p role="status">You need permission to create scenes and upload map assets in this campaign.</p>
-          ) : (
-            <>
-              <label className="universal-vtt-file">
-                <span><Upload size={17} aria-hidden="true" /> {currentReview ? "Choose a different map" : "Choose your map file"}</span>
-                <input ref={fileInputRef} type="file" accept=".uvtt,.dd2vtt,.df2vtt" aria-label="Universal VTT map file" disabled={busy || pendingRetry} onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void chooseFile(file);
-                }} />
-                <small>.uvtt, .dd2vtt, or .df2vtt · up to 8 MiB · embedded PNG or WebP</small>
-              </label>
-              {sourceFileName && <p className="universal-vtt-source"><FileJson size={14} aria-hidden="true" /><span>{sourceFileName}</span></p>}
-              {review && !currentReview && <p className="universal-vtt-error" role="alert">The campaign changed. Choose the map file again to review it for this campaign.</p>}
-              {phase === "reviewing" && <p className="universal-vtt-progress" role="status"><LoaderCircle size={16} aria-hidden="true" /> Checking the map image, grid, walls, doors, and lights…</p>}
-
-              {currentReview && (
-                <section className="universal-vtt-review" aria-label="Map import review">
-                  <figure className="universal-vtt-preview">
-                    <img src={currentReview.previewUrl} alt={`Map preview from ${currentReview.sourceFileName}`} />
-                    <figcaption>{formatNumber(currentReview.plan.width)} × {formatNumber(currentReview.plan.height)} pixels</figcaption>
-                  </figure>
-                  <div className="universal-vtt-details">
-                    <label>
-                      <span>Scene name</span>
-                      <input ref={nameInputRef} aria-label="Imported scene name" value={sceneName} maxLength={160} required disabled={busy || pendingRetry} onChange={(event) => {
-                        setSceneName(event.target.value);
-                        attemptRef.current = undefined;
-                        setRetry(false);
-                        setError("");
-                      }} />
-                    </label>
-                    <dl className="universal-vtt-metrics">
-                      <div><dt>Grid size</dt><dd>{formatNumber(currentReview.plan.gridSize)} px</dd></div>
-                      <div><dt>Walls</dt><dd>{formatNumber(walls)}</dd></div>
-                      <div><dt>Doors</dt><dd>{formatNumber(doors)}</dd></div>
-                      <div><dt>Lights</dt><dd>{formatNumber(currentReview.plan.lights.length)}</dd></div>
-                    </dl>
-                    <p className="universal-vtt-ready"><Check size={16} aria-hidden="true" /> Map image and geometry checked</p>
-                    <p>The imported scene stays in preparation until you activate it for players.</p>
-                    {currentReview.plan.provenance.software && <p className="universal-vtt-provenance">Exported from {currentReview.plan.provenance.software}</p>}
+            <p role="status">You need permission to create scenes in this campaign.</p>
+          ) : currentReview ? (
+            <section className="universal-vtt-review" aria-label="Map import review">
+              <div className="universal-vtt-inspect">
+                <div className="universal-vtt-source">
+                  <FileJson size={18} aria-hidden="true" />
+                  <div>
+                    <strong>{sourceFileName}</strong>
+                    <small>UVTT {currentReview.plan.format} · {formatNumber(currentReview.plan.width)} × {formatNumber(currentReview.plan.height)} px · {formatNumber(currentReview.plan.gridSize)} px per cell</small>
                   </div>
-                  {currentReview.plan.warnings.length > 0 && (
-                    <div className="universal-vtt-warnings">
-                      <strong><AlertTriangle size={16} aria-hidden="true" /> Review these import notes</strong>
-                      <ul>{currentReview.plan.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {phase === "importing" && <p className="universal-vtt-progress" role="status"><LoaderCircle size={16} aria-hidden="true" /> Creating your new scene…</p>}
-              {error && <p className="universal-vtt-error" role="alert">{error}</p>}
-            </>
+                  {filePicker}
+                </div>
+                {layout ? <UniversalVttPreview key={layout.settings.rotation} review={currentReview} layout={layout} /> :
+                  <p className="universal-vtt-paused">Adjust the map scale or included layers to resume the preview.</p>}
+                {Boolean(layout?.warnings.length) && <div className="universal-vtt-warnings">
+                  <strong><AlertTriangle size={15} aria-hidden="true" /> Import notes</strong>
+                  <ul>{layout?.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+                </div>}
+                {currentReview.plan.provenance.software && <p className="universal-vtt-provenance">Exported from {currentReview.plan.provenance.software}</p>}
+              </div>
+              <UniversalVttSettings name={sceneName} nameRef={nameInputRef} options={options} layout={layout} plan={currentReview.plan}
+                disabled={busy || recovery !== "none"}
+                onName={(name) => { setSceneName(name); setError(""); }}
+                onChange={(value) => { setOptions(value); setError(""); }} />
+            </section>
+          ) : (
+            <div className="universal-vtt-start">
+              {filePicker}
+              {sourceFileName && <strong>{sourceFileName}</strong>}
+              <p>Choose an export you own or have permission to use. Review the image, walls, doors and lights on this device before uploading.</p>
+            </div>
           )}
         </div>
 
+        {props.canImport && (stale ? (
+          <div className="universal-vtt-stale" role="alert">
+            <span>The campaign changed. Check the destination and your settings before importing.</span>
+            <button type="button" className="ghost-button" onClick={() => { setReviewedAt(latest.updatedAt); setError(""); }}>Use latest revision</button>
+          </div>
+        ) : (error || preview?.error) && <p className="universal-vtt-error" role="alert">
+          {preview?.error || error}
+          {recovery === "retry" && " Retry the same request to check for a completed import and avoid duplicates."}
+        </p>)}
+
         <footer className="universal-vtt-footer">
-          {busy ? <button className="ghost-button" type="button" onClick={cancelRequest}>Cancel request</button> : <button className="ghost-button" type="button" onClick={closeDialog}>Cancel</button>}
-          {props.canImport && <button className="primary-button" type="button" disabled={busy || !currentReview || !sceneName.trim()} onClick={() => void importScene()}>
-            <MapPinPlus size={17} aria-hidden="true" /> {phase === "importing" ? "Importing…" : retry ? "Retry import" : "Import as new scene"}
+          {busy ? (
+            <button className="ghost-button" type="button" onClick={cancelRequest}>Cancel request</button>
+          ) : (
+            <button className="ghost-button" type="button" onClick={closeDialog}>{recovery === "applied" ? "Close" : "Cancel"}</button>
+          )}
+          {busy && <span className="universal-vtt-progress" role="status">
+            <LoaderCircle size={16} aria-hidden="true" /> {phase === "reviewing" ? "Checking map…" : "Creating scene…"}
+          </span>}
+          {props.canImport && recovery !== "applied" && <button className="primary-button" type="button" disabled={!canSubmit} onClick={() => void importScene()}>
+            <MapPinPlus size={17} aria-hidden="true" /> {phase === "importing" ? "Importing…" : recovery === "retry" ? "Retry import" : "Import as new scene"}
           </button>}
         </footer>
       </div>

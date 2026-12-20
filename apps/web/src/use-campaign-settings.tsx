@@ -1,0 +1,252 @@
+import type { Campaign, PermissionName } from "@open-tabletop/core";
+import { Boxes, Check, Copy, RefreshCw, UserX } from "lucide-react";
+import { useEffect, useState, type RefObject } from "react";
+import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
+import type { InspectorTab } from "./workspace-navigation.js";
+import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
+import { LibraryCopyControl } from "./library-copy-control.js";
+import { DeferredPanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
+import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import type { WorkspaceMode } from "./workspace-types.js";
+import type { useRetryableAction } from "./retryable-action.js";
+import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
+
+interface CampaignSettingsOptions extends SnapshotUpdates {
+  selectedCampaign?: Campaign;
+  sceneId: string;
+  realtimeSelectionRef: RefObject<WorkspaceSelection>;
+  runSharedMutation: WorkspaceRequests["runSharedMutation"];
+  refresh: RefreshWorkspace;
+  selectWorkspaceContext: SelectWorkspace;
+  setWorkspaceMode(mode: WorkspaceMode): void;
+  selectInspectorTab(tab: InspectorTab): void;
+  setStatus(text: string): void;
+}
+
+interface CampaignSettingsPanelData {
+  currentUserId: string;
+  snapshot: Pick<Snapshot, "systems" | "scenes" | "assets" | "actors" | "journals" | "chat" | "combats" | "members">;
+  hasPermission(permission: PermissionName): boolean;
+  campaignAction: Pick<ReturnType<typeof useRetryableAction>, "runAction">;
+  reportError(error: unknown): void;
+}
+
+export function useCampaignSettings(options: CampaignSettingsOptions) {
+  const {
+    selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
+    refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
+  } = options;
+  const [campaignEditName, setCampaignEditName] = useState("");
+  const [campaignEditDescription, setCampaignEditDescription] = useState("");
+  const [campaignEditSystemId, setCampaignEditSystemId] = useState("dnd-5e-srd");
+  const [campaignEditVisibility, setCampaignEditVisibility] = useState<Campaign["visibility"]>("private");
+  const [campaignDuplicateName, setCampaignDuplicateName] = useState("");
+  const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
+  const [campaignDuplicateError, setCampaignDuplicateError] = useState("");
+  const [campaignDeleteConfirm, setCampaignDeleteConfirm] = useState("");
+
+  useEffect(() => {
+    if (!selectedCampaign) return;
+    setCampaignEditName(selectedCampaign.name);
+    setCampaignEditDescription(selectedCampaign.description);
+    setCampaignEditSystemId(selectedCampaign.defaultSystemId);
+    setCampaignEditVisibility(selectedCampaign.visibility);
+    setCampaignDuplicateName(`${selectedCampaign.name} Copy`);
+    setCampaignDuplicateError("");
+    setCampaignDeleteConfirm("");
+  }, [selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
+
+  function latestCampaign(selectedCampaign: Campaign): Campaign {
+    return snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
+  }
+
+  async function saveCampaignSettings() {
+    if (!selectedCampaign) return;
+    const targetCampaign = latestCampaign(selectedCampaign);
+    const payload = {
+      name: campaignEditName.trim() || targetCampaign.name,
+      description: campaignEditDescription.trim(),
+      defaultSystemId: campaignEditSystemId,
+      visibility: campaignEditVisibility,
+      expectedUpdatedAt: targetCampaign.updatedAt
+    };
+    const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
+    setStatus(`${campaign.name} updated`);
+    await refresh(campaign.id, sceneId);
+  }
+
+  async function archiveSelectedCampaign() {
+    if (!selectedCampaign) return;
+    const targetCampaign = latestCampaign(selectedCampaign);
+    const payload = { reason: "Archived from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
+    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/archive`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:archive:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
+    setStatus(`${campaign.name} archived`);
+    await refresh(campaign.id, sceneId);
+  }
+
+  async function restoreSelectedCampaign() {
+    if (!selectedCampaign) return;
+    const targetCampaign = latestCampaign(selectedCampaign);
+    const payload = { reason: "Restored from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
+    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/restore`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:restore:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
+    setStatus(`${campaign.name} restored`);
+    await refresh(campaign.id, sceneId);
+  }
+
+  async function duplicateSelectedCampaign(idempotencyKey: string): Promise<void> {
+    if (!selectedCampaign || campaignDuplicateBusy) return;
+    const duplicateName = campaignDuplicateName.trim();
+    if (!duplicateName) {
+      setCampaignDuplicateError("Enter a name for the duplicated campaign.");
+      return;
+    }
+    const sourceCampaign = latestCampaign(selectedCampaign);
+    setCampaignDuplicateBusy(true);
+    setCampaignDuplicateError("");
+    setStatus(`Duplicating ${sourceCampaign.name}`);
+    try {
+      const result = await apiPost<{ campaign: Campaign }>(`/api/v1/campaigns/${sourceCampaign.id}/duplicate`, {
+        name: duplicateName,
+        expectedUpdatedAt: sourceCampaign.updatedAt
+      }, { idempotencyKey });
+      const duplicatedCampaignId = result.campaign.id;
+      selectWorkspaceContext(duplicatedCampaignId, "");
+      await refresh(duplicatedCampaignId, "", { syncStatus: false });
+      setWorkspaceMode("prep");
+      selectInspectorTab("sessions");
+      setStatus(`${duplicateName} duplicated and opened in Prep`);
+    } catch (failure) {
+      const message = errorMessage(failure);
+      setCampaignDuplicateError(message);
+      setStatus(`Campaign duplication failed: ${message}`);
+      throw failure;
+    } finally {
+      setCampaignDuplicateBusy(false);
+    }
+  }
+
+  async function deleteSelectedCampaign() {
+    if (!selectedCampaign || campaignDeleteConfirm !== selectedCampaign.name) return;
+    const targetCampaign = latestCampaign(selectedCampaign);
+    const nextCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id !== targetCampaign.id);
+    await runSharedMutation(() => apiDelete<Campaign>(`/api/v1/campaigns/${targetCampaign.id}?expectedUpdatedAt=${encodeURIComponent(targetCampaign.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:delete:${targetCampaign.id}`, targetCampaign.updatedAt, {}) }), targetCampaign.id, sceneId);
+    setCampaignDeleteConfirm("");
+    setStatus(`${selectedCampaign.name} deleted; audit logged`);
+    selectWorkspaceContext(nextCampaign?.id ?? "", "");
+    await refresh(nextCampaign?.id ?? "", "");
+  }
+
+  function renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError }: CampaignSettingsPanelData) {
+    if (!selectedCampaign || !hasPermission("campaign.update")) return null;
+    const campaignDeleteImpact = {
+      scenes: snapshot.scenes.length,
+      assets: snapshot.assets.length,
+      actors: snapshot.actors.length,
+      journals: snapshot.journals.length,
+      chatMessages: snapshot.chat.length,
+      combats: snapshot.combats.length,
+      members: snapshot.members.length
+    };
+
+    return (
+      <>
+        <form
+          className="account-box campaign-settings"
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveCampaignSettings().catch(reportError);
+          }}
+        >
+          <div className="section-title">Campaign Settings</div>
+          <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
+          <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
+          <select aria-label="Edit campaign rules system" value={campaignEditSystemId} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
+            {snapshot.systems.length === 0 ? (
+              <option value="dnd-5e-srd">D&D 5.5e SRD</option>
+            ) : (
+              snapshot.systems.map((system) => (
+                <option key={system.id} value={system.id}>
+                  {system.name}
+                </option>
+              ))
+            )}
+          </select>
+          <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
+            <option value="private">Private</option>
+            <option value="invite_only">Invite only</option>
+            <option value="public">Public</option>
+          </select>
+          <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim()}>
+            <Check size={16} /> Save Campaign
+          </button>
+          {!selectedCampaign.archivedAt && snapshot.members.some((member) => member.userId === currentUserId &&
+            member.campaignId === selectedCampaign.id && (member.role === "owner" || member.role === "gm")) &&
+            <LibraryCopyControl key={selectedCampaign.id + ":" + currentUserId} campaignId={selectedCampaign.id} campaignName={selectedCampaign.name}
+              refresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} />}
+          <p className="account-summary">
+            Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}
+          </p>
+          <button className="ghost-button wide" type="button" onClick={() => (selectedCampaign.archivedAt ? restoreSelectedCampaign() : archiveSelectedCampaign()).catch(reportError)}>
+            <Boxes size={16} /> {selectedCampaign.archivedAt ? "Restore Campaign" : "Archive Campaign"}
+          </button>
+          {hasPermission("campaign.delete") && (
+            <div className="danger-zone">
+              <p className="account-summary">
+                Delete is audited and removes {formatNumber(campaignDeleteImpact.scenes)} scenes, {formatNumber(campaignDeleteImpact.assets)} assets, {formatNumber(campaignDeleteImpact.actors)} actors, {formatNumber(campaignDeleteImpact.journals)} journals, {formatNumber(campaignDeleteImpact.chatMessages)} chat messages, {formatNumber(campaignDeleteImpact.combats)} combats, and {formatNumber(campaignDeleteImpact.members)} memberships.
+              </p>
+              <input aria-label="Confirm campaign delete" value={campaignDeleteConfirm} placeholder={`Type ${selectedCampaign.name} to delete`} onChange={(event) => setCampaignDeleteConfirm(event.target.value)} />
+              <button className="ghost-button wide danger-button" type="button" disabled={campaignDeleteConfirm !== selectedCampaign.name} onClick={() => deleteSelectedCampaign().catch(reportError)}>
+                <UserX size={16} /> Delete Campaign
+              </button>
+            </div>
+          )}
+        </form>
+        <details className="account-box campaign-duplicate-card">
+          <summary><Copy size={15} /> Duplicate campaign</summary>
+          <form className="content-import-form" onSubmit={(event) => {
+            event.preventDefault();
+            const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${globalThis.crypto.randomUUID()}`;
+            void campaignAction.runAction(`Duplicate ${selectedCampaign.name}`, () => duplicateSelectedCampaign(idempotencyKey));
+          }}>
+            <p className="account-summary">Copies playable content and settings into Prep with you as owner. You need access to all included records. Table rules travel as disabled drafts. Invitations and individual grants reset.</p>
+            <label>
+              <span>New campaign name</span>
+              <input aria-label="Duplicate campaign name" value={campaignDuplicateName} disabled={campaignDuplicateBusy} onChange={(event) => { setCampaignDuplicateName(event.target.value); setCampaignDuplicateError(""); }} />
+            </label>
+            {campaignDuplicateError && <p className="creator-error" role="alert">Duplication failed: {campaignDuplicateError}</p>}
+            <button className="primary-button wide" type="submit" disabled={campaignDuplicateBusy || !campaignDuplicateName.trim()}>
+              {campaignDuplicateBusy ? <RefreshCw className="spin" size={15} /> : <Copy size={15} />} {campaignDuplicateBusy ? "Duplicating..." : "Duplicate and open copy"}
+            </button>
+          </form>
+        </details>
+        <CampaignRulesProfilePanel
+          campaign={selectedCampaign}
+          onSaved={(updated) => {
+            setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
+            setStatus("Campaign rules profile saved");
+          }}
+          onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+        />
+        <DeferredPanel label="campaign webhooks">
+          <LazyCampaignWebhooksPanel
+            key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}
+            campaignId={selectedCampaign.id}
+            campaignUpdatedAt={selectedCampaign.updatedAt}
+            onCampaignUpdatedAt={(updatedAt) => {
+              setSnapshot((current) => ({
+                ...current,
+                campaigns: current.campaigns.map((campaign) =>
+                  campaign.id === selectedCampaign.id ? { ...campaign, updatedAt } : campaign,
+                ),
+              }));
+            }}
+            onStatus={setStatus}
+          />
+        </DeferredPanel>
+      </>
+    );
+  }
+
+  return { renderCampaignSettings };
+}

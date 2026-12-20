@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { developmentServer } from "./tests/e2e/development-server.js";
 
 const apiPort = Number(process.env.OTTE_E2E_BOOTSTRAP_API_PORT ?? 4110);
 const webPort = Number(process.env.OTTE_E2E_BOOTSTRAP_WEB_PORT ?? 5184);
@@ -40,16 +41,7 @@ export default defineConfig({
         OTTE_EMAIL_WEBHOOK_TIMEOUT_MS: "500",
       },
     },
-    {
-      command: `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`,
-      url: webBaseUrl,
-      timeout: 60_000,
-      reuseExistingServer: false,
-      env: {
-        ...process.env,
-        VITE_API_URL: apiBaseUrl,
-      },
-    },
+    developmentServer(webPort, apiBaseUrl, { timeout: 60_000, bundled: true }),
   ],
   projects: [
     {

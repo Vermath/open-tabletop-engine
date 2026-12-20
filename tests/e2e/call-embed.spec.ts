@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 /**
@@ -16,8 +17,8 @@ const callPath = /\/api\/v1\/campaigns\/[^/]+\/call$/;
 async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
 }
 
 /** Answers the room lookup as a server with a configured provider would, and serves a stand-in provider page. */
@@ -133,7 +134,7 @@ test("the client refuses a room that is not on the origin the server named", asy
     const lookup = page.waitForResponse((response) => callPath.test(new URL(response.url()).pathname));
     await page.reload();
     await lookup;
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     await page.waitForTimeout(300);
     await expect(page.getByRole("button", { name: /call/i })).toHaveCount(0);
     await expect(page.locator("iframe")).toHaveCount(0);

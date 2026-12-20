@@ -11,12 +11,6 @@ function tokenLayer(token?: Pick<Token, "layer">): Token["layer"] {
 export type RulesCompendiumEntry = CompendiumCatalogEntry;
 
 
-export type TokenVisionPatch = Partial<Pick<Token, "visionEnabled" | "visionRadius">> & {
-  brightVisionRadius?: number | null;
-  dimVisionRadius?: number | null;
-};
-
-
 export const actorActionFormulaPattern = /\b\d{0,3}d\d{1,4}(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}|\d{1,5}))*\b/i;
 
 
@@ -39,7 +33,8 @@ export function actorHitPoints(actor?: Actor): { current: number; max: number } 
 /** Display-only view of the authoritative concentration state persisted by the rules resolver. */
 export function actorConcentrationLabel(actor?: Actor): string | undefined {
   if (!actor || actor.systemId !== "dnd-5e-srd") return undefined;
-  return stringValue(recordValue(recordValue(actor.data.rulesEngine).concentration).label);
+  const concentration = recordValue(recordValue(actor.data.rulesEngine).concentration);
+  return stringValue(concentration.label) ?? (Object.keys(concentration).length ? "Ongoing spell" : undefined);
 }
 
 
@@ -2211,40 +2206,4 @@ export function appendActionFormulaBonus(formula: string, bonus: number): string
 
 export function formatSignedActionNumber(value: number): string {
   return value >= 0 ? `+${value}` : String(value);
-}
-
-
-export function tokenBrightVisionPatch(value: string): TokenVisionPatch | undefined {
-  if (!value.trim()) return { brightVisionRadius: null };
-  const radius = Number(value);
-  if (!Number.isFinite(radius) || radius < 0) return undefined;
-  return radius > 0 ? { brightVisionRadius: radius } : { brightVisionRadius: null };
-}
-
-
-export function tokenDimVisionPatch(value: string): TokenVisionPatch | undefined {
-  const radius = value.trim() ? Number(value) : 0;
-  if (!Number.isFinite(radius) || radius < 0) return undefined;
-  return { visionRadius: radius, dimVisionRadius: radius > 0 ? radius : null };
-}
-
-
-export function formatTokenSenses(token?: Pick<Token, "senses">): string {
-  return (token?.senses ?? []).map((sense) => `${sense.type}:${sense.range}`).join(", ");
-}
-
-
-export function parseTokenSenses(value: string): Token["senses"] | undefined {
-  if (!value.trim()) return [];
-  const allowed = new Set(["normal", "darkvision", "blindsight", "tremorsense", "truesight"] as const);
-  const senses: NonNullable<Token["senses"]> = [];
-  for (const entry of value.split(",")) {
-    const match = entry.trim().toLowerCase().match(/^([a-z]+)\s*(?::|\s)\s*(\d+(?:\.\d+)?)$/);
-    if (!match) return undefined;
-    const type = match[1] as NonNullable<Token["senses"]>[number]["type"];
-    const range = Number(match[2]);
-    if (!allowed.has(type) || !Number.isFinite(range) || range <= 0 || senses.some((sense) => sense.type === type)) return undefined;
-    senses.push({ type, range });
-  }
-  return senses;
 }

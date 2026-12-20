@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test } from "@playwright/test";
 import type { CompendiumMonsterPlacement } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
@@ -6,8 +7,8 @@ test("place a compendium monster by keyboard and drag, retry a lost response, an
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
   const inspector = page.getByRole("button", { name: "Show inspector", exact: true });
   if (await inspector.isVisible()) await inspector.click();
   await selectInspectorPanel(page, "Compendium");

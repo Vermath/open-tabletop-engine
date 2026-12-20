@@ -397,6 +397,10 @@ function stateForCampaignArchiveImportRollback(
       if (index >= 0) collection.splice(index, 1);
     } else if (decision.step.before !== undefined) {
       const restored = structuredClone(decision.step.before) as { id: string };
+      if (decision.step.collection === "cardDecks" && index >= 0) {
+        // A restored hand needs a new revision so stale actions cannot consume it twice.
+        Object.assign(restored, { updatedAt: nextRevisionTimestamp(next.cardDecks[index]!.updatedAt) });
+      }
       if (index >= 0) collection[index] = restored;
       else collection.push(restored);
     }

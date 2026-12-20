@@ -1,7 +1,12 @@
-import { RefreshCw, Search, X } from "lucide-react";
+import {
+  BookOpen, Boxes, Brain, BrickWall, Castle, Clock, Dices, Eye, FileText, Focus, Globe2, Headphones,
+  Keyboard, Map as MapIcon, MessageSquare, Music, Phone, Pin, RefreshCw, ScrollText, Search,
+  Settings2, Sparkles, Swords, Upload, UserPlus, Users, X, type LucideIcon,
+} from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useEffect, useRef, useState } from "react";
-import { filterPaletteCommands, movePaletteIndex, paletteDiceFormula, type PaletteCommand } from "./command-palette.js";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { initialStoredId, persistStoredId } from "./startup-state.js";
+import { movePaletteIndex, paletteResults, parsePinnedTools, type PaletteCommand, type RollAudience } from "./command-palette.js";
 import { dieShapeName, dieShapePoints, type DiceCastPlan } from "./dice-3d.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { useInterfacePresence, useLeavingInterfaceItems } from "./interface-presence.js";
@@ -10,110 +15,141 @@ import { keyboardShortcutRows } from "./workspace-ui-constants.js";
 
 interface CommandPaletteProps {
   commands: PaletteCommand[];
-  onRun(commandId: string): void;
+  pinKey: string;
+  rollAudience?: RollAudience;
+  onRun(command: PaletteCommand): void;
   onClose(): void;
 }
 
 export function CommandPalette({ open, ...props }: CommandPaletteProps & { open: boolean }) {
   const { mounted, closing } = useInterfacePresence(open);
-  return mounted ? <CommandPaletteContents {...props} closing={closing} /> : null;
+  return mounted ? <CommandPaletteContents key={props.pinKey} {...props} closing={closing} /> : null;
 }
 
+const toolIcons: Record<string, LucideIcon> = {
+  actors: Users, combat: Swords, chat: MessageSquare, compendium: BookOpen, handouts: FileText,
+  journal: ScrollText, sessions: Clock, worlds: Globe2, memory: Brain, content: Upload, plugins: Boxes,
+  dungeon: Castle, geometry: BrickWall, "map-memory": Eye, "create-actor": UserPlus, "import-actor": Upload,
+  "import-map": MapIcon, soundboard: Music, listening: Headphones, call: Phone, focus: Focus, shortcuts: Keyboard,
+};
+const sectionIcons: Record<string, LucideIcon> = {
+  Campaigns: Globe2, Dice: Dices, Scenes: MapIcon, Journal: ScrollText, Actors: Users, Workspace: Boxes, Actions: Settings2,
+};
+const pageSize = 60;
 function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean }) {
   const [query, setQuery] = useState("");
+  const [section, setSection] = useState("");
+  const [pins, setPins] = useState(() => parsePinnedTools(initialStoredId(props.pinKey, "[]")));
+  const [pinMode, setPinMode] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [limit, setLimit] = useState(pageSize);
+  const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useModalAccessibility<HTMLDivElement>(props.onClose, { enabled: !props.closing, initialFocusRef: inputRef });
 
-  const queryFormula = paletteDiceFormula(query);
-  const matches = filterPaletteCommands(props.commands, query).slice(0, 12);
-  const results: PaletteCommand[] = queryFormula
-    ? [{ id: `roll:${queryFormula}`, label: `Roll ${queryFormula}`, section: "Dice", hint: "press Enter to roll" }, ...matches.filter((command) => command.id !== `roll:${queryFormula}`)]
-    : matches;
-  const active = results.length === 0 ? 0 : Math.min(activeIndex, results.length - 1);
+  const results = useMemo(() => paletteResults(props.commands, query, pinMode ? "Tools" : section, pinMode ? [] : pins, props.rollAudience),
+    [props.commands, query, pinMode, section, pins, props.rollAudience]);
+  const active = Math.max(0, Math.min(activeIndex, results.length - 1));
+  const count = Math.max(limit, active + 1);
+  const optionId = (index: number) => listId + "-" + index;
 
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [active, query]);
+  }, [active, query, section, pinMode]);
 
+  function reset(value = "") {
+    setQuery(value);
+    setActiveIndex(0);
+    setLimit(pageSize);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
+  function select(command: PaletteCommand) {
+    if (props.closing) return;
+    if (!pinMode) return props.onRun(command);
+    const next = pins.includes(command.id) ? pins.filter((id) => id !== command.id) : [command.id, ...pins];
+    persistStoredId(props.pinKey, JSON.stringify(next));
+    setPins(next);
+    inputRef.current?.focus();
+  }
+  function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex(movePaletteIndex(active, event.key === "ArrowDown" ? 1 : -1, results.length));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const target = results[active];
+      if (target && !event.repeat) select(target);
+    }
+  }
   return (
     <div
       className={props.closing ? "command-palette-backdrop interface-exiting" : "command-palette-backdrop"}
       inert={props.closing}
       role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) props.onClose();
-      }}
+      onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}
     >
       <div ref={dialogRef} className="command-palette" role="dialog" aria-modal={props.closing ? undefined : true} aria-label="Command palette" tabIndex={-1}>
         <div className="command-palette-input-row">
-          <Search size={16} aria-hidden="true" />
+          <Search size={18} aria-hidden="true" />
           <input
-            ref={inputRef}
-            aria-label="Command palette search"
-            placeholder="Jump to a scene, switch workspace, or roll 2d6+3..."
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                props.onClose();
-                return;
-              }
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setActiveIndex(movePaletteIndex(active, 1, results.length));
-                return;
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setActiveIndex(movePaletteIndex(active, -1, results.length));
-                return;
-              }
-              if (event.key === "Enter") {
-                event.preventDefault();
-                const target = results[active];
-                if (target) props.onRun(target.id);
-              }
-            }}
+            ref={inputRef} role="combobox" autoComplete="off" spellCheck={false} aria-autocomplete="list"
+            aria-label="Command palette search" aria-controls={listId} aria-expanded="true"
+            aria-activedescendant={results.length ? optionId(active) : undefined}
+            placeholder={pinMode ? "Choose tools to pin…" : props.rollAudience ? "Find tools, places, people or roll 2d6…" : "Find tools, places or people…"}
+            value={query} onChange={(event) => reset(event.target.value)} onKeyDown={onKeyDown}
           />
-          <kbd>Esc</kbd>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close command palette" title="Close (Esc)"><X size={16} /></button>
         </div>
-        <div className="command-palette-list" ref={listRef} role="listbox" aria-label="Command results">
-          {results.length === 0 && <div className="command-palette-empty">No matching commands.</div>}
-          {results.map((command, index) => (
-            <button
-              key={command.id}
-              type="button"
-              role="option"
-              aria-selected={index === active}
-              data-active={index === active ? "true" : undefined}
-              className={index === active ? "command-palette-item active" : "command-palette-item"}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => props.onRun(command.id)}
-            >
-              <span className="command-palette-item-label">{command.label}</span>
-              {command.hint && <small>{command.hint}</small>}
-              <span className="command-palette-item-section">{command.section}</span>
-            </button>
-          ))}
+        <div className="command-palette-filters">
+          {pinMode ? <span>Pin tools for this campaign</span> :
+            <select aria-label="Filter commands" value={section} onChange={(event) => {
+              setSection(event.target.value);
+              reset(query);
+              inputRef.current?.focus();
+            }}>
+              <option value="">All commands</option>
+              {[...new Set(props.commands.map((item) => item.section))].sort().map((name) => <option key={name}>{name}</option>)}
+            </select>}
+          <button type="button" className="ghost-button small" aria-pressed={pinMode} onClick={() => {
+            setSection("");
+            reset();
+            setPinMode(!pinMode);
+            inputRef.current?.focus();
+          }}><Pin size={14} aria-hidden="true" />{pinMode ? "Done" : "Pin tools"}</button>
+        </div>
+        <div className="command-palette-list" id={listId} ref={listRef} role="listbox" aria-label="Command results"
+          onScroll={({ currentTarget: list }) => {
+            if (count < results.length && list.scrollTop + list.clientHeight > list.scrollHeight - 120) setLimit(count + pageSize);
+          }}>
+          {results.slice(0, count).map((command, index) => {
+            const pinned = pins.includes(command.id);
+            const Icon = pinMode ? Pin : toolIcons[command.id.slice(5)] ?? sectionIcons[command.section] ?? Sparkles;
+            return (
+              <button
+                key={command.id} type="button" role="option" id={optionId(index)} tabIndex={-1}
+                aria-selected={index === active} aria-checked={pinMode ? pinned : undefined}
+                aria-posinset={index + 1} aria-setsize={results.length}
+                data-active={index === active ? "true" : undefined}
+                className={index === active ? "command-palette-item active" : "command-palette-item"}
+                onPointerMove={(event) => { if (event.pointerType === "mouse") setActiveIndex(index); }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => select(command)}
+              >
+                <Icon size={16} aria-hidden="true" className={pinMode && pinned ? "palette-pinned" : undefined} />
+                <span className="command-palette-item-label">{command.label}</span>
+                {command.hint && <small>{command.hint}</small>}
+                {!pinMode && pinned && <Pin size={13} aria-label="Pinned" className="palette-pinned" />}
+                {!pinMode && !section && command.section !== "Tools" && <span className="command-palette-item-section">{command.section}</span>}
+              </button>
+            );
+          })}
         </div>
         <footer className="command-palette-footer">
-          <span>
-            <kbd>Up</kbd>
-            <kbd>Down</kbd> navigate
-          </span>
-          <span>
-            <kbd>Enter</kbd> run
-          </span>
-          <span>
-            <kbd>Ctrl</kbd>
-            <kbd>K</kbd> toggle
-          </span>
+          <span role="status">{results.length ? `${active + 1} of ${results.length}` : "No matching commands"}</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+          <span><kbd>Enter</kbd> {pinMode ? pins.includes(results[active]?.id ?? "") ? "unpin" : "pin" : "run"}</span>
         </footer>
       </div>
     </div>

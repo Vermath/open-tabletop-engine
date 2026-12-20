@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import WebSocket, { type ClientOptions } from "ws";
+import { isRelayAppShell, mountedAppShell, mountedRequestHeaders, mountedResponseHeaders, verifiedRelayMount, type RelayMount } from "./relay-mount.js";
 import { normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, tunnelFrameSchemaVersion, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 
 export interface RelayTunnelSessionOptions {
@@ -54,6 +55,7 @@ const localWebSocketOpenQueueMaxBytes = 1024 * 1024;
 
 export class RelayTunnelSession {
   private relaySocket: WebSocket | null = null;
+  private mount?: RelayMount;
   private readonly pendingHttpRequests = new Map<string, PendingHttpRequest>();
   private bufferedHttpRequestBytes = 0;
   private readonly activeHttpForwards = new Map<string, AbortController>();
@@ -98,6 +100,7 @@ export class RelayTunnelSession {
     try {
       const table = await this.createTable(abortController.signal);
       if (this.stopRequested) throw new Error("Desktop sharing was stopped before the relay connected");
+      this.mount = verifiedRelayMount(this.options, table);
       this.statusValue = {
         state: "starting",
         relayBaseUrl: normalizeBaseUrl(this.options.relayBaseUrl),
@@ -137,6 +140,7 @@ export class RelayTunnelSession {
   }
 
   private async performStop(): Promise<void> {
+    this.mount = undefined;
     this.abortActiveHttpForwards("Desktop sharing stopped");
     for (const local of this.localSockets.values()) {
       if (local.socket.readyState === WebSocket.OPEN) local.socket.close(1000, "Desktop sharing stopped");
@@ -288,16 +292,26 @@ export class RelayTunnelSession {
     const abortController = new AbortController();
     this.activeHttpForwards.set(requestId, abortController);
     try {
+      const mount = this.mount;
+      const incoming = mount && mountedRequestHeaders(mount, request.headers);
+      if (!mount || !incoming) {
+        this.sendHttpError(requestId, 403, "origin_rejected", "Request origin is unavailable for this table");
+        return;
+      }
       const body = request.chunks.length > 0 ? Buffer.concat(request.chunks) : undefined;
       request.chunks = [];
-      const response = await fetch(
+      let response = await fetch(
         new URL(request.path, this.options.localWebBaseUrl),
-        localHttpRequestOptions(request.method, request.headers, body, abortController.signal)
+        localHttpRequestOptions(request.method, incoming, body, abortController.signal)
       );
-      const headers: TunnelHeaders = {};
-      response.headers.forEach((value, key) => {
-        headers[key.toLowerCase()] = value;
-      });
+      const headers = mountedResponseHeaders(mount, response);
+      if (request.method === "GET" && response.ok && isRelayAppShell(request.path, response)) {
+        const source: Buffer[] = [];
+        await streamResponseBodyChunks(response, (chunk) => { source.push(chunk); }, 256 * 1024, abortController.signal);
+        response = new Response(mountedAppShell(mount, Buffer.concat(source).toString("utf8")), { status: response.status });
+        delete headers["content-length"];
+        delete headers["content-encoding"];
+      }
       await this.sendFrameAsync({ type: "http.response", requestId, status: response.status, headers }, relaySocket);
       await streamResponseBodyChunks(response, async (chunk) => {
         for (const frameChunk of chunkBufferForTunnel(chunk)) {
@@ -329,7 +343,12 @@ export class RelayTunnelSession {
     const target = new URL(frame.path, this.options.localWebBaseUrl);
     target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
     const protocols = localWebSocketProtocols(frame.headers);
-    const headers = localRequestHeaders(frame.headers);
+    const incoming = this.mount && mountedRequestHeaders(this.mount, frame.headers);
+    if (!incoming) {
+      this.sendFrame({ type: "ws.close", socketId: frame.socketId, code: 1008, reason: "Origin unavailable for this table" });
+      return;
+    }
+    const headers = localRequestHeaders(incoming);
     const localSocketOptions = localWebSocketClientOptions(headers);
     const localSocket = protocols.length > 0 ? new WebSocket(target, protocols, localSocketOptions) : new WebSocket(target, localSocketOptions);
     const local: LocalWebSocketTunnel = { socket: localSocket, opened: false, queuedMessages: [], queuedBytes: 0 };

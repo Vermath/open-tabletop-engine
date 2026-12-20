@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { developmentServer } from "./tests/e2e/development-server.js";
 import base from "./playwright.config.js";
 
 const apiPort = Number(process.env.OTTE_E2E_DEMO_API_PORT ?? 4114);
@@ -24,11 +25,6 @@ export default defineConfig({
         OTTE_E2E_DEMO_PRESENTATION: "true",
       },
     },
-    {
-      command: `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`,
-      url: webOrigin,
-      timeout: 60_000,
-      env: { VITE_API_URL: apiOrigin },
-    },
+    developmentServer(webPort, apiOrigin, { timeout: 60_000, bundled: true }),
   ],
 });

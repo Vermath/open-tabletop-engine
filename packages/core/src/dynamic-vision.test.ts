@@ -15,6 +15,17 @@ function fixture() {
 }
 
 describe("dynamic scene visibility", () => {
+  it("casts a single set of rays per source and range while preserving typed senses", () => {
+    const { scene, token } = fixture();
+    token.senses = [{ type: "darkvision", range: 500 }, { type: "truesight", range: 50 }, { type: "blindsight", range: 50 }];
+    const [normal, dark, trueSight, blind] = computeTokenVisionPolygons(scene, token);
+    expect(dark?.points).toBe(normal?.points);
+    expect(trueSight?.points).toBe(blind?.points);
+    expect(dark?.points).not.toBe(blind?.points);
+    expect(dark?.senseType).toBe("darkvision");
+    expect(blind?.senseType).toBe("blindsight");
+  });
+
   it("requires illumination and owned token sight even without authored fog", () => {
     const { scene, token, visible } = fixture();
     expect(visible(200)).toBe(false);

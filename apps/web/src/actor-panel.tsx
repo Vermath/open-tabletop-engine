@@ -4,19 +4,26 @@ import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, F
 import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { ActorEditInput } from "./actor-edit-input.js";
+import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { CharacterExportControl } from "./character-export-control.js";
+import { OfflineSheetControl } from "./offline-sheet-control.js";
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
+import type { EndConcentration } from "./concentration-review.js";
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorAttunementChangeOptions, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, quickActorConditionIds, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { clampNumber, formatGp, formatNumber, numericValue, slugId, titleCaseLabel } from "./sheet-format.js";
-import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { clampNumber, formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
+import { TokenSightEditor } from "./token-sight-editor.js";
+import type { TokenVisionPatch } from "./token-sight.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
@@ -27,6 +34,9 @@ import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionF
 import { actorActionPreviewRequiresInput } from "./actor-action-review.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargetLabel, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scopedActorActionTargetIds, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
+import { TokenStatusEditor } from "./token-status-editor.js";
+import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
+import { ActorConditionPicker } from "./actor-condition-picker.js";
 import { ActorPlacementTray } from "./actor-placement-tray.js";
 import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
@@ -98,34 +108,6 @@ function initialActorSheetPanelPosition() {
     x: clampFloatingPanel(window.innerWidth - floatingPanelInspectorAllowance() - width - 24, window.innerWidth - 48),
     y: clampFloatingPanel(64, window.innerHeight - 48)
   };
-}
-
-function parseTokenConditions(value: string): NonNullable<Token["conditions"]> {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((name) => ({ id: slugId(name), name }));
-}
-
-function formatTokenConditions(token?: Token): string {
-  return token?.conditions?.map((condition) => condition.name).join(", ") ?? "";
-}
-
-function parseTokenAuras(value: string): NonNullable<Token["auras"]> {
-  return value
-    .split(";")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => {
-      const [name = "", radius = "0", color] = item.split(":").map((part) => part.trim());
-      return { id: slugId(name), name, radius: Math.max(0, Math.round(Number(radius) || 0)), ...(color ? { color } : {}) };
-    })
-    .filter((aura) => aura.id && aura.name);
-}
-
-function formatTokenAuras(token?: Token): string {
-  return token?.auras?.map((aura) => `${aura.name}:${aura.radius}${aura.color ? `:${aura.color}` : ""}`).join("; ") ?? "";
 }
 
 function signedModifier(modifier: number): string {
@@ -306,7 +288,7 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -321,7 +303,17 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
   const [conditionOverrideReason, setConditionOverrideReason] = useState("");
   const [damageReviewOpen, setDamageReviewOpen] = useState(false);
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, number>>({});
-  const [coreStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
+  const [serverStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
+  const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
+  const demoChecks = demoActor && vaultDemoChecks(demoActor);
+  const coreStatistics = demoActor
+    ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
+    : serverStatistics;
+  function rollStatistic(rollId: string) {
+    if (!demoActor) return props.useActorAction(rollId, { consumeResources: false });
+    const check = demoChecks?.find((item) => item.id === rollId);
+    if (check) void tokenAction.runAction(check.label, () => props.onDemoCheck!(check.formula, demoActor.name + " · " + check.label));
+  }
   const [coreStatisticsLoading, setCoreStatisticsLoading] = useState(false);
   const [runtimeSheet, setRuntimeSheet] = useState<{ scope: string; sheet: ActorSheetResponse }>();
   const [sheetError, setSheetError] = useState("");
@@ -465,14 +457,6 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
     invalidateActionPreview();
     setWeaponMasteryDraft(draft);
   };
-  const commitTokenVisionInput = (input: HTMLInputElement, patch: TokenVisionPatch | undefined, fallback: number) => {
-    const restore = () => { if (input.isConnected) input.value = String(fallback); };
-    if (!patch) {
-      restore();
-      return;
-    }
-    void props.updateTokenVision(patch).then((saved) => { if (!saved) restore(); }, restore);
-  };
   useEffect(() => {
     setStoredActionDraft((current) => actorActionDraftForScope(current, actionDraftScopeKey, props.actor?.id ?? ""));
     setActionPreviewRollId("");
@@ -561,7 +545,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
     .sort()
     .join("|");
   useEffect(() => {
-    if (!coreStatisticsActorId || !coreStatisticsSystemId) {
+    if (demoActor || !coreStatisticsActorId || !coreStatisticsSystemId) {
       setCoreStatistics(undefined);
       setCoreStatisticsLoading(false);
       return;
@@ -595,7 +579,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
       cancelled = true;
       controller.abort();
     };
-  }, [actorSheetScope, coreStatisticsActorId, coreStatisticsSystemId, coreStatisticsActorRevision, coreStatisticsActorType, coreStatisticsItemRevision, sheetRefresh]);
+  }, [actorSheetScope, coreStatisticsActorId, coreStatisticsSystemId, coreStatisticsActorRevision, coreStatisticsActorType, coreStatisticsItemRevision, sheetRefresh, demoActor]);
   const tokenOwnerIds = props.token?.ownerUserIds ?? [];
   const playerOwnerIds = tokenPlayerOwnerIds(props.members);
   const setTokenOwner = (userId: string, checked: boolean) => {
@@ -665,14 +649,15 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
       </div>
       {props.token && (
         <>
-          <div className="metric-row">
-            <span>Vision</span>
-            <strong>{props.token.visionEnabled ? `${formatNumber(props.token.brightVisionRadius ?? 0)} bright / ${formatNumber(props.token.dimVisionRadius ?? props.token.visionRadius)} dim${props.token.senses?.length ? ` / ${props.token.senses.map((sense) => `${sense.type} ${formatNumber(sense.range)}`).join(", ")}` : ""}` : "disabled"}</strong>
-          </div>
+          <TokenSightEditor key={props.token.id + ":" + props.currentUserId} scene={props.scene} token={props.token} actor={props.actor}
+            tokens={sceneTargetTokens} assets={props.assets} viewer={props.members.find((member) => member.userId === props.currentUserId)}
+            canEdit={props.canUpdateToken} save={props.updateTokenVision} />
           <div className="metric-row">
             <span>Token State</span>
             <strong>{[tokenLayerLabel(tokenLayer(props.token)), ...(props.token.conditions?.map((condition) => condition.name) ?? []), ...(props.token.auras?.map((aura) => `${aura.name} ${aura.radius}`) ?? []), ...(props.token.ownerUserIds?.length ? [`Owners ${props.token.ownerUserIds.length}`] : []), ...(props.token.targetedByUserIds?.length ? [`Targeted ${props.token.targetedByUserIds.length}`] : [])].join(", ") || "Ready"}</strong>
           </div>
+          <TokenStatusEditor key={props.token.id} scene={props.scene} token={props.token} tokens={sceneTargetTokens}
+            currentUserId={props.currentUserId} canEdit={props.canUpdateToken} update={props.updateToken} target={props.targetTokens} />
           <div className="inspector-grid" key={`${props.token.id}-${props.token.x}-${props.token.y}-${props.token.width}-${props.token.height}-${props.token.imageAssetId ?? "marker"}`}>
             <label>
               <span>Name</span>
@@ -916,48 +901,15 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             </div>
           </section>
           <label className="sheet-row">
-            <span>Conditions</span>
-            <input aria-label="Token conditions" defaultValue={formatTokenConditions(props.token)} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ conditions: parseTokenConditions(event.currentTarget.value) })} />
-          </label>
-          <label className="sheet-row">
-            <span>Auras</span>
-            <input aria-label="Token auras" defaultValue={formatTokenAuras(props.token)} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ auras: parseTokenAuras(event.currentTarget.value) })} />
-          </label>
-          <label className="sheet-row">
             <span>Notes</span>
             <textarea aria-label="Token notes" defaultValue={props.token.notes ?? ""} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ notes: event.currentTarget.value })} />
           </label>
-          <div className="sheet-row">
-            <label htmlFor="token-vision-enabled">Token vision</label>
-            <input id="token-vision-enabled" type="checkbox" checked={props.token.visionEnabled} disabled={!props.canUpdateToken} onChange={(event) => { void props.updateTokenVision({ visionEnabled: event.target.checked }); }} />
-          </div>
-          <div className="sheet-row">
-            <label htmlFor="token-dim-vision">Dim vision radius</label>
-            <input key={`dim-vision:${props.token.id}:${props.token.dimVisionRadius ?? props.token.visionRadius}`} id="token-dim-vision" type="number" min={0} defaultValue={props.token.dimVisionRadius ?? props.token.visionRadius} disabled={!props.canUpdateToken || !props.token.visionEnabled} onBlur={(event) => commitTokenVisionInput(event.currentTarget, tokenDimVisionPatch(event.currentTarget.value), props.token!.dimVisionRadius ?? props.token!.visionRadius)} />
-          </div>
-          <div className="sheet-row">
-            <label htmlFor="token-bright-vision">Bright vision radius</label>
-            <input key={`bright-vision:${props.token.id}:${props.token.brightVisionRadius ?? 0}`} id="token-bright-vision" type="number" min={0} defaultValue={props.token.brightVisionRadius ?? 0} disabled={!props.canUpdateToken || !props.token.visionEnabled} onBlur={(event) => commitTokenVisionInput(event.currentTarget, tokenBrightVisionPatch(event.currentTarget.value), props.token!.brightVisionRadius ?? 0)} />
-          </div>
-          <div className="sheet-row token-senses-row">
-            <label htmlFor="token-senses">Typed senses</label>
-            <input
-              key={`token-senses:${props.token.id}:${formatTokenSenses(props.token)}`}
-              id="token-senses"
-              aria-label="Token typed senses"
-              placeholder="darkvision:60, blindsight:10"
-              defaultValue={formatTokenSenses(props.token)}
-              disabled={!props.canUpdateToken || !props.token.visionEnabled}
-              onBlur={(event) => {
-                const senses = parseTokenSenses(event.currentTarget.value);
-                if (senses === undefined) {
-                  event.currentTarget.value = formatTokenSenses(props.token);
-                  return;
-                }
-                props.updateToken({ senses });
-              }}
-            />
-          </div>
+          {lampAccess(props, props.token, props.currentUserId, props.actors) && <div className="sheet-row">
+            <span>Carried light</span>
+            <button className="ghost-button" aria-haspopup="dialog" type="button" onClick={() => props.onOpenLamp?.(props.token!)}>
+              {props.token.lamp ? props.token.lamp.lit ? "On · Adjust" : "Off · Adjust" : "Attach light"}
+            </button>
+          </div>}
           <button className="ghost-button wide" onClick={() => setDeleteDialogOpen(true)} disabled={!props.canDeleteToken}>
             <X size={16} /> Delete Token
           </button>
@@ -1007,6 +959,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
   }
   const hp = props.actor.data.hp as { current?: number; max?: number } | undefined;
   const damageRequiresReview = props.actor.systemId === "dnd-5e-srd";
+  const editScope = JSON.stringify([props.campaignId, props.currentUserId, props.actor.id, props.canUpdateActor]);
   const typedDamageSectionId = `actor-typed-damage-${props.actor.id}`;
   const openReviewedDamage = () => {
     setDamageReviewOpen(true);
@@ -1097,7 +1050,6 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
   const rollActions = actionOptions.filter((action) => actorActionDiceFormula(action));
   const featureActions = actionOptions.filter((action) => !actorActionDiceFormula(action));
   const activeConditionIds = parseActorConditions(formatActorConditions(props.actor));
-  const conditionChipIds = [...new Set([...quickActorConditionIds, ...activeConditionIds])];
   const toggleCondition = (conditionId: string) => {
     const applying = !activeConditionIds.includes(conditionId);
     props.toggleActorCondition(props.actor!, conditionId, applying && conditionOverrideReason.trim()
@@ -1132,6 +1084,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             {!props.token && <span>No linked token</span>}
           </div>
         </div>
+        <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? "Copy NPC link" : "Copy character link"} />
         {standardSheet && <button className="ghost-button actor-sheet-open" type="button" onClick={() => setFullSheetOpen(true)}>
           <FileText size={16} /> Sheet
         </button>}
@@ -1155,7 +1108,11 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
           {conditions.map((condition) => (
             <span className="actor-vital actor-vital-condition" key={condition}>{condition}</span>
           ))}
-          {concentration && <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>}
+          {concentration && <span className="actor-concentration">
+            <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>
+            {props.canUpdateActor && props.onEndConcentration && <button type="button" className="ghost-button"
+              aria-label="Review ending concentration" onClick={() => void props.onEndConcentration?.(sheetActor)}>End…</button>}
+          </span>}
           {rage && <span className="actor-vital actor-vital-condition" aria-label="Active Rage">{rage.label}</span>}
           {combatState.map((state) => (
             <span className="actor-vital actor-vital-muted" key={state}>{state}</span>
@@ -1184,7 +1141,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
                 <CoreStatisticsSection
                   stats={coreStatistics.stats}
                   canRoll={props.canUseAction}
-                  onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
+                  onRoll={rollStatistic}
                 />
               )}
               {(conditions.length > 0 || resources.length > 0 || combatState.length > 0 || Boolean(rage) || Boolean(concentration)) && (
@@ -1303,18 +1260,23 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             <CoreStatisticsSection
               stats={coreStatistics.stats}
               canRoll={props.canUseAction}
-              onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
+              onRoll={rollStatistic}
             />
+          )}
+          {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
+          {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
+            <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
+              hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
           )}
           {props.actor.systemId === "dnd-5e-srd" && (
             <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />
           )}
           <div className="sheet-row">
             <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Heal to HP" : "Set HP"}</label>
-            <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            <ActorEditInput key={editScope} id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
           </div>
           {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage below.</p>}
-          {props.xpProgress && (
+          {!demoActor && props.xpProgress && (
             <div className="xp-row">
               <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
                 <div className="xp-bar-fill" style={{ width: `${props.xpProgress.nextLevelXp ? Math.max(0, Math.min(100, Math.round(((props.xpProgress.xp - props.xpProgress.previousLevelXp) / Math.max(1, props.xpProgress.nextLevelXp - props.xpProgress.previousLevelXp)) * 100))) : 100}%` }} />
@@ -1333,30 +1295,22 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
               )}
             </div>
           )}
-          <details className="actor-maintenance-disclosure actor-rest-disclosure">
+          {!demoActor && <details className="actor-maintenance-disclosure actor-rest-disclosure">
             <summary>Rest &amp; recovery</summary>
             <HitDiceRestCard actor={props.actor} canRest={props.canRestActor} onPreviewRest={props.onPreviewRestActor} onRest={props.onRestActor} />
-          </details>
+          </details>}
           {props.actor.systemId === "dnd-5e-srd" && (
             <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
               <summary>Damage &amp; defenses</summary>
-              <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage"><TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} /></section>
+              <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
+                <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
+                  scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
+                  canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} onEndConcentration={props.onEndConcentration} />
+              </section>
             </details>
           )}
-          <div className="condition-quick-chips" role="group" aria-label="Toggle common conditions">
-            {conditionChipIds.map((conditionId) => (
-              <button
-                className={activeConditionIds.includes(conditionId) ? "condition-chip active" : "condition-chip"}
-                key={`condition-chip-${conditionId}`}
-                type="button"
-                aria-pressed={activeConditionIds.includes(conditionId)}
-                disabled={!props.canUpdateActor}
-                onClick={() => toggleCondition(conditionId)}
-              >
-                {titleCaseLabel(conditionId)}
-              </button>
-            ))}
-          </div>
+          <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
+            canUpdate={props.canUpdateActor} toggle={toggleCondition} />
           <details className="actor-maintenance-disclosure actor-condition-editor">
             <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">Override active</span>}</summary>
             <div className="actor-maintenance-body">
@@ -1375,7 +1329,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
           )}
           <div className="sheet-row">
             <label htmlFor="actor-conditions-tab">Custom conditions</label>
-            <input id="actor-conditions-tab" aria-label="Actor sheet conditions" key={formatActorConditions(props.actor)} defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+            <ActorEditInput key={editScope} id="actor-conditions-tab" aria-label="Actor sheet conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
           </div>
             </div>
           </details>
@@ -1735,12 +1689,12 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
       )}
       <div className="sheet-row">
         <label htmlFor="actor-hp">{damageRequiresReview ? "Heal to HP" : "Current HP"}</label>
-        <input id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} key={`detail:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        <ActorEditInput key={editScope} id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
       </div>
       {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage in Stats.</p>}
       <div className="sheet-row">
         <label htmlFor="actor-conditions">Actor conditions</label>
-        <input id="actor-conditions" aria-label="Actor conditions" defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+        <ActorEditInput key={editScope} id="actor-conditions" aria-label="Actor conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
       </div>
       {resourceControls.map((resource) => (
         <div className="sheet-row" key={resource.key}>
@@ -1859,11 +1813,12 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
 
 const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "setCompendiumSearch", "updateActorHp", "adjustActorHp", "awardActorXp", "onLevelUp",
-  "onPreviewRestActor", "onRestActor", "onTypedDamageApplied", "updateActorData", "onActorUpdated",
+  "onPreviewRestActor", "onRestActor", "onTypedDamageApplied", "onEndConcentration", "updateActorData", "onActorUpdated",
   "toggleActorCondition", "updateItemData", "changeActorAttunement", "assignItemToActor",
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
-  "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onImportCompendiumEntry",
+  "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onDemoCheck", "onImportCompendiumEntry",
   "onPurchaseCompendiumEntry", "onPlaceActor",
+  "onOpenLamp", "onSwitchLamp",
 ]);
 
 export function LiveActorPanel(props: ComponentProps<typeof ActorPanel>) {

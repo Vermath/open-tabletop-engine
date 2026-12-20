@@ -1,12 +1,20 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { TableRules, TableTools } from "@open-tabletop/api-contracts";
+import type { ReceivedTableTools } from "./table-tools-state.js";
+import type { CardDeck } from "@open-tabletop/core";
+import { clearOutboxes } from "./table-outbox-store.js";
+import { tableApiBase, tableMount, tableStorageKey } from "./table-path.js";
+import { clearOfflineSheet, reconcileOfflineSheet } from "./offline-sheet.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
+import { assetFileType } from "./map-media.js";
+import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
 import type { PartyRollRequest, AdminAiThreadSummary, AdminAiToolCallSummary, UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
 
 export type { UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
 
 export { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue } from "./api-compatibility.js";
 
-export const baseUrl = import.meta.env.VITE_API_URL ?? "";
+export const baseUrl = tableApiBase(import.meta.env.VITE_API_URL);
 
 export async function assertApiCompatibility(
   fetchHealth: typeof fetch = fetch
@@ -35,9 +43,10 @@ export async function assertApiCompatibility(
   if (buildIssue) throw new ApiCompatibilityError(`${buildIssue} Restart the API from this checkout or point the web dev server at the intended current API.`);
 }
 
-const legacySessionTokenKey = "otte:sessionToken";
-const legacySessionTokenUserKey = "otte:sessionTokenUser";
-const sessionTransportKey = "otte:sessionTransport";
+const legacySessionTokenKey = tableStorageKey("otte:sessionToken");
+const legacySessionTokenUserKey = tableStorageKey("otte:sessionTokenUser");
+const sessionTransportKey = tableStorageKey("otte:sessionTransport");
+const sessionUserKey = tableStorageKey("otte:userId");
 const cookieSessionMarker = "otte-cookie-session";
 let inMemorySessionToken = "";
 let legacySessionMigrated = false;
@@ -64,7 +73,7 @@ export class ApiError extends Error {
 }
 
 export function getSessionUserId(): string {
-  return localStorage.getItem("otte:userId") ?? "usr_demo_gm";
+  return localStorage.getItem(sessionUserKey) ?? "usr_demo_gm";
 }
 
 export function getSessionToken(): string {
@@ -77,16 +86,26 @@ export function getSessionTransportEpoch(): number {
 
 export function storeSession(login: SessionLoginInfo): void {
   migrateLegacySessionToken();
+  useBrowserIdentity(login.user.id);
+}
+
+function useBrowserIdentity(userId: string) {
+  if (getSessionUserId() !== userId) {
+    clearOutboxes();
+    clearOfflineSheet();
+  }
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
-  localStorage.setItem("otte:userId", login.user.id);
+  localStorage.setItem(sessionUserKey, userId);
   localStorage.setItem(sessionTransportKey, "cookie");
   localStorage.removeItem(legacySessionTokenKey);
   localStorage.removeItem(legacySessionTokenUserKey);
 }
 
 export function clearSession(): void {
+  clearOutboxes();
+  clearOfflineSheet();
   inMemorySessionToken = "";
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
@@ -127,13 +146,7 @@ export async function consumeSsoRedirect(): Promise<string | undefined> {
   const authenticated = await response.json() as { user?: { id?: string } };
   const userId = authenticated.user?.id;
   if (!userId) throw new Error("OIDC session response did not include an authenticated user.");
-  inMemorySessionToken = cookieSessionMarker;
-  sessionTransportEpoch += 1;
-  legacySessionUpgradePending = false;
-  localStorage.setItem("otte:userId", userId);
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  useBrowserIdentity(userId);
   // Keep the callback marker available for a retry until the cookie has been
   // verified and the corresponding browser identity is safely committed.
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
@@ -569,6 +582,18 @@ export async function apiGet<T>(path: string, options: ApiRequestOptions = {}): 
   return response.json() as Promise<T>;
 }
 
+export async function apiChatExport(campaignId: string, format: "json" | "ndjson", signal: AbortSignal): Promise<Blob> {
+  const response = await apiFetch(`${baseUrl}/api/v1/campaigns/${encodeURIComponent(campaignId)}/chat/export?format=${format}`, {
+    headers: await sessionHeaders(),
+    signal,
+    cache: "no-store"
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const type = format === "json" ? "application/json" : "application/x-ndjson";
+  if (response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== type) throw new Error("Unexpected chat export format.");
+  return response.blob();
+}
+
 export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void } = {}): Promise<T> {
   const response = await apiFetch(`${baseUrl}${path}`, {
     method: "POST",
@@ -721,9 +746,12 @@ export interface Snapshot {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables?: RollableTable[];
+  cardDecks?: CardDeck[];
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
+  tableTools?: ReceivedTableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
   combatAudit: AuditLog[];
@@ -768,8 +796,11 @@ interface CampaignSnapshotPayload {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables?: RollableTable[];
+  cardDecks?: CardDeck[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
+  tableTools?: TableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
   proposals: Proposal[];
@@ -3374,43 +3405,88 @@ function absoluteApiUrl(url: string): string {
   return `${baseUrl.replace(/\/+$/, "")}${normalizedUrl}`;
 }
 
-async function assetDeliveryUrl(assetId: string): Promise<{ url: string; expiresAt: string }> {
-  return apiPost<{ url: string; expiresAt: string }>(`/api/v1/assets/${assetId}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" });
+/** Share signing work between the library and live tracks for this single snapshot. */
+async function withMediaDeliveryUrls(assets: MapAsset[], audioTracks: AudioTrack[]) {
+  const pending = new Map<string, Promise<{ url: string }>>();
+  function delivery(assetId: string) {
+    const previous = pending.get(assetId);
+    if (previous) return previous;
+    const next = apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(assetId)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" });
+    pending.set(assetId, next);
+    return next;
+  }
+
+  // The desktop's signed delivery origin is local to the host. Relay media uses
+  // the session-protected blob path under the current table instead.
+  const library = assets.map(async (asset) => {
+    if (tableMount || !asset.url.startsWith("/api/v1/assets/")) return asset;
+    try {
+      return { ...asset, deliveryUrl: (await delivery(asset.id)).url } satisfies DisplayMapAsset;
+    } catch { return asset; }
+  });
+  const audio = audioTracks.map(async (row) => {
+    // Only trust URLs minted for this snapshot, never a persisted or imported delivery URL.
+    const { deliveryUrl: _prior, ...track } = row as DisplayAudioTrack;
+    if (!track.playing || tableMount) return track;
+    const assetId = /^\/api\/v1\/assets\/([\w.-]+)\/blob$/.exec(track.url)?.[1];
+    if (!assetId) return track;
+    try {
+      return { ...track, deliveryUrl: (await delivery(assetId)).url } satisfies DisplayAudioTrack;
+    } catch { return track; }
+  });
+  return Promise.all([Promise.all(library), Promise.all(audio)]);
 }
 
-async function withAssetDeliveryUrls(assets: MapAsset[]): Promise<MapAsset[]> {
-  return Promise.all(
-    assets.map(async (asset) => {
-      if (!asset.url.startsWith("/api/v1/assets/")) return asset;
-      try {
-        const delivery = await assetDeliveryUrl(asset.id);
-        return { ...asset, deliveryUrl: delivery.url } satisfies DisplayMapAsset;
-      } catch {
-        return asset;
-      }
-    })
-  );
+async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Response> {
+  const response = await apiFetch(`${baseUrl}/api/v1/assets/${encodeURIComponent(assetId)}/blob${tableDisplay ? "?tableDisplay=true" : ""}`, {
+    headers: await sessionHeaders(), signal, cache: "no-store",
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return response;
 }
 
-async function withAudioDeliveryUrls(audioTracks: AudioTrack[]): Promise<AudioTrack[]> {
-  return Promise.all(
-    audioTracks.map(async (track) => {
-      const assetId = managedAssetIdFromUrl(track.url);
-      if (!assetId) return track;
-      try {
-        const delivery = await assetDeliveryUrl(assetId);
-        return { ...track, deliveryUrl: delivery.url } satisfies DisplayAudioTrack;
-      } catch {
-        return track;
-      }
-    })
-  );
+/** A private audition or a relay can load an authorized original without a reusable URL. */
+export async function apiAudioBlob(assetId: string, signal: AbortSignal): Promise<Blob> {
+  const response = await mapBlobResponse(assetId, signal);
+  if (!response.headers.get("content-type")?.startsWith("audio/")) {
+    await response.body?.cancel();
+    throw new Error("The audio file is unavailable.");
+  }
+  return response.blob();
 }
 
-function managedAssetIdFromUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  const match = /^\/api\/v1\/assets\/([^/?#]+)\/blob(?:[?#].*)?$/.exec(url);
-  return match?.[1];
+/** Check only the engine's managed blob route, never a URL supplied by an asset record. */
+export async function apiCheckMapAsset(asset: MapAsset, signal: AbortSignal): Promise<boolean> {
+  if (!asset.storage || asset.url !== "/api/v1/assets/" + asset.id + "/blob") throw new Error("Only managed media can be checked.");
+  const response = await apiFetch(`${baseUrl}/api/v1/assets/${encodeURIComponent(asset.id)}/blob`, {
+    method: "HEAD", headers: await sessionHeaders(), signal, cache: "no-store", redirect: "error",
+  });
+  if (response.status === 404 || response.status === 410) return false;
+  if (!response.ok) throw new Error("File check unavailable. Review your connection and permissions.");
+  return response.headers.get("content-type")?.split(";")[0] === asset.mimeType;
+}
+
+/** Use the authorized original for local pixel analysis, independent of CDN CORS. */
+export async function apiMapImageBlob(asset: Pick<MapAsset, "id" | "mimeType">, signal: AbortSignal): Promise<Blob> {
+  const response = await mapBlobResponse(asset.id, signal);
+  if (response.headers.get("content-type")?.split(";")[0] !== asset.mimeType || !asset.mimeType.startsWith("image/")) {
+    await response.body?.cancel();
+    throw new Error("The map image has changed. Reload the scene and try again.");
+  }
+  return response.blob();
+}
+
+/** One authorized local copy can loop, seek and pause without renewing expiring delivery URLs. */
+export async function apiMapVideoBlob(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Blob> {
+  const response = await mapBlobResponse(assetId, signal, tableDisplay);
+  const type = response.headers.get("content-type")?.split(";")[0];
+  if (!isMapVideoMimeType(type) || Number(response.headers.get("content-length")) > mapVideoLimits.bytes) {
+    await response.body?.cancel();
+    throw new Error("The map video is unavailable.");
+  }
+  const data = await response.blob();
+  if (!data.size || data.size > mapVideoLimits.bytes) throw new Error("The video exceeds the map limit.");
+  return data;
 }
 
 export async function apiUploadAsset(input: { campaignId: string; sceneId?: string; expectedSceneUpdatedAt?: string; file: File; setAsBackground?: boolean; folder?: string; tags?: string[] }, options: ApiRequestOptions & { idempotencyKey: string }): Promise<{ asset: MapAsset; scene?: Scene }> {
@@ -3424,7 +3500,7 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
   const response = await apiFetch(`${baseUrl}/api/v1/campaigns/${input.campaignId}/assets/upload?${params.toString()}`, {
     method: "POST",
     headers: {
-      "content-type": input.file.type || "application/octet-stream",
+      "content-type": assetFileType(input.file),
       "x-asset-name": encodeURIComponent(input.file.name),
       ...(input.folder ? { "x-asset-folder": encodeURIComponent(input.folder) } : {}),
       ...(input.tags && input.tags.length > 0 ? { "x-asset-tags": encodeURIComponent(input.tags.join(",")) } : {}),
@@ -3434,12 +3510,50 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) throw await apiErrorFromResponse(response);
   return response.json() as Promise<{ asset: MapAsset; scene?: Scene }>;
 }
 
 export async function verifyDiceRoll(campaignId: string, rollId: string): Promise<DiceRollVerification> {
   return apiGet<DiceRollVerification>(`/api/v1/campaigns/${campaignId}/rolls/${rollId}/verify`);
+}
+
+export function createEmptySnapshot(): Snapshot {
+  return {
+    campaigns: [],
+    organizations: [],
+    organizationMembers: [],
+    organizationInvites: [],
+    members: [],
+    presences: [],
+    eventSequence: 0,
+    realtimeRecovery: "refetch_snapshot_on_gap",
+    scenes: [],
+    worldRecords: [],
+    worldRelations: [],
+    fogPresets: [],
+    assets: [],
+    tokens: [],
+    actors: [],
+    calculationOverrides: [],
+    items: [],
+    journals: [],
+    chat: [],
+    rolls: [],
+    diceMacros: [],
+    audioTracks: [],
+    encounters: [],
+    combats: [],
+    combatAudit: [],
+    proposals: [],
+    contentImports: [],
+    memory: [],
+    aiThreads: [],
+    aiToolCalls: [],
+    plugins: [],
+    systems: [],
+    characterTemplates: []
+  };
 }
 
 export async function loadSnapshot(campaignId?: string, sceneId?: string): Promise<Snapshot> {
@@ -3461,48 +3575,25 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];
   const selectedCampaignId = campaigns.find((campaign) => campaign.id === campaignId)?.id ?? campaigns[0]?.id;
   if (!selectedCampaignId) {
+    if (getSessionTransportEpoch() === snapshotSessionEpoch) reconcileOfflineSheet(session.user.id, campaigns);
     return {
+      ...createEmptySnapshot(),
       session,
       workspaceDefaults,
       organizations: session.organizations ?? [],
       organizationMembers,
       organizationInvites,
       campaigns,
-      members: [],
-      presences: [],
-      eventSequence: 0,
-      realtimeRecovery: "refetch_snapshot_on_gap",
-      scenes: [],
-      worldRecords: [],
-      worldRelations: [],
-      fogPresets: [],
-      assets: [],
-      assetStorage: undefined,
-      tokens: [],
-      actors: [],
-      calculationOverrides: [],
-      items: [],
-      journals: [],
-      chat: [],
-      rolls: [],
-      diceMacros: [],
-      audioTracks: [],
-      encounters: [],
-      combats: [],
-      combatAudit: [],
-      proposals: [],
-      contentImports: [],
-      memory: [],
-      aiThreads: [],
-      aiToolCalls: [],
-      plugins: [],
-      systems: [],
-      characterTemplates: []
+      assetStorage: undefined
     };
   }
   const snapshotQuery = new URLSearchParams();
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
+  if (getSessionTransportEpoch() === snapshotSessionEpoch) {
+    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors);
+  }
+  const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };
   const hasBundledResources = campaignSnapshot.bundled !== undefined;
   const bundled = campaignSnapshot.bundled ?? {};
   const members = campaignSnapshot.members;
@@ -3535,7 +3626,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       : !hasBundledResources && canReadActors && activeSystemId && (activeSystem.runtimeCapabilities ?? []).includes("character-templates")
         ? await snapshotGet<CharacterTemplateInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/systems/${activeSystemId}/character-templates`)
         : [];
-  const [displayAssets, displayAudioTracks] = await Promise.all([withAssetDeliveryUrls(campaignSnapshot.assets), withAudioDeliveryUrls(audioTracks)]);
+  const [displayAssets, displayAudioTracks] = await withMediaDeliveryUrls(campaignSnapshot.assets, audioTracks);
   return {
     session,
     workspaceDefaults,
@@ -3565,9 +3656,12 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     rolls: campaignSnapshot.rolls,
     diceMacros: campaignSnapshot.diceMacros,
     rollableTables: campaignSnapshot.rollableTables ?? [],
+    cardDecks: campaignSnapshot.cardDecks ?? [],
     audioTracks: displayAudioTracks,
     encounters: campaignSnapshot.encounters,
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],
+    tableRules: campaignSnapshot.tableRules,
+    tableTools,
     campaignSessions: campaignSnapshot.campaignSessions ?? [],
     combats: campaignSnapshot.combats,
     combatAudit,

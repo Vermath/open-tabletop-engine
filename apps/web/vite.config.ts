@@ -1,3 +1,5 @@
+import { offlineShell, staticImports, type BuildChunkBudgetInput } from "./web-bundle.js";
+export type { BuildChunkBudgetInput } from "./web-bundle.js";
 import react from "@vitejs/plugin-react";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -166,35 +168,25 @@ function copyDiceBoxAssets(): Plugin {
   };
 }
 
-// Minified, uncompressed JS across the entry and every eager static import.
-// The final emitted production graph is 1,048,365 bytes after keeping the 3D
-// physics vendor behind its existing dynamic import. Keep the ceiling fixed so
-// eager dependency growth fails loudly.
-export const ENTRY_CHUNK_BUDGET_BYTES = 1_600_000;
+// Count the boot code once, then count the complete tabletop with that same
+// entry and shared dependencies. Moving a static import into App must not let
+// the authenticated graph escape its existing limit.
+export const ENTRY_CHUNK_BUDGET_BYTES = 390_000;
+export const TABLE_CHUNK_BUDGET_BYTES = 1_600_000;
 
-export interface BuildChunkBudgetInput {
-  fileName: string;
-  type: string;
-  isEntry?: boolean;
-  code?: string;
-  imports?: string[];
-}
-
-export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budgetBytes = ENTRY_CHUNK_BUDGET_BYTES): string[] {
-  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-  return chunks.filter((chunk) => chunk.type === "chunk" && chunk.isEntry).flatMap((entry) => {
-    const visited = new Set<string>();
-    const visit = (fileName: string): number => {
-      if (visited.has(fileName)) return 0;
-      visited.add(fileName);
-      const chunk = byFileName.get(fileName);
-      if (!chunk || chunk.type !== "chunk") return 0;
-      return new TextEncoder().encode(chunk.code ?? "").byteLength
-        + (chunk.imports ?? []).reduce((total, importedFileName) => total + visit(importedFileName), 0);
-    };
-    const size = visit(entry.fileName);
-    return size > budgetBytes ? [`${entry.fileName} initial static graph is ${size} bytes (budget ${budgetBytes})`] : [];
-  });
+export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budgetBytes = ENTRY_CHUNK_BUDGET_BYTES, tableBudget = TABLE_CHUNK_BUDGET_BYTES): string[] {
+  const encoder = new TextEncoder();
+  function check(files: string[], limit: number) {
+    const size = staticImports(chunks, files).reduce((sum, file) => sum + encoder.encode(file.code ?? "").byteLength, 0);
+    return size > limit ? [`${files.join(" + ")} initial static graph is ${size} bytes (budget ${limit})`] : [];
+  }
+  const entries = chunks.filter(chunk => chunk.type === "chunk" && chunk.isEntry);
+  const failures = entries.flatMap(entry => check([entry.fileName], budgetBytes));
+  const main = entries.find(chunk => /(?:^|[/\\])index\.html$/.test(chunk.facadeModuleId ?? ""));
+  const app = chunks.find(chunk => /[/\\]src[/\\]App\.tsx$/.test(chunk.facadeModuleId ?? ""));
+  if (main && app) failures.push(...check([main.fileName, app.fileName], tableBudget));
+  else if (main) failures.push("The live workspace must be a separately budgeted dynamic entry.");
+  return failures;
 }
 
 function enforceEntryChunkBudget(): Plugin {
@@ -207,10 +199,15 @@ function enforceEntryChunkBudget(): Plugin {
   };
 }
 
+// Avoid a network request per shared icon while keeping board-only icons
+// out of the sign-in and offline clients.
+const entryIcons = new Set(["check", "chevron-left", "chevron-right", "dices", "key-round", "lock-keyhole", "mail", "map", "send", "shield", "user-plus", "users", "refresh-cw"]);
+
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
-  if (normalized.includes("/node_modules/lucide-react/")) return "icon-vendor";
+  const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.m?js$/.exec(normalized);
+  if (icon) return entryIcons.has(icon[1]!) ? "entry-icons" : "table-icons";
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
   return undefined;
@@ -359,28 +356,62 @@ export function guardCompatibleDevApi(target: string): Plugin {
 
 const apiProxyTarget = devApiProxyTarget();
 
-export default defineConfig({
-  plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget()],
-  define: {
-    "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
-  },
-  build: {
-    chunkSizeWarningLimit: 650,
-    rollupOptions: {
-      output: { manualChunks: webManualChunk }
+export function bundledClientReadiness(): Plugin {
+  return {
+    name: "bundled-client-readiness",
+    configureServer(server) {
+      server.middlewares.use("/@otte/ready", (_request, response) => {
+        response.setHeader("Cache-Control", "no-store");
+        response.statusCode = server.environments.client?.bundledDev?.hasBuildOutput ? 204 : 503;
+        response.end();
+      });
     }
-  },
-  server: {
-    allowedHosts,
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: apiProxyTarget,
-        ws: true
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const bundledDev = command === "serve" && process.env.OTTE_BUNDLED_DEV === "true";
+  return {
+    plugins: [
+      bundledDev && bundledClientReadiness(),
+      restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget),
+      react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)
+    ],
+    // Desktop can serve the same bundle under a relay mount. Only the HTML
+    // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
+    experimental: {
+      // Optional single-pass development graph for multi-seat testing on slow links.
+      bundledDev,
+      renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
+    },
+    define: {
+      "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
+    },
+    build: {
+      chunkSizeWarningLimit: 650,
+      rollupOptions: {
+        // Compiling the first lazy panel can invalidate a bundled dev session and
+        // reload all seats when a popup opens. Keep imports split, but compile once.
+        ...(bundledDev ? { experimental: { devMode: { lazy: false } } } : {}),
+        input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
+        output: { manualChunks: webManualChunk }
       }
+    },
+    server: {
+      // A pnpm install in another checkout can update a linked file's metadata.
+      // Keep that event from reloading every seat when the next test tab opens.
+      ...(bundledDev && process.env.OTTE_E2E_STATIC_DEV === "true" ? { watch: null } : {}),
+      allowedHosts,
+      port: 5173,
+      proxy: {
+        "/api": {
+          target: apiProxyTarget,
+          ws: true
+        }
+      }
+    },
+    preview: {
+      allowedHosts
     }
-  },
-  preview: {
-    allowedHosts
-  }
+  };
 });

@@ -7,6 +7,7 @@ import { startApiRuntime, type ApiRuntime } from "@open-tabletop/api/runtime";
 import { startWebStaticRuntime, type WebStaticRuntime, type WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
 import { desktopDataPaths, desktopRendererUrlAllowed, desktopRuntimeEnv, ensureDesktopAssetSigningSecret, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
+import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
 import type { DesktopStatus, StartInternetShareInput } from "./desktop-api.js";
 
 const desktopDir = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +37,8 @@ async function main(): Promise<void> {
   const webOptions: WebStaticRuntimeOptions = {
     host: "127.0.0.1",
     port: 0,
-    root: resolveWebRoot()
+    root: resolveWebRoot(),
+    tableCalls: env.OTTE_TABLE_CALLS?.trim()
   };
   webRuntime = await startWebStaticRuntime(webOptions);
   // Bind first so cookie authentication trusts this exact renderer origin.
@@ -78,10 +80,13 @@ function createMainWindow(): BrowserWindow {
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
   });
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
+  window.webContents.setWindowOpenHandler((request) => {
+    const display = webRuntime && tableDisplayWindow(request, window.webContents.getURL(), webRuntime.url);
+    if (display) return display;
+    if (/^https?:/i.test(request.url)) void shell.openExternal(request.url);
     return { action: "deny" };
   });
+  window.webContents.on("did-create-window", restrictTableDisplayWindow);
   window.webContents.on("will-navigate", (event, url) => {
     if (webRuntime && desktopRendererUrlAllowed(url, webRuntime.url)) return;
     event.preventDefault();
@@ -151,7 +156,9 @@ function registerIpcHandlers(): void {
 
 function assertTrustedRenderer(event: IpcMainInvokeEvent): void {
   const senderUrl = event.senderFrame?.url ?? "";
-  if (!webRuntime || !desktopRendererUrlAllowed(senderUrl, webRuntime.url)) throw new Error("Desktop API is only available to the local OpenTabletop renderer");
+  if (!webRuntime || event.sender !== mainWindow?.webContents || !desktopRendererUrlAllowed(senderUrl, webRuntime.url)) {
+    throw new Error("Desktop API is only available to the local OpenTabletop renderer");
+  }
 }
 
 function desktopStatus(): DesktopStatus {

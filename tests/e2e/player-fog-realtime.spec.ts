@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import type { Campaign, MapAsset, Scene, VisionSnapshot } from "../../packages/core/src/types.js";
@@ -18,8 +19,8 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 
 test("changing manual fog updates the player's tokens without reloading the campaign", async ({ page, browser }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
   const original = (await gmApi<Scene[]>(page, "GET", campaignPath + "/scenes")).find((scene) => scene.active);
   const campaign = await gmApi<Campaign>(page, "GET", campaignPath);
   const scene = await gmApi<Scene>(page, "POST", campaignPath + "/scenes", {

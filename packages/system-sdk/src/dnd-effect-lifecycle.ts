@@ -1,5 +1,6 @@
 import type { Actor, Combat, Item, RulesEffectScheduleTiming } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
+import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import { dnd5eSrdHeavyArmorItemIds, isDnd5eSrdRageEffect } from "./dnd-rage-lifecycle.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -147,7 +148,7 @@ function concentrationCleanup(
   };
 }
 
-function removeSourceConcentration(dataInput: JsonRecord): {
+function removeSourceConcentration(actorId: string, dataInput: JsonRecord): {
   data: JsonRecord;
   concentration: JsonRecord;
   removedEffectIds: string[];
@@ -157,7 +158,7 @@ function removeSourceConcentration(dataInput: JsonRecord): {
   const rules = cloneRecord(recordValue(data.rulesEngine));
   const concentration = cloneRecord(recordValue(rules.concentration));
   delete rules.concentration;
-  const withoutConcentration = removeEffects(dataWithRules(data, rules), (effect) => effect.concentration === true);
+  const withoutConcentration = removeEffects(dataWithRules(data, rules), (effect) => ownsConcentrationEffect(actorId, concentration, effect));
   const concentrationConditionIds = ["concentration", "concentrating"];
   const removedConditionIds = [...withoutConcentration.removedConditionIds];
   if (Array.isArray(withoutConcentration.data.conditions)) {
@@ -279,7 +280,7 @@ export function advanceDnd5eSrdEffectLifecycle(
     const incapacitated = actorBreaksConcentration({ ...actor, data: currentData }, combat);
     if (!expiredConcentration && !incapacitated) continue;
 
-    const removed = removeSourceConcentration(currentData);
+    const removed = removeSourceConcentration(actor.id, currentData);
     workingData.set(actor.id, removed.data);
     changes.push({
       actorId: actor.id,
@@ -301,7 +302,7 @@ export function endDnd5eSrdConcentration(actors: Actor[], sourceActorId: string)
   const concentration = cloneRecord(recordValue(recordValue(source.data.rulesEngine).concentration));
   if (Object.keys(concentration).length === 0) return { ended: false, actorUpdates: [], concentrationCleanups: [], changes: [] };
 
-  const removed = removeSourceConcentration(source.data);
+  const removed = removeSourceConcentration(source.id, source.data);
   const workingData = new Map<string, JsonRecord>([[source.id, removed.data]]);
   const cleanup = concentrationCleanup(source, concentration, "ended");
   const changes: Dnd5eSrdEffectLifecycleChange[] = [{

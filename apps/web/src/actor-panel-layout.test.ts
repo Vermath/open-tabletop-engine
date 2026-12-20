@@ -6,6 +6,8 @@ const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const actorPlacementTraySource = readFileSync(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8");
+const tokenMotionSource = readFileSync(resolve(__dirname, "board-token-motion.ts"), "utf8");
+const tokenGeometrySource = readFileSync(resolve(__dirname, "board-token-geometry.ts"), "utf8");
 const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
@@ -20,7 +22,7 @@ describe("actor panel layout", () => {
 
   it("keeps party and adversary rails separate and scrollable", () => {
     expect(appSource).toContain('aria-label="Adversaries"');
-    expect(appSource).toContain("isAdversaryActor");
+    expect(appSource).toContain("actorRoster(snapshot.actors, snapshot.tokens");
     expect(stylesSource).toContain(".party-rail.adversary-rail");
     expect(stylesSource).toContain("max-height: min(34svh, 320px);");
     expect(stylesSource).toContain("overflow: auto;");
@@ -66,13 +68,13 @@ describe("actor panel layout", () => {
   });
 
   it("keeps board tokens readable inside a full grid square", () => {
-    expect(sceneCanvasSource).toContain("const tokenVisualScale = 0.92;");
-    expect(sceneCanvasSource).toContain("const largeTokenVisualScale = 0.96;");
-    expect(sceneCanvasSource).toContain("tokenCoordinatesFromCenter");
+    expect(tokenMotionSource).toContain("const tokenVisualScale = 0.92;");
+    expect(tokenMotionSource).toContain("const largeTokenVisualScale = 0.96;");
+    expect(tokenGeometrySource).toContain("tokenCoordinatesFromCenter");
   });
 
   it("exposes token resize handles and selectable map backgrounds on the board", () => {
-    expect(sceneCanvasSource).toContain("tokenResizeHandles");
+    expect(tokenGeometrySource).toContain("tokenResizeHandles");
     expect(sceneCanvasSource).toContain("onTokenResizeCommit");
     expect(sceneCanvasSource).toContain("scene-map-hitbox");
     expect(boardTokenSource).toContain("token-resize-corner");

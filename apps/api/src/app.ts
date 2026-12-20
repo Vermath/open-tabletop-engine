@@ -1,8 +1,97 @@
+import { broadcastActorUpdated } from "./campaign-record-write.js";
+import {
+  compendiumProvenanceFromValue,
+  cloneCompendiumProvenance,
+  isDndCustomContentItem,
+  dndCustomContentPayload,
+  dndCustomContentAuditSummary,
+  campaignCompendiumEntries,
+  filteredCampaignCompendiumEntries,
+  compendiumProvenanceSummary,
+  campaignCompendiumEntry,
+  isGenericFantasyCompendiumCatalogEntry,
+  compendiumConflictChoice,
+  actorCompendiumItem,
+  compendiumItemConflict,
+  actorHasCompendiumCondition,
+  actorConditionProvenance,
+  withActorConditionProvenance,
+  compendiumItemData
+} from "./campaign-compendium.js";
+import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
+import { registerDndLootRoutes } from "./dnd-loot-routes.js";
+import { ratio, sortTimestampsDesc } from "./operation-summary.js";
+import {
+  DEFAULT_SYSTEM_ID,
+  UnsupportedSystemCapabilityError,
+  hasSystemRuntimeCapability,
+  assertSystemRuntimeCapability,
+  characterTemplatesForSystem,
+  characterImportForSystem,
+  compendiumEntriesForSystem,
+  compendiumEntryForSystem,
+  encounterThreatsForSystem,
+  encounterPlanForSystem
+} from "./system-catalog.js";
+import { registerAdminAuditRoutes } from "./admin-audit-routes.js";
+import { registerAdminSystemRoutes } from "./admin-system-routes.js";
+import { envText, envNumber, envBoolean } from "./runtime-settings.js";
+import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
+import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
+import type { AdminRouteDependencies } from "./admin-route-types.js";
+import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { registerAdminJobRoutes } from "./admin-job-routes.js";
+import { countBy, topCountEntries } from "./collection-counts.js";
+import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
+import { registerRollableTableRoutes } from "./rollable-table-routes.js";
+import { registerChatRoutes } from "./chat-routes.js";
+import { registerJournalRoutes } from "./journal-routes.js";
+import { registerHandoutRoutes } from "./handout-routes.js";
+import {
+  actorItems,
+  canCampaign,
+  campaignMemberUserIds,
+  canAccessPreparedScenes,
+  canScenePermission,
+  canReadSceneRecord,
+  readableScenesForUser,
+  campaignIdForScene,
+  canReadActorPrivateData,
+  canReadActorPrivateDataById,
+  canUpdateActorForUser,
+  redactedActorPayload,
+  actorPayloadForUser,
+  visibleItemsForUser,
+  listedItemForUser,
+  inventoryEventForUser,
+  canReadItemPrivateData,
+  canReadItemPrivateDataById,
+  itemPayloadForUser,
+  canReadEncounter,
+  encounterPayloadForUser,
+  canReadHandout,
+  canReadJournalEntry,
+  journalLinkTargetVisibleToUser,
+  journalPayloadForUser,
+  canReadChatMessage,
+  canReadDiceRoll
+} from "./campaign-record-access.js";
+import { registerAudioRoutes } from "./audio-routes.js";
+import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
+import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
+import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
+import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
+import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
+import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
+import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
+import { exportCharacter, prepareCharacterImport } from "./character-portability.js";
+import { supportsCharacterFiles } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid } from "@open-tabletop/core";
+import { isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -13,8 +102,6 @@ import { apiContractPolicy, apiVersion, apiVersionHeader, openApiSpec, type Pres
 import { CodexAppServerProvider, CodexAppServerWebSocketTransport, LoopbackCodexTransport, stopLocalCodexAppServers } from "@open-tabletop/codex-app-server-provider";
 import {
   aiMemoryFactStatus,
-  annotationTranslationDelta,
-  translatedAnnotationPoints,
   applyProposal,
   approveProposal,
   buildSmoothFogBrushPolygon,
@@ -29,6 +116,8 @@ import {
   isPointInsideVisionPolygon,
   isPointInsideVisionPolygons,
   isPointVisibleInSceneVision,
+  isTokenLamp,
+  isTokenVisionCone,
   makeArchive,
   normalizeAiMemoryFact,
   normalizeEngineState,
@@ -41,7 +130,6 @@ import {
   tokenCenter as centerOfToken,
   type Actor,
   type AudioTrack,
-  type AudioTrackKind,
   type AiEvaluationCheck,
   type AiEvaluationRun,
   type AiMemoryFact,
@@ -77,6 +165,7 @@ import {
   type ContentImportSource,
   type DiceMacro,
   type RollableTable,
+  type CardDeck,
   type DiceRoll,
   type DiceRollFairness,
   type EmailOutboxMessage,
@@ -95,16 +184,8 @@ import {
   type FogShape,
   type Handout,
   type Item,
-  type JobLogEntry,
-  type JobProgress,
-  type JobStatus,
   type JobType,
-  type JournalBacklink,
-  type JournalCanonStatus,
-  type JournalEntityLink,
-  type JournalEntityType,
   type JournalEntry,
-  type JournalEntryRevision,
   type LightSource,
   type MapAsset,
   type MessageType,
@@ -128,8 +209,11 @@ import {
   type SceneAnnotationKind,
   type SceneAnnotationLayer,
   type SceneEditSnapshot,
+  type SceneForegroundCommand,
+  type SceneMemoryCommand,
+  type StoredSceneMemory,
+  type SceneLevelCommand,
   type SceneEditableState,
-  type SceneTemplateShape,
   type ScimGroup,
   type ScimGroupRoleMapping,
   type Token,
@@ -147,20 +231,35 @@ import {
   type VisionSnapshot,
   type Wall,
   type WallKind,
-  type WorkerJobRecord,
   type World,
 } from "@open-tabletop/core";
 import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
-import type { ActorCalculationExplanation, AiCampaignPolicy, AiCitation, AiContextScope, AiSourceReference, CampaignCompatibilityIssue, CampaignCompatibilityReport, CombatEnvironmentMechanic, CombatEnvironmentMechanicKind, CombatEnvironmentMechanicSchedule, CombatEnvironmentMechanicTiming, CompendiumCatalogEntry, CompendiumConflict, CompendiumConflictChoice, CompendiumProvenance, CompendiumProvenanceSummary, RulesEffectScheduleTiming } from "@open-tabletop/core";
+import type {
+  ActorCalculationExplanation,
+  AiCampaignPolicy,
+  AiCitation,
+  AiContextScope,
+  AiSourceReference,
+  CampaignCompatibilityIssue,
+  CampaignCompatibilityReport,
+  CombatEnvironmentMechanic,
+  CombatEnvironmentMechanicKind,
+  CombatEnvironmentMechanicSchedule,
+  CombatEnvironmentMechanicTiming,
+  CompendiumCatalogEntry,
+  CompendiumConflict,
+  CompendiumProvenance,
+  RulesEffectScheduleTiming
+} from "@open-tabletop/core";
 import type { CampaignRulesProfile, CharacterTransfer, UserPreferences } from "@open-tabletop/core";
 import type { CalculationOverride, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { DndControlledCreatureActionHandoff, DndControlledCreatureCommandRequest, DndControlledCreatureConcentrationEndRequest, DndControlledCreatureConfirmRequest, DndControlledCreatureCreatePrefill, DndControlledCreatureCreateRequest, DndControlledCreatureEndRequest, DndControlledCreatureMutationResult, DndControlledCreaturePreview, DndControlledCreatureRecord, DndControlledCreatureRevisionSet } from "@open-tabletop/core";
 import type { DndCharacterReviewDecisionRequest, DndCharacterReviewEntry, DndCharacterReviewListResponse, DndCharacterReviewPolicyUpdateRequest, DndCharacterReviewState, DndCharacterReviewSubmitRequest } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdCombatVitalsRequest, Dnd5eSrdCriticalOutcome, Dnd5eSrdPendingAdvancement, DndRulesMutation } from "@open-tabletop/core";
-import type { Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Dnd5eLootData, Dnd5eMerchantCatalogEntry, Dnd5eMerchantData, Dnd5ePartyStashData } from "@open-tabletop/core";
+import type { Dnd5eLootData } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationApplyRequest, Dnd5eSrdSpellPreparationMutationResult, Dnd5eSrdSpellPreparationPreviewRequest, Dnd5eSrdSpellPreparationPreviewResponse } from "@open-tabletop/core";
 import {
   DND_5E_SRD_DEATH_SAVE_ROLL_ID,
@@ -201,17 +300,15 @@ import {
   applyStellarFrontiersRest,
   dnd5eSrdActionFormula,
   dnd5eSrdAdvancementOptions,
+  dnd5eSrdAdvancementSpells,
   dnd5eSrdApplyCharacterOrigins,
-  dnd5eSrdCharacterImport,
   dnd5eSrdDeathSaveChatSuffix,
   dnd5eSrdNaturalD20FromRollTerms,
   synchronizeDnd5eSrdActorCombatState,
   synchronizeDnd5eSrdCombatantActorState,
   dnd5eSrdCharacterOrigins,
-  dnd5eSrdCharacterTemplates,
-  dnd5eSrdCompendium,
   dnd5eSrdCompendiumEntry,
-  dnd5eSrdEncounterPlan,
+  dnd5eSrdEncounterThreat,
   dnd5eSrdEncounterThreats,
   dnd5eSrdEquipmentPurchase,
   dnd5eSrdInitiativeRoll,
@@ -220,21 +317,9 @@ import {
   dnd5eSrdSheet,
   genericFantasyActionFormula,
   genericFantasyAdvancementOptions,
-  genericFantasyCharacterImport,
-  genericFantasyCharacterTemplates,
-  genericFantasyCompendium,
-  genericFantasyCompendiumEntry,
-  genericFantasyEncounterPlan,
-  genericFantasyEncounterThreats,
   genericFantasyQuickRolls,
   genericFantasySheet,
   mysticNoirAdvancementOptions,
-  mysticNoirCharacterImport,
-  mysticNoirCharacterTemplates,
-  mysticNoirCompendium,
-  mysticNoirCompendiumEntry,
-  mysticNoirEncounterPlan,
-  mysticNoirEncounterThreats,
   mysticNoirQuickRolls,
   mysticNoirSheet,
   removeDnd5eSrdCondition,
@@ -244,12 +329,6 @@ import {
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
   stellarFrontiersAdvancementOptions,
-  stellarFrontiersCharacterImport,
-  stellarFrontiersCharacterTemplates,
-  stellarFrontiersCompendium,
-  stellarFrontiersCompendiumEntry,
-  stellarFrontiersEncounterPlan,
-  stellarFrontiersEncounterThreats,
   stellarFrontiersQuickRolls,
   stellarFrontiersSheet,
   spendDnd5eSrdHeroicInspiration,
@@ -261,7 +340,6 @@ import {
   type CharacterImportInput,
   type CharacterImportResult,
   type CharacterTemplate,
-  type EncounterPlan,
   type EncounterThreatSelection,
   type RulesActionResolutionResult,
   type RulesSaveOutcome,
@@ -273,7 +351,7 @@ import {
   type SystemRestResult,
   type SystemRestType,
 } from "@open-tabletop/system-sdk";
-import { DND_5E_SRD_LEVEL_ONE_CREATION_MODE, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, dnd5eSrdValidateLevelOneCharacterCreation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, previewDnd5eSrdActorRepairs, previewDnd5eSrdCharacterOrigins, previewDnd5eSrdItemRepairs, previewDnd5eSrdRules, validateDnd5eSrdActor, validateDnd5eSrdItem, type Dnd5eSrdAdvancementPreviewRequest, type Dnd5eSrdCharacterOriginOptions, type Dnd5eSrdManagedDataParseResult, type Dnd5eSrdRestPreviewRequest, type Dnd5eSrdSpellAdvancementPlan, type Dnd5eSrdTypedDamagePreviewRequest } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_LEVEL_ONE_CREATION_MODE, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, dnd5eSrdValidateLevelOneCharacterCreation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, previewDnd5eSrdActorRepairs, previewDnd5eSrdCharacterOrigins, previewDnd5eSrdItemRepairs, previewDnd5eSrdRules, validateDnd5eSrdActor, validateDnd5eSrdItem, type Dnd5eSrdAdvancementPreviewRequest, type Dnd5eSrdCharacterOriginOptions, type Dnd5eSrdManagedDataParseResult, type Dnd5eSrdRestPreviewRequest, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
 import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
@@ -281,18 +359,27 @@ import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrd
 import { applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
 import { SystemManifestValidationError, validateSystemManifest, type SystemManifest } from "@open-tabletop/system-sdk";
 import { DND_5E_SRD_ACTOR_SCHEMA_VERSION, DND_5E_SRD_ITEM_SCHEMA_VERSION, OPEN_TABLETOP_CORE_VERSION, dnd5eSrdCalculationExplanation, systemCoreCompatibility } from "@open-tabletop/system-sdk";
-import { buildDndCustomContent, DND_CUSTOM_CONTENT_KINDS, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
+import { buildDndCustomContent, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
-import { DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_MERCHANT_ITEM_TYPE, DND5E_PARTY_STASH_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE, dnd5eAssertMerchantData, dnd5eCurrencyAdd, dnd5eCurrencyFromCopper, dnd5eCurrencyToCopper, dnd5eInventoryApplyPatch, dnd5eInventoryAssertGraph, dnd5eInventoryItemData, dnd5eInventoryItemsForOwner, dnd5eInventoryMetadata, dnd5eInventoryOwner, dnd5eInventorySummary, dnd5eInventoryTransferPlan, dnd5eInventoryWithOwner, dnd5eLootData, dnd5eMerchantData, dnd5ePartyStashData } from "@open-tabletop/system-sdk";
+import {
+  DND5E_INVENTORY_METADATA_KEY,
+  DND5E_LOOT_DATA_KEY,
+  DND5E_MERCHANT_DATA_KEY,
+  DND5E_PARTY_STASH_DATA_KEY,
+  dnd5eInventoryItemData,
+  dnd5eLootData
+} from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, spendDnd5eSrdLegendaryAction, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
-import type { GenericFantasyCompendiumEntry } from "@open-tabletop/system-sdk";
-import type { SystemCapability, SystemInstallation } from "@open-tabletop/core";
+import type { SystemInstallation } from "@open-tabletop/core";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
-import { createManagedAssetSnapshot, pruneUnreferencedManagedAssetSnapshots, removeManagedAssetSnapshot, restoreManagedAssetSnapshot, sameAssetInventory, verifyManagedAssetSnapshot } from "./paired-storage-backup.js";
-import { buildAssetImageRenditions, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { terrainSurfaces } from "@open-tabletop/api-contracts";
+import { inspectMapVideo } from "./map-video.js";
+import { starterRenditions } from "./starter-renditions.js";
+import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
 import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
@@ -308,14 +395,16 @@ import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, D
 import { advanceDeclarativeBindingRevisions, advanceImportedDeclarativeBindingRevisions, declarativeRuntimeForActor, initialDeclarativeBinding, installedDeclarativeIdentity, isDeclarativeSystem, sameSystemIdentity } from "./declarative-system-host.js";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
 import { RealtimeHub, type RealtimeClient } from "./realtime.js";
+import { TableCalls } from "./table-calls.js";
+import { tableCallConfig } from "./table-call-config.js";
+import { receiveTableSignal } from "./table-signals.js";
+import { castFitsScene, isPathVisibleInSceneVision, type MapSignal } from "@open-tabletop/core";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, demoSeedEnabled, type StateStore } from "./store.js";
 import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentation.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
-import type { AssetSnapshotIdentity, AssetSnapshotProvider, SqliteBackupOptions, SqliteRestoreDrillOptions } from "./sqlite-store.js";
-import { assetMetadataInventoryForAssets } from "./sqlite-store.js";
-import { activeWorkerLeaseError, authenticateWorkerPrincipal, normalizeCampaignImportWorkerPayload, workerAuthorizationRequested, workerDispatchMatches, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture, workerJobIdFromHeaders, workerLeaseRevisionFromHeaders, type WorkerDispatchRequest, type WorkerPrincipal } from "./worker-identity.js";
-import { ADMIN_JOB_TYPES, adminJobMetrics, adminJobOperations, appendJobLog, deliverJobAlert, jobAlertWebhookUrl, jobLeaseRequestHash, leaseNextAdminJob, leasedJobInfo, normalizeAdminJobLeaseSeconds, normalizeAdminJobLimit, normalizeAdminJobMaxAttempts, normalizeJobExpectedUpdatedAt, normalizeJobLeaseRequestId, normalizeJobLeaseRevision, normalizeJobLogEntry, normalizeJobProgress, normalizeJobStatus, normalizeJobType, normalizeJobTypeFilter, normalizeWorkerId, publicJobInfo, transitionAdminJob, type PublicJobInfo } from "./admin-job-operations.js";
+import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture } from "./worker-identity.js";
+import { ADMIN_JOB_TYPES, type PublicJobInfo } from "./admin-job-operations.js";
 import { adminSessionRiskReport, normalizeSessionRiskStaleDays, pruneExpiredPasswordResetTokens, publicSession, type AdminSessionRiskReason } from "./admin-identity-operations.js";
 import { registerAdminIdentityRoutes } from "./admin-identity-routes.js";
 import { registerAdminRetentionRoutes } from "./admin-retention-routes.js";
@@ -323,7 +412,7 @@ import { registerAdminAssetRoutes } from "./admin-asset-routes.js";
 import { registerScimRoutes, scimIdempotencyIdentityFromHeaders, scimIdempotencyRequestRepresentation, scimReplayResponseHeaders } from "./scim-routes.js";
 import { PluginOperatorMutationError, assertPluginRegistryRevision, assertPluginReviewRevision, pluginInstallAuditSummary, pluginRegistryRevision, withPluginRegistryMutationLock } from "./plugin-system-operator.js";
 import { deliverEmailMessage, publicEmailOutboxMessage } from "./email-outbox.js";
-import { normalizeOperatorDeliveryId, normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
+import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
 import { buildDndControlledCreaturePreview, commandDndControlledCreature, confirmDndControlledCreature, controlledCreatureConcentrationReplacementActors, controlledCreatureLifecycleRevisions, controlledCreatureRevisionMismatch, dndControlledCreatureEntries, emptyDndControlledCreatureRevisions, endDndControlledCreatureRecord, mergeDndControlledCreatureRevisions, type ControlledCreatureRevisionMismatch } from "./dnd-controlled-creatures.js";
@@ -331,27 +420,38 @@ import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterRevi
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { assertOidcEndpointUrl, oidcJsonRequest, type OidcHttpSecurityOptions } from "./oidc-http-security.js";
-import { applyWorldRecordLifecycleTimestamps, normalizeWorldRecordLifecycle, normalizeWorldRecordMutation, normalizeWorldRelationMutation, type WorldRecordMutationBody, type WorldRelationMutationBody } from "./world-graph-domain.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
-import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, countBy, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset, topCountEntries } from "./asset-operations.js";
-import type { StorageBackupSchedulerStatus } from "./asset-operations.js";
+import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
+import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
 import { CampaignArchiveImportRecoveryError, createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation, rollbackCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { registerPlayerPreviewRoutes } from "./player-preview-routes.js";
+import { canDisplayAsset, registerTableDisplayRoutes } from "./table-display-routes.js";
 import { registerCallEmbedRoutes } from "./call-embed.js";
 import { registerOpenApiRuntimeValidation } from "./openapi-runtime-validation.js";
 import { activeCombatForTypedDamage, dndTypedDamageCombatantChanges } from "./dnd-typed-damage-combat.js";
+import { isTypedDamageRequest, previewTypedDamageTarget, typedDamageBodyError, type TypedDamageRequest } from "./dnd-typed-damage-preview.js";
 import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
+import { registerPageClipRoutes } from "./page-clip-routes.js";
+import { registerLibraryCopyRoutes } from "./library-copy-routes.js";
+import type { ImageImportDependencies } from "./asset-upload.js";
+import { foundryAdapterId } from "@open-tabletop/core";
+import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
-import { drawTableEntry, publishTableChange, validatedTable, visibleRollableTables } from "./rollable-tables.js";
+import { registerTableRulesRoutes } from "./table-rules-routes.js";
+import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
+import { registerTableToolsRoutes } from "./table-tools-routes.js";
+import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
+import { visibleRollableTables } from "./rollable-tables.js";
+import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayAllowed, registerCardDeckRoutes } from "./card-deck-routes.js";
+import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
 import { CAMPAIGN_WEBHOOK_QUEUE_MAX_PENDING_DELIVERIES, CAMPAIGN_WEBHOOK_SUBSCRIPTION_LIMIT_PER_CAMPAIGN, createCampaignWebhookDelivery, pruneCampaignWebhookCampaignLedger, pruneCampaignWebhookDeliveryLedger, pruneCampaignWebhookLedgers } from "./campaign-webhook-ledger.js";
-import type { DndCombatLootCreateBody, DndInventoryAmmunitionBody, DndInventoryItemPatchBody, DndInventoryTransferBody, DndLootAssignmentBody, DndLootClaimBody, DndMerchantCommerceBody, DndMerchantMutationBody, DndPartyStashCreateBody } from "./dnd-inventory-route-types.js";
 import {
   clearSessionCookieHeader,
   cookieSessionBearerMarker,
@@ -370,7 +470,20 @@ import {
 import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
 import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./heroic-inspiration.js";
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
-import { detachMapPins, editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
+import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
+import { canManageMemory, configureMemory, memoryForScene, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
+import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
+import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
+import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
+import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
+import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
+import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
+import {
+  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, ensureSceneAnnotations,
+  normalizeSceneAnnotationInput, normalizeSceneAnnotationKind, normalizeSceneAnnotationPatch, refreshTemplateTargets,
+  sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
+} from "./scene-annotations.js";
+import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
 import {
   commitPreparedTokenMoveBatchCommand,
@@ -493,152 +606,12 @@ interface AgentThreadBody {
   messages?: Array<{ role?: string; content?: string }>;
 }
 
-interface ChatMessageCreateBody {
-  campaignId: string;
-  body: string;
-  sceneId?: string;
-  type?: MessageType;
-  visibility?: ChatMessage["visibility"];
-  recipientUserIds?: string[];
-  rollId?: string;
-  replyToMessageId?: unknown;
-}
-
-interface ChatMessageEditBody {
-  body?: unknown;
-}
-
-interface ListPaginationQuery {
-  limit?: string;
-  cursor?: string;
-  offset?: string;
-}
-
-type ListPagination = { requested: false } | { requested: true; limit: number; offset: number };
-
-type PaginatedList<T> = { items: T[]; pagination: { limit: number; offset: number; totalCount: number; nextCursor?: string } };
-
 interface McpJsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
   method?: string;
   params?: unknown;
 }
-
-interface AdminAuditLogQuery {
-  campaignId?: string;
-  actorUserId?: string;
-  actorType?: string;
-  action?: string;
-  targetType?: string;
-  targetId?: string;
-  since?: string;
-  until?: string;
-  limit?: string | number;
-  format?: string;
-}
-
-interface AdminStorageOperations {
-  provider: string;
-  supported: boolean;
-  actionRequired: boolean;
-  actionReasons: string[];
-  scheduledBackups?: StorageBackupSchedulerStatus;
-  restoreStateRevision?: string;
-  [key: string]: unknown;
-}
-
-interface AdminStorageCapableStore extends StateStore {
-  backupArtifactDirectory(): string;
-  storageOperations(): AdminStorageOperations;
-  createBackup(options?: SqliteBackupOptions): { status: string; fileName: string; sizeBytes: number; createdAt: string; reason?: string; [key: string]: unknown };
-  runRestoreDrill(options?: SqliteRestoreDrillOptions): { status: string; checkedAt: string; backup?: unknown; error?: string; [key: string]: unknown };
-  restoreBackup(options: SqliteRestoreDrillOptions & { backupFileName: string; reason?: string; expectedStateRevision?: string; recoveryAdminUserId?: string; reconcileSecurityPlane?: boolean }): { status: string; checkedAt: string; restoredAt?: string; backup?: unknown; error?: string; [key: string]: unknown };
-}
-
-interface AdminAssetSnapshotIdentityInput {
-  provider?: unknown;
-  snapshotId?: unknown;
-  createdAt?: unknown;
-}
-
-interface AdminStorageBackupBody {
-  reason?: unknown;
-  requireAssetSnapshot?: unknown;
-  assetSnapshot?: AdminAssetSnapshotIdentityInput;
-}
-
-interface AdminStorageRestoreDrillBody {
-  backupFileName?: unknown;
-  requireAssetSnapshot?: unknown;
-  expectedAssetSnapshot?: AdminAssetSnapshotIdentityInput;
-}
-
-interface AdminStorageRestoreBody extends AdminStorageRestoreDrillBody {
-  confirmFileName?: unknown;
-  reason?: unknown;
-  expectedStateRevision?: unknown;
-}
-
-interface AdminJobQuery {
-  type?: string;
-  status?: string;
-  limit?: string;
-}
-
-interface AdminJobCreateBody {
-  type?: unknown;
-  payload?: unknown;
-  maxAttempts?: unknown;
-}
-
-interface AdminJobPatchBody {
-  expectedUpdatedAt?: unknown;
-  leaseRevision?: unknown;
-  status?: unknown;
-  progress?: unknown;
-  output?: unknown;
-  error?: unknown;
-  log?: unknown;
-}
-
-interface AdminJobLeaseBody {
-  workerId?: unknown;
-  leaseSeconds?: unknown;
-  leaseRequestId?: unknown;
-  types?: unknown;
-}
-
-interface AdminJobHeartbeatBody {
-  workerId?: unknown;
-  expectedUpdatedAt?: unknown;
-  leaseRevision?: unknown;
-  leaseSeconds?: unknown;
-  progress?: unknown;
-  log?: unknown;
-}
-
-interface AdminJobCancelBody {
-  reason?: unknown;
-  expectedUpdatedAt?: unknown;
-}
-
-interface AdminJobRetryBody {
-  expectedUpdatedAt?: unknown;
-}
-
-interface AdminJobAlertBody {
-  deliveryId?: unknown;
-  dryRun?: unknown;
-  force?: unknown;
-  reason?: unknown;
-}
-
-interface WorkerJobExecution extends WorkerPrincipal {
-  job: WorkerJobRecord;
-}
-
-type WorkerRouteAuthorization = { ok: true; execution: WorkerJobExecution } | { ok: false; response: FastifyReply };
 
 type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
 type CampaignPermissionTemplateId = "standard" | "player_authoring" | "ai_assisted" | "assistant_ops";
@@ -667,18 +640,10 @@ interface CampaignOwnershipTransferBody {
   expectedUpdatedAt?: unknown;
   reason?: unknown;
 }
-type ScenePatchBody = { mapPin?: unknown } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
+type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
-type JournalEntryCreateBody = Partial<Pick<JournalEntry, "kind" | "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "tags" | "links">> & { worldId?: string | null; parentId?: string | null; expectedCampaignUpdatedAt?: unknown };
-type JournalEntryPatchBody = Partial<Pick<JournalEntry, "kind" | "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "tags" | "links">> & { worldId?: string | null; parentId?: string | null; expectedUpdatedAt?: string };
-interface JournalCanonReviewBody {
-  status?: unknown;
-  note?: unknown;
-  expectedUpdatedAt?: unknown;
-}
-type HandoutPatchBody = Partial<Pick<Handout, "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "assetIds" | "tags" | "readByUserIds">> & { worldId?: string | null; expectedUpdatedAt?: string };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
 type AiMemoryPatchBody = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy">> & { worldId?: string | null; subject?: string | null; confidence?: number | null; status?: AiMemoryFactStatus; expectedUpdatedAt: string };
 interface StructuredSessionRecap {
@@ -848,7 +813,6 @@ interface CampaignPermissionTemplate {
 }
 
 const MAX_FOG_HISTORY_ENTRIES = 100;
-const DEFAULT_SYSTEM_ID = DND_5E_SRD_SYSTEM_ID;
 const CORE_COMPATIBILITY_VERSION = "0.3.0";
 const AI_STALE_RUNNING_THREAD_MS = 15 * 60 * 1000;
 const AI_STALE_STARTED_TOOL_CALL_MS = 15 * 60 * 1000;
@@ -863,13 +827,6 @@ const PLUGIN_EVENT_QUEUE_MAX_PENDING = 256;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 600;
 const AUTH_DUMMY_PASSWORD_HASH = "scrypt:open-tabletop-login-timing:QolQTrS3N3nn0ZKOxvK8ocMGR3Mv14FcDCIpIxcT0PU";
-const LIST_DEFAULT_LIMIT = apiContractPolicy.pagination.defaultLimit;
-const LIST_MAX_LIMIT = apiContractPolicy.pagination.maxLimit;
-const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength;
-const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
-const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
-const CHAT_MESSAGE_VISIBILITIES = ["public", "gm_only", "whisper"] as const satisfies readonly ChatMessage["visibility"][];
-const VISIBILITIES = ["gm_only", "public", "specific_players", "specific_characters"] as const satisfies readonly Visibility[];
 const AI_MEMORY_TYPES = ["canon_fact", "rumor", "secret", "npc_profile", "location_profile", "faction_profile", "quest_hook", "unresolved_thread", "character_goal", "session_summary", "timeline_event", "retconned_fact", "ai_suggestion"] as const satisfies readonly AiMemoryFactType[];
 const AI_MEMORY_STATUSES = ["candidate", "approved", "rejected", "retconned"] as const satisfies readonly AiMemoryFactStatus[];
 const TRANSIENT_UNSEQUENCED_REALTIME_EVENTS = new Set<string>(apiContractPolicy.realtime.transientUnsequencedEventTypes);
@@ -1146,16 +1103,6 @@ interface ProposalCreateBody extends Partial<Pick<Proposal, "title" | "summary" 
 
 type AdminAuthConnectionProvider = "oidc" | "scim";
 
-class UnsupportedSystemCapabilityError extends Error {
-  constructor(
-    readonly systemId: string,
-    readonly capability: SystemCapability,
-  ) {
-    super(`System ${systemId} does not provide the ${capability} capability in this server runtime`);
-    this.name = "UnsupportedSystemCapabilityError";
-  }
-}
-
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const store: StateStore = options.store ?? new FileStateStore();
   const passwordVerifier = options.passwordVerifier ?? new BoundedPasswordVerifier();
@@ -1173,7 +1120,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (run.status === "skipped") return;
     const durationMs = Math.max(0, Date.parse(run.completedAt) - Date.parse(run.startedAt));
     operationsObservability.recordRecovery("backup", run.status === "succeeded" ? "succeeded" : "failed", Number.isFinite(durationMs) ? durationMs : 0);
-  });
+  }, uploadDir);
   const maxAssetBytes = options.maxAssetBytes ?? 25 * 1024 * 1024;
   const campaignArchiveStreamLimits = { maxMetadataBytes: campaignArchiveImportMaxBytes(), maxAssetBytes, maxEmbeddedAssetBytes: campaignArchiveEmbeddedAssetMaxBytes(), maxAssetFiles: campaignArchiveAssetMaxFiles() };
   const webhookTransport = options.webhookTransport ?? createCampaignWebhookTransport();
@@ -1191,7 +1138,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeSceneIds = [...new Set(clients.map((client) => client.activeSceneId).filter((sceneId): sceneId is string => Boolean(sceneId)))].sort();
     return { campaignId, userId, displayName: user.displayName, role: member.role, connectionCount: clients.length, connectedAt, lastSeenAt, activeSceneIds };
   };
-  const campaignPresence = (campaignId: string): CampaignPresence[] => {
+  const tableCalls = new TableCalls(hub, tableCallConfig(process.env), {
+    allowed: (client) => realtimeClientAuthorizationIsCurrent(store, client) &&
+      canCampaign(store, client.userId!, client.campaignId!, "chat.read") && canCampaign(store, client.userId!, client.campaignId!, "chat.write"),
+    name: (campaign, user) => presenceForUser(campaign, user)?.displayName,
+  });
+  const visiblePresence = (presence: CampaignPresence, viewerId: string): CampaignPresence => {
+    if (!presence.activeSceneIds.length) return presence;
+    const activeSceneIds = presence.activeSceneIds.filter((id) => store.state.scenes.some((scene) =>
+      scene.campaignId === presence.campaignId && scene.id === id && canReadSceneRecord(store, viewerId, scene)));
+    return activeSceneIds.length === presence.activeSceneIds.length ? presence : { ...presence, activeSceneIds };
+  };
+  const campaignPresence = (campaignId: string, viewerId: string): CampaignPresence[] => {
     const userIds = new Set(
       hub
         .clientsMatching({ campaignId })
@@ -1201,10 +1159,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return [...userIds]
       .map((userId) => presenceForUser(campaignId, userId))
       .filter((presence): presence is CampaignPresence => Boolean(presence))
+      .map((presence) => visiblePresence(presence, viewerId))
       .sort((left, right) => left.displayName.localeCompare(right.displayName) || left.userId.localeCompare(right.userId));
   };
   const broadcastPresence = (envelope: RealtimePresenceEnvelope) => {
-    hub.broadcastPresence(envelope, (client) => realtimeClientAuthorizationIsCurrent(store, client));
+    hub.broadcastPresence(envelope, (client) => realtimeClientAuthorizationIsCurrent(store, client), (client, event) => {
+      if (!event.presence) return event;
+      const presence = visiblePresence(event.presence, client.userId!);
+      return presence === event.presence ? event : { ...event, presence };
+    });
   };
   const removedPresence = (client: RealtimeClient): CampaignPresence | undefined => {
     if (!client.campaignId || !client.userId) return undefined;
@@ -1231,6 +1194,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const disconnectRealtimeSession = (sessionId: string) => publishRealtimeRemovals(hub.disconnectSession(sessionId));
   const disconnectUnauthorizedRealtimeClients = () => publishRealtimeRemovals(hub.disconnectWhere((client) => {
     if (!realtimeClientAuthorizationIsCurrent(store, client)) return true;
+    tableCalls.recheck(client);
     const grant = client.presentation;
     if (grant && !store.state.members.some((member) => member.campaignId === client.campaignId && member.userId === client.userId && member.role === "player")) {
       delete client.presentation;
@@ -1540,6 +1504,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     legacyUserHeaderAuditScopes.run(new Set(), done);
   });
+  const assetReadAudit = createAssetReadAudit(store, durableMutations, (error) => {
+    app.log.error(error, "Asset delivery audit append failed");
+  });
   let readAuditQueue = Promise.resolve();
   const appendSerializedReadAudit = (actorUserId: string, input: ServerAuditLogInput): void => {
     // Read handlers never mutate primary state. Security-relevant read audits
@@ -1559,6 +1526,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
   app.addHook("onClose", async () => {
     await readAuditQueue;
+    await assetReadAudit.flush();
   });
 
   app.addHook("onRequest", async (request, reply) => {
@@ -1625,6 +1593,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.addContentTypeParser(/^image\/(png|jpeg|webp|gif|svg\+xml)$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
+    done(null, body);
+  });
+  app.addContentTypeParser(["video/webm", "video/mp4"], { parseAs: "buffer", bodyLimit: Math.min(maxAssetBytes, mapVideoLimits.bytes) }, (_request, body: Buffer, done) => {
     done(null, body);
   });
   app.addContentTypeParser(/^audio\/[-+.\w]+$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
@@ -2154,8 +2125,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { ok: true };
   });
 
-  registerAdminIdentityRoutes(app, { store, requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers), adminUserInfo: (user) => adminUserInfo(store, user), publicUser, appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input), appendReadAudit: appendSerializedReadAudit, disconnectSession: disconnectRealtimeSession });
-  registerAdminRetentionRoutes(app, { store, requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers), appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input), appendReadAudit: appendSerializedReadAudit });
+  const adminRoutes: AdminRouteDependencies = {
+    store,
+    requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers),
+    appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input),
+    appendReadAudit: appendSerializedReadAudit
+  };
+  registerAdminIdentityRoutes(app, {
+    ...adminRoutes, adminUserInfo: (user) => adminUserInfo(store, user), publicUser, disconnectSession: disconnectRealtimeSession
+  });
+  registerAdminRetentionRoutes(app, adminRoutes);
   app.get("/api/v1/admin/auth/config", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
@@ -2188,584 +2167,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return result;
   });
 
-  app.get<{ Querystring: AdminAuditLogQuery }>("/api/v1/admin/audit-logs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const options = normalizeAdminAuditLogQuery(request.query);
-    if ("error" in options) return badRequest(reply, options.error);
-    appendSerializedReadAudit(adminUserId, { action: "admin.auditLogs.export", targetType: "audit_log", after: { filters: options.filters, format: options.format, limit: options.limit } });
-    const auditLogs = filterAuditLogs(store.state.auditLogs, options);
-    const exportedAt = nowIso();
-    if (options.format === "ndjson") {
-      reply.header("content-type", "application/x-ndjson; charset=utf-8");
-      reply.header("content-disposition", `attachment; filename=\"opentabletop-audit-${exportedAt.replace(/[:.]/g, "-")}.ndjson\"`);
-      return auditLogs.map((entry) => JSON.stringify(entry)).join("\n") + (auditLogs.length > 0 ? "\n" : "");
-    }
-    const summary = adminAuditLogExportSummary(auditLogs, options);
-    return { exportedAt, count: auditLogs.length, filters: options.filters, summary, auditLogs };
+  registerAdminAuditRoutes(app, { ...adminRoutes, flushAssetReadAudit: assetReadAudit.flush });
+
+  registerAdminStorageRoutes(app, {
+    ...adminRoutes, assetStorage, uploadDir, durableMutations, operationsObservability, storageBackupScheduler,
+    beginRecovery: () => storageRecoveryMaintenance.begin(),
+    persistPhase: (request) => persistPhasedMutationState(request, store)
   });
 
-  app.get("/api/v1/admin/storage/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = storageOperationsForStore(store, storageBackupScheduler.status());
-    appendSerializedReadAudit(adminUserId, { action: "admin.storage.inspect", targetType: "storage", after: { provider: operations.provider, supported: operations.supported, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons } });
-    return operations;
-  });
-
-  app.get("/api/v1/admin/operations/metrics", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const metrics = operationsObservability.snapshot();
-    appendSerializedReadAudit(adminUserId, { action: "admin.operationsMetrics.inspect", targetType: "operations_metrics", after: { enabled: metrics.enabled, requests: metrics.http.requests, errorResponses: metrics.http.errorResponses, staleWriteConflicts: metrics.http.staleWriteConflicts, activeRealtimeConnections: metrics.realtime.activeConnections, persistenceFailures: metrics.persistence.failed, recoveryFailures: Object.values(metrics.recovery).reduce((total, operation) => total + operation.failed, 0) } });
-    return metrics;
-  });
-
-  app.post<{ Body: AdminStorageBackupBody }>("/api/v1/admin/storage/backup", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      let authorization!: WorkerRouteAuthorization;
-      await durableMutations.runExclusive(() => {
-        authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
-        if (authorization.ok) persistPhasedMutationState(request, store);
-      });
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Storage backup creation requires an Idempotency-Key header");
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite storage backup is not available for the active store");
-    const reason = normalizeAdminStorageReason(request.body?.reason);
-    if (!reason.ok) return badRequest(reply, reason.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const requestedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.assetSnapshot, assetStorage.provider);
-    if (!requestedAssetSnapshot.ok) return badRequest(reply, requestedAssetSnapshot.error);
-    const backupArtifactDirectory = storageStore.backupArtifactDirectory();
-    const backupStartedAt = Date.now();
-    const prepared = await durableMutations.runExclusive(() => ({
-      restoreStateRevision: adminStorageRestoreStateRevision(storageStore),
-      assets: structuredClone(store.state.assets),
-    }));
-    let backup: ReturnType<AdminStorageCapableStore["createBackup"]> | undefined;
-    let createdAssetSnapshot: Awaited<ReturnType<typeof createManagedAssetSnapshot>> | undefined;
-    try {
-      const assetSnapshot = requestedAssetSnapshot.value ?? (createdAssetSnapshot = await createManagedAssetSnapshot(prepared.assets, assetStorage, backupArtifactDirectory, { uploadDir })).identity;
-      let verifiedSnapshot: ReturnType<typeof verifyManagedAssetSnapshot>;
-      try {
-        verifiedSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, assetSnapshot);
-      } catch (error) {
-        if (requestedAssetSnapshot.value) {
-          operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-          return badRequest(reply, `assetSnapshot must identify a verified app-managed snapshot: ${errorMessage(error)}`);
-        }
-        throw error;
-      }
-      if (!sameAssetInventory(assetMetadataInventoryForAssets(prepared.assets, assetStorage.provider), verifiedSnapshot.manifest.assetInventory)) {
-        operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-        return reply.code(409).send({ error: "conflict", message: "Managed asset snapshot inventory does not match the current SQLite asset inventory" });
-      }
-      let stateChanged = false;
-      await durableMutations.runExclusive(() => {
-        const currentInventory = assetMetadataInventoryForAssets(store.state.assets, assetStorage.provider);
-        if (adminStorageRestoreStateRevision(storageStore) !== prepared.restoreStateRevision || !sameAssetInventory(currentInventory, verifiedSnapshot.manifest.assetInventory)) {
-          stateChanged = true;
-          return;
-        }
-        backup = storageStore.createBackup({ reason: reason.value, assetProvider: assetStorage.provider, requireAssetSnapshot: true, assetSnapshot });
-        const audit = { action: "admin.storage.backup", targetType: "storage_backup", targetId: backup.fileName, after: { status: backup.status, fileName: backup.fileName, sizeBytes: backup.sizeBytes, reason: backup.reason, recoveryPoint: backup.recoveryPoint } };
-        if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-        else appendServerAuditLog(store, adminUserId!, audit);
-        store.save();
-        persistPhasedMutationState(request, store);
-      });
-      if (stateChanged || !backup) {
-        if (createdAssetSnapshot) removeManagedAssetSnapshot(backupArtifactDirectory, createdAssetSnapshot.identity.snapshotId);
-        operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-        return reply.code(409).send({ error: "conflict", message: "Storage changed while the paired asset snapshot was being created; retry backup" });
-      }
-      try {
-        pruneUnreferencedManagedAssetSnapshots(backupArtifactDirectory);
-      } catch (error) {
-        request.log.warn({ error: errorMessage(error) }, "Managed asset snapshot retention cleanup failed after a successful paired backup");
-      }
-      operationsObservability.recordRecovery("backup", "succeeded", Date.now() - backupStartedAt);
-    } catch (error) {
-      if (createdAssetSnapshot) removeManagedAssetSnapshot(backupArtifactDirectory, createdAssetSnapshot.identity.snapshotId);
-      operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-      throw error;
-    }
-    return backup;
-  });
-
-  app.post<{ Body: AdminStorageRestoreDrillBody }>("/api/v1/admin/storage/restore-drill", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      let authorization!: WorkerRouteAuthorization;
-      await durableMutations.runExclusive(() => {
-        authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
-        if (authorization.ok) persistPhasedMutationState(request, store);
-      });
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite restore drills are not available for the active store");
-    const backupFileName = normalizeOptionalBackupFileName(request.body?.backupFileName);
-    if (!backupFileName.ok) return badRequest(reply, backupFileName.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const expectedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.expectedAssetSnapshot, assetStorage.provider);
-    if (!expectedAssetSnapshot.ok) return badRequest(reply, expectedAssetSnapshot.error);
-    let expectedAssetInventory: ReturnType<typeof verifyManagedAssetSnapshot>["manifest"]["assetInventory"] | undefined;
-    if (expectedAssetSnapshot.value) {
-      try {
-        expectedAssetInventory = verifyManagedAssetSnapshot(storageStore.backupArtifactDirectory(), expectedAssetSnapshot.value).manifest.assetInventory;
-      } catch (error) {
-        return reply.code(409).send({ status: "failed", checkedAt: nowIso(), error: `Paired managed-asset snapshot verification failed: ${errorMessage(error)}`, actionRequired: true, actionReasons: ["asset_snapshot_verification_failed"] });
-      }
-    }
-    const drillStartedAt = Date.now();
-    let drill!: ReturnType<AdminStorageCapableStore["runRestoreDrill"]>;
-    try {
-      await durableMutations.runExclusive(() => {
-        drill = storageStore.runRestoreDrill({ backupFileName: backupFileName.value, requireAssetSnapshot: requireAssetSnapshot.value, expectedAssetSnapshot: expectedAssetSnapshot.value, expectedAssetInventory });
-        const audit = { action: "admin.storage.restoreDrill", targetType: "storage_backup", after: { status: drill.status, backup: drill.backup, recoveryPoint: drill.recoveryPoint, actionRequired: drill.actionRequired, actionReasons: drill.actionReasons, error: drill.error } };
-        if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-        else appendServerAuditLog(store, adminUserId!, audit);
-        store.save();
-        persistPhasedMutationState(request, store);
-      });
-      operationsObservability.recordRecovery("restore_drill", drill.status === "failed" ? "failed" : "succeeded", Date.now() - drillStartedAt);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore_drill", "failed", Date.now() - drillStartedAt);
-      throw error;
-    }
-    if (drill.status === "failed") return reply.code(409).send(drill);
-    return drill;
-  });
-
-  app.post<{ Body: AdminStorageRestoreBody }>("/api/v1/admin/storage/restore", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite destructive restore is not available for the active store");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Destructive storage restore requires an Idempotency-Key header");
-    const normalizedBackupFileName = normalizeOptionalBackupFileName(request.body?.backupFileName);
-    if (!normalizedBackupFileName.ok) return badRequest(reply, normalizedBackupFileName.error);
-    const backupFileName = normalizedBackupFileName.value;
-    if (!backupFileName) return badRequest(reply, "backupFileName is required for destructive restore");
-    if (request.body?.confirmFileName !== backupFileName) return badRequest(reply, "confirmFileName must exactly match backupFileName");
-    const reason = normalizeAdminStorageReason(request.body?.reason);
-    if (!reason.ok) return badRequest(reply, reason.error);
-    const expectedStateRevision = normalizeRestoreStateRevision(request.body?.expectedStateRevision);
-    if (!expectedStateRevision.ok) return badRequest(reply, expectedStateRevision.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const expectedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.expectedAssetSnapshot, assetStorage.provider);
-    if (!expectedAssetSnapshot.ok) return badRequest(reply, expectedAssetSnapshot.error);
-    if (requireAssetSnapshot.value !== true || !expectedAssetSnapshot.value) {
-      return badRequest(reply, "Destructive storage restore requires the exact paired managed-asset snapshot identity");
-    }
-    const restoreStartedAt = Date.now();
-    let restored: ReturnType<AdminStorageCapableStore["restoreBackup"]>;
-    const backupArtifactDirectory = storageStore.backupArtifactDirectory();
-    let verifiedTargetSnapshot: ReturnType<typeof verifyManagedAssetSnapshot>;
-    try {
-      verifiedTargetSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, expectedAssetSnapshot.value);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-      return reply.code(409).send({ status: "failed", checkedAt: nowIso(), error: `Paired managed-asset snapshot verification failed: ${errorMessage(error)}`, actionRequired: true, actionReasons: ["asset_snapshot_verification_failed"] });
-    }
-    const releaseStorageRecovery = storageRecoveryMaintenance.begin();
-    if (!releaseStorageRecovery) return storageRecoveryBusy(reply);
-    try {
-    let rollbackSnapshot: Awaited<ReturnType<typeof createManagedAssetSnapshot>> | undefined;
-    let verifiedRollbackSnapshot: ReturnType<typeof verifyManagedAssetSnapshot> | undefined;
-    let rollbackBackup: ReturnType<AdminStorageCapableStore["createBackup"]> | undefined;
-    const liveAssets = structuredClone(store.state.assets);
-    let databaseRestored = false;
-    let restoredAssets: MapAsset[] = [];
-    try {
-      rollbackSnapshot = await createManagedAssetSnapshot(liveAssets, assetStorage, backupArtifactDirectory, { uploadDir });
-      verifiedRollbackSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, rollbackSnapshot.identity);
-      rollbackBackup = storageStore.createBackup({ reason: `pre-restore rollback for ${backupFileName}`, assetProvider: assetStorage.provider, requireAssetSnapshot: true, assetSnapshot: rollbackSnapshot.identity });
-      restored = storageStore.restoreBackup({ backupFileName, reason: reason.value, expectedStateRevision: expectedStateRevision.value, recoveryAdminUserId: adminUserId, requireAssetSnapshot: requireAssetSnapshot.value, expectedAssetSnapshot: expectedAssetSnapshot.value, expectedAssetInventory: verifiedTargetSnapshot.manifest.assetInventory });
-      if (restored.status === "failed") {
-        operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-        const rejected = { ...restored, paired: true };
-        appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: rejected });
-        store.save();
-        return reply.code(409).send(rejected);
-      }
-      databaseRestored = true;
-      restoredAssets = structuredClone(store.state.assets);
-      const assetRestore = await restoreManagedAssetSnapshot(backupArtifactDirectory, expectedAssetSnapshot.value, store.state.assets, assetStorage, { uploadDir, removeAssets: liveAssets });
-      restored = { ...restored, paired: true, assetRestore: { identity: assetRestore.identity, assetCount: assetRestore.assetCount, objectCount: assetRestore.objectCount, storedObjectCount: assetRestore.storedObjectCount, sizeBytes: assetRestore.sizeBytes }, rollbackRecoveryPoint: { backupFileName: rollbackBackup.fileName, assetSnapshot: rollbackSnapshot.identity } };
-      operationsObservability.recordRecovery("restore", restored.status === "failed" ? "failed" : "succeeded", Date.now() - restoreStartedAt);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-      const rollbackErrors: string[] = [];
-      if (databaseRestored && rollbackBackup && rollbackSnapshot && verifiedRollbackSnapshot) {
-        try {
-          const databaseRollback = storageStore.restoreBackup({ backupFileName: rollbackBackup.fileName, reason: `automatic rollback after failed restore of ${backupFileName}`, recoveryAdminUserId: adminUserId, requireAssetSnapshot: true, expectedAssetSnapshot: rollbackSnapshot.identity, expectedAssetInventory: verifiedRollbackSnapshot.manifest.assetInventory, reconcileSecurityPlane: false });
-          if (databaseRollback.status === "failed") rollbackErrors.push(databaseRollback.error ? String(databaseRollback.error) : "SQLite rollback failed");
-        } catch (rollbackError) {
-          rollbackErrors.push(`SQLite rollback failed: ${errorMessage(rollbackError)}`);
-        }
-        try {
-          await restoreManagedAssetSnapshot(backupArtifactDirectory, rollbackSnapshot.identity, store.state.assets, assetStorage, { uploadDir, removeAssets: restoredAssets });
-        } catch (rollbackError) {
-          rollbackErrors.push(`Managed-asset rollback failed: ${errorMessage(rollbackError)}`);
-        }
-      } else if (databaseRestored) {
-        rollbackErrors.push("Pre-restore rollback pair was not created");
-      }
-      const failed = { status: "failed", checkedAt: nowIso(), error: errorMessage(error), paired: true, ...(databaseRestored ? { rollback: { status: rollbackErrors.length === 0 ? "succeeded" : "failed", errors: rollbackErrors } } : {}), actionRequired: rollbackErrors.length > 0, actionReasons: rollbackErrors.length > 0 ? ["paired_restore_rollback_failed"] : [databaseRestored ? "paired_restore_failed_and_rolled_back" : "paired_restore_failed_before_swap"] };
-      appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: failed });
-      store.save();
-      return reply.code(rollbackErrors.length === 0 ? 409 : 500).send(failed);
-    }
-    appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: { status: restored.status, backup: restored.backup, recoveryPoint: restored.recoveryPoint, actionRequired: restored.actionRequired, actionReasons: restored.actionReasons, restoredAt: restored.restoredAt, reason: restored.reason, error: restored.error } });
-    store.save();
-    if (restored.status === "failed") return reply.code(409).send(restored);
-    return restored;
-    } finally {
-      releaseStorageRecovery();
-    }
-  });
-
-  app.get<{ Querystring: AdminJobQuery }>("/api/v1/admin/jobs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const type = request.query.type === undefined ? undefined : normalizeJobType(request.query.type);
-    if (request.query.type !== undefined && !type) return badRequest(reply, "Job type is not supported");
-    const status = request.query.status === undefined ? undefined : normalizeJobStatus(request.query.status);
-    if (request.query.status !== undefined && !status) return badRequest(reply, "Job status must be queued, running, succeeded, failed, or cancelled");
-    const limit = normalizeAdminJobLimit(request.query.limit);
-    if (!limit) return badRequest(reply, "limit must be an integer from 1 to 500");
-    const jobs = store.state.jobs
-      .filter((job) => !type || job.type === type)
-      .filter((job) => !status || job.status === status)
-      .slice()
-      .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-      .slice(0, limit)
-      .map(publicJobInfo);
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.list", targetType: "job", after: { type, status, limit, count: jobs.length } });
-    return jobs;
-  });
-
-  app.post<{ Body: AdminJobCreateBody }>("/api/v1/admin/jobs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job creation requires an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job request body must be a JSON object");
-    const type = typeof body.type === "string" ? normalizeJobType(body.type) : undefined;
-    if (!type) return badRequest(reply, "Job type is required and must be supported");
-    const maxAttempts = normalizeAdminJobMaxAttempts(body.maxAttempts);
-    if (!maxAttempts) return badRequest(reply, "maxAttempts must be an integer from 1 to 10");
-    if (body.payload !== undefined && !isRecord(body.payload)) return badRequest(reply, "Job payload must be a JSON object");
-    if (type === "campaign.import" && !normalizeCampaignImportWorkerPayload(body.payload)) {
-      return badRequest(reply, "campaign.import payload requires exactly archive, optional mode, and a valid expectedUpdatedAt date-time");
-    }
-    const now = nowIso();
-    const job = createTimestamped("job", { type, status: "queued" as const, payload: body.payload ?? {}, attempts: 0, maxAttempts, queuedAt: now, createdByUserId: adminUserId, updatedByUserId: adminUserId, logs: [{ at: now, level: "info" as const, message: "Job queued" }] }) satisfies WorkerJobRecord;
-    store.state.jobs.push(job);
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.create", targetType: "job", targetId: job.id, after: publicJobInfo(job) });
-    store.save();
-    return reply.code(201).send(publicJobInfo(job));
-  });
-
-  app.post<{ Body: AdminJobLeaseBody }>("/api/v1/admin/jobs/lease", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerPrincipal: WorkerPrincipal | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authentication = authenticateWorkerRoute(reply, request.headers);
-      if (!authentication.ok) return authentication.response;
-      workerPrincipal = authentication.principal;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!idempotencyKey) return badRequest(reply, "Job leasing requires an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job lease body must be a JSON object");
-    if (body.workerId !== undefined && typeof body.workerId !== "string") return badRequest(reply, "workerId must be a string");
-    const requestedWorkerId = normalizeWorkerId(body.workerId);
-    if (workerPrincipal && requestedWorkerId && requestedWorkerId !== workerPrincipal.workerId) return forbidden(reply, "Worker identity mismatch");
-    const workerId = workerPrincipal?.workerId ?? requestedWorkerId ?? adminUserId!;
-    const leaseSeconds = normalizeAdminJobLeaseSeconds(body.leaseSeconds);
-    if (!leaseSeconds) return badRequest(reply, "leaseSeconds must be an integer from 1 to 3600");
-    const typeFilter = normalizeJobTypeFilter(body.types);
-    if ("error" in typeFilter) return badRequest(reply, typeFilter.error);
-    const leaseRequestId = normalizeJobLeaseRequestId(body.leaseRequestId);
-    if (!leaseRequestId) return badRequest(reply, "leaseRequestId is required and must be an opaque value of 160 characters or fewer");
-    if (leaseRequestId !== idempotencyKey) return badRequest(reply, "leaseRequestId must exactly match the Idempotency-Key header");
-    const leaseResult = leaseNextAdminJob(store.state.jobs, { workerId, leaseSeconds, leaseRequestId, leaseRequestHash: jobLeaseRequestHash({ workerId, leaseSeconds, types: typeFilter.value }), adminUserId, types: typeFilter.value });
-    if (leaseResult.status === "idle") return reply.code(204).send();
-    if (leaseResult.status === "conflict") return conflict(reply, leaseResult.error);
-    const leased = leaseResult.job;
-    if (leaseResult.status === "replayed") return reply.header("Idempotency-Replayed", "true").send(leasedJobInfo(leased));
-    const audit = { action: "admin.jobs.lease", targetType: "job", targetId: leased.id, after: { type: leased.type, attempts: leased.attempts, leasedBy: leased.leasedBy, leaseRequestId: leased.leaseRequestId, leaseRevision: leased.leaseRevision, leaseExpiresAt: leased.leaseExpiresAt } };
-    if (workerPrincipal) appendWorkerAuditLog(store, { ...workerPrincipal, job: leased }, audit);
-    else appendServerAuditLog(store, adminUserId!, audit);
-    store.save();
-    return leasedJobInfo(leased);
-  });
-
-  app.get("/api/v1/admin/jobs/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = adminJobOperations(store.state.jobs);
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.operations.inspect", targetType: "job_operations", after: { actionRequired: operations.actionRequired, actionReasons: operations.actionReasons, queuedCount: operations.totals.byStatus.queued, runningCount: operations.totals.byStatus.running, failedCount: operations.totals.byStatus.failed, expiredLeaseCount: operations.leases.expiredCount, staleHeartbeatCount: operations.leases.staleHeartbeatCount } });
-    return operations;
-  });
-
-  app.get("/api/v1/admin/jobs/metrics", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    return reply.header("content-type", "text/plain; version=0.0.4; charset=utf-8").send(adminJobMetrics(store.state.jobs));
-  });
-
-  app.post<{ Body: AdminJobAlertBody }>("/api/v1/admin/jobs/alerts", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job alerts require an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job alert body must be a JSON object");
-    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
-    if (body.force !== undefined && typeof body.force !== "boolean") return badRequest(reply, "force must be a boolean");
-    if (body.reason !== undefined && typeof body.reason !== "string") return badRequest(reply, "reason must be a string");
-    const deliveryId = normalizeOperatorDeliveryId(body.deliveryId);
-    if (!deliveryId) return badRequest(reply, "deliveryId is required and must be an opaque value of 160 characters or fewer");
-    const dryRun = body.dryRun === true;
-    const force = body.force === true;
-    const reason = typeof body.reason === "string" ? body.reason.slice(0, 240) : undefined;
-    const operations = adminJobOperations(store.state.jobs);
-    const before = { configured: Boolean(jobAlertWebhookUrl()), dryRun, force, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons };
-    const result = await deliverJobAlert(operations, { dryRun, force, reason, adminUserId, deliveryId });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.alerts.deliver", targetType: "job_operations", before, after: { status: result.status, deliveryId, configured: result.configured, actionRequired: result.actionRequired, actionReasons: result.actionReasons, ...("webhookStatus" in result ? { webhookStatus: result.webhookStatus } : {}), ...("error" in result ? { error: result.error } : {}) } });
-    store.save();
-    if (result.status === "failed") return reply.code(502).send(result);
-    return result;
-  });
-
-  app.get<{ Params: { jobId: string } }>("/api/v1/admin/jobs/:jobId", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.inspect", targetType: "job", targetId: job.id, after: { type: job.type, status: job.status, attempts: job.attempts } });
-    return publicJobInfo(job);
-  });
-
-  app.patch<{ Params: { jobId: string }; Body: AdminJobPatchBody }>("/api/v1/admin/jobs/:jobId", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerLeaseRoute(store, reply, request.headers, request.params.jobId);
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job updates require an Idempotency-Key header");
-    const job = workerExecution?.job ?? store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    const before = publicJobInfo(job);
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job update body must be a JSON object");
-    if (workerExecution) {
-      const leaseRevision = normalizeJobLeaseRevision(body.leaseRevision);
-      if (!leaseRevision || leaseRevision !== job.leaseRevision) return conflict(reply, "Worker leaseRevision does not match the active job lease");
-    } else {
-      const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for admin job updates");
-      if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    }
-    let progress: JobProgress | undefined;
-    if (body.progress !== undefined) {
-      const normalized = normalizeJobProgress(body.progress);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      progress = normalized.value;
-    }
-    let error: string | undefined;
-    if (body.error !== undefined) {
-      if (typeof body.error !== "string") return badRequest(reply, "Job error must be a string");
-      error = body.error.slice(0, 1000);
-    }
-    let log: JobLogEntry | undefined;
-    if (body.log !== undefined) {
-      const normalized = normalizeJobLogEntry(body.log);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      log = normalized.value;
-    }
-    let nextStatus: JobStatus | undefined;
-    if (body.status !== undefined) {
-      nextStatus = typeof body.status === "string" ? normalizeJobStatus(body.status) : undefined;
-      if (!nextStatus) return badRequest(reply, "Job status must be queued, running, succeeded, failed, or cancelled");
-      if (workerExecution && nextStatus !== "succeeded" && nextStatus !== "failed") return forbidden(reply, "Worker may only settle a job as succeeded or failed");
-      if (workerExecution && nextStatus === "succeeded" && !job.dispatchStartedAt) return conflict(reply, "Worker dispatch has not started");
-      const validationJob = { ...job, logs: job.logs.map((entry) => ({ ...entry })) };
-      const transition = transitionAdminJob(validationJob, nextStatus, adminUserId);
-      if ("error" in transition) return conflict(reply, transition.error);
-    }
-    if (workerExecution && !nextStatus) return forbidden(reply, "Worker job settlement requires a terminal status");
-    if (progress !== undefined) job.progress = progress;
-    if (body.output !== undefined) job.output = body.output;
-    if (body.error !== undefined) job.error = error;
-    if (log) appendJobLog(job, log);
-    if (nextStatus) transitionAdminJob(job, nextStatus, adminUserId);
-    job.updatedAt = nowIso();
-    if (adminUserId) job.updatedByUserId = adminUserId;
-    const audit = { action: "admin.jobs.update", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) };
-    if (workerExecution) {
-      appendWorkerAuditLog(store, workerExecution, { action: audit.action, targetType: audit.targetType, targetId: audit.targetId, after: { status: job.status, progress: job.progress, completedAt: job.completedAt, error: job.error } });
-    } else {
-      appendServerAuditLog(store, adminUserId!, audit);
-    }
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobHeartbeatBody }>("/api/v1/admin/jobs/:jobId/heartbeat", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerLeaseRoute(store, reply, request.headers, request.params.jobId);
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job heartbeats require an Idempotency-Key header");
-    const job = workerExecution?.job ?? store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    if (job.status !== "running") return conflict(reply, "Only running jobs can receive heartbeats");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job heartbeat body must be a JSON object");
-    if (workerExecution) {
-      const leaseRevision = normalizeJobLeaseRevision(body.leaseRevision);
-      if (!leaseRevision || leaseRevision !== job.leaseRevision) return conflict(reply, "Worker leaseRevision does not match the active job lease");
-    } else {
-      const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for admin job heartbeats");
-      if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    }
-    if (body.workerId !== undefined && typeof body.workerId !== "string") return badRequest(reply, "workerId must be a string");
-    const workerId = normalizeWorkerId(body.workerId);
-    if (workerExecution && workerId && workerId !== workerExecution.workerId) return forbidden(reply, "Worker identity mismatch");
-    if (workerId && job.leasedBy && job.leasedBy !== workerId) return conflict(reply, "Job is leased by another worker");
-    const leaseSeconds = normalizeAdminJobLeaseSeconds(body.leaseSeconds);
-    if (!leaseSeconds) return badRequest(reply, "leaseSeconds must be an integer from 1 to 3600");
-    let progress: JobProgress | undefined;
-    if (body.progress !== undefined) {
-      const normalized = normalizeJobProgress(body.progress);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      progress = normalized.value;
-    }
-    let log: JobLogEntry | undefined;
-    if (body.log !== undefined) {
-      const normalized = normalizeJobLogEntry(body.log);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      log = normalized.value;
-    }
-    if (progress !== undefined) job.progress = progress;
-    if (log) appendJobLog(job, log);
-    const now = nowIso();
-    job.lastHeartbeatAt = now;
-    job.leaseExpiresAt = new Date(Date.parse(now) + leaseSeconds * 1000).toISOString();
-    job.updatedAt = now;
-    if (adminUserId) job.updatedByUserId = adminUserId;
-    const audit = { action: "admin.jobs.heartbeat", targetType: "job", targetId: job.id, after: { type: job.type, leasedBy: job.leasedBy, lastHeartbeatAt: job.lastHeartbeatAt, leaseExpiresAt: job.leaseExpiresAt } };
-    if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-    else appendServerAuditLog(store, adminUserId!, audit);
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobRetryBody }>("/api/v1/admin/jobs/:jobId/retry", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job retries require an Idempotency-Key header");
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job retry body must be a JSON object");
-    const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for job retries");
-    if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    if (job.status !== "failed" && job.status !== "cancelled") return conflict(reply, "Only failed or cancelled jobs can be retried");
-    if (job.attempts >= job.maxAttempts) return conflict(reply, "Job has exhausted its retry attempts");
-    const before = publicJobInfo(job);
-    const now = nowIso();
-    job.status = "queued";
-    job.queuedAt = now;
-    job.startedAt = undefined;
-    job.completedAt = undefined;
-    job.cancelledAt = undefined;
-    job.cancelledByUserId = undefined;
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-    job.dispatchStartedAt = undefined;
-    job.error = undefined;
-    job.updatedAt = now;
-    job.updatedByUserId = adminUserId;
-    appendJobLog(job, { at: now, level: "info", message: "Job requeued for retry" });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.retry", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) });
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobCancelBody }>("/api/v1/admin/jobs/:jobId/cancel", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job cancellation requires an Idempotency-Key header");
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    if (job.status !== "queued" && job.status !== "running") return conflict(reply, "Only queued or running jobs can be cancelled");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job cancel body must be a JSON object");
-    const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for job cancellation");
-    if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    if (body.reason !== undefined && typeof body.reason !== "string") return badRequest(reply, "reason must be a string");
-    const before = publicJobInfo(job);
-    const now = nowIso();
-    job.status = "cancelled";
-    job.cancelledAt = now;
-    job.completedAt = now;
-    job.cancelledByUserId = adminUserId;
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-    job.dispatchStartedAt = undefined;
-    job.updatedAt = now;
-    job.updatedByUserId = adminUserId;
-    const reason = typeof body.reason === "string" ? body.reason.slice(0, 240) : undefined;
-    appendJobLog(job, { at: now, level: "warning", message: reason ? `Job cancelled: ${reason}` : "Job cancelled" });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.cancel", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) });
-    store.save();
-    return publicJobInfo(job);
-  });
+  registerAdminJobRoutes(app, adminRoutes);
 
   app.get("/api/v1/admin/ai/operations", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
@@ -2922,13 +2332,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return operations;
   });
 
-  app.get("/api/v1/admin/systems/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = adminSystemOperations(store);
-    appendSerializedReadAudit(adminUserId, { action: "admin.systemOperations.inspect", targetType: "system_operations", after: { totals: operations.totals, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons } });
-    return operations;
-  });
+  registerAdminSystemRoutes(app, adminRoutes);
 
   app.get("/api/v1/admin/rendering/operations", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
@@ -3347,7 +2751,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const previouslyConnected = hub.countMatching({ campaignId, userId }) > 0;
     const client: RealtimeClient = { campaignId, userId, sessionId: session?.id, connectedAt, lastSeenAt: connectedAt, activeSceneId, isOpen: () => socket.readyState === socket.OPEN, send: (data: string) => socket.send(data), close: () => socket.close() };
     hub.add(client);
-    socket.send(JSON.stringify({ channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt, presences: campaignPresence(campaignId) } satisfies RealtimePresenceEnvelope));
+    socket.send(JSON.stringify({ channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt, presences: campaignPresence(campaignId, userId) } satisfies RealtimePresenceEnvelope));
     const joinedPresence = presenceForUser(campaignId, userId)!;
     broadcastPresence({ channel: "presence", type: previouslyConnected ? "presence.updated" : "presence.joined", campaignId, timestamp: connectedAt, presence: joinedPresence });
     socket.on("message", (raw) => {
@@ -3358,6 +2762,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return;
       }
       if (!isRecord(message)) return;
+      if (message.type === "table.call") return tableCalls.receive(client, message.command);
+      if (message.type === "table.signal") {
+        receiveTableSignal(hub, {
+          allowed: (user, campaign, permission) => canCampaign(store, user, campaign, permission),
+          authorized: (seat) => realtimeClientAuthorizationIsCurrent(store, seat),
+          name: (campaign, user) => presenceForUser(campaign, user)?.displayName,
+          castAudience: (campaign, cast) => mapCastAudience(store, campaign, cast),
+        }, client, message.signal);
+        return;
+      }
       if (message.type === "presentation.dismiss" && client.presentation?.id === message.id) {
         delete client.presentation;
         return;
@@ -3373,6 +2787,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const receivedHeartbeatAt = Date.parse(heartbeatAt);
       operationsObservability.recordRealtimeHeartbeat(Number.isFinite(previousHeartbeatAt) && Number.isFinite(receivedHeartbeatAt) ? Math.max(0, receivedHeartbeatAt - previousHeartbeatAt) : 0);
       client.lastSeenAt = heartbeatAt;
+      tableCalls.pulse(client);
       const sceneId = normalizeNonEmptyString(message.sceneId);
       client.activeSceneId = sceneId && store.state.scenes.some((scene) => scene.id === sceneId && scene.campaignId === campaignId && canReadSceneRecord(store, userId, scene)) ? sceneId : undefined;
       const presence = presenceForUser(campaignId, userId);
@@ -3465,13 +2880,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.get<{ Params: { campaignId: string }; Querystring: { sceneId?: string; historyLimit?: string } }>("/api/v1/campaigns/:campaignId/snapshot", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "campaign.read");
     if (allowed !== true) return allowed;
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    return { ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId: request.query.sceneId, assetStorage, pluginRegistry }), request.query.historyLimit), presences: campaignPresence(campaign.id) };
+    return { ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId: request.query.sceneId, assetStorage, pluginRegistry }), request.query.historyLimit), presences: campaignPresence(campaign.id, userId) };
   });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/members", async (request, reply) => {
@@ -3485,7 +2901,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/presence", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
     if (allowed !== true) return allowed;
-    return { campaignId: request.params.campaignId, generatedAt: nowIso(), presences: campaignPresence(request.params.campaignId) };
+    return { campaignId: request.params.campaignId, generatedAt: nowIso(), presences: campaignPresence(request.params.campaignId, currentUserId(store, request.headers)!) };
   });
 
   registerCampaignWebhookRoutes(app, { store, webhookTransport, requireCampaignPermission, currentUserId, requireExpectedRevision, appendServerAuditLog, nextRevisionTimestamp, hashStableJson, stageManualWebhookDispatch });
@@ -3737,6 +3153,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { token: outcome.sessionToken, session: publicSession(outcome.session), user: outcome.user, serverAdmin: outcome.serverAdmin, invite: outcome.invite, membership: publicCampaignMember(outcome.membership), campaign: outcome.campaign };
   });
 
+  registerTableRulesRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission });
+  registerTableToolsRoutes(app, {
+    store, broadcast, hashStableJson,
+    logScheduledTime: (session, previousDate) => appendServerAuditLog(store, session.updatedBy, {
+      action: "campaign.session.schedule", campaignId: session.campaignId, targetType: "campaign_session", targetId: session.id,
+      before: { scheduledFor: previousDate }, after: { scheduledFor: session.scheduledFor },
+    }),
+    requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
+    currentUserId: (headers) => currentUserId(store, headers)!,
+  });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -3808,7 +3234,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
     let archive: CampaignArchive;
     try {
-      archive = await withArchivedAssetFiles(makeArchive(store.state, source.id), assetStorage);
+      const original = makeArchive(store.state, source.id);
+      if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
+      archive = await withArchivedAssetFiles(original, assetStorage);
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
       throw error;
@@ -3902,263 +3330,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return deleted;
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/worlds", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    return store.state.worlds.filter((world) => world.campaignId === request.params.campaignId);
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<Pick<World, "name" | "description">> }>("/api/v1/campaigns/:campaignId/worlds", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.create");
-    if (allowed !== true) return allowed;
-    const name = normalizeBoundedText(request.body?.name ?? "New World", 160);
-    const description = normalizeBoundedText(request.body?.description ?? "", 20_000);
-    if (!name) return badRequest(reply, "World name must be 1-160 characters");
-    if (description === undefined) return badRequest(reply, "World description must be no longer than 20000 characters");
-    const userId = currentUserId(store, request.headers)!;
-    const world = createTimestamped("world", { campaignId: request.params.campaignId, name, description }) satisfies World;
-    store.state.worlds.push(world);
-    const campaign = advanceCampaignAggregateRevision(store, world.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.create", targetType: "world", targetId: world.id, after: world });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.created", actorUserId: userId, targetId: world.id, payload: world }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return world;
-  });
-
-  app.get<{ Params: { worldId: string } }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const world = store.state.worlds.find((item) => item.id === request.params.worldId);
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    return world;
-  });
-
-  app.patch<{ Params: { worldId: string }; Body: Partial<Pick<World, "name" | "description">> }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const world = store.state.worlds.find((item) => item.id === request.params.worldId);
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    const before = { name: world.name, description: world.description };
-    if (request.body?.name !== undefined) {
-      const name = normalizeBoundedText(request.body.name, 160);
-      if (!name) return badRequest(reply, "World name must be 1-160 characters");
-      world.name = name;
-    }
-    if (request.body?.description !== undefined) {
-      const description = normalizeBoundedText(request.body.description, 20_000);
-      if (description === undefined) return badRequest(reply, "World description must be no longer than 20000 characters");
-      world.description = description;
-    }
-    world.updatedAt = nextRevisionTimestamp(world.updatedAt);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.update", targetType: "world", targetId: world.id, before, after: { name: world.name, description: world.description } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.updated", actorUserId: userId, targetId: world.id, payload: world }));
-    return world;
-  });
-
-  app.delete<{ Params: { worldId: string } }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const index = store.state.worlds.findIndex((item) => item.id === request.params.worldId);
-    const world = store.state.worlds[index];
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.delete");
-    if (allowed !== true) return allowed;
-    const affected: Record<string, number> = {};
-    for (const collection of ["worldRecords", "worldRelations", "scenes", "actors", "items", "journals", "handouts", "encounters", "aiMemory"] as const) {
-      let count = 0;
-      for (const record of store.state[collection]) {
-        if (record.campaignId !== world.campaignId || record.worldId !== world.id) continue;
-        record.worldId = undefined;
-        record.updatedAt = nowIso();
-        count += 1;
-      }
-      affected[collection] = count;
-    }
-    store.state.worlds.splice(index, 1);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.delete", targetType: "world", targetId: world.id, before: world, after: { deleted: true, detachedRecords: affected } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.deleted", actorUserId: userId, targetId: world.id, payload: world }));
-    return { ...world, detachedRecords: affected };
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { worldId?: string; kind?: string; lifecycle?: string } }>("/api/v1/campaigns/:campaignId/world-records", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "world.update");
-    return store.state.worldRecords
-      .filter((record) => record.campaignId === request.params.campaignId)
-      .filter((record) => canManage || record.visibility === "public")
-      .filter((record) => !request.query.worldId || record.worldId === request.query.worldId)
-      .filter((record) => !request.query.kind || record.kind === request.query.kind)
-      .filter((record) => !request.query.lifecycle || record.lifecycle === request.query.lifecycle)
-      .sort((left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: WorldRecordMutationBody }>("/api/v1/campaigns/:campaignId/world-records", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.create");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record creation requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRecordMutation(store, request.params.campaignId, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    const record: WorldRecord = { id: createId("wrec"), campaignId: campaign.id, ...normalized.value, createdByUserId: userId, updatedByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
-    applyWorldRecordLifecycleTimestamps(record, record.lifecycle, changedAt);
-    store.state.worldRecords.push(record);
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.record.create", targetType: "world_record", targetId: record.id, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: record.id, payload: record }));
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return reply.code(201).send(record);
-  });
-
-  app.patch<{ Params: { recordId: string }; Body: WorldRecordMutationBody }>("/api/v1/world-records/:recordId", async (request, reply) => {
-    const record = store.state.worldRecords.find((candidate) => candidate.id === request.params.recordId);
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record updates require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRecordMutation(store, record.campaignId, request.body ?? {}, false);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (Object.keys(normalized.value).length === 0) return badRequest(reply, "At least one world record field must be updated");
-    const before = structuredClone(record);
-    const changedAt = nextRevisionTimestamp(record.updatedAt);
-    Object.assign(record, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: changedAt });
-    if (normalized.value.lifecycle) applyWorldRecordLifecycleTimestamps(record, normalized.value.lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.update", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
-    return record;
-  });
-
-  app.post<{ Params: { recordId: string }; Body: { lifecycle?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/world-records/:recordId/lifecycle", async (request, reply) => {
-    const record = store.state.worldRecords.find((candidate) => candidate.id === request.params.recordId);
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record lifecycle changes require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const lifecycle = normalizeWorldRecordLifecycle(request.body?.lifecycle);
-    if (!lifecycle) return badRequest(reply, "World record lifecycle must be draft, active, inactive, resolved, or archived");
-    const before = structuredClone(record);
-    const changedAt = nextRevisionTimestamp(record.updatedAt);
-    record.lifecycle = lifecycle;
-    record.updatedAt = changedAt;
-    record.updatedByUserId = currentUserId(store, request.headers)!;
-    applyWorldRecordLifecycleTimestamps(record, lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.lifecycle", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
-    return record;
-  });
-
-  app.delete<{ Params: { recordId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/world-records/:recordId", async (request, reply) => {
-    const index = store.state.worldRecords.findIndex((candidate) => candidate.id === request.params.recordId);
-    const record = store.state.worldRecords[index];
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.delete");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record deletion requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const relations = store.state.worldRelations.filter((relation) => relation.sourceRecordId === record.id || relation.targetRecordId === record.id);
-    store.state.worldRecords.splice(index, 1);
-    store.state.worldRelations = store.state.worldRelations.filter((relation) => !relations.includes(relation));
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: record.campaignId, action: "world.record.delete", targetType: "world_record", targetId: record.id, before: record, after: { deleted: true, deletedRelationIds: relations.map((relation) => relation.id) } });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.deleted", actorUserId: userId, targetId: record.id, payload: { record, deletedRelationIds: relations.map((relation) => relation.id) } }));
-    return { record, deletedRelationIds: relations.map((relation) => relation.id) };
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { recordId?: string; worldId?: string } }>("/api/v1/campaigns/:campaignId/world-relations", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "world.update");
-    const readableRecordIds = new Set(store.state.worldRecords.filter((record) => record.campaignId === request.params.campaignId && (canManage || record.visibility === "public")).map((record) => record.id));
-    return store.state.worldRelations
-      .filter((relation) => relation.campaignId === request.params.campaignId)
-      .filter((relation) => canManage || relation.visibility === "public")
-      .filter((relation) => readableRecordIds.has(relation.sourceRecordId) && readableRecordIds.has(relation.targetRecordId))
-      .filter((relation) => !request.query.recordId || relation.sourceRecordId === request.query.recordId || relation.targetRecordId === request.query.recordId)
-      .filter((relation) => !request.query.worldId || relation.worldId === request.query.worldId)
-      .sort((left, right) => left.type.localeCompare(right.type) || left.id.localeCompare(right.id));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: WorldRelationMutationBody }>("/api/v1/campaigns/:campaignId/world-relations", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation creation requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRelationMutation(store, campaign.id, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (store.state.worldRelations.some((candidate) => candidate.campaignId === campaign.id && candidate.sourceRecordId === normalized.value.sourceRecordId && candidate.targetRecordId === normalized.value.targetRecordId && candidate.type === normalized.value.type)) return conflict(reply, "This typed world relation already exists");
-    const userId = currentUserId(store, request.headers)!;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    const relation: WorldRelation = { id: createId("wrel"), campaignId: campaign.id, ...normalized.value, createdByUserId: userId, updatedByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
-    store.state.worldRelations.push(relation);
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.relation.create", targetType: "world_relation", targetId: relation.id, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: relation.id, payload: relation }));
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return reply.code(201).send(relation);
-  });
-
-  app.patch<{ Params: { relationId: string }; Body: WorldRelationMutationBody }>("/api/v1/world-relations/:relationId", async (request, reply) => {
-    const relation = store.state.worldRelations.find((candidate) => candidate.id === request.params.relationId);
-    if (!relation) return notFound(reply, "World relation not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, relation.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation updates require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_relation", resourceId: relation.id, currentUpdatedAt: relation.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: relation, label: "World relation" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRelationMutation(store, relation.campaignId, request.body ?? {}, false, relation);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (Object.keys(normalized.value).length === 0) return badRequest(reply, "At least one world relation field must be updated");
-    const merged = { ...relation, ...normalized.value };
-    if (store.state.worldRelations.some((candidate) => candidate.id !== relation.id && candidate.campaignId === relation.campaignId && candidate.sourceRecordId === merged.sourceRecordId && candidate.targetRecordId === merged.targetRecordId && candidate.type === merged.type)) {
-      return conflict(reply, "This typed world relation already exists");
-    }
-    const before = structuredClone(relation);
-    Object.assign(relation, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: nextRevisionTimestamp(relation.updatedAt) });
-    appendServerAuditLog(store, relation.updatedByUserId, { campaignId: relation.campaignId, action: "world.relation.update", targetType: "world_relation", targetId: relation.id, before, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.updated", actorUserId: relation.updatedByUserId, targetId: relation.id, payload: relation }));
-    return relation;
-  });
-
-  app.delete<{ Params: { relationId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/world-relations/:relationId", async (request, reply) => {
-    const index = store.state.worldRelations.findIndex((candidate) => candidate.id === request.params.relationId);
-    const relation = store.state.worldRelations[index];
-    if (!relation) return notFound(reply, "World relation not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, relation.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation deletion requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_relation", resourceId: relation.id, currentUpdatedAt: relation.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: relation, label: "World relation" });
-    if (revision !== true) return revision;
-    store.state.worldRelations.splice(index, 1);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: relation.campaignId, action: "world.relation.delete", targetType: "world_relation", targetId: relation.id, before: relation, after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.deleted", actorUserId: userId, targetId: relation.id, payload: relation }));
-    return relation;
-  });
+  registerCampaignWorldRoutes(app, { store, broadcast, requireCampaignPermission, currentUserId });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/scenes", async (request, reply) => {
     const userId = requireUser(store, reply, request.headers);
@@ -4175,12 +3347,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (request.body.walls !== undefined && (!Array.isArray(request.body.walls) || request.body.walls.length > MAX_SCENE_WALLS || request.body.walls.some((wall) => !isRecord(wall)))) return badRequest(reply, `Scene walls must be an array of at most ${MAX_SCENE_WALLS} objects`);
     if (request.body.lights !== undefined && (!Array.isArray(request.body.lights) || request.body.lights.length > MAX_SCENE_LIGHTS || request.body.lights.some((light) => !isRecord(light)))) return badRequest(reply, `Scene lights must be an array of at most ${MAX_SCENE_LIGHTS} objects`);
     if (exceedsSceneVisionBudget(request.body.walls ?? [], request.body.lights ?? [], [])) throw new SceneVisionBudgetError();
+    if (request.body.weather !== undefined && !isSceneWeather(request.body.weather)) return badRequest(reply, "Scene weather needs a supported effect and intensity from 1 to 100");
     const gridFields = normalizeSceneGridFields(request.body);
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
+    if (request.body.walls?.some((wall) => wall.playerAccess !== undefined)) {
+      if (!doorManager(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can set door access.");
+      if (!validDoorAccess(request.body.walls)) return badRequest(reply, "Invalid player door access.");
+    }
     const worldId = typeof request.body.worldId === "string" ? request.body.worldId : undefined;
     if (worldId && !store.state.worlds.some((world) => world.id === worldId && world.campaignId === request.params.campaignId)) {
       return badRequest(reply, "Scene worldId must reference a world in the same campaign");
+    }
+    if (request.body.backgroundAssetId !== undefined && !canSetSceneBackground(store, userId!, request.params.campaignId, request.body.backgroundAssetId)) {
+      return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
     const campaignScenes = store.state.scenes.filter((scene) => scene.campaignId === request.params.campaignId);
     const shouldActivate = Boolean(request.body.active) || !campaignScenes.some((scene) => scene.active);
@@ -4195,7 +3375,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -4204,7 +3384,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.created", targetId: scene.id, payload: scene }));
     if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return scene;
+    return { ...scene, campaignUpdatedAt: campaign?.updatedAt };
   });
 
   app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/scene-duplications", async (request, reply) => {
@@ -4225,6 +3405,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       const source = store.state.scenes.find((candidate) => candidate.id === value.sceneId && candidate.campaignId === campaign.id);
       if (!source) return notFound(reply, "Scene not found");
+      if (source.foregroundTiles?.length && !canManageForeground(store, userId, campaign.id)) return forbidden(reply, "Duplicating scenes with foreground areas requires campaign.update and token.reveal");
+      if (source.levels && !canManageLevels(store, userId, campaign.id)) return forbidden(reply, "Only the GM can copy linked floors");
+      if (hasDoorAccess(source) && !doorManager(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy player door settings.");
       const readable = requireScenePermission(store, reply, request.headers, source, "scene.read");
       if (readable !== true) return readable;
       const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: source.id, currentUpdatedAt: source.updatedAt, expectedUpdatedAt: value.expectedUpdatedAt, current: source, label: "Scene duplication source" });
@@ -4347,6 +3530,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Asset creation requires an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
     const body = request.body ?? {};
+    if (body.mimeType !== undefined && typeof body.mimeType !== "string") return badRequest(reply, "Asset mimeType must be a string");
+    if (body.mimeType?.trim().toLowerCase().startsWith("video/")) return badRequest(reply, "Upload MP4 or WebM map bytes to the campaign asset library");
     const sizeBytes = normalizeAssetSizeBytes(body.sizeBytes);
     if (sizeBytes === undefined) return badRequest(reply, "Asset sizeBytes must be a non-negative finite number");
     const quotaExceeded = assetQuotaExceeded(store, request.params.campaignId, sizeBytes);
@@ -4390,7 +3575,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (quotaPrecheck) return reply.code(413).send(quotaPrecheck);
     const scan = await scanUploadedAsset(body, mimeType, sourceName, { externalTransport: options.assetScannerTransport });
     if (scan.blocked) return assetSecurityBlocked(reply, scan);
+    const video = isMapVideoMimeType(mimeType) ? await inspectMapVideo(body, mimeType) : undefined;
+    if (isMapVideoMimeType(mimeType) && !video) {
+      return badRequest(reply, "Choose a complete MP4 or WebM map with one video track, up to 5 minutes and 4K resolution.");
+    }
     if (shouldSetBackground) {
+      if (!video && !mimeType.startsWith("image/")) return badRequest(reply, "Choose an image, MP4 or WebM map for the scene background");
       scene = findBackgroundScene();
       if (!scene) return notFound(reply, "Scene not found");
       const revision = checkBackgroundRevision(scene);
@@ -4400,7 +3590,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (duplicate) {
       let mapCalibrationReset = false;
       if (scene) {
-        mapCalibrationReset = assignSceneBackgroundAsset(scene, duplicate.id);
+        mapCalibrationReset = assignSceneBackgroundAsset(store, scene, duplicate.id);
         scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
       }
       appendServerAuditLog(store, userId, { campaignId: duplicate.campaignId, action: "asset.uploadDeduplicated", targetType: "asset", targetId: duplicate.id, after: { ...assetAuditSummary(duplicate), checksum, incomingName: sourceName, sceneId: scene?.id, setAsBackground: Boolean(scene), mapCalibrationReset } });
@@ -4408,11 +3598,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
       return { asset: duplicate, scene, deduplicated: true as const, renditionWarnings: [] };
     }
-    const persisted = await persistUploadedMapAsset(store, assetStorage, { campaignId: request.params.campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security });
+    const persisted = await persistUploadedMapAsset(store, assetStorage, { campaignId: request.params.campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security, video });
     if (persisted.quotaExceeded) return reply.code(413).send(persisted.quotaExceeded);
     const { asset, renditionWarnings } = persisted;
 
-    const mapCalibrationReset = scene ? assignSceneBackgroundAsset(scene, asset.id) : false;
+    const mapCalibrationReset = scene ? assignSceneBackgroundAsset(store, scene, asset.id) : false;
     if (scene) scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
 
     appendServerAuditLog(store, userId, { campaignId: asset.campaignId, action: "asset.upload", targetType: "asset", targetId: asset.id, after: { ...assetAuditSummary(asset), sceneId: scene?.id, setAsBackground: Boolean(scene), mapCalibrationReset, renditionWarnings } });
@@ -4453,7 +3643,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     try {
       return signedAssetDelivery(asset, request.headers, body.expiresInSeconds, body.disposition);
     } catch (error) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) });
+      store.state.auditLogs.push(assetDeliveryAudit(asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) }));
       store.save();
       return reply.code(500).send({ error: "asset_signing_unavailable", message: errorMessage(error) });
     }
@@ -4480,29 +3670,38 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return asset;
   });
 
-  app.get<{ Params: { assetId: string }; Querystring: { userId?: string; sessionToken?: string; expiresAt?: string; signature?: string; presentationId?: string; disposition?: "inline" | "attachment"; variant?: "thumbnail" | "optimized" } }>("/api/v1/assets/:assetId/blob", async (request, reply) => {
+  app.get<{ Params: { assetId: string }; Querystring: { userId?: string; sessionToken?: string; expiresAt?: string; signature?: string; presentationId?: string; tableDisplay?: string; disposition?: "inline" | "attachment"; variant?: "thumbnail" | "optimized" } }>("/api/v1/assets/:assetId/blob", async (request, reply) => {
+    const tableDisplay = request.query.tableDisplay !== undefined;
+    if (tableDisplay) {
+      reply.header("cache-control", "private, no-store");
+      if (request.query.tableDisplay !== "true" || Object.keys(request.query).length !== 1) {
+        return badRequest(reply, "A table display uses only its authenticated display URL");
+      }
+    }
     const asset = store.state.assets.find((item) => item.id === request.params.assetId);
     if (!asset) return notFound(reply, "Asset not found");
     const accessMode = request.query.signature ? "signed" : "session";
     if (!isAssetDeliverable(asset)) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted", lifecycleStatus: asset.lifecycle?.status ?? "active" });
+      assetReadAudit.record(asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted" });
       return assetUnavailable(reply, asset);
     }
     const signedAccess = isValidAssetSignature(asset.id, request.query.expiresAt, request.query.signature, request.query.disposition);
     if (!signedAccess) {
       const userId = userIdFromRequest(store, request.url, request.headers);
       if (!userId) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_session" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "missing_session" });
         return unauthorized(reply, "Missing asset session");
       }
-      const allowed = requireCampaignPermissionForUser(store, reply, headersWithRequestSessionToken(request.url, request.headers), userId, asset.campaignId, "scene.read");
+      const allowed = tableDisplay
+        ? requireTableDisplayAccess(store, reply, request.headers, userId, asset.campaignId)
+        : requireCampaignPermissionForUser(store, reply, headersWithRequestSessionToken(request.url, request.headers), userId, asset.campaignId, "scene.read");
       if (allowed !== true) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_permission_or_active_organization" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "missing_permission_or_active_organization" });
         return allowed;
       }
       const presentationId = request.query.presentationId;
       const sessionId = presentationId ? sessionFromRequest(store, request.url, request.headers)?.id : undefined;
-      const canView = presentationId ? hub.clientsMatching({ campaignId: asset.campaignId, userId }).some((client) => {
+      const canView = tableDisplay ? canDisplayAsset(store, asset, visibleTokensForUser) : presentationId ? hub.clientsMatching({ campaignId: asset.campaignId, userId }).some((client) => {
         const grant = client.presentation;
         return grant?.id === presentationId && client.sessionId === sessionId && client.isOpen?.() && realtimeClientAuthorizationIsCurrent(store, client)
           && grant.expiresAt > Date.now() && grant.assetIds.has(asset.id) && isPresentationImage(asset)
@@ -4510,11 +3709,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           && store.state.handouts.some((item) => item.id === grant.handoutId && item.campaignId === asset.campaignId && item.assetIds.includes(asset.id));
       }) : canReadAssetRecord(store, userId, asset);
       if (!canView) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "asset_not_visible" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "asset_not_visible" });
         return notFound(reply, "Asset not found");
       }
     }
-    const cacheControl = request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
+    const cacheControl = tableDisplay || request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
     const contentDisposition = request.query.disposition === "attachment" ? `attachment; filename="${safeDownloadFileName(asset.name)}"` : undefined;
     const requestedRendition = request.query.variant ? asset.renditions?.find((rendition) => rendition.kind === request.query.variant) : undefined;
     let deliveryAsset = requestedRendition ? assetRecordForRendition(asset, requestedRendition) : asset;
@@ -4524,14 +3723,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!deliveryAsset.storage) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
+      assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
       return notFound(reply, "Asset file not found");
     }
     let deliveryStorage = sourceStorageForAsset(deliveryAsset, assetStorage, uploadDir);
     const stream = await deliveryStorage.stream?.(deliveryAsset);
     if (contentDisposition) reply.header("content-disposition", contentDisposition);
     if (stream) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });
+      assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });
       return reply.header("content-type", deliveryAsset.mimeType).header("cache-control", cacheControl).send(stream);
     }
     let body = await deliveryStorage.read(deliveryAsset);
@@ -4542,22 +3741,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_file_not_found" });
+      assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_file_not_found" });
       return notFound(reply, "Asset file not found");
     }
-    appendAssetDeliveryAuditLog(store, asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: body.length, cacheControl, variant: requestedRendition?.kind });
+    assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: body.length, cacheControl, variant: requestedRendition?.kind });
     return reply.header("content-type", deliveryAsset.mimeType).header("cache-control", cacheControl).send(body);
   });
 
   registerAdminAssetRoutes(app, {
-    store,
+    ...adminRoutes,
+    flushAssetReadAudit: assetReadAudit.flush,
     assetStorage,
     uploadDir,
     assetCleanupScheduler,
     assetCdnPurgeTransport: options.assetCdnPurgeTransport,
-    requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers),
-    appendReadAudit: appendSerializedReadAudit,
-    appendAudit: (adminUserId, input) => appendServerAuditLog(store, adminUserId, input),
     workerAuthorizationRequested,
     authorizeWorker: (reply, headers, request) => authorizeWorkerDispatchRoute(store, reply, headers, request),
     workerExecutionUserId: (reply, execution) => workerExecutionUserId(store, reply, execution),
@@ -4576,21 +3773,64 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scenePayloadForUser(store, userId, scene);
   });
 
-  registerUniversalVttImportRoute(app, {
+  app.post<{ Params: { sceneId: string }; Body: SceneLevelCommand }>("/api/v1/scenes/:sceneId/levels", async (request, reply) => {
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const scene = store.state.scenes.find((record) => record.id === request.params.sceneId);
+    if (!scene) return notFound(reply, "Scene not found");
+    const { campaignId } = scene;
+    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, "scene.read");
+    if (allowed !== true) return allowed;
+    if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
+    const manager = canManageLevels(store, userId, campaignId);
+    const command = request.body;
+    if (!command || !["connect", "remove", "travel", "undo"].includes(command.action) ||
+      (command.action === "travel" && !Array.isArray(command.tokens))) return badRequest(reply, "Choose a valid level command");
+    if (!manager && command.action !== "travel") return forbidden(reply, "Only the GM can edit passages or undo a crossing");
+    const activates = command.action === "travel" ? command.activate : command.action === "undo" && scene.levels?.undo?.activated;
+    if (activates && (!manager || !canCampaign(store, userId, campaignId, "scene.activate"))) return forbidden(reply, "Switching the table requires scene.activate");
+    if ((command.action === "travel" || command.action === "undo") &&
+      (!canCampaign(store, userId, campaignId, "token.move") || !canCampaign(store, userId, campaignId, "token.read"))) {
+      return forbidden(reply, "Moving between floors requires token.read and token.move");
+    }
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Level commands require an Idempotency-Key header");
+    const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: scene.id, label: "Scene",
+      expectedUpdatedAt: command.expectedUpdatedAt, currentUpdatedAt: scene.updatedAt, current: scenePayloadForUser(store, userId, scene) });
+    if (revision !== true) return revision;
+    const result = applyLevelCommand({
+      state: store.state, scene, manager,
+      offers: manager ? [] : visionSnapshotForUser(store, userId, campaignId, scene).levelOffers ?? [],
+      activate: (floor, at) => activateSceneForCampaignSession(store, floor, userId, at),
+      remember: (floor, travellers) => rememberSceneSight(store, floor, travellers),
+    }, command);
+    if ("status" in result) {
+      if (result.status === 403) return forbidden(reply, result.message);
+      return result.status === 409 ? conflict(reply, result.message) : badRequest(reply, result.message);
+    }
+    appendServerAuditLog(store, userId, { campaignId, action: `scene.levels.${command.action}`, targetType: "scene",
+      targetId: scene.id, before: result.before, after: result.after });
+    store.save();
+    // Neither the other floor's ID nor the travellers belong in a campaign-wide payload.
+    broadcast(createEvent({ campaignId, type: "scene.levels.changed", targetId: campaignId, payload: { refreshRequired: true } }));
+    return result.result;
+  });
+
+  const imageImports: ImageImportDependencies = {
     store,
     assetStorage,
     maxAssetBytes,
     scannerTransport: webhookTransport,
-    requireSceneCreate: (reply, headers, campaignId) => requireCampaignPermission(store, reply, headers, campaignId, "scene.create"),
-    currentUserId: (headers) => currentUserId(store, headers)!,
-    requireExpectedRevision,
-    nextRevisionTimestamp,
+    requireCampaignPermission,
+    currentUserId,
     attachAssetTransaction: (request, transaction, snapshot) => {
       Reflect.set(request, archiveImportAssetRestoreSymbol, transaction);
       Reflect.set(request, archiveImportStateSnapshotSymbol, snapshot);
     },
     broadcast,
-  });
+  };
+  registerUniversalVttImportRoute(app, imageImports);
+  registerPageClipRoutes(app, imageImports);
+  registerLibraryCopyRoutes(app, imageImports);
 
   registerSceneDelegationRoutes(app, {
     store,
@@ -4611,23 +3851,37 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     campaignExists: (campaignId) => store.state.campaigns.some((campaign) => campaign.id === campaignId),
   });
 
+  registerTableDisplayRoutes(app, {
+    store, createTokenVisibilityCache, scenePayloadForUser, visibleTokensForUser, visionSnapshotForUser, combatPayloadForUser,
+    requireAccess: (reply, headers, campaignId) => {
+      const userId = requireUser(store, reply, headers);
+      if (typeof userId !== "string") return userId;
+      return requireTableDisplayAccess(store, reply, headers, userId, campaignId);
+    },
+  });
+
   registerPlayerPreviewRoutes(app, {
     store,
-    requirePreviewAccess: (reply, headers, scene) => {
+    requirePreviewAccess: (reply, headers, scene, projected) => {
       const allowed = requireScenePermission(store, reply, headers, scene, "scene.update");
       if (allowed !== true) return allowed;
       for (const permission of ["campaign.update", "actor.readPrivate"] as const) {
         const permitted = requireCampaignPermission(store, reply, headers, scene.campaignId, permission);
         if (permitted !== true) return permitted;
       }
+      if (projected) {
+        const activate = requireCampaignPermission(store, reply, headers, scene.campaignId, "scene.activate");
+        if (activate !== true) return activate;
+      }
+      if (projected || scene.foregroundTiles?.length || scene.levels || memoryForScene(store.state, scene)) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
       return true;
     },
     requesterUserId: (headers) => currentUserId(store, headers)!,
-    canReadScene: (userId, scene) => canReadSceneRecord(store, userId, scene),
+    canReadScene: canReadSceneRecord,
     canReadCampaign: (userId, campaignId) => canCampaign(store, userId, campaignId, "campaign.read"),
     isActiveUserId: (userId) => isActiveUserId(store, userId),
-    snapshot: (userId, campaign, sceneId, requesterUserId) => {
-      const snapshot = boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId, assetStorage, pluginRegistry }));
+    snapshot: (userId, campaign, sceneId, requesterUserId, projection) => {
+      const snapshot = boundCampaignSnapshotHistory(buildCampaignSnapshot(projection ?? store, userId, campaign, { sceneId, assetStorage, pluginRegistry }));
       const requester = buildCampaignSnapshot(store, requesterUserId, campaign, { sceneId, assetStorage, pluginRegistry });
       // Preview access never expands the caller's own read scope. Explicitly
       // select UI fields so private profile, AI, and unrelated campaign data
@@ -4640,8 +3894,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const tokens = withinCallerScope(snapshot.tokens.filter((token) => token.sceneId === sceneId), requester.tokens);
       const tokenIds = new Set(tokens.map((token) => token.id));
       const actorIds = new Set(tokens.flatMap((token) => token.actorId ? [token.actorId] : []));
-      const handouts = withinCallerScope(snapshot.handouts, requester.handouts);
-      const assetIds = new Set([...scenes.flatMap((scene) => scene.backgroundAssetId ? [scene.backgroundAssetId] : []), ...tokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []), ...handouts.flatMap((handout) => handout.assetIds)]);
+      const handouts = projection ? [] : withinCallerScope(snapshot.handouts, requester.handouts);
+      const assetIds = new Set([...scenes.flatMap((scene) => scene.backgroundAssetId ? [scene.backgroundAssetId] : []),
+        ...scenes.flatMap((scene) => scene.foregroundTiles?.flatMap((tile) => tile.imageAssetId ? [tile.imageAssetId] : []) ?? []), ...tokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []), ...handouts.flatMap((handout) => handout.assetIds)]);
       return {
         campaign: { id: campaign.id, name: campaign.name },
         generatedAt: snapshot.generatedAt,
@@ -4650,9 +3905,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         tokens,
         actors: withinCallerScope(snapshot.actors.filter((actor) => actorIds.has(actor.id)), requester.actors),
         assets: withinCallerScope(snapshot.assets.filter((asset) => assetIds.has(asset.id)), requester.assets),
-        vision: snapshot.vision ? { ...snapshot.vision, polygons: snapshot.vision.polygons.filter((polygon) => polygon.source !== "token" || tokenIds.has(polygon.sourceId)) } : undefined,
-        chat: withinCallerScope(snapshot.chat.filter((message) => message.visibility === "public" || message.userId === requesterUserId || message.recipientUserIds.includes(requesterUserId)), requester.chat),
-        combats: withinCallerScope(snapshot.combats.filter((combat) => combat.active), requester.combats).map((combat) => {
+        vision: snapshot.vision ? { ...withoutDoorActions(snapshot.vision), polygons: snapshot.vision.polygons.filter((polygon) => polygon.source !== "token" || tokenIds.has(polygon.sourceId)) } : undefined,
+        chat: projection ? [] : withinCallerScope(snapshot.chat.filter((message) => message.visibility === "public" || message.userId === requesterUserId || message.recipientUserIds.includes(requesterUserId)), requester.chat),
+        combats: projection ? [] : withinCallerScope(snapshot.combats.filter((combat) => combat.active), requester.combats).map((combat) => {
           const readable = requester.combats.find((candidate) => candidate.id === combat.id)!;
           const combatants = withinCallerScope(combat.combatants, readable.combatants).map(({ id, tokenId }) => ({ id, ...(tokenId ? { tokenId } : {}) }));
           const ids = new Set(combatants.map((combatant) => combatant.id));
@@ -4688,18 +3943,27 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return badRequest(reply, "Player vision preview user must be a campaign member");
       }
       if (!canReadSceneRecord(store, previewUserId, scene)) return forbidden(reply, "Preview user cannot read this scene");
+      if (scene.foregroundTiles?.length && !canManageForeground(store, userId, campaignId)) return forbidden(reply, "Previewing another seat's foreground requires campaign.update and token.reveal");
+      if (scene.levels && !canManageLevels(store, userId, campaignId)) return forbidden(reply, "Only the GM can preview a linked floor");
+      if (memoryForScene(store.state, scene) && !canManageMemory(store, userId, campaignId)) return forbidden(reply, "Only a GM can preview player discoveries");
       viewerId = previewUserId;
     }
-    if (!request.query.includeTokens) return visionSnapshotForUser(store, viewerId, campaignId, scene);
+    const view = (cache?: TokenVisibilityCache) => {
+      const vision = visionSnapshotForUser(store, viewerId, campaignId, scene, cache);
+      return viewerId === userId ? vision : withoutDoorActions(vision);
+    };
+    if (!request.query.includeTokens) return view();
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
     const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
     const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, sceneTokens, cache);
     const imageIds = new Set(visibleTokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []));
+    const foregroundImages = new Set(scene.foregroundTiles?.flatMap((tile) => tile.kind === "image" && tile.imageAssetId && (tile.audience === "players" || canManageForeground(store, viewerId, campaignId)) ? [tile.imageAssetId] : []));
     return {
-      ...visionSnapshotForUser(store, viewerId, campaignId, scene, cache),
+      ...view(cache),
       sceneUpdatedAt: scene.updatedAt,
       visibleTokens,
+      ...(foregroundImages.size ? { visibleForegroundAssets: store.state.assets.filter((asset) => asset.campaignId === campaignId && foregroundImages.has(asset.id) && isPresentationImage(asset)) } : {}),
       visibleTokenAssets: imageIds.size && canCampaign(store, viewerId, campaignId, "scene.read")
         ? store.state.assets.filter((asset) => asset.campaignId === campaignId && imageIds.has(asset.id))
         : [],
@@ -4731,10 +3995,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const points = normalizeTacticalPoints(request.body?.points, scene, 2);
     if (!points.ok) return badRequest(reply, points.error);
-    return measureScenePath(points.value, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? { sceneId: scene.id } : { sceneId: scene.id, gridSize: scene.gridSize, distancePerGrid: 5 });
+    return measureScenePath(points.value, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? { sceneId: scene.id } : { sceneId: scene.id, gridType: scene.gridType, gridOrigin: scene.gridOrigin, gridSize: scene.gridSize, distancePerGrid: 5 });
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { label?: unknown; points?: unknown; color?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/scenes/:sceneId/difficult-terrain", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: TerrainInput }>("/api/v1/scenes/:sceneId/difficult-terrain", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4747,7 +4011,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalized = normalizeDifficultTerrainInput(request.body ?? {}, scene);
     if (!normalized.ok) return badRequest(reply, normalized.error);
     const changedAt = nextRevisionTimestamp(scene.updatedAt);
-    const region = { id: createId("terrain"), sceneId: scene.id, label: normalized.value.label, points: normalized.value.points, color: normalized.value.color, createdByUserId: userId, createdAt: changedAt, updatedAt: changedAt } satisfies DifficultTerrainRegion;
+    const region = { id: createId("terrain"), sceneId: scene.id, ...normalized.value, createdByUserId: userId, createdAt: changedAt, updatedAt: changedAt } satisfies DifficultTerrainRegion;
     captureSceneEditSnapshot(scene, userId, "scene.difficultTerrain.create");
     scene.difficultTerrain = [...(scene.difficultTerrain ?? []), region];
     scene.updatedAt = changedAt;
@@ -4757,7 +4021,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.patch<{ Params: { sceneId: string; regionId: string }; Body: { label?: unknown; points?: unknown; color?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/scenes/:sceneId/difficult-terrain/:regionId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; regionId: string }; Body: TerrainInput }>("/api/v1/scenes/:sceneId/difficult-terrain/:regionId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4871,6 +4135,36 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
+    if (isRecord(request.body) && "mapMemory" in request.body) {
+      if (!canManageMemory(store, userId!, campaignId)) return forbidden(reply, "Only a GM can configure map memory");
+      if (Object.keys(request.body).some((key) => key !== "mapMemory" && key !== "expectedUpdatedAt")) return badRequest(reply, "Change map memory separately from other scene settings");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, request.body.expectedUpdatedAt, "Editing map memory");
+      if (guarded !== true) return guarded;
+      const result = configureMemory(store.state, scene, request.body.mapMemory);
+      if (result.error) return badRequest(reply, result.error);
+      scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+      appendServerAuditLog(store, userId!, { campaignId, action: result.reset ? "scene.memory.reset" : "scene.memory.configure",
+        targetType: "scene", targetId: scene.id, before: { mode: result.previous }, after: { mode: result.mode } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+      return scene;
+    }
+    if (isRecord(request.body) && "foregroundTile" in request.body) {
+      if (!canManageForeground(store, userId!, campaignId)) return forbidden(reply, "Managing foreground areas requires campaign.update and token.reveal");
+      if (Object.keys(request.body).some((key) => key !== "foregroundTile" && key !== "expectedUpdatedAt")) return badRequest(reply, "Edit one foreground area per request");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, request.body.expectedUpdatedAt, "Editing the foreground");
+      if (guarded !== true) return guarded;
+      const edit = prepareForegroundEdit(scene, request.body.foregroundTile, (id) => store.state.assets.some((asset) => asset.id === id && asset.campaignId === campaignId && isPresentationImage(asset)));
+      if ("error" in edit) return badRequest(reply, edit.error);
+      const action = `scene.foreground.${edit.action}`;
+      captureSceneEditSnapshot(scene, userId, action);
+      scene.foregroundTiles = edit.tiles;
+      scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+      appendServerAuditLog(store, userId!, { campaignId, action, targetType: "scene", targetId: scene.id, after: { tileId: edit.tileId, updatedAt: scene.updatedAt } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+      return scene;
+    }
     if (isRecord(request.body) && "mapPin" in request.body) {
       if (!canCampaign(store, userId!, campaignId, "campaign.update") || !canCampaign(store, userId!, campaignId, "token.reveal")) return forbidden(reply, "Managing map pins requires campaign.update and token.reveal");
       if (Object.keys(request.body).some((field) => field !== "mapPin" && field !== "expectedUpdatedAt")) return badRequest(reply, "Edit one map pin per request");
@@ -4886,6 +4180,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if (body.walls && (hasDoorAccess(body) || hasDoorAccess(scene))) {
+      if (!doorManager(store, userId!, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+      if (!validDoorAccess(body.walls)) return badRequest(reply, "Invalid player door access.");
+    }
+    if ((body.width || body.height) && scene.foregroundTiles?.some((tile) => !foregroundFitsScene(tile, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move foreground areas inside the new map bounds before resizing");
+    if ((body.width || body.height) && scene.levels?.links.some((link) => !fitsLevelArea(link, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move the landings inside the new map bounds first");
     if ((body.walls || body.lights) && exceedsSceneVisionBudget(body.walls ?? scene.walls, body.lights ?? scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     if (body.annotations !== undefined && !canCampaign(store, userId!, campaignId, "token.reveal")) {
       if (body.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation)) || scene.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation))) return forbidden(reply, "Replacing GM annotations requires token.reveal permission");
@@ -4902,8 +4202,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return badRequest(reply, "Scene worldId must reference a world in the same campaign");
     }
     const requestedBackgroundAssetId = body.backgroundAssetId === null ? undefined : body.backgroundAssetId;
-    if (requestedBackgroundAssetId && !store.state.assets.some((asset) => asset.id === requestedBackgroundAssetId && asset.campaignId === campaignId)) {
-      return badRequest(reply, "Scene backgroundAssetId must reference an asset in the same campaign");
+    if (requestedBackgroundAssetId && !canSetSceneBackground(store, userId!, campaignId, requestedBackgroundAssetId)) {
+      return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
     if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update");
     const { worldId: _worldId, backgroundAssetId: _backgroundAssetId, folder: _folder, expectedUpdatedAt: _expectedUpdatedAt, ...sceneFields } = body;
@@ -4925,6 +4225,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const previousBackgroundAssetId = scene.backgroundAssetId;
     if (body.folder !== undefined) scene.folder = normalizeAssetFolder(body.folder);
     Object.assign(scene, patch, { updatedAt: activatedAt });
+    resetChangedSurface(store.state, scene);
     if (Object.prototype.hasOwnProperty.call(body, "backgroundAssetId") && previousBackgroundAssetId !== requestedBackgroundAssetId) {
       resetSceneMapCalibration(scene);
     }
@@ -4958,8 +4259,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const privateState = (annotations: SceneAnnotation[]) => annotations.filter((annotation) => !sceneAnnotationIsPublic(annotation));
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
+    const undoState = scene.sceneEditHistory?.at(-1)?.state;
+    if (undoState && !doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
+        JSON.stringify(undoState.walls) !== JSON.stringify(scene.walls)) return forbidden(reply, "Only a GM can restore player door settings.");
+    if (undoState && scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
+    if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
     const undone = undoSceneEdit(scene, store.state.tokens);
     if (!undone) return badRequest(reply, "No scene edits available to undo");
+    resetChangedSurface(store.state, scene);
     appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: undone.id, kind: undone.kind, at: undone.at } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -5009,6 +4316,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const appliedAt = nowIso();
     const before = { backgroundAssetId: targetScene.backgroundAssetId, fogCount: targetScene.fog.length, wallCount: targetScene.walls.length, lightCount: targetScene.lights.length, annotationCount: targetScene.annotations?.length ?? 0, appliedTokenCount: targetTokens.length };
     if (aiEditScene.backgroundAssetId) targetScene.backgroundAssetId = aiEditScene.backgroundAssetId;
+    resetChangedSurface(store.state, targetScene);
     if (aiEditScene.fog.length > 0) targetScene.fog = cloneJsonValue(aiEditScene.fog) as FogRegion[];
     if (aiEditScene.walls.length > 0) targetScene.walls = cloneJsonValue(aiEditScene.walls) as Wall[];
     if (aiEditScene.lights.length > 0) targetScene.lights = cloneJsonValue(aiEditScene.lights) as LightSource[];
@@ -5026,7 +4334,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       return !replace;
     });
-    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
+    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
     store.save();
@@ -5040,7 +4348,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { aiEditSceneId: aiEditScene.id, targetSceneId: targetScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount };
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { kind?: SceneAnnotationKind; label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number } }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: SceneAnnotationInput }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -5052,19 +4360,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const requiredPermission: PermissionName = kind === "ping" || kind === "ruler" ? "scene.read" : "scene.update";
     const allowed = requiredPermission === "scene.update" ? requireScenePermission(store, reply, request.headers, scene, "scene.update") : requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, requiredPermission);
     if (allowed !== true) return allowed;
+    if (requiredPermission === "scene.read" && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     if (body.visibility === "gm" && !canCampaign(store, userId, campaignId, "token.reveal")) return forbidden(reply, "GM annotations require token.reveal permission");
     const normalized = normalizeSceneAnnotationInput(scene, userId, body, kind);
     if ("error" in normalized) return badRequest(reply, normalized.error);
-    if (normalized.annotation.kind === "template") {
-      const campaign = store.state.campaigns.find((item) => item.id === campaignId);
-      normalized.annotation.rulesSystemId = campaign?.defaultSystemId;
-      normalized.annotation.affectedTokenIds = templateAffectedTokenIds(store, scene, normalized.annotation);
-      normalized.annotation.effectHint = templateEffectHint(normalized.annotation.rulesSystemId, normalized.annotation);
-    }
+    const annotations = annotationsWithNewMark(scene, normalized.annotation);
+    if (!annotations) return conflict(reply, "The annotation layer is full. Ask the GM to remove an unused mark.");
+    refreshTemplateTargets(store, scene, normalized.annotation);
     if (requiredPermission === "scene.update") captureSceneEditSnapshot(scene, userId, "scene.annotation.create");
-    const annotations = ensureSceneAnnotations(scene);
-    annotations.push(normalized.annotation);
-    if (annotations.length > 100) annotations.splice(0, annotations.length - 100);
+    scene.annotations = annotations;
     appendSceneAnnotationHistory(scene, userId, "create", normalized.annotation);
     scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: `scene.annotation.${kind}`, targetType: "sceneAnnotation", targetId: normalized.annotation.id, after: sceneAnnotationAuditSummary(normalized.annotation) });
@@ -5073,7 +4377,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scenePayloadForUser(store, userId, scene);
   });
 
-  app.patch<{ Params: { sceneId: string; annotationId: string }; Body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number } }>("/api/v1/scenes/:sceneId/annotations/:annotationId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; annotationId: string }; Body: SceneAnnotationChange }>("/api/v1/scenes/:sceneId/annotations/:annotationId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -5090,12 +4394,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const before = { ...annotation, points: annotation.points.map((point) => ({ ...point })) };
     captureSceneEditSnapshot(scene, userId, "scene.annotation.update");
     Object.assign(annotation, normalized.patch, { updatedAt: nowIso() });
-    if (annotation.kind === "template") {
-      const campaign = store.state.campaigns.find((item) => item.id === campaignId);
-      annotation.rulesSystemId = campaign?.defaultSystemId;
-      annotation.affectedTokenIds = templateAffectedTokenIds(store, scene, annotation);
-      annotation.effectHint = templateEffectHint(annotation.rulesSystemId, annotation);
-    }
+    refreshTemplateTargets(store, scene, annotation);
     appendSceneAnnotationHistory(scene, userId, "update", annotation);
     scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.update", targetType: "sceneAnnotation", targetId: annotation.id, before: sceneAnnotationAuditSummary(before), after: sceneAnnotationAuditSummary(annotation) });
@@ -5268,7 +4567,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { x1: number; y1: number; x2: number; y2: number; blocksVision?: boolean; blocksMovement?: boolean; kind?: WallKind; open?: boolean; locked?: boolean } }>("/api/v1/scenes/:sceneId/walls", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: WallEditInput }>("/api/v1/scenes/:sceneId/walls", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -5277,6 +4576,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
     if (scene.walls.length >= MAX_SCENE_WALLS) return badRequest(reply, `Scene walls are limited to ${MAX_SCENE_WALLS}`);
+    if (request.body?.interaction !== undefined) return badRequest(reply, "Use an existing door or window.");
+    if (request.body?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
     const normalized = normalizeWallPatch(request.body ?? {});
     if ("error" in normalized) return badRequest(reply, normalized.error);
     if (normalized.patch.x1 === undefined || normalized.patch.y1 === undefined || normalized.patch.x2 === undefined || normalized.patch.y2 === undefined) {
@@ -5284,7 +4585,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const kind: WallKind = normalized.patch.kind ?? "wall";
     const defaults = wallDefaultsForKind(kind);
-    const wall = { id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2, blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision, blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind, ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}), ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }) };
+    const wall = { id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2, blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision, blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind, ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}), ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }), ...(normalized.patch.playerAccess ? { playerAccess: normalized.patch.playerAccess } : {}) };
+    if (!validDoorAccess([wall])) return badRequest(reply, "Invalid player door access.");
     if (exceedsSceneVisionBudget([...scene.walls, wall], scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.wall.create");
     scene.walls.push(wall);
@@ -5295,23 +4597,58 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.patch<{ Params: { sceneId: string; wallId: string }; Body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" | "blocksVision" | "blocksMovement" | "kind" | "open" | "locked">> }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; wallId: string }; Body: WallEditInput }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
-    const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
+    const interaction = parseDoorInteraction(request.body);
+    if (request.body?.interaction !== undefined && !interaction) return badRequest(reply, "Use one door action without other edits.");
+    const review = interaction?.action === "approve" || interaction?.action === "decline";
+    const allowed = !interaction || review ? requireScenePermission(store, reply, request.headers, scene, "scene.update")
+      : requireCampaignPermission(store, reply, request.headers, campaignId, "token.move");
     if (allowed !== true) return allowed;
+    if ((review || request.body?.playerAccess !== undefined) && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+    if (interaction && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const wall = scene.walls.find((item) => item.id === request.params.wallId);
     if (!wall) return notFound(reply, "Wall not found");
-    const normalized = normalizeWallPatch(request.body ?? {}, wall);
+    if (!interaction && wall.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can edit a player door.");
+    let changes = request.body ?? {};
+    if (interaction) {
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Door actions require an Idempotency-Key header.");
+      const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: scene.id, current: { id: scene.id, updatedAt: scene.updatedAt },
+        currentUpdatedAt: scene.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, label: "Door action" });
+      if (revision !== true) return revision;
+      const result = interactWithDoor({
+        store, scene, userId, wall, command: interaction,
+        offers: (player) => visionSnapshotForUser(store, player, campaignId, scene).doorOffers,
+      });
+      if ("error" in result) return conflict(reply, result.error);
+      if ("queued" in result) {
+        appendServerAuditLog(store, userId, { campaignId, action: "scene.door." + interaction.action, targetType: "wall", targetId: wall.id, after: { sceneId: scene.id } });
+        store.save();
+        broadcast(createEvent({ campaignId, type: "scene.doors.changed", targetId: campaignId, payload: { refreshRequired: true } }));
+        return scenePayloadForUser(store, userId, scene);
+      }
+      changes = result.patch;
+    }
+    const normalized = normalizeWallPatch(changes, wall);
     if ("error" in normalized) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: normalized.error });
       store.save();
       return badRequest(reply, normalized.error);
     }
+    // Older UVTT imports recorded the open state in both closed-door flags.
+    // Repair those on a GM close or lock, before checking the vision budget.
+    const uvtt = scene.metadata?.universalVtt;
+    if (isRecord(uvtt) && !("settings" in uvtt) && wall.kind === "door" && wall.open &&
+        wall.blocksVision === false && wall.blocksMovement === false && normalized.patch.open === false) {
+      normalized.patch.blocksVision ??= true;
+      normalized.patch.blocksMovement ??= true;
+    }
     const candidate = { ...wall, ...normalized.patch };
+    if (!validDoorAccess([candidate])) return badRequest(reply, "Invalid player door access.");
     if (Math.hypot(candidate.x2 - candidate.x1, candidate.y2 - candidate.y1) < 0.001) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: "Wall endpoints must not be identical" });
       store.save();
@@ -5321,11 +4658,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (exceedsSceneVisionBudget(scene.walls.map((item) => item === wall ? candidate : item), scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.wall.update");
     Object.assign(wall, normalized.patch);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+    if (store.state.doorRequests.some((request) => request.sceneId === scene.id)) {
+      store.state.doorRequests = store.state.doorRequests.filter((request) => request.sceneId !== scene.id);
+      broadcast(createEvent({ campaignId, type: "scene.doors.changed", targetId: campaignId, payload: { refreshRequired: true } }));
+    }
     appendServerAuditLog(store, userId, { campaignId, action: "scene.wall.update", targetType: "wall", targetId: wall.id, before: { sceneId: scene.id, wall: before }, after: { sceneId: scene.id, wall: { ...wall } } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
-    return scene;
+    return interaction ? scenePayloadForUser(store, userId, scene) : scene;
   });
 
   app.delete<{ Params: { sceneId: string; wallId: string } }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
@@ -5338,6 +4679,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const index = scene.walls.findIndex((item) => item.id === request.params.wallId);
     if (index < 0) return notFound(reply, "Wall not found");
+    if (scene.walls[index]?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can remove a player door.");
     captureSceneEditSnapshot(scene, userId, "scene.wall.delete");
     const deleted = scene.walls.splice(index, 1)[0]!;
     scene.updatedAt = nowIso();
@@ -5425,6 +4767,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const index = store.state.scenes.findIndex((item) => item.id === request.params.sceneId);
     if (index < 0) return notFound(reply, "Scene not found");
     const deleted = store.state.scenes[index]!;
+    if (deleted.levels?.links.length) return conflict(reply, "Remove this floor's passages before deleting its map.");
     const auditSummary = sceneDeletionAuditSummary(store, deleted);
     const replacementScene = deleted.active ? store.state.scenes.filter((scene) => scene.campaignId === deleted.campaignId && scene.id !== deleted.id).sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt))[0] : undefined;
     if (replacementScene) activateSceneForCampaignSession(store, replacementScene, userId, nowIso());
@@ -5461,6 +4804,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
+    if (scene.levels && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const campaign = store.state.campaigns.find((item) => item.id === campaignId)!;
     const linkedActor = typeof request.body.actorId === "string" ? store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId) : undefined;
     if (linkedActor && !dndCharacterIsApproved(campaign, linkedActor, actorItems(store, linkedActor))) {
@@ -5471,7 +4815,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedLayer = normalizeTokenLayerPatch(request.body);
     if ("error" in normalizedLayer) return badRequest(reply, normalizedLayer.error);
     const defaultOwnerUserIds = request.body.ownerUserIds === undefined && !canReadHiddenTokens(store, userId, campaignId) ? [userId] : [];
+    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     const requestedTokenId = typeof request.body.id === "string" ? request.body.id.trim() : "";
+    if (request.body.visionCone === null) return badRequest(reply, "Omit the vision cone to create a token with full-circle sight.");
+    if (request.body.lamp !== undefined) {
+      if (!canEditLamp(store, userId, campaignId)) return forbidden(reply, "Only scene and token editors can attach a light.");
+      if (!isTokenLamp(request.body.lamp)) return badRequest(reply, "Check the carried light's settings.");
+    }
     if (requestedTokenId && !/^tok_[A-Za-z0-9_-]+$/.test(requestedTokenId)) return badRequest(reply, "token id must start with tok_ and contain only letters, numbers, underscore, or hyphen");
     if (requestedTokenId && store.state.tokens.some((item) => item.id === requestedTokenId)) return conflict(reply, "Token id already exists");
     const token = createTimestamped("tok", {
@@ -5493,6 +4843,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       brightVisionRadius: request.body.brightVisionRadius,
       dimVisionRadius: request.body.dimVisionRadius,
       senses: request.body.senses,
+      ...(request.body.visionCone !== undefined ? { visionCone: request.body.visionCone } : {}),
+      ...(request.body.lamp ? { lamp: { ...request.body.lamp } } : {}),
       disposition: request.body.disposition ?? "neutral",
       imageAssetId: request.body.imageAssetId,
       ownerUserIds: defaultOwnerUserIds,
@@ -5507,7 +4859,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
     if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
     Object.assign(token, normalizedVision.patch, normalizedLayer.patch, normalizedTabletop.patch);
-    if (token.visionEnabled && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
+    if ((token.visionEnabled || token.lamp?.lit) && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.tokens.push(token);
     scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
@@ -5535,12 +4887,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       request: request.body,
       canReadToken: (token) => isTokenVisibleToUser(store, userId, campaignId, token),
       canMoveToken: (token) => canMoveToken(store, userId, campaignId, token),
+      movementContext: () => movementContextForUser(store, userId, scene),
     });
     if (!prepared.ok) return sendTokenMoveBatchCommandFailure(reply, prepared.error);
 
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
-    const committed = commitPreparedTokenMoveBatchCommand(prepared.value);
+    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers) => rememberSceneSight(store, floor, travellers));
     appendServerAuditLog(store, userId, {
       campaignId,
       action: "token.move.batch",
@@ -5549,6 +4902,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       before: { tokens: prepared.value.beforePositions },
       after: {
         movedAt: committed.result.movedAt,
+        ...(prepared.value.checkedPlan ? { movementPlan: prepared.value.checkedPlan } : {}),
         tokens: committed.result.tokens.map((token) => ({ tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt })),
       },
     });
@@ -5592,12 +4946,39 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const readableScene = store.state.scenes.find((item) => item.id === token.sceneId);
     if (!readableScene || !canReadSceneRecord(store, userId, readableScene)) return notFound(reply, "Token not found");
     if (!isTokenVisibleToUser(store, userId, campaignId, token)) return notFound(reply, "Token not found");
+    if (isLampPatch(request.body)) {
+      const permitted = requireCampaignPermission(store, reply, request.headers, campaignId,
+        canEditLamp(store, userId, campaignId) ? "token.update" : "token.move");
+      if (permitted !== true) return permitted;
+      if (!canUseLamp(store, userId, campaignId, token, request.body, isTokenOwnedByUser(store, userId, token))) {
+        return forbidden(reply, "You cannot change this token's light.");
+      }
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "A carried light change requires an Idempotency-Key header");
+      const revision = requireExpectedRevision(reply, { resourceType: "token", resourceId: token.id, current: token,
+        currentUpdatedAt: token.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, label: "Token light" });
+      if (revision !== true) return revision;
+      const next = lampPatch(token, request.body);
+      if ("error" in next) return badRequest(reply, next.error);
+      if (next.lamp?.lit && exceedsSceneVisionBudget(readableScene.walls, readableScene.lights, store.state.tokens, readableScene.id, [{ ...token, ...next }])) {
+        throw new SceneVisionBudgetError();
+      }
+      const before = { lamp: token.lamp ?? null };
+      if (next.lamp) token.lamp = next.lamp;
+      else delete token.lamp;
+      token.updatedAt = nextRevisionTimestamp(token.updatedAt);
+      appendServerAuditLog(store, userId, { campaignId, action: "token.lamp", targetType: "token", targetId: token.id,
+        before, after: { lamp: token.lamp ?? null } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "token.updated", actorUserId: userId, targetId: token.id, payload: token }));
+      return token;
+    }
     const moved = request.body.x !== undefined || request.body.y !== undefined;
     const moveOnly = moved && tokenMoveOnlyPatch(request.body);
     const permission: PermissionName = moveOnly ? "token.move" : "token.update";
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
-    if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, "Missing token ownership");
+    if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, token.locked ? "Token is locked by the GM" : "Missing token ownership");
+    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
       const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
       const linkedActor = store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId);
@@ -5618,11 +4999,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const patch = moveOnly ? normalizedMove.patch : { ...tokenPatchFromBody(request.body), ...normalizedMove.patch, ...normalizedTransform.patch, ...normalizedVision.patch, ...normalizedLayer.patch, ...normalizedTabletop.patch };
     const candidate = { ...token, ...patch };
     const visionChanged = moved || request.body.width !== undefined || request.body.height !== undefined || Object.keys(normalizedVision.patch).length > 0;
-    if (candidate.visionEnabled && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
+    if ((candidate.visionEnabled || candidate.lamp?.lit) && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
+    const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
+    if (displaced) rememberSceneSight(store, scene, [token]);
     Object.assign(token, patch, { updatedAt: nowIso() });
+    if (displaced) rememberSceneSight(store, scene, [token]);
     store.save();
     if (scene) {
-      broadcast(createEvent({ campaignId: scene.campaignId, type: moved ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
+      const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
+      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
     }
     return token;
   });
@@ -5657,12 +5042,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return false;
       });
     const scene = store.state.scenes.find((item) => item.id === deleted.sceneId);
-    const coverOverrideReferences = scene?.coverOverrides?.filter((cover) => cover.sourceTokenId === deleted.id || cover.targetTokenId === deleted.id).length ?? 0;
-    if (scene && coverOverrideReferences > 0) {
-      scene.coverOverrides = (scene.coverOverrides ?? []).filter((cover) => cover.sourceTokenId !== deleted.id && cover.targetTokenId !== deleted.id);
-      scene.updatedAt = nowIso();
+    if (scene?.levels?.arrivals?.includes(deleted.id)) {
+      scene.levels.arrivals = scene.levels.arrivals.filter((id) => id !== deleted.id);
+      scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     }
-    appendServerAuditLog(store, userId, { campaignId, action: "token.delete", targetType: "token", targetId: deleted.id, before: deleted, after: { deleted: true, detachedEncounters: encounterReferences, detachedCombatants: combatantReferences, removedEmptyCombats: removedCombats, detachedCoverOverrides: coverOverrideReferences } });
+    const detached = scene && detachMapReferences(scene, new Set([deleted.id]), nextRevisionTimestamp(scene.updatedAt));
+    appendServerAuditLog(store, userId, { campaignId, action: "token.delete", targetType: "token", targetId: deleted.id, before: deleted,
+      after: { deleted: true, detachedEncounters: encounterReferences, detachedCombatants: combatantReferences, removedEmptyCombats: removedCombats,
+        detachedCoverOverrides: detached?.removedCovers ?? 0, ...(detached?.removedTargets && { detachedTemplateTargets: detached.removedTargets }) } });
     store.save();
     if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "token.deleted", targetId: deleted.id, payload: deleted }));
     return deleted;
@@ -5686,6 +5073,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body.ownerUserId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
+    if (refersToMapVideo(store, request.params.campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for actor art");
     if (request.body.data !== undefined && !isRecord(request.body.data)) return badRequest(reply, "Actor data must be an object");
     const systemId = request.body.systemId ?? store.state.campaigns.find((campaign) => campaign.id === request.params.campaignId)?.defaultSystemId ?? DEFAULT_SYSTEM_ID;
     if (!findRegisteredSystem(store.state, systemId)) return badRequest(reply, "Actor systemId must reference an installed system");
@@ -5851,6 +5239,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const manualOverrideReason = rawPatchManualOverrideReason(request.body.manualOverrideReason);
     if (!manualOverrideReason.ok) return badRequest(reply, manualOverrideReason.error);
     const updatesAccessControl = request.body.ownerUserId !== undefined || request.body.permissions !== undefined;
+    if (refersToMapVideo(store, actor.campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for actor art");
     if (updatesAccessControl && !canUpdate) return forbidden(reply, "Only a campaign actor manager can change actor access control");
     if (updatesAccessControl && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) {
       return forbidden(reply, "Missing permission: actor.readPrivate");
@@ -5945,8 +5334,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     if (affectedActors.length !== lifecycle.actorUpdates.length) return conflict(reply, "A concentration-linked actor no longer exists");
     for (const affected of affectedActors) {
-      if (!canUpdateActorForUser(store, userId, affected)) return forbidden(reply, `Missing actor.update permission for ${affected.name}`);
-      if (!canReadActorPrivateData(store, userId, affected.campaignId, affected)) return forbidden(reply, `Missing actor.readPrivate permission for ${affected.name}`);
+      if (!canUpdateActorForUser(store, userId, affected)) return forbidden(reply, "A linked character requires actor.update permission. Ask the GM to end concentration.");
+      if (!canReadActorPrivateData(store, userId, affected.campaignId, affected)) return forbidden(reply, "A linked character requires actor.readPrivate permission. Ask the GM to end concentration.");
     }
     const affectedCombats = store.state.combats
       .filter((combat) => combat.campaignId === actor.campaignId && combat.active)
@@ -6194,8 +5583,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, item.campaignId, "actor.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    if (!visibleItemsForUser(store, userId, item.campaignId).some((candidate) => candidate.id === item.id)) return notFound(reply, "Item not found");
-    return itemPayloadForUser(store, userId, item);
+    return listedItemForUser(store, userId, item) ?? notFound(reply, "Item not found");
   });
 
   app.patch<{ Params: { itemId: string }; Body: ItemPatchBody }>("/api/v1/items/:itemId", async (request, reply) => {
@@ -6292,640 +5680,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return item;
   });
 
-  app.get<{ Params: { campaignId: string }; Querystring: { actorId?: string } }>("/api/v1/campaigns/:campaignId/dnd/inventory", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const actorId = normalizeNonEmptyString(request.query.actorId);
-    if (actorId) {
-      const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-      if (!actor) return notFound(reply, "D&D actor not found");
-      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    }
-    return dndInventoryOverview(store, userId, request.params.campaignId, actorId);
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: DndPartyStashCreateBody }>("/api/v1/campaigns/:campaignId/dnd/party-stash", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a party stash requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    if (campaignDndPartyStash(store, campaign.id)) return conflict(reply, "This campaign already has a party stash");
-    const name = request.body?.name === undefined ? "Party Stash" : normalizeNonEmptyString(request.body.name);
-    if (!name || name.length > 120) return badRequest(reply, "name must be 1 to 120 characters");
-    const capacityLb = request.body?.capacityLb === undefined || request.body.capacityLb === null ? undefined : Number(request.body.capacityLb);
-    if (capacityLb !== undefined && (!Number.isFinite(capacityLb) || capacityLb <= 0 || capacityLb > 10_000_000)) return badRequest(reply, "capacityLb must be greater than 0 and no more than 10000000");
-    if (request.body?.currency !== undefined && !isRecord(request.body.currency)) return badRequest(reply, "currency must be an object");
-    const stashData: Dnd5ePartyStashData = { version: 1, name, ...(capacityLb !== undefined ? { capacityLb } : {}), currency: dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(request.body?.currency)) };
-    const stash = createTimestamped("itm", { campaignId: campaign.id, systemId: DND_5E_SRD_SYSTEM_ID, type: DND5E_PARTY_STASH_ITEM_TYPE, name, data: { [DND5E_PARTY_STASH_DATA_KEY]: stashData } }) satisfies Item;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    campaign.updatedAt = changedAt;
-    store.state.items.push(stash);
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.partyStashCreated", targetType: "item", targetId: stash.id, after: { name, capacityLb, updatedAt: stash.updatedAt } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.created", actorUserId: userId, targetId: stash.id, payload: stash }));
-    return reply.code(201).send({ partyStash: stash, summary: dnd5eInventorySummary({ kind: "party_stash", stashId: stash.id }, store.state.items, { capacityLb }) });
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: DndMerchantMutationBody }>("/api/v1/campaigns/:campaignId/dnd/merchants", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a merchant requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    const normalized = normalizeDndMerchantMutation(store, campaign.id, request.body ?? {});
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const merchant = createTimestamped("itm", { campaignId: campaign.id, systemId: DND_5E_SRD_SYSTEM_ID, type: DND5E_MERCHANT_ITEM_TYPE, name: normalized.value.name, data: { [DND5E_MERCHANT_DATA_KEY]: normalized.value } }) satisfies Item;
-    campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    store.state.items.push(merchant);
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.merchantCreated", targetType: "item", targetId: merchant.id, after: { name: merchant.name, catalogEntries: normalized.value.catalog.length, tracksCurrency: Boolean(normalized.value.currency) } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.created", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    return reply.code(201).send({ merchant, warnings: normalized.value.currency ? [] : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"] });
-  });
-
-  app.patch<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantMutationBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating a merchant requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    if (!campaign || !merchant) return notFound(reply, "Merchant not found");
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    const current = dnd5eMerchantData(merchant)!;
-    const normalized = normalizeDndMerchantMutation(store, campaign.id, request.body ?? {}, current);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = { updatedAt: merchant.updatedAt, catalogEntries: current.catalog.length, tracksCurrency: Boolean(current.currency) };
-    const changedAt = nextRevisionTimestamp([campaign.updatedAt, merchant.updatedAt].sort().at(-1)!);
-    merchant.name = normalized.value.name;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: normalized.value };
-    merchant.updatedAt = changedAt;
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.merchantUpdated", targetType: "item", targetId: merchant.id, before, after: { updatedAt: changedAt, catalogEntries: normalized.value.catalog.length, tracksCurrency: Boolean(normalized.value.currency) } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    return { merchant, warnings: normalized.value.currency ? [] : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"] };
-  });
-
-  app.patch<{ Params: { campaignId: string; itemId: string }; Body: DndInventoryItemPatchBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:itemId", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!item) return notFound(reply, "Inventory item not found");
-    const owner = dnd5eInventoryOwner(item);
-    if (!owner) return badRequest(reply, "Item is not in an actor inventory or party stash");
-    const ownerResource = dndInventoryOwnerResource(store, item.campaignId, owner);
-    if (!ownerResource) return conflict(reply, "Inventory owner no longer exists");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canUpdateDndInventoryOwner(store, userId, owner, ownerResource)) return forbidden(reply, owner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating inventory requires an Idempotency-Key header");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const ownerRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, owner, ownerResource, request.body?.expectedOwnerUpdatedAt, "Inventory owner");
-    if (ownerRevision !== true) return ownerRevision;
-    let candidate: Item;
-    try {
-      candidate = dnd5eInventoryApplyPatch(item, request.body ?? {});
-      const candidateItems = store.state.items.map((current) => (current.id === item.id ? candidate : current));
-      if (dnd5eInventoryMetadata(candidate).quantity === 0 && candidateItems.some((current) => dnd5eInventoryMetadata(current).parentItemId === candidate.id)) throw new Error("A container with contents cannot have zero quantity");
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, owner));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid inventory update");
-    }
-    const changedAt = nextRevisionTimestamp([item.updatedAt, ownerResource.updatedAt].sort().at(-1)!);
-    const before = dnd5eInventoryMetadata(item);
-    item.data = candidate.data;
-    item.updatedAt = changedAt;
-    ownerResource.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.inventoryItemUpdated", targetType: "item", targetId: item.id, before, after: dnd5eInventoryMetadata(item) });
-    store.save();
-    if (owner.kind === "actor") broadcastActorUpdated(broadcast, ownerResource as Actor);
-    else broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: ownerResource.id, payload: ownerResource }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, owner: ownerResource, summary: dnd5eInventorySummary(owner, store.state.items, owner.kind === "actor" ? { actor: ownerResource as Actor } : { capacityLb: dnd5ePartyStashData(ownerResource as Item)?.capacityLb }) };
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndInventoryTransferBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:itemId/transfer", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!item) return notFound(reply, "Inventory item not found");
-    const sourceOwner = dnd5eInventoryOwner(item);
-    const destinationOwner = dndInventoryOwnerRef(request.body?.destination);
-    if (!sourceOwner || !destinationOwner) return badRequest(reply, "A valid source and destination inventory are required");
-    const sourceResource = dndInventoryOwnerResource(store, item.campaignId, sourceOwner);
-    const destinationResource = dndInventoryOwnerResource(store, item.campaignId, destinationOwner);
-    if (!sourceResource || !destinationResource) return notFound(reply, "Inventory source or destination not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    const canUpdateSource = canUpdateDndInventoryOwner(store, userId, sourceOwner, sourceResource);
-    const canUpdateDestination = destinationOwner.kind === "actor" ? canUpdateActorForUser(store, userId, destinationResource as Actor) : sourceOwner.kind === "actor" ? canUpdateSource : canCampaign(store, userId, item.campaignId, "campaign.update");
-    if (!canUpdateSource) return forbidden(reply, sourceOwner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (sourceOwner.kind === "party_stash" && !canCampaign(store, userId, item.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    if (!canUpdateDestination) return forbidden(reply, destinationOwner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Transferring inventory requires an Idempotency-Key header");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const sourceRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, sourceOwner, sourceResource, request.body?.expectedSourceUpdatedAt, "Source inventory");
-    if (sourceRevision !== true) return sourceRevision;
-    const destinationRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, destinationOwner, destinationResource, request.body?.expectedDestinationUpdatedAt, "Destination inventory");
-    if (destinationRevision !== true) return destinationRevision;
-    const quantity = Number(request.body?.quantity ?? 1);
-    const changedAt = nextRevisionTimestamp([item.updatedAt, sourceResource.updatedAt, destinationResource.updatedAt].sort().at(-1)!);
-    let plan: ReturnType<typeof dnd5eInventoryTransferPlan>;
-    try {
-      plan = dnd5eInventoryTransferPlan(store.state.items, item.id, quantity, destinationOwner, { id: createId("itm"), createdAt: changedAt, updatedAt: changedAt });
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Inventory transfer failed");
-    }
-    for (const update of plan.updatedItems) {
-      const current = store.state.items.find((candidate) => candidate.id === update.id)!;
-      current.actorId = update.actorId;
-      current.data = update.data;
-      current.updatedAt = changedAt;
-    }
-    if (plan.createdItem) store.state.items.push(plan.createdItem);
-    sourceResource.updatedAt = changedAt;
-    destinationResource.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.inventoryTransferred", targetType: "item", targetId: item.id, before: { owner: sourceOwner, quantity }, after: { owner: destinationOwner, quantity, movedItemIds: plan.movedItemIds } });
-    store.save();
-    for (const resource of [sourceResource, destinationResource]) {
-      if ("permissions" in resource) broadcastActorUpdated(broadcast, resource);
-      else broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: resource.id, payload: resource }));
-    }
-    for (const movedItemId of plan.movedItemIds) {
-      const moved = store.state.items.find((candidate) => candidate.id === movedItemId)!;
-      broadcast(createEvent({ campaignId: item.campaignId, type: movedItemId === plan.createdItem?.id ? "item.created" : "item.updated", actorUserId: userId, targetId: movedItemId, payload: moved }));
-    }
-    return { sourceOwner, destinationOwner, movedItems: plan.movedItemIds.map((id) => store.state.items.find((candidate) => candidate.id === id)!), source: sourceResource, destination: destinationResource };
-  });
-
-  app.post<{ Params: { campaignId: string; weaponItemId: string }; Body: DndInventoryAmmunitionBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:weaponItemId/consume-ammunition", async (request, reply) => {
-    const weapon = store.state.items.find((candidate) => candidate.id === request.params.weaponItemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!weapon) return notFound(reply, "Weapon item not found");
-    const owner = dnd5eInventoryOwner(weapon);
-    if (!owner || owner.kind !== "actor") return badRequest(reply, "Ammunition can only be consumed for an actor-owned weapon");
-    const actor = dndInventoryOwnerResource(store, weapon.campaignId, owner) as Actor | undefined;
-    if (!actor) return notFound(reply, "Weapon actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Consuming ammunition requires an Idempotency-Key header");
-    const ammunitionItemId = normalizeNonEmptyString(request.body?.ammunitionItemId) ?? dnd5eInventoryMetadata(weapon).ammunitionSourceItemId;
-    const ammunition = ammunitionItemId ? store.state.items.find((candidate) => candidate.id === ammunitionItemId && candidate.campaignId === weapon.campaignId) : undefined;
-    if (!ammunition) return notFound(reply, "Linked ammunition item not found");
-    const weaponRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: weapon.id, currentUpdatedAt: weapon.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: weapon, label: "Weapon" });
-    if (weaponRevision !== true) return weaponRevision;
-    const ammunitionRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: ammunition.id, currentUpdatedAt: ammunition.updatedAt, expectedUpdatedAt: request.body?.expectedAmmunitionUpdatedAt, current: ammunition, label: "Ammunition" });
-    if (ammunitionRevision !== true) return ammunitionRevision;
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const amount = Number(request.body?.amount ?? 1);
-    const currentQuantity = dnd5eInventoryMetadata(ammunition).quantity;
-    if (!Number.isInteger(amount) || amount < 1 || amount > currentQuantity) return conflict(reply, `Ammunition quantity is ${currentQuantity}; cannot consume ${amount}`);
-    let nextWeapon: Item;
-    let nextAmmunition: Item;
-    try {
-      nextWeapon = dnd5eInventoryApplyPatch(weapon, { ammunitionSourceItemId: ammunition.id });
-      nextAmmunition = dnd5eInventoryApplyPatch(ammunition, { quantity: currentQuantity - amount });
-      const candidateItems = store.state.items.map((item) => (item.id === weapon.id ? nextWeapon : item.id === ammunition.id ? nextAmmunition : item));
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, owner));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid ammunition link");
-    }
-    const changedAt = nextRevisionTimestamp([weapon.updatedAt, ammunition.updatedAt, actor.updatedAt].sort().at(-1)!);
-    weapon.data = nextWeapon.data;
-    weapon.updatedAt = changedAt;
-    ammunition.data = nextAmmunition.data;
-    ammunition.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.ammunitionConsumed", targetType: "item", targetId: ammunition.id, before: { quantity: currentQuantity }, after: { quantity: currentQuantity - amount, amount, weaponItemId: weapon.id } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: weapon.id, payload: weapon }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: ammunition.id, payload: ammunition }));
-    return { actor: actorPayloadForUser(store, userId, actor), weapon, ammunition, consumed: amount, remaining: currentQuantity - amount };
-  });
-
-  app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/buy", async (request, reply) => {
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!merchant || !actor) return notFound(reply, "Merchant or D&D actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, actor.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Merchant purchases require an Idempotency-Key header");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedMerchantUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const merchantData = dnd5eMerchantData(merchant)!;
-    const catalogEntryId = normalizeNonEmptyString(request.body?.catalogEntryId);
-    const catalogEntry = merchantData.catalog.find((entry) => entry.id === catalogEntryId);
-    if (!catalogEntry) return notFound(reply, "Merchant catalog entry not found");
-    const quantity = Number(request.body?.quantity ?? 1);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return badRequest(reply, "quantity must be an integer from 1 to 99");
-    if (catalogEntry.availableQuantity !== undefined && catalogEntry.availableQuantity < quantity) return conflict(reply, `Merchant stock is ${catalogEntry.availableQuantity}`);
-    const totalCopper = Math.round(catalogEntry.unitPriceGp * 100) * quantity;
-    if (dnd5eCurrencyToCopper(actor.data.currency) < totalCopper) return conflict(reply, "Insufficient currency");
-    const nextActorData = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, -totalCopper) };
-    const nextMerchantData: Dnd5eMerchantData = { ...merchantData, ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, totalCopper) } : {}), catalog: merchantData.catalog.map((entry) => (entry.id === catalogEntry.id && entry.availableQuantity !== undefined ? { ...entry, availableQuantity: entry.availableQuantity - quantity } : entry)) };
-    const existing = store.state.items.find((item) => item.actorId === actor.id && item.data.merchantId === merchant.id && item.data.merchantCatalogEntryId === catalogEntry.id && !dnd5eInventoryMetadata(item).container);
-    const changedAt = nextRevisionTimestamp([actor.updatedAt, merchant.updatedAt, existing?.updatedAt ?? ""].sort().at(-1)!);
-    const createdItem = createTimestamped("itm", { campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id, type: catalogEntry.type, name: catalogEntry.name, data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity) }) satisfies Item;
-    let candidatePurchasedItem: Item = createdItem;
-    if (existing) {
-      const currentQuantity = dnd5eInventoryMetadata(existing).quantity;
-      const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + quantity });
-      candidatePurchasedItem = { ...existing, data: { ...next.data, purchasedForGp: Number(existing.data.purchasedForGp ?? 0) + totalCopper / 100 }, updatedAt: changedAt };
-    }
-    try {
-      const candidateItems = existing ? store.state.items.map((item) => (item.id === existing.id ? candidatePurchasedItem : item)) : [...store.state.items, candidatePurchasedItem];
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, { kind: "actor", actorId: actor.id }));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Purchased item would make inventory invalid");
-    }
-    actor.data = nextActorData;
-    actor.updatedAt = changedAt;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: nextMerchantData };
-    merchant.updatedAt = changedAt;
-    if (existing) {
-      existing.data = candidatePurchasedItem.data;
-      existing.updatedAt = changedAt;
-    } else {
-      candidatePurchasedItem.updatedAt = changedAt;
-      store.state.items.push(candidatePurchasedItem);
-    }
-    const purchasedItem = existing ?? candidatePurchasedItem;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.merchantPurchase", targetType: "item", targetId: purchasedItem.id, before: { actorUpdatedAt: request.body?.expectedActorUpdatedAt, merchantUpdatedAt: request.body?.expectedMerchantUpdatedAt }, after: { actorId: actor.id, merchantId: merchant.id, catalogEntryId: catalogEntry.id, quantity, totalGp: totalCopper / 100 } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: existing ? "item.updated" : "item.created", actorUserId: userId, targetId: purchasedItem.id, payload: purchasedItem }));
-    return { actor: actorPayloadForUser(store, userId, actor), merchant, item: purchasedItem, purchase: { quantity, unitPriceGp: catalogEntry.unitPriceGp, totalPriceGp: totalCopper / 100, currency: actor.data.currency }, warnings: merchantData.currency ? [] : ["Merchant cash is not tracked; actor payment was still deducted"] };
-  });
-
-  app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/sell", async (request, reply) => {
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const itemId = normalizeNonEmptyString(request.body?.itemId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    const item = itemId ? store.state.items.find((candidate) => candidate.id === itemId && candidate.actorId === actor?.id && candidate.campaignId === request.params.campaignId) : undefined;
-    if (!merchant || !actor || !item) return notFound(reply, "Merchant, D&D actor, or inventory item not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, actor.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Merchant sales require an Idempotency-Key header");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedMerchantUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedItemUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const metadata = dnd5eInventoryMetadata(item);
-    const quantity = Number(request.body?.quantity ?? 1);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity) return badRequest(reply, `quantity must be an integer from 1 to ${metadata.quantity}`);
-    if (metadata.container || store.state.items.some((candidate) => dnd5eInventoryMetadata(candidate).parentItemId === item.id)) return badRequest(reply, "Containers and their contents require manual GM sale handling");
-    const merchantData = dnd5eMerchantData(merchant)!;
-    const catalogEntry = dndMerchantCatalogEntryForSoldItem(merchant, merchantData, item);
-    const baseCostGp = typeof item.data.costGp === "number" && Number.isFinite(item.data.costGp) && item.data.costGp >= 0 ? item.data.costGp : 0;
-    const unitPriceGp = catalogEntry?.sellPriceGp ?? (catalogEntry?.unitPriceGp ?? baseCostGp) * merchantData.buybackRate;
-    const totalCopper = Math.round(unitPriceGp * 100 * quantity);
-    if (merchantData.currency && dnd5eCurrencyToCopper(merchantData.currency) < totalCopper) return conflict(reply, "Merchant has insufficient tracked currency");
-    const nextItem = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
-    const resaleData = cloneRecord(item.data);
-    delete resaleData[DND5E_INVENTORY_METADATA_KEY];
-    delete resaleData[DND5E_LOOT_DATA_KEY];
-    const resaleEntry: Dnd5eMerchantCatalogEntry = catalogEntry ?? { id: `resale-${item.id}`.slice(0, 80), name: item.name, type: item.type, unitPriceGp: baseCostGp, availableQuantity: 0, ...(normalizeNonEmptyString(item.data.compendiumId) ? { compendiumEntryId: normalizeNonEmptyString(item.data.compendiumId)! } : {}), data: resaleData };
-    const nextMerchantData: Dnd5eMerchantData = { ...merchantData, ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, -totalCopper) } : {}), catalog: catalogEntry ? merchantData.catalog.map((entry) => (entry.id === catalogEntry.id ? { ...entry, availableQuantity: (entry.availableQuantity ?? 0) + quantity } : entry)) : [...merchantData.catalog, { ...resaleEntry, availableQuantity: quantity }] };
-    try {
-      dnd5eAssertMerchantData(nextMerchantData);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Merchant catalog cannot accept sold item");
-    }
-    const changedAt = nextRevisionTimestamp([actor.updatedAt, merchant.updatedAt, item.updatedAt].sort().at(-1)!);
-    actor.data = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, totalCopper) };
-    actor.updatedAt = changedAt;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: nextMerchantData };
-    merchant.updatedAt = changedAt;
-    item.data = { ...nextItem.data, ...(metadata.quantity - quantity === 0 ? { equipped: false } : {}) };
-    item.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.merchantSale", targetType: "item", targetId: item.id, before: { quantity: metadata.quantity }, after: { actorId: actor.id, merchantId: merchant.id, quantity: metadata.quantity - quantity, soldQuantity: quantity, totalGp: totalCopper / 100 } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { actor: actorPayloadForUser(store, userId, actor), merchant, item, sale: { quantity, unitPriceGp, totalPriceGp: totalCopper / 100, currency: actor.data.currency }, warnings: [...(!merchantData.currency ? ["Merchant liquidity is manual; actor proceeds were still credited"] : []), ...(baseCostGp === 0 && catalogEntry?.sellPriceGp === undefined ? ["No item cost was available, so this sale used a zero GP manual price"] : [])] };
-  });
-
-  app.post<{ Params: { combatId: string }; Body: DndCombatLootCreateBody }>("/api/v1/combats/:combatId/dnd/loot", async (request, reply) => {
-    const combat = store.state.combats.find((candidate) => candidate.id === request.params.combatId);
-    if (!combat) return notFound(reply, "Combat not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, combat.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, combat.campaignId, "combat.manage")) return forbidden(reply, "Missing permission: combat.manage");
-    if (!canCampaign(store, userId, combat.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Recording combat loot requires an Idempotency-Key header");
-    const stashId = normalizeNonEmptyString(request.body?.stashId);
-    const stash = campaignDndPartyStash(store, combat.campaignId, stashId);
-    if (!stash) return notFound(reply, "Party stash not found");
-    const combatRevision = requireExpectedRevision(reply, { resourceType: "combat", resourceId: combat.id, currentUpdatedAt: combat.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: combatPayloadForUser(store, userId, combat), label: "Combat" });
-    if (combatRevision !== true) return combatRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const drafts = dndLootItemDrafts(store, combat.campaignId, request.body?.items);
-    if (!drafts.ok) return badRequest(reply, drafts.error);
-    const note = request.body?.note === undefined ? undefined : typeof request.body.note === "string" && request.body.note.trim().length <= 500 ? request.body.note.trim() || undefined : null;
-    if (note === null) return badRequest(reply, "note must be a string of 500 characters or fewer");
-    const reward: CombatReward = createTimestamped("rwd", { campaignId: combat.campaignId, combatId: combat.id, awardedByUserId: userId, recipientActorIds: [], totalXp: 0, xpPerActor: 0, unallocatedXp: 0, totalGp: 0, gpPerActor: 0, unallocatedGp: 0, loot: drafts.value.map((draft) => draft.name), ...(note ? { note } : {}) });
-    const changedAt = nextRevisionTimestamp([combat.updatedAt, stash.updatedAt].sort().at(-1)!);
-    const lootItems = drafts.value.map((draft) => {
-      const item = createTimestamped("itm", { campaignId: combat.campaignId, systemId: DND_5E_SRD_SYSTEM_ID, type: draft.type, name: draft.name, data: { ...draft.data, quantity: draft.quantity, weightLb: draft.weightLb, [DND5E_INVENTORY_METADATA_KEY]: { version: 1, quantity: draft.quantity, weightLb: draft.weightLb, storage: { kind: "party_stash", stashId: stash.id }, ...(draft.containerCapacityLb !== undefined ? { container: { capacityLb: draft.containerCapacityLb } } : {}) } satisfies Dnd5eInventoryMetadata, [DND5E_LOOT_DATA_KEY]: { version: 1, combatId: combat.id, rewardId: reward.id, status: "available" } satisfies Dnd5eLootData } }) satisfies Item;
-      item.updatedAt = changedAt;
-      return item;
-    });
-    try {
-      dnd5eInventoryAssertGraph([...dnd5eInventoryItemsForOwner(store.state.items, { kind: "party_stash", stashId: stash.id }), ...lootItems]);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Loot would make the party stash invalid");
-    }
-    reward.lootItemIds = lootItems.map((item) => item.id);
-    reward.updatedAt = changedAt;
-    combat.rewards = [...(combat.rewards ?? []), reward];
-    combat.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    store.state.items.push(...lootItems);
-    appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.combatLootRecorded", targetType: "combat", targetId: combat.id, before: { updatedAt: combatRevision }, after: { updatedAt: changedAt, rewardId: reward.id, stashId: stash.id, lootItemIds: reward.lootItemIds } });
-    store.save();
-    broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
-    broadcast(createEvent({ campaignId: combat.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    for (const item of lootItems) broadcast(createEvent({ campaignId: combat.campaignId, type: "item.created", actorUserId: userId, targetId: item.id, payload: item }));
-    return reply.code(201).send({ combat: combatPayloadForUser(store, userId, combat), partyStash: stash, reward, lootItems });
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndLootClaimBody }>("/api/v1/campaigns/:campaignId/dnd/loot/:itemId/claim", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId);
-    const loot = item ? dnd5eLootData(item) : undefined;
-    const owner = item ? dnd5eInventoryOwner(item) : undefined;
-    const stash = owner?.kind === "party_stash" ? campaignDndPartyStash(store, item!.campaignId, owner.stashId) : undefined;
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!item || !loot || !stash || !actor) return notFound(reply, "Available loot item, party stash, or actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, item.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Claiming loot requires an Idempotency-Key header");
-    if (loot.status !== "available") return conflict(reply, loot.status === "claimed" ? "Loot is already claimed" : "Loot is already assigned");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Loot item" });
-    if (itemRevision !== true) return itemRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const changedAt = nextRevisionTimestamp([item.updatedAt, stash.updatedAt, actor.updatedAt].sort().at(-1)!);
-    const nextLoot: Dnd5eLootData = { ...loot, status: "claimed", claimedByUserId: userId, claimedForActorId: actor.id };
-    item.data = { ...item.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-    item.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootClaimed", targetType: "item", targetId: item.id, before: { status: loot.status }, after: { status: nextLoot.status, actorId: actor.id } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, partyStash: stash, actor: actorPayloadForUser(store, userId, actor), claim: nextLoot };
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndLootAssignmentBody }>("/api/v1/campaigns/:campaignId/dnd/loot/:itemId/assignment", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId);
-    const loot = item ? dnd5eLootData(item) : undefined;
-    const owner = item ? dnd5eInventoryOwner(item) : undefined;
-    const stash = owner?.kind === "party_stash" ? campaignDndPartyStash(store, item!.campaignId, owner.stashId) : undefined;
-    if (!item || !loot || !stash) return notFound(reply, "Claimed loot item or party stash not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Assigning or releasing loot requires an Idempotency-Key header");
-    const action = request.body?.action;
-    if (action !== "assign" && action !== "release") return badRequest(reply, "action must be assign or release");
-    const canManage = canCampaign(store, userId, item.campaignId, "campaign.update") && canCampaign(store, userId, item.campaignId, "combat.manage");
-    if (action === "assign" && !canManage) return forbidden(reply, "Missing permissions: campaign.update and combat.manage");
-    if (action === "release" && !canManage && loot.claimedByUserId !== userId) return forbidden(reply, "Only the claimant or a campaign manager can release this claim");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Loot item" });
-    if (itemRevision !== true) return itemRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const actorId = action === "assign" ? normalizeNonEmptyString(request.body?.actorId) : loot.claimedForActorId;
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === item.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!actor) return notFound(reply, "Loot destination actor not found");
-    if (action === "assign" && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    if (action === "assign" && loot.status === "assigned") return conflict(reply, "Loot is already assigned");
-    if (action === "release" && loot.status !== "claimed") return conflict(reply, "Only a claimed loot item can be released");
-    const changedAt = nextRevisionTimestamp([item.updatedAt, stash.updatedAt, actor.updatedAt].sort().at(-1)!);
-    if (action === "assign") {
-      const nextLoot: Dnd5eLootData = { ...loot, status: "assigned", assignedByUserId: userId, assignedToActorId: actor.id, assignedAt: changedAt };
-      const moved = dnd5eInventoryWithOwner(item, { kind: "actor", actorId: actor.id }, { clearParent: true });
-      item.actorId = moved.actorId;
-      item.data = { ...moved.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-      appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootAssigned", targetType: "item", targetId: item.id, before: { status: loot.status, claimedForActorId: loot.claimedForActorId }, after: { status: nextLoot.status, actorId: actor.id } });
-    } else {
-      const nextLoot: Dnd5eLootData = { version: 1, combatId: loot.combatId, rewardId: loot.rewardId, status: "available" };
-      item.data = { ...item.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-      appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootClaimReleased", targetType: "item", targetId: item.id, before: { status: loot.status, actorId: actor.id }, after: { status: nextLoot.status } });
-    }
-    item.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, partyStash: stash, actor: actorPayloadForUser(store, userId, actor), loot: dnd5eLootData(item) };
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/journal", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "journal.read");
-    if (allowed !== true) return allowed;
-    return store.state.journals.filter((item) => item.campaignId === request.params.campaignId && canReadJournalEntry(store, userId, item)).map((item) => journalPayloadForUser(store, userId, item));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: JournalEntryCreateBody }>("/api/v1/campaigns/:campaignId/journal", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "journal.create");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal creation requires an Idempotency-Key header");
-    const normalized = normalizeJournalMutation(store, userId, request.params.campaignId, request.body ?? {}, { create: true });
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const value = normalized.value;
-    const entry = createTimestamped("jnl", { campaignId: request.params.campaignId, worldId: value.worldId ?? undefined, parentId: value.parentId ?? undefined, kind: value.kind ?? "entry", title: value.title ?? "New Journal Entry", body: value.body ?? "", visibility: value.visibility ?? "gm_only", visibleToUserIds: value.visibleToUserIds ?? [], visibleToActorIds: value.visibleToActorIds ?? [], tags: value.tags ?? [], links: value.links ?? [], revision: 1, revisions: [], canonStatus: value.kind === "folder" ? "draft" : "in_review", createdBy: userId, updatedBy: userId }) satisfies JournalEntry;
-    store.state.journals.push(entry);
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.create", targetType: "journal", targetId: entry.id, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.created", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, entry.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadJournalEntry(store, userId, entry)) return notFound(reply, "Journal entry not found");
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId/backlinks", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, entry.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadJournalEntry(store, userId, entry)) return notFound(reply, "Journal entry not found");
-    const backlinks: JournalBacklink[] = store.state.journals.filter((source) => source.campaignId === entry.campaignId && source.id !== entry.id && canReadJournalEntry(store, userId, source)).flatMap((source) => (normalizeJournalEntry(source).links ?? []).filter((link) => link.targetType === "journal" && link.targetId === entry.id).map((link) => ({ sourceEntryId: source.id, sourceTitle: source.title, link })));
-    return { entryId: entry.id, backlinks };
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId/history", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, entry.campaignId, "journal.readSecret");
-    if (allowed !== true) return allowed;
-    const journal = normalizeJournalEntry(entry);
-    const current = journalRevisionSnapshot(journal, journal.updatedBy, journal.updatedAt);
-    return { entryId: journal.id, currentRevision: journal.revision ?? 1, revisions: [...(journal.revisions ?? []), current].sort((left, right) => right.revision - left.revision) };
-  });
-
-  app.patch<{ Params: { entryId: string }; Body: JournalEntryPatchBody }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "journal.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal updates require an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
-      return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    }
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    const normalized = normalizeJournalMutation(store, userId, entry.campaignId, request.body ?? {}, { current: entry });
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = journalAuditSnapshot(entry);
-    const revision = journalRevisionSnapshot(entry, userId, entry.updatedAt);
-    const currentHistory = [...(normalizeJournalEntry(entry).revisions ?? [])];
-    Object.assign(entry, normalized.value, { updatedAt: nextRevisionTimestamp(entry.updatedAt), updatedBy: userId, revision: (entry.revision ?? 1) + 1, revisions: [...currentHistory, revision], ...(normalized.value.kind === "folder" || (normalized.value.kind === undefined && entry.kind === "folder") ? {} : { canonStatus: "in_review", canonReviewedBy: undefined, canonReviewedAt: undefined, canonReviewNote: undefined }) });
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.update", targetType: "journal", targetId: entry.id, before, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.updated", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.post<{ Params: { entryId: string }; Body: JournalCanonReviewBody }>("/api/v1/journal/:entryId/canon-review", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal canon review requires an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    if ((entry.kind ?? "entry") !== "entry") return badRequest(reply, "Only journal entries can be reviewed as campaign canon");
-    const status = normalizeJournalCanonStatus(request.body?.status);
-    if (!status) return badRequest(reply, "status must be draft, in_review, canonical, or rejected");
-    const note = request.body?.note;
-    if (note !== undefined && typeof note !== "string") return badRequest(reply, "note must be a string");
-    if (typeof note === "string" && note.length > 500) return badRequest(reply, "note must be 500 characters or fewer");
-    const before = journalAuditSnapshot(entry);
-    const revision = journalRevisionSnapshot(entry, userId, entry.updatedAt);
-    const reviewedAt = nextRevisionTimestamp(entry.updatedAt);
-    entry.revisions = [...(normalizeJournalEntry(entry).revisions ?? []), revision];
-    entry.revision = (entry.revision ?? 1) + 1;
-    entry.canonStatus = status;
-    entry.canonReviewedBy = userId;
-    entry.canonReviewedAt = reviewedAt;
-    entry.canonReviewNote = typeof note === "string" && note.trim() ? note.trim() : undefined;
-    entry.updatedBy = userId;
-    entry.updatedAt = reviewedAt;
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.canonReview", targetType: "journal", targetId: entry.id, before, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.updated", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.delete<{ Params: { entryId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const index = store.state.journals.findIndex((item) => item.id === request.params.entryId);
-    const entry = store.state.journals[index];
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "journal.delete");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal deletion requires an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.query.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    if (store.state.journals.some((child) => child.campaignId === entry.campaignId && child.parentId === entry.id)) {
-      return conflict(reply, "Move or delete this journal folder's children before deleting it");
-    }
-    if (store.state.journals.some((source) => source.campaignId === entry.campaignId && (source.links ?? []).some((link) => link.targetType === "journal" && link.targetId === entry.id))) {
-      return conflict(reply, "Remove journal backlinks before deleting this entry");
-    }
-    store.state.journals.splice(index, 1);
-    const pinScenes = detachMapPins(store.state, entry.campaignId, "journal", entry.id, nextRevisionTimestamp);
-    for (const session of store.state.campaignSessions) if (session.recapJournalId === entry.id) session.recapJournalId = undefined;
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.delete", targetType: "journal", targetId: entry.id, before: journalAuditSnapshot(entry), after: { deleted: true } });
-    store.save();
-    for (const scene of pinScenes) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.deleted", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
+  const contentRoutes = {
+    store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
+  };
+  registerDndInventoryRoutes(app, contentRoutes);
+  registerDndLootRoutes(app, { ...contentRoutes, combatPayloadForUser });
+  registerJournalRoutes(app, { ...contentRoutes, requireCampaignPermissionForUser });
 
   app.post<{ Params: { campaignId: string }; Body: PresentContentRequest }>("/api/v1/campaigns/:campaignId/presentations", async (request, reply) => {
     const { campaignId } = request.params;
@@ -6973,493 +5733,30 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { deliveredUserIds: [...delivered] };
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    return store.state.handouts.filter((handout) => handout.campaignId === request.params.campaignId && canReadHandout(store, userId, handout)).map((handout) => normalizeHandout(handout));
+  registerHandoutRoutes(app, contentRoutes);
+
+  const diceRoutes = { store, broadcast, requireCampaignPermission, currentUserId, requireUser };
+  registerDiceRoutes(app, diceRoutes);
+
+  registerCardDeckRoutes(app, {
+    store, broadcast, requireExpectedRevision,
+    authorize: (reply, headers, campaignId) => requireCampaignPermission(store, reply, headers, campaignId, "campaign.read"),
+    currentUserId: (headers) => currentUserId(store, headers)!,
+    appendAudit: (userId, input) => appendServerAuditLog(store, userId, input),
   });
 
-  app.post<{ Params: { campaignId: string }; Body: Partial<Handout> }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.create");
-    if (allowed !== true) return allowed;
-    const normalized = normalizeHandoutPatch(store, request.params.campaignId, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const handout = normalizeHandout(createTimestamped("hnd", { campaignId: request.params.campaignId, title: normalized.value.title!, body: normalized.value.body!, visibility: normalized.value.visibility!, worldId: normalized.value.worldId, visibleToUserIds: normalized.value.visibleToUserIds ?? [], visibleToActorIds: normalized.value.visibleToActorIds ?? [], assetIds: normalized.value.assetIds ?? [], tags: normalized.value.tags ?? [], readByUserIds: normalized.value.readByUserIds ?? [], createdBy: userId, updatedBy: userId }) satisfies Handout);
-    store.state.handouts.push(handout);
-    const campaign = advanceCampaignAggregateRevision(store, handout.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: handout.campaignId, action: "handout.create", targetType: "handout", targetId: handout.id, after: handout });
-    store.save();
-    broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.created", actorUserId: userId, targetId: handout.id, payload: handout }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return handout;
+  registerRollableTableRoutes(app, { store, broadcast, requireCampaignPermission, currentUserId });
+
+  registerDiceMacroRoutes(app, diceRoutes);
+
+  registerAudioRoutes(app, {
+    store, broadcast, requireCampaignPermission, currentUserId, captureSceneEditSnapshot,
+    activateScene: (scene, userId, at) => activateSceneForCampaignSession(store, scene, userId, at),
   });
 
-  app.get<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const handout = store.state.handouts.find((item) => item.id === request.params.handoutId);
-    if (!handout) return notFound(reply, "Handout not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, handout.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadHandout(store, userId, handout)) return notFound(reply, "Handout not found");
-    return normalizeHandout(handout);
-  });
-
-  app.patch<{ Params: { handoutId: string }; Body: HandoutPatchBody }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, existing.campaignId, "handout.update");
-    if (allowed !== true) return allowed;
-    if (request.body.expectedUpdatedAt !== undefined && request.body.expectedUpdatedAt !== existing.updatedAt) {
-      return conflict(reply, "Handout changed after this edit was opened. Reload it before saving.");
-    }
-    const normalized = normalizeHandoutPatch(store, existing.campaignId, request.body ?? {});
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const before = normalizeHandout(existing);
-    const updated = normalizeHandout({ ...existing, ...normalized.value, updatedBy: userId, updatedAt: nextRevisionTimestamp(existing.updatedAt) });
-    store.state.handouts[index] = updated;
-    appendServerAuditLog(store, userId, { campaignId: updated.campaignId, action: "handout.update", targetType: "handout", targetId: updated.id, before, after: updated });
-    store.save();
-    broadcast(createEvent({ campaignId: updated.campaignId, type: "handout.updated", actorUserId: userId, targetId: updated.id, payload: updated }));
-    return updated;
-  });
-
-  app.post<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId/read", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, existing.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadHandout(store, userId, existing)) return notFound(reply, "Handout not found");
-    const handout = normalizeHandout(existing);
-    handout.readByUserIds ??= [];
-    if (!handout.readByUserIds.includes(userId)) {
-      handout.readByUserIds.push(userId);
-      store.state.handouts[index] = handout;
-      store.save();
-      broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.updated", actorUserId: userId, targetId: handout.id, payload: handout }));
-    }
-    return handout;
-  });
-
-  app.delete<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, existing.campaignId, "handout.delete");
-    if (allowed !== true) return allowed;
-    const handout = normalizeHandout(existing);
-    const userId = currentUserId(store, request.headers)!;
-    store.state.handouts.splice(index, 1);
-    const pinScenes = detachMapPins(store.state, handout.campaignId, "handout", handout.id, nextRevisionTimestamp);
-    appendServerAuditLog(store, userId, { campaignId: handout.campaignId, action: "handout.delete", targetType: "handout", targetId: handout.id, before: handout, after: { deleted: true } });
-    store.save();
-    for (const scene of pinScenes) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
-    broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.deleted", actorUserId: userId, targetId: handout.id, payload: handout }));
-    return handout;
-  });
-
-  app.post<{ Body: { campaignId: string; formula: string; visibility?: "public" | "gm_only" | "whisper"; label?: string; clientSeed?: string } }>("/api/v1/dice/roll", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.body.campaignId, "dice.roll");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice rolls require an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    let rolled: ReturnType<typeof rollFormula>;
-    let fairness: DiceRollFairness;
-    try {
-      const fairRoll = rollFormulaWithFairness(request.body.formula, { clientSeed: request.body.clientSeed });
-      rolled = fairRoll.rolled;
-      fairness = fairRoll.fairness;
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
-    }
-    const roll = createTimestamped("roll", { campaignId: request.body.campaignId, userId, formula: request.body.formula, label: request.body.label, visibility: request.body.visibility ?? "public", terms: rolled.terms, total: rolled.total, fairness });
-    store.state.rolls.push(roll);
-    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${request.body.label ? `${request.body.label}: ` : ""}${request.body.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
-    return roll;
-  });
-
-  app.get<{ Params: { campaignId: string; rollId: string } }>("/api/v1/campaigns/:campaignId/rolls/:rollId/verify", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const roll = store.state.rolls.find((item) => item.id === request.params.rollId && item.campaignId === request.params.campaignId);
-    if (!roll) return notFound(reply, "Dice roll not found");
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    if (!canReadDiceRoll(store, userId, roll, linkedMessage)) return notFound(reply, "Dice roll not found");
-    const sourceRollId = roll.heroicInspiration?.kind === "reroll" ? roll.heroicInspiration.originalRollId : undefined;
-    const sourceRoll = sourceRollId
-      ? store.state.rolls.find((candidate) => candidate.id === sourceRollId && candidate.campaignId === roll.campaignId)
-      : undefined;
-    const visibleSource = sourceRoll && canReadDiceRoll(store, userId, sourceRoll, store.state.chat.find((message) => message.rollId === sourceRoll.id && message.campaignId === sourceRoll.campaignId)) ? sourceRoll : undefined;
-    return verifyFairDiceRollRecord(roll, visibleSource);
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: ListPaginationQuery }>("/api/v1/campaigns/:campaignId/rolls", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const pagination = normalizeListPagination(request.query);
-    if ("error" in pagination) return badRequest(reply, pagination.error);
-    const linkedMessagesByRollId = new Map<string, ChatMessage>();
-    for (const message of store.state.chat) {
-      if (message.campaignId !== request.params.campaignId || !message.rollId || linkedMessagesByRollId.has(message.rollId)) continue;
-      linkedMessagesByRollId.set(message.rollId, message);
-    }
-    const rolls = store.state.rolls.filter((roll) => {
-      if (roll.campaignId !== request.params.campaignId) return false;
-      const linkedMessage = linkedMessagesByRollId.get(roll.id);
-      return canReadDiceRoll(store, userId, roll, linkedMessage);
-    });
-    return pagination.requested ? paginateList(rolls, pagination) : rolls;
-  });
-
-  type TableParams = { campaignId: string; tableId: string };
-  const getTable = ({ campaignId, tableId }: TableParams) => store.state.rollableTables.find((table) => table.id === tableId && table.campaignId === campaignId);
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/rollable-tables", async (request, reply) => {
-    const { campaignId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, campaignId, "campaign.update");
-    if (!canManage && !canCampaign(store, userId, campaignId, "dice.roll")) return forbidden(reply, "Cannot read rollable tables");
-    return visibleRollableTables(store.state.rollableTables, campaignId, canManage);
-  });
-
-  app.post<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/rollable-tables", async (request, reply) => {
-    const { campaignId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a rollable table requires an Idempotency-Key header");
-    const input = validatedTable(request.body);
-    if (!input) return badRequest(reply, "Provide a name, category, visibility and 1–100 text entries with integer weights from 1 to 10000");
-    const table = createTimestamped("tbl", { campaignId, ...input }) satisfies RollableTable;
-    store.state.rollableTables.push(table);
-    publishTableChange(store, campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.patch<{ Params: TableParams; Body: Partial<RollableTable> & { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const table = getTable(request.params);
-    if (!table) return notFound(reply, "Rollable table not found");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating a rollable table requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "rollable_table", resourceId: table.id, currentUpdatedAt: table.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: table, label: "Rollable table" });
-    if (revision !== true) return revision;
-    const input = validatedTable({ ...table, ...request.body });
-    if (!input) return badRequest(reply, "Invalid rollable table definition");
-    Object.assign(table, input, { updatedAt: nextRevisionTimestamp(table.updatedAt) });
-    publishTableChange(store, table.campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.delete<{ Params: TableParams; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const table = getTable(request.params);
-    if (!table) return notFound(reply, "Rollable table not found");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Deleting a rollable table requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "rollable_table", resourceId: table.id, currentUpdatedAt: table.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: table, label: "Rollable table" });
-    if (revision !== true) return revision;
-    store.state.rollableTables = store.state.rollableTables.filter((item) => item.id !== table.id);
-    publishTableChange(store, table.campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.post<{ Params: TableParams; Body: { visibility?: unknown } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId/draw", async (request, reply) => {
-    const { campaignId } = request.params;
-    for (const permission of ["dice.roll", "chat.write"] as const) {
-      const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
-      if (allowed !== true) return allowed;
-    }
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, campaignId, "campaign.update");
-    const table = getTable(request.params);
-    if (!table || (!canManage && table.visibility === "gm_only")) return notFound(reply, "Rollable table not found");
-    const key = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!key) return badRequest(reply, "Drawing from a table requires an Idempotency-Key header");
-    const visibility = request.body?.visibility;
-    if (visibility !== "gm_only" && visibility !== "public") return badRequest(reply, "Choose a draw audience");
-    if (visibility === "gm_only" && !canManage) return forbidden(reply, "Only campaign managers can draw privately");
-    if (visibility === "public" && table.visibility === "gm_only") return badRequest(reply, "This table only allows GM-private draws");
-    // Chat outlives the bounded replay ledger. Retrying the same draw can recover
-    // its result even after ledger rotation or a session change.
-    const messageId = `msg_table_${hashStableJson([userId, key])}`;
-    const previous = store.state.chat.find((item) => item.id === messageId);
-    if (previous) {
-      if (previous.rollableTableId !== table.id || previous.campaignId !== campaignId || previous.visibility !== visibility || previous.userId !== userId) return conflict(reply, "Idempotency-Key was already used for a different draw");
-      return reply.header("Idempotency-Replayed", "true").send(previous);
-    }
-    const entry = drawTableEntry(table.entries);
-    const message = createTimestamped("msg", { id: messageId, campaignId, userId, type: "system" as const, visibility, recipientUserIds: [], rollableTableId: table.id, body: `${table.name}: ${entry.text}` }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dice-macros", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "dice.roll");
-    if (allowed !== true) return allowed;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "campaign.update");
-    return store.state.diceMacros.filter((macro) => macro.campaignId === request.params.campaignId && (macro.visibility === "public" || canManage));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<DiceMacro> }>("/api/v1/campaigns/:campaignId/dice-macros", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice macro creation requires an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-    const formula = typeof request.body.formula === "string" ? request.body.formula.trim() : "";
-    if (!name) return badRequest(reply, "Dice macro name is required");
-    if (!formula) return badRequest(reply, "Dice macro formula is required");
-    try {
-      rollFormula(formula);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid dice macro formula");
-    }
-    const macro = createTimestamped("mac", { campaignId: request.params.campaignId, createdBy: userId, name, formula, visibility: request.body.visibility === "gm_only" ? ("gm_only" as const) : ("public" as const) }) satisfies DiceMacro;
-    store.state.diceMacros.push(macro);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.create", targetType: "dice_macro", targetId: macro.id, after: diceMacroAuditSummary(macro) });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.created", actorUserId: userId, targetId: macro.id, payload: macro }));
-    return macro;
-  });
-
-  app.patch<{ Params: { macroId: string }; Body: Partial<DiceMacro> }>("/api/v1/dice-macros/:macroId", async (request, reply) => {
-    const macro = store.state.diceMacros.find((item) => item.id === request.params.macroId);
-    if (!macro) return notFound(reply, "Dice macro not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, macro.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const normalized = normalizeDiceMacroPatch(request.body);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = diceMacroAuditSummary(macro);
-    const previousVisibility = macro.visibility;
-    Object.assign(macro, normalized.value);
-    macro.updatedAt = nextRevisionTimestamp(macro.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.update", targetType: "dice_macro", targetId: macro.id, before, after: diceMacroAuditSummary(macro) });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.updated", actorUserId: userId, targetId: macro.id, payload: { ...macro, previousVisibility } }));
-    return macro;
-  });
-
-  app.delete<{ Params: { macroId: string } }>("/api/v1/dice-macros/:macroId", async (request, reply) => {
-    const macro = store.state.diceMacros.find((item) => item.id === request.params.macroId);
-    if (!macro) return notFound(reply, "Dice macro not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, macro.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    store.state.diceMacros = store.state.diceMacros.filter((item) => item.id !== macro.id);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.delete", targetType: "dice_macro", targetId: macro.id, before: diceMacroAuditSummary(macro), after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.deleted", actorUserId: userId, targetId: macro.id, payload: macro }));
-    return macro;
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/audio", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    return store.state.audioTracks.filter((track) => track.campaignId === request.params.campaignId && (canAccessPreparedScenes(store, userId, request.params.campaignId) || track.playing));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<AudioTrack> }>("/api/v1/campaigns/:campaignId/audio", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Audio track creation requires an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-    if (!name) return badRequest(reply, "Audio track name is required");
-    const url = normalizeAudioTrackUrl(request.body.url);
-    if (!url) return badRequest(reply, "Audio track url must be a valid http(s) or relative URL");
-    const track = createTimestamped("aud", { campaignId: request.params.campaignId, createdBy: userId, name: name.slice(0, 120), url, kind: normalizeAudioTrackKind(request.body.kind), loop: request.body.loop ?? true, playing: false, volume: normalizeAudioVolume(request.body.volume) }) satisfies AudioTrack;
-    store.state.audioTracks.push(track);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.updated", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
-  });
-
-  app.patch<{ Params: { trackId: string }; Body: Partial<AudioTrack> }>("/api/v1/audio/:trackId", async (request, reply) => {
-    const track = store.state.audioTracks.find((item) => item.id === request.params.trackId);
-    if (!track) return notFound(reply, "Audio track not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    if (request.body.name !== undefined) {
-      const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-      if (!name) return badRequest(reply, "Audio track name is required");
-      track.name = name.slice(0, 120);
-    }
-    if (request.body.url !== undefined) {
-      const url = normalizeAudioTrackUrl(request.body.url);
-      if (!url) return badRequest(reply, "Audio track url must be a valid http(s) or relative URL");
-      track.url = url;
-    }
-    if (request.body.kind !== undefined) track.kind = normalizeAudioTrackKind(request.body.kind);
-    if (typeof request.body.loop === "boolean") track.loop = request.body.loop;
-    if (request.body.volume !== undefined) track.volume = normalizeAudioVolume(request.body.volume);
-    if (typeof request.body.playing === "boolean") {
-      const wasPlaying = track.playing;
-      track.playing = request.body.playing;
-      if (track.playing && !wasPlaying) track.startedAt = nowIso();
-      if (!track.playing) track.startedAt = undefined;
-      if (track.playing && track.kind !== "sfx") {
-        for (const other of store.state.audioTracks) {
-          if (other.id !== track.id && other.campaignId === track.campaignId && other.kind === track.kind && other.playing) {
-            other.playing = false;
-            other.startedAt = undefined;
-            other.updatedAt = nowIso();
-            broadcast(createEvent({ campaignId: other.campaignId, type: "audio.updated", actorUserId: userId, targetId: other.id, payload: other }));
-          }
-        }
-      }
-    }
-    track.updatedAt = nextRevisionTimestamp(track.updatedAt);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.updated", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
-  });
-
-  app.delete<{ Params: { trackId: string } }>("/api/v1/audio/:trackId", async (request, reply) => {
-    const track = store.state.audioTracks.find((item) => item.id === request.params.trackId);
-    if (!track) return notFound(reply, "Audio track not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    store.state.audioTracks = store.state.audioTracks.filter((item) => item.id !== track.id);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.deleted", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
-  });
-
-  app.get<{ Querystring: { campaignId?: string } & ListPaginationQuery }>("/api/v1/chat/messages", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const pagination = normalizeListPagination(request.query);
-    if ("error" in pagination) return badRequest(reply, pagination.error);
-    if (!request.query.campaignId) {
-      const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-      const activeCampaignIds = new Set(store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id).map((campaign) => campaign.id));
-      const messages = store.state.chat.filter((item) => activeCampaignIds.has(item.campaignId) && canCampaign(store, userId, item.campaignId, "chat.read") && canReadChatMessage(store, userId, item));
-      return pagination.requested ? paginateList(messages, pagination) : messages;
-    }
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.query.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const messages = store.state.chat.filter((item) => item.campaignId === request.query.campaignId && canReadChatMessage(store, userId, item));
-    return pagination.requested ? paginateList(messages, pagination) : messages;
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { format?: "json" | "ndjson" } }>("/api/v1/campaigns/:campaignId/chat/export", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const messages = store.state.chat.filter((item) => item.campaignId === request.params.campaignId && canReadChatMessage(store, userId, item));
-    const format = request.query.format === "ndjson" ? "ndjson" : "json";
-    appendSerializedReadAudit(userId, { campaignId: request.params.campaignId, action: "chat.export", targetType: "chat", after: { format, count: messages.length, visibilityCounts: countBy(messages, (message) => message.visibility), typeCounts: countBy(messages, (message) => message.type) } });
-    if (format === "ndjson") {
-      reply.header("content-type", "application/x-ndjson; charset=utf-8");
-      return messages.map((message) => JSON.stringify(message)).join("\n") + (messages.length > 0 ? "\n" : "");
-    }
-    return { campaignId: request.params.campaignId, exportedAt: nowIso(), count: messages.length, visibilityCounts: countBy(messages, (message) => message.visibility), typeCounts: countBy(messages, (message) => message.type), messages };
-  });
-
-  app.post<{ Body: unknown }>("/api/v1/chat/messages", async (request, reply) => {
-    const parsedBody = parseChatMessageCreateBody(request.body, reply);
-    if (!parsedBody.ok) return parsedBody.reply;
-    const body = parsedBody.body;
-    const allowed = requireCampaignPermission(store, reply, request.headers, body.campaignId, "chat.write");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Chat message creation requires an Idempotency-Key header");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const visibility = body.type === "whisper" ? "whisper" : (body.visibility ?? "public");
-    const recipientUserIds = normalizeChatRecipients(store, body.campaignId, userId, visibility, body.recipientUserIds, reply);
-    if (!Array.isArray(recipientUserIds)) return recipientUserIds;
-    const rollLink = normalizeChatRollLink(store, body.campaignId, userId, body.rollId, visibility, recipientUserIds, reply);
-    if (!rollLink.ok) return rollLink.reply;
-    const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, reply);
-    if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
-    const message = createTimestamped("msg", { campaignId: body.campaignId, sceneId: body.sceneId, userId, type: body.type ?? (visibility === "whisper" ? "whisper" : "plain"), body: body.body, visibility, recipientUserIds, rollId: rollLink.rollId, replyToMessageId }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: message.userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.patch<{ Params: { messageId: string }; Body: ChatMessageEditBody }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const canModerate = canCampaign(store, userId, message.campaignId, "chat.moderate");
-    const canEditOwn = message.userId === userId && canCampaign(store, userId, message.campaignId, "chat.write");
-    if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
-    if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
-    const parsedBody = parseChatMessageEditBody(request.body, reply);
-    if (!parsedBody.ok) return parsedBody.reply;
-    const previousBody = message.body;
-    message.body = parsedBody.body;
-    message.editedByUserId = userId;
-    message.editedAt = nowIso();
-    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
-    message.editedAt = message.updatedAt;
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.edit", targetType: "chat", targetId: message.id, before: { bodyLength: previousBody.length, visibility: message.visibility, type: message.type }, after: { bodyLength: message.body.length, visibility: message.visibility, type: message.type } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.updated", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.patch<{ Params: { messageId: string }; Body: { moderationStatus?: ChatMessage["moderationStatus"] } }>("/api/v1/chat/messages/:messageId/moderation", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const moderationStatus = normalizeChatModerationStatus(request.body.moderationStatus);
-    if (!moderationStatus) return badRequest(reply, "moderationStatus must be open, follow_up, or reviewed");
-    message.moderationStatus = moderationStatus;
-    message.moderatedByUserId = userId;
-    message.moderatedAt = nowIso();
-    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
-    message.moderatedAt = message.updatedAt;
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.moderate", targetType: "chat", targetId: message.id, after: { moderationStatus, visibility: message.visibility, type: message.type } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.updated", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.delete<{ Params: { messageId: string } }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    store.state.chat = store.state.chat.filter((item) => item.id !== message.id);
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.delete", targetType: "chat", targetId: message.id, before: { userId: message.userId, sceneId: message.sceneId, type: message.type, visibility: message.visibility, recipientCount: message.recipientUserIds.length, rollId: message.rollId, bodyLength: message.body.length } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.deleted", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
+  registerChatRoutes(app, {
+    store, broadcast, requireCampaignPermission, requireUser, appendSerializedReadAudit,
+    workspaceIdForRequest: (userId, headers) => organizationWorkspaceRecordForRequest(store, userId, headers).id
   });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/encounters", async (request, reply) => {
@@ -8236,8 +6533,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const slotLevel = typeof request.body?.slotLevel === "number" && Number.isInteger(request.body.slotLevel) && request.body.slotLevel >= 1 && request.body.slotLevel <= 9 ? request.body.slotLevel : undefined;
     if (!slotLevel) return badRequest(reply, "slotLevel must be an integer from 1 to 9");
-    const spell = dnd5eSrdCompendium().find((entry) => entry.id === spellId && entry.type === "spell");
-    if (!spell) return notFound(reply, "SRD spell not found");
+    const spell = dnd5eSrdCompendiumEntry(spellId);
+    if (spell?.type !== "spell") return notFound(reply, "SRD spell not found");
     const options = isRecord(request.body?.options) ? request.body.options : undefined;
     const activeCombat = store.state.combats.find((combat) => combat.campaignId === request.params.campaignId && combat.active);
     const preview = previewDnd5eSrdSpellHelper({ spell: { id: spell.id, name: spell.name, data: spell.data }, casterActorId: caster.id, targetActorIds, slotLevel, ...(activeCombat ? { currentRound: activeCombat.round } : {}), ...(options ? { options: normalizeSpellHelperOptions(options) } : {}) });
@@ -8568,10 +6865,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!campaign) return notFound(reply, "Campaign not found");
     if (!request.body.entities || request.body.entities.length === 0) return reply.code(400).send({ error: "content_import_entities_required" });
 
-    const source = normalizeContentImportSource(request.body.source, userId);
+    let source: ContentImportSource;
     let entities: ContentImportEntity[];
     try {
-      entities = request.body.entities.map((entity) => normalizeContentImportEntity(entity, source));
+      source = normalizeContentImportSource(request.body.source, userId);
+      const foundry = source.adapterId === foundryAdapterId;
+      entities = request.body.entities.map((entity) => normalizeContentImportEntity(foundry ? { ...entity, id: undefined, warnings: undefined } : entity, source));
+      if (foundry) {
+        const missing = [...foundryPermissions(entities)].find((permission) => !canCampaign(store, userId, campaign.id, permission));
+        if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+        const review = prepareFoundryWorld(store.state, campaign, userId, source, entities);
+        for (const entity of entities) entity.warnings.push(...(review.warnings.get(entity.id) ?? []));
+      }
     } catch (error) {
       return badRequest(reply, errorMessage(error));
     }
@@ -8794,8 +7099,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!campaign) return notFound(reply, "Campaign not found");
     const appliedRecords: ContentImportAppliedRecord[] = [];
     try {
-      for (const entity of selected) {
-        appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId));
+      if (batch.source.adapterId === foundryAdapterId) {
+        const missing = [...foundryPermissions(selected)].find((permission) => !canCampaign(store, userId, campaign.id, permission));
+        if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+        const prepared = prepareFoundryWorld(store.state, campaign, userId, batch.source, selected);
+        appliedRecords.push(...prepared.commit());
+      } else {
+        for (const entity of selected) appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId));
       }
     } catch (error) {
       for (const record of appliedRecords) removeAppliedContentImportRecord(store.state, record);
@@ -8810,7 +7120,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     batch.appliedRecords = appliedRecords;
     batch.appliedAt = nowIso();
     batch.appliedByUserId = userId;
-    batch.updatedAt = nowIso();
+    batch.updatedAt = nextRevisionTimestamp(batch.updatedAt);
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: batch.campaignId, actorUserId: userId, actorType: "user" as const, action: "contentImport.applied", targetType: "contentImport", targetId: batch.id, after: { selectedEntityIds, appliedRecords } }));
     store.save();
     broadcast(createEvent({ campaignId: batch.campaignId, type: "contentImport.applied", targetId: batch.id, payload: batch }));
@@ -8825,6 +7135,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     if (batch.status !== "applied") return reply.code(409).send({ error: "content_import_not_applied" });
+
+    if (batch.source.adapterId === foundryAdapterId || batch.appliedRecords.some((record) => ["scenes", "tokens", "rollableTables"].includes(record.collection))) {
+      const missing = [...foundryRollbackPermissions(batch.appliedRecords)].find((permission) => !canCampaign(store, userId, batch.campaignId, permission));
+      if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+    }
 
     const rollback = rollbackAppliedContentImportRecords(store.state, batch.campaignId, batch.appliedRecords);
     if (!rollback.ok) {
@@ -10627,7 +8942,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const customItem = request.body.customMonsterItemId ? store.state.items.find((item) => item.id === request.body.customMonsterItemId && isDndCustomContentItem(item, request.params.campaignId) && item.type === "monster") : undefined;
     if (request.body.customMonsterItemId && !customItem) return notFound(reply, "Campaign custom monster not found");
     if (customItem && !canCampaign(store, userId, request.params.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    const bundledThreat = customItem ? undefined : dnd5eSrdEncounterThreats().find((item) => item.id === request.body.threatId);
+    const bundledThreat = customItem || !request.body.threatId ? undefined : dnd5eSrdEncounterThreat(request.body.threatId);
     if (!customItem && !bundledThreat) return notFound(reply, "Encounter threat not found");
     const customEntry = customItem ? dndCustomContentPayload(customItem).entry : undefined;
     const threat = customEntry ? { id: customEntry.id, systemId: customEntry.provenance.systemId, name: customEntry.name, summary: customEntry.summary, role: "custom", budget: Number(customEntry.data.xp ?? 0), challengeRating: String(customEntry.data.challengeRating ?? "0"), data: cloneRecord(customEntry.data), provenance: cloneCompendiumProvenance(customEntry.provenance) } : bundledThreat!;
@@ -10656,7 +8971,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       : undefined;
     if (customMonsterItemId && !customItem) return notFound(reply, `Encounter monster placement ${index + 1} campaign custom monster not found`);
     if (customItem && !canCampaign(store, userId, campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    const bundledThreat = customItem ? undefined : dnd5eSrdEncounterThreats().find((item) => item.id === threatId);
+    const bundledThreat = customItem || !threatId ? undefined : dnd5eSrdEncounterThreat(threatId);
     if (!customItem && !bundledThreat) return notFound(reply, `Encounter monster placement ${index + 1} encounter threat not found`);
     const customEntry = customItem ? dndCustomContentPayload(customItem).entry : undefined;
     const threat = customEntry
@@ -10786,7 +9101,41 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: linkedSession } : {}) } satisfies EncounterMonsterPlacementBatchResult;
   });
 
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput & { ownerUserId?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import", async (request, reply) => {
+  const importRuntime = { characterImportForSystem, createImportedItems, systemSheet, compendiumEntryForSystem };
+  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import/preview", async (request, reply) => {
+    const { campaignId, systemId } = request.params;
+    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    if (!findRegisteredSystem(store.state, systemId)) return notFound(reply, "System not found");
+    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+    const result = prepareCharacterImport(importRuntime, campaignId, systemId, "preview", request.body, true);
+    if ("error" in result) return badRequest(reply, result.error);
+    reply.header("Cache-Control", "private, no-store");
+    return result.preview;
+  });
+
+  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/character-export", async (request, reply) => {
+    const { campaignId, systemId, actorId } = request.params;
+    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const actor = findSystemActor(store, campaignId, systemId, actorId);
+    if (!actor) return notFound(reply, "System actor not found");
+    if (!canReadActorPrivateData(store, userId, campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+    if (actor.type !== "character") return badRequest(reply, "Choose a player character to export.");
+    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+    const items = actorItems(store, actor).filter((item) => item.systemId === systemId);
+    const sheet = systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
+    reply.header("Cache-Control", "private, no-store");
+    try {
+      return exportCharacter(actor, items, sheet.data, compendiumEntryForSystem);
+    } catch (error) {
+      return badRequest(reply, error instanceof Error ? error.message : "Unable to prepare the character file.");
+    }
+  });
+
+  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput & { ownerUserId?: string; reviewHash?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
     if (allowed !== true) return allowed;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character imports require an Idempotency-Key header");
@@ -10796,9 +9145,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!system) return notFound(reply, "System not found");
     const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body?.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
-    const imported = characterImportForSystem(system.id, request.body ?? {});
-    const actor = createTimestamped("act", { campaignId: request.params.campaignId, systemId: imported.systemId, ownerUserId: ownerUserId.value, type: imported.actorType, name: imported.name, data: cloneRecord(imported.data), permissions: {} }) satisfies Actor;
-    const items = createImportedItems(request.params.campaignId, actor, imported);
+    const reviewed = request.body?.reviewHash !== undefined;
+    const prepared = prepareCharacterImport(importRuntime, request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
+    if ("error" in prepared) return badRequest(reply, prepared.error);
+    if (reviewed && prepared.preview?.reviewHash !== request.body.reviewHash) return conflict(reply, "The character or rules changed. Review the import again.");
+    const { actor, items, imported } = prepared;
     store.state.actors.push(actor);
     store.state.items.push(...items);
     migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
@@ -11533,12 +9884,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { actor: validateDnd5eSrdActor(actor), items: items.map(validateDnd5eSrdItem), repairPreview: { actor: previewDnd5eSrdActorRepairs(actor), items: items.map(previewDnd5eSrdItemRepairs) } };
   });
 
-  type Dnd5eSrdRulesPreviewApiBody = (Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> | Omit<Dnd5eSrdRestPreviewRequest, "actor"> | Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items">) & { prepare?: boolean; targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> };
+  type Dnd5eSrdRulesPreviewApiBody = (Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> | Omit<Dnd5eSrdRestPreviewRequest, "actor"> | TypedDamageRequest) & { prepare?: boolean };
 
   const dnd5eSrdRulesPreviewBodyError = (body: Record<string, unknown>): string | undefined => {
     if (body.prepare !== undefined && typeof body.prepare !== "boolean") return "Rules preview prepare must be true or false";
     if (body.targetActorIds !== undefined && body.operation !== "typed-damage") return "targetActorIds is supported only for typed damage";
     if (body.targetDamages !== undefined && body.operation !== "typed-damage") return "targetDamages is supported only for typed damage";
+    if (body.successfulConcentrationSaves !== undefined && body.operation !== "typed-damage") return "Concentration saves are supported only for typed damage";
     if (body.prepare === true && body.operation !== "advancement" && body.operation !== "rest" && body.operation !== "typed-damage") return "Prepared rules previews support advancement, rest, and typed damage only";
     if (body.operation === "advancement") {
       if (body.optionId !== undefined && typeof body.optionId !== "string") return "Advancement optionId must be a string";
@@ -11566,28 +9918,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.arcaneRecovery !== undefined && (!isRecord(body.arcaneRecovery) || Object.values(body.arcaneRecovery).some((value) => typeof value !== "number" || !Number.isFinite(value)))) return "Rest arcaneRecovery must map slot levels to finite numbers";
       return undefined;
     }
-    if (body.operation === "typed-damage") {
-      if (body.criticalHit !== undefined && typeof body.criticalHit !== "boolean") return "Typed damage criticalHit must be true or false";
-      if (body.amount !== undefined && (typeof body.amount !== "number" || !Number.isFinite(body.amount))) return "Typed damage amount must be a finite number";
-      if (body.formula !== undefined && typeof body.formula !== "string") return "Typed damage formula must be a string";
-      if (typeof body.damageType !== "string" && (!Array.isArray(body.damageType) || body.damageType.some((value) => typeof value !== "string"))) return "Typed damage damageType must be a string or an array of strings";
-      if (body.items !== undefined) return "Typed damage items are resolved from the stored actor and cannot be supplied by the client";
-      if (body.targetActorIds !== undefined && (!Array.isArray(body.targetActorIds) || body.targetActorIds.some((value) => typeof value !== "string" || !value.trim()))) return "Typed damage targetActorIds must contain non-empty actor IDs";
-      if (Array.isArray(body.targetActorIds) && body.targetActorIds.length > 50) return "Typed damage supports at most 50 targets";
-      if (body.targetDamages !== undefined && !Array.isArray(body.targetDamages)) return "Typed damage targetDamages must be an array";
-      if (Array.isArray(body.targetDamages)) {
-        if (body.targetDamages.length > 50) return "Typed damage supports at most 50 target damage entries";
-        const targetDamageIds = new Set<string>();
-        for (const entry of body.targetDamages) {
-          if (!isRecord(entry) || typeof entry.actorId !== "string" || !entry.actorId.trim()) return "Each typed damage target entry requires an actorId";
-          if (targetDamageIds.has(entry.actorId.trim())) return "Typed damage targetDamages actor IDs must be unique";
-          targetDamageIds.add(entry.actorId.trim());
-          if (typeof entry.amount !== "number" || !Number.isFinite(entry.amount) || entry.amount < 0) return "Each typed damage target amount must be a finite non-negative number";
-          if (entry.damageType !== undefined && typeof entry.damageType !== "string" && (!Array.isArray(entry.damageType) || entry.damageType.some((value) => typeof value !== "string"))) return "Each typed damage target damageType must be a string or an array of strings";
-        }
-      }
-      return undefined;
-    }
+    if (body.operation === "typed-damage") return typedDamageBodyError(body);
     return "Rules preview operation must be advancement, rest, or typed-damage";
   };
 
@@ -11672,6 +10003,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const targetDamageEntries = Array.isArray(body.targetDamages) ? body.targetDamages.map((entry) => ({ ...entry, actorId: entry.actorId.trim() })) : [];
       const targetIds = [...new Set([actor.id, ...requestedTargetIds, ...targetDamageEntries.map((entry) => entry.actorId)])];
       if (targetIds.length > 50) return badRequest(reply, "Typed damage supports at most 50 unique targets");
+      if (body.successfulConcentrationSaves?.some((save) => !targetIds.includes(save.actorId))) {
+        return badRequest(reply, "A concentration save must belong to a recipient of this hit");
+      }
       const targetActors: Actor[] = [];
       for (const targetId of targetIds) {
         const target = store.state.actors.find((candidate) => candidate.id === targetId && candidate.campaignId === actor.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
@@ -11681,12 +10015,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         targetActors.push(target);
       }
       const activeCombat = activeCombatForTypedDamage(store.state.combats, actor.campaignId, targetIds);
-      const { targetActorIds: _targetActorIds, targetDamages: _targetDamages, ...typedPreviewBody } = previewBody;
-      const preparedBody: Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items"> & { targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> } = { ...typedPreviewBody, ...(targetIds.length > 1 ? { targetActorIds: targetIds.filter((targetId) => targetId !== actor.id) } : {}), ...(targetDamageEntries.length > 0 ? { targetDamages: targetDamageEntries } : {}) } as Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items"> & { targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> };
+      const { prepare: _prepareDamage, targetActorIds: _targetIds, targetDamages: _targetDamages, ...typedPreviewBody } = body;
+      const preparedBody = {
+        ...typedPreviewBody,
+        ...(targetIds.length > 1 ? { targetActorIds: targetIds.filter((targetId) => targetId !== actor.id) } : {}),
+        ...(targetDamageEntries.length > 0 ? { targetDamages: targetDamageEntries } : {})
+      } as TypedDamageRequest;
+      const idempotencyKey = body.prepare === true ? opaqueHeaderText(request.headers["idempotency-key"]) : undefined;
+      let damageRoll: ReturnType<typeof rollFormula> | undefined;
       if (body.prepare === true) {
-        const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
         if (!idempotencyKey) return badRequest(reply, "Prepared typed-damage preview requires an Idempotency-Key header");
-        let damageRoll: ReturnType<typeof rollFormula> | undefined;
         if (preparedBody.amount === undefined && typeof preparedBody.formula === "string" && preparedBody.formula.trim()) {
           try {
             damageRoll = rollFormula(preparedBody.formula.trim());
@@ -11695,24 +10033,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
             return badRequest(reply, error instanceof Error ? error.message : "Typed-damage formula is invalid");
           }
         }
-        const previews = targetActors.map((target) => {
-          const { targetActorIds: _targets, targetDamages: _damages, ...singleRequest } = preparedBody;
-          const targetDamage = preparedBody.targetDamages?.find((entry) => entry.actorId === target.id);
-          return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) }) };
-        });
-        const primary = previews[0]!.preview;
-        const allReady = previews.every(({ preview }) => preview.status === "ready");
-        const batch = { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
-        const allItems = targetActors.flatMap((target) => actorItems(store, target));
-        return { ...primary, status: allReady ? "ready" : "blocked", blockers: previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({ ...blocker, path: `/targets/${target.id}${blocker.path}` }))), batch, ...(allReady ? { preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: Object.fromEntries(targetActors.map((target) => [target.id, target.updatedAt])), itemUpdatedAt: Object.fromEntries(allItems.map((item) => [item.id, item.updatedAt])), ...(activeCombat ? { combatId: activeCombat.id, combatUpdatedAt: activeCombat.updatedAt } : {}), request: structuredClone(preparedBody), resolutionHash: hashStableJson(batch), ...(damageRoll ? { damageRoll } : {}) } } : {}) };
       }
-      const previews = targetActors.map((target) => {
-        const { targetActorIds: _targets, targetDamages: _damages, ...singleRequest } = preparedBody;
-        const targetDamage = preparedBody.targetDamages?.find((entry) => entry.actorId === target.id);
-        return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) }) };
-      });
-      const primary = previews[0]!.preview;
-      return { ...primary, status: previews.every(({ preview }) => preview.status === "ready") ? "ready" : "blocked", blockers: previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({ ...blocker, path: `/targets/${target.id}${blocker.path}` }))), batch: { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) } };
+      const previews = targetActors.map((target) => previewTypedDamageTarget(
+        store.state, target, actorItems(store, target), preparedBody, syncDnd5eSrdEffectLifecycleToCombat
+      ));
+      const allReady = previews.every(({ preview }) => preview.status === "ready");
+      const batch = { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
+      const blockers = previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({
+        ...blocker, path: `/targets/${target.id}${blocker.path}`
+      })));
+      const preparation = idempotencyKey && allReady ? {
+        preparedPreviewKey: idempotencyKey, idempotencyKey,
+        actorUpdatedAt: Object.fromEntries(targetActors.map((target) => [target.id, target.updatedAt])),
+        itemUpdatedAt: Object.fromEntries(targetActors.flatMap((target) => actorItems(store, target)).map((item) => [item.id, item.updatedAt])),
+        ...(activeCombat ? { combatId: activeCombat.id, combatUpdatedAt: activeCombat.updatedAt } : {}),
+        request: structuredClone(preparedBody), resolutionHash: hashStableJson(batch),
+        ...(damageRoll ? { damageRoll } : {})
+      } : undefined;
+      return { ...previews[0]!.preview, status: allReady ? "ready" : "blocked", blockers, batch, ...(preparation ? { preparation } : {}) };
     }
     return badRequest(reply, "Rules preview operation must be advancement, rest, or typed-damage");
   });
@@ -11868,6 +10206,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     for (const targetId of targetIds) {
       const target = store.state.actors.find((candidate) => candidate.id === targetId && candidate.campaignId === actor.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
       if (!target) return conflict(reply, "A reviewed typed-damage target no longer exists; resolve damage manually");
+      if (!canReadActorPrivateData(store, userId, target.campaignId, target)) return forbidden(reply, "Missing permission: actor.readPrivate");
       if (!canUpdateActorForUser(store, userId, target)) return forbidden(reply, "Missing permission: actor.update");
       if (target.updatedAt !== preparation.actorUpdatedAt[target.id]) return conflict(reply, `${target.name} changed after typed damage was reviewed; preview again`);
       targets.push(target);
@@ -11888,13 +10227,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const items = targets.flatMap((target) => actorItems(store, target));
     const itemMismatch = characterReviewItemRevisionMismatch(items, preparation.itemUpdatedAt);
     if (itemMismatch) return conflict(reply, `${itemMismatch.name} changed after typed damage was reviewed; preview again`);
-    const preparedRequest = structuredClone(preparation.request);
-    const { targetActorIds: _targetActorIds, targetDamages: rawTargetDamages, ...singleRequest } = preparedRequest;
-    const targetDamages = Array.isArray(rawTargetDamages) ? rawTargetDamages.filter(isRecord) : [];
-    const recomputedTargets = targets.map((target) => {
-      const targetDamage = targetDamages.find((entry) => entry.actorId === target.id);
-      return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage && typeof targetDamage.amount === "number" ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) } as unknown as Dnd5eSrdTypedDamagePreviewRequest) };
-    });
+    const preparedRequest = preparation.request;
+    if (!isTypedDamageRequest(preparedRequest) || preparedRequest.successfulConcentrationSaves?.some((save) => !targetIds.includes(save.actorId))) {
+      return conflict(reply, "Prepared typed-damage request is invalid. Review the damage again.");
+    }
+    const recomputedTargets = targets.map((target) => previewTypedDamageTarget(
+      store.state, target, actorItems(store, target), preparedRequest, syncDnd5eSrdEffectLifecycleToCombat
+    ));
     const recomputedBatch = { targets: recomputedTargets.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
     if (recomputedTargets.some(({ preview }) => preview.status !== "ready" || !preview.proposedData) || preparation.resolutionHash !== hashStableJson(recomputedBatch) || hashStableJson(storedPreview.batch) !== hashStableJson(recomputedBatch)) {
       return conflict(reply, "Typed-damage rules changed after review; preview the damage again");
@@ -12154,7 +10493,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       { className: primaryPath.className, nextClassLevel: primaryPath.nextClassLevel },
       ...multiclassOptions.filter((option) => option.eligible).map(({ className, nextClassLevel }) => ({ className, nextClassLevel }))
     ].filter((path, index, paths) => paths.findIndex((candidate) => candidate.className.toLowerCase() === path.className.toLowerCase()) === index);
-    const canonicalSpells = dnd5eSrdCompendium().filter((entry) => entry.type === "spell");
     const subclassOptions = advancementPaths.flatMap((path) => dnd5eSrdSubclassOptionsForActor(actor, path.className).map((option) => ({
       id: option.id,
       name: option.name,
@@ -12170,20 +10508,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const spellAdvancementPaths = advancementPaths.flatMap((path) => {
       const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
       if (!profile) return [];
-      const eligibleSpells = canonicalSpells.flatMap((entry) => {
-        const level = typeof entry.data.level === "number" && Number.isInteger(entry.data.level) ? entry.data.level : -1;
-        const classes = Array.isArray(entry.data.classes) ? entry.data.classes.filter((value): value is string => typeof value === "string") : [];
-        if (level < 1 || level > profile.maxSpellLevel || !classes.some((className) => className.toLowerCase() === profile.className.toLowerCase())) return [];
-        return [{
-          id: entry.id,
-          name: entry.name,
-          level,
-          ...(typeof entry.data.school === "string" ? { school: entry.data.school } : {}),
-          ritual: entry.data.ritual === true,
-          classes,
-          source: entry.provenance.sourceName
-        }];
-      }).sort((left, right) => left.level - right.level || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
       return [{
         className: profile.className,
         nextClassLevel: profile.classLevel,
@@ -12192,7 +10516,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         maxSpellLevel: profile.maxSpellLevel,
         preparedSpellCapacity: profile.preparedSpellCapacity,
         spellbookAdditions: profile.spellbookAdditions,
-        eligibleSpells
+        eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel)
       }];
     });
     return {
@@ -13278,7 +11602,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const operationAllowed = operation ? requireCampaignArchiveImportOperationUpdatePermission(store, reply, request.headers, userId, operation.campaignIds) : true;
     if (operationAllowed !== true) return operationAllowed;
     try {
-      return await rollbackCampaignArchiveImportOperation({ store, assetStorage, operationId: request.params.operationId, campaignId: campaign.id, userId });
+      const previousDecks = store.state.cardDecks;
+      const result = await rollbackCampaignArchiveImportOperation({ store, assetStorage, operationId: request.params.operationId, campaignId: campaign.id, userId });
+      broadcastCardDeckChanges(previousDecks, store.state.cardDecks, userId, broadcast);
+      return result;
     } catch (error) {
       if (error instanceof CampaignArchiveImportRecoveryError) return reply.code(error.statusCode).send({ error: error.code });
       throw error;
@@ -13407,6 +11734,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       // which is too late to safely discard the object rollback snapshots.
       store.replace(nextState);
       store.flush?.();
+      broadcastCardDeckChanges(stateBeforeImport.cardDecks, nextState.cardDecks, userId, broadcast);
       return { importedCampaignIds: archiveToMerge.data.campaigns.map((item) => item.id), counts, conflicts, assetFiles: restoredAssetFiles, skippedConflicts, importScope: scope, importCollections: selectedCollections.value, importWarnings, operation: publicCampaignArchiveImportOperation(operation) };
     } catch (error) {
       await rollbackCampaignArchiveImport(store, stateBeforeImport, assetRestore, error);
@@ -13536,6 +11864,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
         store.replace(nextState);
         store.flush?.();
+        broadcastCardDeckChanges(stateBeforeImport.cardDecks, nextState.cardDecks, userId, broadcast);
         return { importedCampaignIds: archiveToMerge.data.campaigns.map((item) => item.id), counts, conflicts, assetFiles: restoredAssetFiles, skippedConflicts, importScope: scope, importCollections: selectedCollections.value, importWarnings, operation: publicCampaignArchiveImportOperation(operation) };
       } catch (error) {
         await rollbackCampaignArchiveImport(store, stateBeforeImport, assetRestore, error);
@@ -13577,7 +11906,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const checksum = checksumForBuffer(body);
     const duplicate = reusableUploadedAsset(target, campaignId, checksum, body.length, mimeType);
     if (duplicate) return duplicate;
-    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security });
+    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
     if (persisted.quotaExceeded) throw Object.assign(new Error(persisted.quotaExceeded.message), { statusCode: 413 });
     if (kind === "starter" && persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
     return persisted.asset;
@@ -15302,10 +13631,6 @@ function summarizeAiRuntimePosture(runtime: ReturnType<typeof aiProviderRuntimeC
   return { selectedProvider: runtime.selectedProvider, activeProvider: runtime.activeProvider, providerMismatch, retryAttempts: runtime.retryAttempts, costRatesConfigured: runtime.costRatesConfigured, costRatesComplete: runtime.costRatesComplete, invalidCostConfig: runtime.invalidCostConfig, invalidProviderThresholdConfig: runtime.invalidProviderThresholdConfig, invalidRuntimeControlConfig: runtime.invalidRuntimeControlConfig, directOpenAi: runtime.directOpenAi, codex: runtime.codex, actionRequired: actionReasons.length > 0, actionReasons, remediation };
 }
 
-function sortTimestampsDesc(left: { createdAt: string }, right: { createdAt: string }): number {
-  return right.createdAt.localeCompare(left.createdAt);
-}
-
 function sortTimestampsAsc(left: { createdAt: string }, right: { createdAt: string }): number {
   return left.createdAt.localeCompare(right.createdAt);
 }
@@ -15336,10 +13661,6 @@ function percentile(sortedValues: number[], percentileValue: number): number {
   return sortedValues[index]!;
 }
 
-function ratio(numerator: number, denominator: number): number {
-  return denominator > 0 ? Math.round((numerator / denominator) * 1000) / 1000 : 0;
-}
-
 function sumNumbers(values: Array<number | undefined>): number {
   let total = 0;
   for (const value of values) {
@@ -15356,24 +13677,11 @@ function jsonCharacterLength(value: unknown): number {
   }
 }
 
-function envNumber(name: string): number | undefined {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
 function aiRuntimeNumberEnv(name: string): { name: string; configured: boolean; value?: number } {
   const rawValue = process.env[name]?.trim();
   if (!rawValue) return { name, configured: false };
   const value = Number(rawValue);
   return Number.isFinite(value) && value >= 0 ? { name, configured: true, value } : { name, configured: true };
-}
-
-function envBoolean(name: string, fallback: boolean): boolean {
-  const value = process.env[name]?.trim().toLowerCase();
-  if (!value) return fallback;
-  if (["1", "true", "yes", "on"].includes(value)) return true;
-  if (["0", "false", "no", "off"].includes(value)) return false;
-  return fallback;
 }
 
 function queryBoolean(value: string | boolean | undefined, fallback: boolean): boolean {
@@ -15383,11 +13691,6 @@ function queryBoolean(value: string | boolean | undefined, fallback: boolean): b
   if (["1", "true", "yes", "on"].includes(normalized)) return true;
   if (["0", "false", "no", "off"].includes(normalized)) return false;
   return fallback;
-}
-
-function envText(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value ? value : undefined;
 }
 
 function roundCurrency(value: number): number {
@@ -17037,7 +15340,7 @@ function draftAiEditLayerApplyChanges(state: EngineState, aiEditScene: Scene, ta
   for (const token of replacementTokens) changes.push({ entity: "token", action: "delete", id: token.id, data: {} });
   const sourceTokens = state.tokens.filter((token) => token.sceneId === aiEditScene.id);
   for (const source of sourceTokens) {
-    const token = createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token;
+    const token = createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token;
     changes.push({ entity: "token", action: "create", data: { ...token } });
   }
   return { changes, copiedTokenCount: sourceTokens.length, replacedTokenCount: replacementTokens.length };
@@ -17857,6 +16160,9 @@ function prepareProposalChanges(store: StateStore, campaignId: string, userId: s
   for (const [index, rawChange] of value.entries()) {
     const change = proposalChangeFromInput(rawChange);
     if (!change) return { error: "invalid_proposal_change", message: `Proposal change ${index + 1} is invalid` };
+    if (change.entity === "scene" && containsForegroundData(change.data)) return { error: "invalid_proposal_change", message: "Edit the foreground through the scene foreground command" };
+    if (change.entity === "scene" && hasDoorAccess(change.data)) return { error: "invalid_proposal_change", message: "Set player access directly on a door or window." };
+    if (change.entity === "scene" && ("levels" in change.data || "occupiedLevel" in change.data)) return { error: "invalid_proposal_change", message: "Edit passages through the levels command" };
     if (change.entity === "scene" && "mapPins" in change.data) return { error: "invalid_proposal_change", message: "Edit map pins through the scene map pin command" };
     changes.push(change);
   }
@@ -18215,6 +16521,7 @@ function proposalChangePayloadVisibleToUser(state: EngineState, userId: string, 
   if (change.entity === "world") return permissions.includes("world.read") && canViewPrep;
   if (change.entity === "scene") {
     const existing = changeId ? state.scenes.find((scene) => scene.id === changeId && scene.campaignId === campaignId) : undefined;
+    if (existing?.levels && !canViewPrep) return seatFloors(state, campaignId, userId)?.has(existing.id) ?? existing.active;
     const active = typeof change.data.active === "boolean" ? change.data.active : (existing?.active ?? false);
     return canViewPrep || active;
   }
@@ -18222,8 +16529,9 @@ function proposalChangePayloadVisibleToUser(state: EngineState, userId: string, 
     const existing = changeId ? state.tokens.find((token) => token.id === changeId) : undefined;
     const sceneId = typeof change.data.sceneId === "string" ? change.data.sceneId : existing?.sceneId;
     const scene = sceneId ? state.scenes.find((candidate) => candidate.id === sceneId && candidate.campaignId === campaignId) : undefined;
-    if (!scene || (!scene.active && !canViewPrep)) return false;
+    if (!scene) return false;
     if (canViewPrep) return true;
+    if (!(scene.levels ? seatFloors(state, campaignId, userId)?.has(scene.id) ?? scene.active : scene.active)) return false;
     const hidden = typeof change.data.hidden === "boolean" ? change.data.hidden : (existing?.hidden ?? false);
     const layer = change.data.layer === "map" || change.data.layer === "player" || change.data.layer === "gm" ? change.data.layer : (existing?.layer ?? "player");
     return !hidden && layer === "player";
@@ -18917,284 +17225,6 @@ function normalizeFogPresetName(name: string | undefined, scene: Scene): string 
   return normalized || `${scene.name} fog preset`;
 }
 
-function ensureSceneAnnotations(scene: Scene): SceneAnnotation[] {
-  if (!Array.isArray(scene.annotations)) scene.annotations = [];
-  return scene.annotations;
-}
-
-function ensureSceneAnnotationHistory(scene: Scene) {
-  if (!Array.isArray(scene.annotationHistory)) scene.annotationHistory = [];
-  return scene.annotationHistory;
-}
-
-function appendSceneAnnotationHistory(scene: Scene, actorUserId: string, action: "create" | "update" | "delete", annotation: SceneAnnotation) {
-  const history = ensureSceneAnnotationHistory(scene);
-  history.push(createTimestamped("annoh", { sceneId: scene.id, annotationId: annotation.id, visibility: annotation.visibility ?? "public", action, kind: annotation.kind, layer: annotation.layer, groupId: annotation.groupId, groupLabel: annotation.groupLabel, templateShape: annotation.templateShape, templateSaveAbility: annotation.templateSaveAbility, templateSaveDc: annotation.templateSaveDc, templateDamageFormula: annotation.templateDamageFormula, templateDamageType: annotation.templateDamageType, affectedTokenIds: annotation.affectedTokenIds, rulesSystemId: annotation.rulesSystemId, actorUserId }));
-  if (history.length > 100) history.splice(0, history.length - 100);
-}
-
-function normalizeSceneAnnotationKind(kind: unknown): SceneAnnotationKind | undefined {
-  if (kind === "ping" || kind === "ruler" || kind === "template" || kind === "drawing") return kind;
-  return undefined;
-}
-
-function normalizeSceneAnnotationLayer(layer: unknown, kind: SceneAnnotationKind): SceneAnnotationLayer {
-  if (layer === "measurement" || layer === "effects" || layer === "drawings" || layer === "notes") return layer;
-  if (kind === "template") return "effects";
-  if (kind === "drawing") return "drawings";
-  return "measurement";
-}
-
-function normalizeAnnotationGroupLabel(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().replace(/\s+/g, " ").slice(0, 48);
-  return normalized || undefined;
-}
-
-function normalizeAnnotationGroupId(groupId: unknown, groupLabel: string | undefined): string | undefined {
-  if (typeof groupId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(groupId.trim())) return groupId.trim();
-  if (!groupLabel) return undefined;
-  return (
-    groupLabel
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 64) || undefined
-  );
-}
-
-function normalizeSceneTemplateShape(value: unknown): SceneTemplateShape {
-  if (value === "line" || value === "cone") return value;
-  return "circle";
-}
-
-function normalizeTemplateSaveAbility(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!normalized || normalized === "none") return undefined;
-  return normalized.slice(0, 24);
-}
-
-function normalizeTemplateSaveDc(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return Math.min(40, Math.max(1, Math.round(value)));
-}
-
-function normalizeTemplateDamageFormula(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().replace(/\s+/g, " ").slice(0, 48);
-  if (!normalized) return undefined;
-  return /^[0-9dD+\-*/ ()]+$/.test(normalized) ? normalized : undefined;
-}
-
-function normalizeTemplateDamageType(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z -]/g, "")
-    .replace(/\s+/g, " ")
-    .slice(0, 24);
-  return normalized || undefined;
-}
-
-function normalizeSceneAnnotationInput(scene: Scene, userId: string, body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateShape?: string; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number }, kind: SceneAnnotationKind): { annotation: SceneAnnotation } | { error: string } {
-  if (body.visibility !== undefined && body.visibility !== "public" && body.visibility !== "gm") return { error: "Annotation visibility must be public or gm" };
-  const points = Array.isArray(body.points) ? body.points.map((point) => normalizeScenePoint(scene, point)).filter((point): point is VisionPoint => Boolean(point)) : [];
-  const minPoints = kind === "ping" ? 1 : 2;
-  if (points.length < minPoints) return { error: `${kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
-  const maxPoints = kind === "drawing" ? 80 : kind === "template" ? 16 : 2;
-  const snapToGrid = scene.gridType === "square" && body.snapToGrid === true;
-  const normalizedPoints = points.slice(0, maxPoints).map((point) => (snapToGrid ? snapScenePointToGrid(scene, point) : point));
-  const radius = kind === "template" ? normalizeAnnotationRadius(body.radius, scene, normalizedPoints) : undefined;
-  if (kind === "template" && radius === undefined) return { error: "template annotation requires a non-negative radius" };
-  const layer = normalizeSceneAnnotationLayer(body.layer, kind);
-  const groupLabel = normalizeAnnotationGroupLabel(body.groupLabel);
-  const groupId = normalizeAnnotationGroupId(body.groupId, groupLabel);
-  const templateShape = kind === "template" ? normalizeSceneTemplateShape(body.templateShape) : undefined;
-  const templateSaveAbility = kind === "template" ? normalizeTemplateSaveAbility(body.templateSaveAbility) : undefined;
-  const templateSaveDc = kind === "template" ? normalizeTemplateSaveDc(body.templateSaveDc) : undefined;
-  const templateDamageFormula = kind === "template" ? normalizeTemplateDamageFormula(body.templateDamageFormula) : undefined;
-  const templateDamageType = kind === "template" ? normalizeTemplateDamageType(body.templateDamageType) : undefined;
-  const annotation = createTimestamped("anno", { sceneId: scene.id, kind, createdByUserId: userId, visibility: body.visibility ?? "public", label: body.label?.trim().slice(0, 80) || undefined, layer, groupId, groupLabel, sortOrder: typeof body.sortOrder === "number" && Number.isFinite(body.sortOrder) ? Math.round(body.sortOrder) : undefined, templateShape, templateSaveAbility, templateSaveDc, templateDamageFormula, templateDamageType, snapToGrid, color: normalizeAnnotationColor(body.color), points: normalizedPoints, radius, expiresAt: normalizeAnnotationExpiry(body.expiresInSeconds) }) satisfies SceneAnnotation;
-  return { annotation };
-}
-
-function normalizeSceneAnnotationPatch(scene: Scene, annotation: SceneAnnotation, body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number }): { patch: Partial<SceneAnnotation> } | { error: string } {
-  if (body.visibility !== undefined && body.visibility !== "public" && body.visibility !== "gm") return { error: "Annotation visibility must be public or gm" };
-  const patch: Partial<SceneAnnotation> = {};
-  if (body.visibility !== undefined) patch.visibility = body.visibility;
-  if (body.label !== undefined) patch.label = body.label.trim().slice(0, 80) || undefined;
-  if (body.color !== undefined) patch.color = normalizeAnnotationColor(body.color);
-  if (body.layer !== undefined) patch.layer = normalizeSceneAnnotationLayer(body.layer, annotation.kind);
-  if (body.groupLabel !== undefined || body.groupId !== undefined) {
-    const groupLabel = normalizeAnnotationGroupLabel(body.groupLabel);
-    patch.groupLabel = groupLabel;
-    patch.groupId = normalizeAnnotationGroupId(body.groupId, groupLabel);
-  }
-  if (body.sortOrder !== undefined) {
-    if (!Number.isFinite(body.sortOrder)) return { error: "Annotation sortOrder must be a finite number" };
-    patch.sortOrder = Math.round(body.sortOrder);
-  }
-  if (body.snapToGrid !== undefined) patch.snapToGrid = scene.gridType === "square" && body.snapToGrid === true;
-  if (body.points !== undefined) {
-    if (!Array.isArray(body.points)) return { error: "Annotation points must be an array" };
-    const points = body.points.map((point) => normalizeScenePoint(scene, point)).filter((point): point is VisionPoint => Boolean(point));
-    const minPoints = annotation.kind === "ping" ? 1 : 2;
-    if (points.length < minPoints) return { error: `${annotation.kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
-    const maxPoints = annotation.kind === "drawing" ? 80 : annotation.kind === "template" ? 16 : 2;
-    const snapToGrid = scene.gridType === "square" && (patch.snapToGrid ?? annotation.snapToGrid ?? false);
-    // Recognize rigid movement before normalization clamps or re-snaps each
-    // vertex. Snapping the shared delta preserves authored lengths and angles.
-    const translation = annotationTranslationDelta(annotation.points, body.points);
-    patch.points = translation
-      ? translatedAnnotationPoints(scene, annotation.points, translation, snapToGrid)
-      : points.slice(0, maxPoints).map((point) => (snapToGrid ? snapScenePointToGrid(scene, point) : point));
-  }
-  if (annotation.kind === "template") {
-    if (body.radius !== undefined) {
-      const points = patch.points ?? annotation.points;
-      const radius = normalizeAnnotationRadius(body.radius, scene, points);
-      if (radius === undefined) return { error: "template annotation requires a non-negative radius" };
-      patch.radius = radius;
-    }
-    if (body.templateSaveAbility !== undefined) patch.templateSaveAbility = normalizeTemplateSaveAbility(body.templateSaveAbility);
-    if (body.templateSaveDc !== undefined) patch.templateSaveDc = normalizeTemplateSaveDc(body.templateSaveDc);
-    if (body.templateDamageFormula !== undefined) patch.templateDamageFormula = normalizeTemplateDamageFormula(body.templateDamageFormula);
-    if (body.templateDamageType !== undefined) patch.templateDamageType = normalizeTemplateDamageType(body.templateDamageType);
-  }
-  if (body.expiresInSeconds !== undefined) patch.expiresAt = normalizeAnnotationExpiry(body.expiresInSeconds);
-  if (Object.keys(patch).length === 0) return { error: "Annotation update must include at least one field" };
-  return { patch };
-}
-
-function normalizeScenePoint(scene: Scene, point: VisionPoint | undefined): VisionPoint | undefined {
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return undefined;
-  return clampScenePoint(scene, point);
-}
-
-function templateAffectedTokenIds(store: StateStore, scene: Scene, annotation: SceneAnnotation): string[] {
-  if (annotation.kind !== "template" || !annotation.points[0] || typeof annotation.radius !== "number") return [];
-  return store.state.tokens
-    .filter((token) => token.sceneId === scene.id)
-    .filter((token) => tokenIntersectsTemplate(scene, annotation, token))
-    .map((token) => token.id);
-}
-
-function tokenIntersectsTemplate(scene: Scene, annotation: SceneAnnotation, token: Token): boolean {
-  const [start, end] = annotation.points;
-  if (!start) return false;
-  const tokenCenter = centerOfToken(token);
-  const tokenRadius = Math.max(token.width, token.height) / 2;
-  const radius = annotation.radius ?? 0;
-  const shape = annotation.templateShape ?? "circle";
-  if (shape === "line") {
-    if (!end) return false;
-    const halfWidth = Math.max(scene.gridSize / 2, 1);
-    return pointDistanceToSegment(tokenCenter, start, end) <= halfWidth + tokenRadius;
-  }
-  if (shape === "cone") {
-    if (!end) return false;
-    return tokenIntersectsConeTemplate(tokenCenter, tokenRadius, start, end, radius);
-  }
-  return distanceBetweenPoints(start, tokenCenter) <= radius + tokenRadius;
-}
-
-function distanceBetweenPoints(left: VisionPoint, right: VisionPoint): number {
-  return Math.hypot(left.x - right.x, left.y - right.y);
-}
-
-function pointDistanceToSegment(point: VisionPoint, start: VisionPoint, end: VisionPoint): number {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return distanceBetweenPoints(point, start);
-  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
-  return distanceBetweenPoints(point, { x: start.x + t * dx, y: start.y + t * dy });
-}
-
-function tokenIntersectsConeTemplate(tokenCenter: VisionPoint, tokenRadius: number, origin: VisionPoint, edge: VisionPoint, radius: number): boolean {
-  const directionX = edge.x - origin.x;
-  const directionY = edge.y - origin.y;
-  const directionLength = Math.hypot(directionX, directionY);
-  if (directionLength === 0) return false;
-  const unitX = directionX / directionLength;
-  const unitY = directionY / directionLength;
-  const halfWidth = radius;
-  const left = { x: edge.x - unitY * halfWidth, y: edge.y + unitX * halfWidth };
-  const right = { x: edge.x + unitY * halfWidth, y: edge.y - unitX * halfWidth };
-  return pointInTriangle(tokenCenter, origin, left, right) || pointDistanceToSegment(tokenCenter, origin, left) <= tokenRadius || pointDistanceToSegment(tokenCenter, left, right) <= tokenRadius || pointDistanceToSegment(tokenCenter, right, origin) <= tokenRadius;
-}
-
-function pointInTriangle(point: VisionPoint, a: VisionPoint, b: VisionPoint, c: VisionPoint): boolean {
-  const area = (p1: VisionPoint, p2: VisionPoint, p3: VisionPoint) => (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
-  const d1 = area(point, a, b);
-  const d2 = area(point, b, c);
-  const d3 = area(point, c, a);
-  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
-  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
-  return !(hasNeg && hasPos);
-}
-
-function pointInCone(point: VisionPoint, origin: VisionPoint, directionPoint: VisionPoint, radius: number, angleDegrees: number): boolean {
-  const directionX = directionPoint.x - origin.x;
-  const directionY = directionPoint.y - origin.y;
-  const directionLength = Math.hypot(directionX, directionY);
-  if (directionLength === 0) return false;
-  const pointX = point.x - origin.x;
-  const pointY = point.y - origin.y;
-  const pointDistance = Math.hypot(pointX, pointY);
-  if (pointDistance > radius) return false;
-  if (pointDistance === 0) return true;
-  const cosine = (pointX * directionX + pointY * directionY) / (pointDistance * directionLength);
-  return cosine >= Math.cos((angleDegrees / 2) * (Math.PI / 180));
-}
-
-function templateEffectHint(systemId: string | undefined, annotation: SceneAnnotation): string | undefined {
-  if (annotation.kind !== "template") return undefined;
-  const shape = titleCaseAnnotationShape(annotation.templateShape ?? "circle");
-  const resolution = templateResolutionHint(annotation);
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution}; apply the spell or feature save, damage, or condition from the D&D action before consuming resources.`;
-  return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution} in this area template.`;
-}
-
-function titleCaseAnnotationShape(shape: SceneTemplateShape): string {
-  return shape.charAt(0).toUpperCase() + shape.slice(1);
-}
-
-function templateResolutionHint(annotation: SceneAnnotation): string {
-  const parts: string[] = [];
-  if (annotation.templateSaveAbility && annotation.templateSaveDc) parts.push(`${titleCaseAnnotationLabel(annotation.templateSaveAbility)} save DC ${annotation.templateSaveDc}`);
-  else if (annotation.templateSaveDc) parts.push(`Save DC ${annotation.templateSaveDc}`);
-  if (annotation.templateDamageFormula) parts.push(`damage ${annotation.templateDamageFormula}${annotation.templateDamageType ? ` ${annotation.templateDamageType}` : ""}`);
-  return parts.length > 0 ? `; ${parts.join("; ")}` : "";
-}
-
-function titleCaseAnnotationLabel(value: string): string {
-  return value.replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function normalizeAnnotationRadius(radius: unknown, scene: Scene, points: VisionPoint[]): number | undefined {
-  if (typeof radius === "number" && Number.isFinite(radius) && radius >= 0) return Math.min(Math.max(0, Math.round(radius)), Math.max(scene.width, scene.height));
-  const [start, end] = points;
-  if (!start || !end) return undefined;
-  return Math.min(Math.round(Math.hypot(end.x - start.x, end.y - start.y)), Math.max(scene.width, scene.height));
-}
-
-function normalizeAnnotationExpiry(expiresInSeconds: unknown): string | undefined {
-  if (typeof expiresInSeconds !== "number" || !Number.isFinite(expiresInSeconds) || expiresInSeconds <= 0) return undefined;
-  const seconds = Math.min(Math.max(5, Math.round(expiresInSeconds)), 60 * 60 * 24);
-  return new Date(Date.now() + seconds * 1000).toISOString();
-}
-
-function normalizeAnnotationColor(color: unknown): string {
-  return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color.trim()) ? color.trim() : "#38bdf8";
-}
-
-function sceneAnnotationAuditSummary(annotation: SceneAnnotation): Record<string, unknown> {
-  return { sceneId: annotation.sceneId, visibility: annotation.visibility ?? "public", kind: annotation.kind, pointCount: annotation.points.length, radius: annotation.radius, label: annotation.label, layer: annotation.layer, groupId: annotation.groupId, groupLabel: annotation.groupLabel, templateShape: annotation.templateShape, templateSaveAbility: annotation.templateSaveAbility, templateSaveDc: annotation.templateSaveDc, templateDamageFormula: annotation.templateDamageFormula, templateDamageType: annotation.templateDamageType, snapToGrid: annotation.snapToGrid, color: annotation.color, affectedTokenIds: annotation.affectedTokenIds, rulesSystemId: annotation.rulesSystemId, effectHint: annotation.effectHint, expiresAt: annotation.expiresAt };
-}
-
 function normalizeFogRegion(body: { x?: number; y?: number; radius?: number; brushRadius?: number; hidden?: boolean; shape?: FogShape | "brush"; mode?: FogMode; points?: VisionPoint[] }, scene: Scene): Omit<FogRegion, "id"> | undefined {
   const rawPoints = Array.isArray(body.points) ? body.points : undefined;
   const mode: FogMode = body.mode === "hide" ? "hide" : "reveal";
@@ -19250,7 +17280,9 @@ function wallDefaultsForKind(kind: WallKind): Pick<Wall, "blocksVision" | "block
   return { blocksVision: true, blocksMovement: true };
 }
 
-function normalizeWallPatch(body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" | "blocksVision" | "blocksMovement" | "kind" | "open" | "locked">>, current?: Wall): { patch: Partial<Wall> } | { error: string } {
+type WallEditInput = Partial<Omit<Wall, "id">> & { interaction?: unknown; expectedUpdatedAt?: string };
+
+function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Partial<Wall> } | { error: string } {
   const patch: Partial<Wall> = {};
   for (const key of ["x1", "y1", "x2", "y2"] as const) {
     if (body[key] === undefined) continue;
@@ -19267,8 +17299,14 @@ function normalizeWallPatch(body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" |
     if (body.blocksMovement === undefined) patch.blocksMovement = defaults.blocksMovement;
     if (body.kind !== "door" && body.kind !== "window") patch.open = undefined;
     if (body.kind !== "door") patch.locked = undefined;
+    if (current && body.kind !== current.kind) patch.playerAccess = undefined;
   }
   const kind = body.kind ?? current?.kind ?? "wall";
+  if (body.playerAccess !== undefined) {
+    if (kind !== "door" && kind !== "window") return { error: "Only doors and windows accept player access." };
+    if (!["operate", "ask", "gm"].includes(body.playerAccess)) return { error: "Choose a player door access setting." };
+    patch.playerAccess = body.playerAccess;
+  }
   if (body.locked !== undefined) {
     if (typeof body.locked !== "boolean" || kind !== "door") return { error: "Only doors accept a boolean lock state" };
     patch.locked = body.locked;
@@ -19459,35 +17497,7 @@ function normalizeUserProfilePatch(value: unknown, currentPreferences?: UserPref
   return { ok: true, value: patch };
 }
 
-function normalizeDiceMacroPatch(rawBody: unknown): { ok: true; value: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Dice macro body must be a JSON object" };
-  const patch: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> = {};
-  if ("name" in rawBody) {
-    const name = typeof rawBody.name === "string" ? rawBody.name.trim() : "";
-    if (!name) return { ok: false, error: "Dice macro name is required" };
-    patch.name = name;
-  }
-  if ("formula" in rawBody) {
-    const formula = typeof rawBody.formula === "string" ? rawBody.formula.trim() : "";
-    if (!formula) return { ok: false, error: "Dice macro formula is required" };
-    try {
-      rollFormula(formula);
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : "Invalid dice macro formula" };
-    }
-    patch.formula = formula;
-  }
-  if ("visibility" in rawBody) {
-    if (rawBody.visibility !== "public" && rawBody.visibility !== "gm_only") {
-      return { ok: false, error: "Dice macro visibility must be public or gm_only" };
-    }
-    patch.visibility = rawBody.visibility;
-  }
-  if (Object.keys(patch).length === 0) return { ok: false, error: "Dice macro update must include at least one field" };
-  return { ok: true, value: patch };
-}
-
-const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
+const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
 
 type SceneGridFields = Partial<Pick<Scene, "width" | "height" | "gridSize" | "gridOrigin" | "gridType" | "visibilityMode">>;
 
@@ -19506,7 +17516,7 @@ function normalizeSceneGridFields(rawBody: unknown): { ok: true; value: SceneGri
     patch.gridOrigin = { x: origin.x, y: origin.y };
   }
   if ("gridType" in rawBody) {
-    if (rawBody.gridType !== "square" && rawBody.gridType !== "gridless") return { ok: false, error: "Scene gridType must be square or gridless" };
+    if (!isGridType(rawBody.gridType)) return { ok: false, error: "Unknown scene gridType" };
     patch.gridType = rawBody.gridType;
   }
   if ("visibilityMode" in rawBody) {
@@ -19533,6 +17543,10 @@ function normalizeScenePatch(rawBody: unknown): { ok: true; value: ScenePatchBod
   const gridFields = normalizeSceneGridFields(rawBody);
   if (!gridFields.ok) return gridFields;
   Object.assign(patch, gridFields.value);
+  if ("weather" in rawBody) {
+    if (rawBody.weather !== null && !isSceneWeather(rawBody.weather)) return { ok: false, error: "Scene weather needs a supported effect and intensity from 1 to 100" };
+    patch.weather = rawBody.weather ?? undefined;
+  }
   if ("backgroundAssetId" in rawBody) {
     if (rawBody.backgroundAssetId !== null && (typeof rawBody.backgroundAssetId !== "string" || !rawBody.backgroundAssetId.trim())) {
       return { ok: false, error: "Scene backgroundAssetId must be null or a non-empty string" };
@@ -19602,7 +17616,8 @@ function normalizeTacticalPoints(value: unknown, scene: Pick<Scene, "width" | "h
   return { ok: true, value: points };
 }
 
-function normalizeDifficultTerrainInput(body: { label?: unknown; points?: unknown; color?: unknown }, scene: Scene, current?: DifficultTerrainRegion): { ok: true; value: Pick<DifficultTerrainRegion, "label" | "points" | "color"> } | { ok: false; error: string } {
+type TerrainInput = Partial<Record<"label" | "points" | "color" | "surface" | "expectedUpdatedAt", unknown>>;
+function normalizeDifficultTerrainInput(body: TerrainInput, scene: Scene, current?: DifficultTerrainRegion): { ok: true; value: Pick<DifficultTerrainRegion, "label" | "points" | "color" | "surface"> } | { ok: false; error: string } {
   const rawLabel = body.label === undefined ? (current?.label ?? "Difficult terrain") : body.label;
   const label = normalizeBoundedText(rawLabel, 80);
   if (!label) return { ok: false, error: "Difficult terrain label must be 1-80 characters" };
@@ -19612,7 +17627,9 @@ function normalizeDifficultTerrainInput(body: { label?: unknown; points?: unknow
   if (typeof rawColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(rawColor)) {
     return { ok: false, error: "Difficult terrain color must be a six-digit hex color" };
   }
-  return { ok: true, value: { label, points: points.value, color: rawColor.toLowerCase() } };
+  const surface = body.surface === undefined ? current?.surface : terrainSurfaces.find((name) => name === body.surface);
+  if (body.surface !== undefined && !surface) return { ok: false, error: "Unknown difficult terrain surface" };
+  return { ok: true, value: { label, points: points.value, color: rawColor.toLowerCase(), ...(surface && { surface }) } };
 }
 
 function normalizeCoverOverrideInput(store: StateStore, scene: Scene, body: { sourceTokenId?: unknown; targetTokenId?: unknown; level?: unknown; note?: unknown }): { ok: true; value: Pick<SceneCoverOverride, "sourceTokenId" | "targetTokenId" | "level" | "note"> } | { ok: false; error: string } {
@@ -19703,225 +17720,6 @@ function rawPatchManualOverrideReason(value: unknown): { ok: true; value?: strin
   const normalized = value.trim();
   if (normalized.length > 500) return { ok: false, error: "manualOverrideReason must be a string of 500 characters or fewer" };
   return { ok: true, value: normalized || undefined };
-}
-
-const journalKinds = new Set<NonNullable<JournalEntry["kind"]>>(["folder", "entry"]);
-const journalCanonStatuses = new Set<JournalCanonStatus>(["draft", "in_review", "canonical", "rejected"]);
-const journalEntityTypes = new Set<JournalEntityType>(["actor", "scene", "item", "journal", "handout", "encounter"]);
-
-function normalizeJournalMutation(store: StateStore, userId: string, campaignId: string, rawBody: unknown, options: { create?: boolean; current?: JournalEntry } = {}): { ok: true; value: JournalEntryPatchBody } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Journal body must be a JSON object" };
-  const patch: JournalEntryPatchBody = {};
-  const create = options.create === true;
-
-  if (create || "worldId" in rawBody) {
-    if (rawBody.worldId !== null && rawBody.worldId !== undefined && typeof rawBody.worldId !== "string") {
-      return { ok: false, error: "Journal worldId must be a string or null" };
-    }
-    const worldId = rawBody.worldId === null ? undefined : (rawBody.worldId as string | undefined);
-    if (worldId && !store.state.worlds.some((world) => world.id === worldId && world.campaignId === campaignId)) {
-      return { ok: false, error: "Journal worldId must reference a world in the same campaign" };
-    }
-    patch.worldId = worldId;
-  }
-
-  if (create || "kind" in rawBody) {
-    const kind = rawBody.kind ?? "entry";
-    if (typeof kind !== "string" || !journalKinds.has(kind as NonNullable<JournalEntry["kind"]>)) {
-      return { ok: false, error: "Journal kind must be folder or entry" };
-    }
-    patch.kind = kind as NonNullable<JournalEntry["kind"]>;
-  }
-
-  if (create || "title" in rawBody) {
-    const title = normalizeBoundedText(rawBody.title ?? "New Journal Entry", 200);
-    if (!title) return { ok: false, error: "Journal title must be 1-200 characters" };
-    patch.title = title;
-  }
-  if (create || "body" in rawBody) {
-    const body = normalizeBoundedText(rawBody.body ?? "", 100_000);
-    if (body === undefined) return { ok: false, error: "Journal body must be 100000 characters or fewer" };
-    patch.body = body;
-  }
-
-  if (create || "visibility" in rawBody) {
-    const visibility = rawBody.visibility ?? "gm_only";
-    if (visibility !== "gm_only" && visibility !== "public" && visibility !== "specific_players" && visibility !== "specific_characters") {
-      return { ok: false, error: "Journal visibility is invalid" };
-    }
-    patch.visibility = visibility;
-  }
-
-  for (const field of ["visibleToUserIds", "visibleToActorIds", "tags"] as const) {
-    if (!create && !(field in rawBody)) continue;
-    const value = rawBody[field] ?? [];
-    if (!Array.isArray(value) || value.length > 100 || !value.every((item) => typeof item === "string" && item.trim().length > 0)) {
-      return { ok: false, error: `Journal ${field} must be an array of at most 100 non-empty strings` };
-    }
-    patch[field] = [...new Set(value.map((item) => item.trim()))];
-  }
-  if ((patch.tags ?? []).some((tag) => tag.length > 80)) return { ok: false, error: "Journal tags must be 80 characters or fewer" };
-  if ((patch.visibleToUserIds ?? []).some((targetUserId) => !store.state.members.some((member) => member.campaignId === campaignId && member.userId === targetUserId))) {
-    return { ok: false, error: "Journal visibleToUserIds must reference campaign members" };
-  }
-  if ((patch.visibleToActorIds ?? []).some((actorId) => !store.state.actors.some((actor) => actor.campaignId === campaignId && actor.id === actorId))) {
-    return { ok: false, error: "Journal visibleToActorIds must reference actors in the same campaign" };
-  }
-
-  if (create || "links" in rawBody) {
-    const rawLinks = rawBody.links ?? [];
-    if (!Array.isArray(rawLinks)) return { ok: false, error: "Journal links must be an array" };
-    if (rawLinks.length > 100) return { ok: false, error: "Journal links must contain at most 100 entries" };
-    const links: JournalEntityLink[] = [];
-    const seenTargets = new Set<string>();
-    for (const rawLink of rawLinks) {
-      if (!isRecord(rawLink) || typeof rawLink.targetType !== "string" || !journalEntityTypes.has(rawLink.targetType as JournalEntityType) || !normalizeNonEmptyString(rawLink.targetId)) {
-        return { ok: false, error: "Each journal link must include a supported targetType and targetId" };
-      }
-      const targetType = rawLink.targetType as JournalEntityType;
-      const targetId = normalizeNonEmptyString(rawLink.targetId)!;
-      if (targetType === "journal" && targetId === options.current?.id) return { ok: false, error: "A journal entry cannot link to itself" };
-      if (!journalLinkTargetVisibleToUser(store, userId, campaignId, targetType, targetId)) {
-        return { ok: false, error: "Journal link target was not found or is not visible" };
-      }
-      const targetKey = `${targetType}:${targetId}`;
-      if (seenTargets.has(targetKey)) continue;
-      seenTargets.add(targetKey);
-      if (rawLink.label !== undefined && (typeof rawLink.label !== "string" || rawLink.label.length > 120)) {
-        return { ok: false, error: "Journal link labels must be 120 characters or fewer" };
-      }
-      links.push({ id: normalizeNonEmptyString(rawLink.id) ?? createId("jlnk"), targetType, targetId, ...(typeof rawLink.label === "string" && rawLink.label.trim() ? { label: rawLink.label.trim() } : {}) });
-    }
-    patch.links = links;
-  }
-
-  if (create || "parentId" in rawBody) {
-    if (rawBody.parentId !== null && rawBody.parentId !== undefined && typeof rawBody.parentId !== "string") {
-      return { ok: false, error: "Journal parentId must be a string or null" };
-    }
-    const parentId = rawBody.parentId === null ? undefined : normalizeNonEmptyString(rawBody.parentId);
-    if (parentId) {
-      const parent = store.state.journals.find((candidate) => candidate.id === parentId && candidate.campaignId === campaignId);
-      if (!parent || (parent.kind ?? "entry") !== "folder" || !canReadJournalEntry(store, userId, parent)) {
-        return { ok: false, error: "Journal parent must reference a visible folder in the same campaign" };
-      }
-      if (parent.id === options.current?.id || journalParentChainContains(store, campaignId, parent, options.current?.id)) {
-        return { ok: false, error: "Journal folders cannot contain themselves or create a cycle" };
-      }
-    }
-    patch.parentId = parentId;
-  }
-
-  const nextVisibility = patch.visibility ?? options.current?.visibility ?? "gm_only";
-  const nextVisibleUsers = patch.visibleToUserIds ?? options.current?.visibleToUserIds ?? [];
-  const nextVisibleActors = patch.visibleToActorIds ?? options.current?.visibleToActorIds ?? [];
-  if (nextVisibility === "specific_players" && nextVisibleUsers.length === 0) return { ok: false, error: "Specific-player journal entries require at least one visible player" };
-  if (nextVisibility === "specific_characters" && nextVisibleActors.length === 0) return { ok: false, error: "Specific-character journal entries require at least one visible character" };
-  if (nextVisibility !== "specific_players" && (create || "visibility" in rawBody || "visibleToUserIds" in rawBody)) patch.visibleToUserIds = [];
-  if (nextVisibility !== "specific_characters" && (create || "visibility" in rawBody || "visibleToActorIds" in rawBody)) patch.visibleToActorIds = [];
-  const nextKind = patch.kind ?? options.current?.kind ?? "entry";
-  if (options.current && nextKind === "entry" && store.state.journals.some((child) => child.campaignId === campaignId && child.parentId === options.current?.id)) {
-    return { ok: false, error: "Move this folder's children before converting it to an entry" };
-  }
-
-  return { ok: true, value: patch };
-}
-
-function normalizeJournalCanonStatus(value: unknown): JournalCanonStatus | undefined {
-  return typeof value === "string" && journalCanonStatuses.has(value as JournalCanonStatus) ? (value as JournalCanonStatus) : undefined;
-}
-
-function journalParentChainContains(store: StateStore, campaignId: string, start: JournalEntry, targetId: string | undefined): boolean {
-  if (!targetId) return false;
-  const visited = new Set<string>();
-  let current: JournalEntry | undefined = start;
-  while (current?.parentId && !visited.has(current.id)) {
-    if (current.parentId === targetId) return true;
-    visited.add(current.id);
-    current = store.state.journals.find((candidate) => candidate.id === current?.parentId && candidate.campaignId === campaignId);
-  }
-  return false;
-}
-
-function journalLinkTargetVisibleToUser(store: StateStore, userId: string, campaignId: string, targetType: JournalEntityType, targetId: string): boolean {
-  if (targetType === "journal") {
-    const journal = store.state.journals.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(journal && canReadJournalEntry(store, userId, journal));
-  }
-  if (targetType === "handout") {
-    const handout = store.state.handouts.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(handout && canReadHandout(store, userId, handout));
-  }
-  if (targetType === "encounter") {
-    const encounter = store.state.encounters.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(encounter && canReadEncounter(store, userId, encounter));
-  }
-  if (targetType === "actor") {
-    return canCampaign(store, userId, campaignId, "actor.read") && store.state.actors.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-  }
-  if (targetType === "scene") {
-    return canCampaign(store, userId, campaignId, "scene.read") && store.state.scenes.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-  }
-  return canCampaign(store, userId, campaignId, "actor.read") && visibleItemsForUser(store, userId, campaignId).some((candidate) => candidate.id === targetId);
-}
-
-function journalRevisionSnapshot(entry: JournalEntry, changedBy: string, createdAt: string): JournalEntryRevision {
-  const journal = normalizeJournalEntry(entry);
-  return { id: `jrev_${journal.id}_${journal.revision ?? 1}`, revision: journal.revision ?? 1, kind: journal.kind ?? "entry", parentId: journal.parentId, title: journal.title, body: journal.body, visibility: journal.visibility, visibleToUserIds: [...journal.visibleToUserIds], visibleToActorIds: [...journal.visibleToActorIds], tags: [...journal.tags], links: (journal.links ?? []).map((link) => ({ ...link })), canonStatus: journal.canonStatus ?? "draft", changedBy, createdAt };
-}
-
-function journalAuditSnapshot(entry: JournalEntry): Omit<JournalEntry, "revisions"> {
-  const { revisions: _revisions, ...snapshot } = normalizeJournalEntry(entry);
-  return snapshot;
-}
-
-function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false): { ok: true; value: Partial<Handout> } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Handout body must be a JSON object" };
-  const patch: Partial<Handout> = {};
-  if (create || "title" in rawBody) {
-    const title = normalizeBoundedText(rawBody.title ?? "New Handout", 200);
-    if (!title) return { ok: false, error: "Handout title must be 1-200 characters" };
-    patch.title = title;
-  }
-  if (create || "body" in rawBody) {
-    const body = normalizeBoundedText(rawBody.body ?? "", 100_000);
-    if (body === undefined) return { ok: false, error: "Handout body must be no longer than 100000 characters" };
-    patch.body = body;
-  }
-  if (create || "visibility" in rawBody) {
-    const visibility = rawBody.visibility ?? "gm_only";
-    if (!VISIBILITIES.includes(visibility as Visibility)) return { ok: false, error: "Handout visibility is invalid" };
-    patch.visibility = visibility as Visibility;
-  }
-  if ("worldId" in rawBody) {
-    if (rawBody.worldId !== null && rawBody.worldId !== undefined && (typeof rawBody.worldId !== "string" || !store.state.worlds.some((world) => world.id === rawBody.worldId && world.campaignId === campaignId))) {
-      return { ok: false, error: "Handout worldId must reference a world in the same campaign" };
-    }
-    patch.worldId = typeof rawBody.worldId === "string" ? rawBody.worldId : undefined;
-  }
-  for (const [field, maxItems] of [
-    ["visibleToUserIds", 200],
-    ["visibleToActorIds", 200],
-    ["assetIds", 200],
-    ["tags", 100],
-    ["readByUserIds", 200],
-  ] as const) {
-    if (!create && !(field in rawBody)) continue;
-    const ids = normalizedStringIds(rawBody[field], maxItems);
-    if (!ids) return { ok: false, error: `${field} must be an array of non-empty strings` };
-    (patch[field] as string[] | undefined) = ids;
-  }
-  const campaignUsers = campaignMemberUserIds(store, campaignId);
-  if (patch.visibleToUserIds?.some((id) => !campaignUsers.has(id)) || patch.readByUserIds?.some((id) => !campaignUsers.has(id))) {
-    return { ok: false, error: "Handout user IDs must reference campaign members" };
-  }
-  if (patch.visibleToActorIds?.some((id) => !store.state.actors.some((actor) => actor.id === id && actor.campaignId === campaignId))) {
-    return { ok: false, error: "Handout actor IDs must reference actors in the same campaign" };
-  }
-  if (patch.assetIds?.some((id) => !store.state.assets.some((asset) => asset.id === id && asset.campaignId === campaignId))) {
-    return { ok: false, error: "Handout asset IDs must reference assets in the same campaign" };
-  }
-  return { ok: true, value: patch };
 }
 
 function normalizeEncounterPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false, existing?: Encounter): { ok: true; value: NormalizedEncounterPatch } | { ok: false; error: string } {
@@ -20113,7 +17911,7 @@ function normalizeTokenLayerPatch(body: Partial<Pick<Token, "layer">>): { patch:
   return { patch: { layer: body.layer } };
 }
 
-function normalizeTokenVisionPatch(body: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "senses">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null }, current?: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius" | "senses">>): { patch: Partial<Token> } | { error: string } {
+function normalizeTokenVisionPatch(body: TokenPatchBody, current?: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius" | "senses">>): { patch: Partial<Token> } | { error: string } {
   const patch: Partial<Token> = {};
   if (body.visionEnabled !== undefined) {
     if (typeof body.visionEnabled !== "boolean") return { error: "Token visionEnabled must be a boolean" };
@@ -20138,6 +17936,11 @@ function normalizeTokenVisionPatch(body: Partial<Pick<Token, "visionEnabled" | "
       if (!Number.isFinite(body.dimVisionRadius) || body.dimVisionRadius <= 0) return { error: "Token dimVisionRadius must be greater than zero" };
       patch.dimVisionRadius = body.dimVisionRadius;
     }
+  }
+  if (body.visionCone !== undefined) {
+    if (body.visionCone === null) patch.visionCone = undefined;
+    else if (!isTokenVisionCone(body.visionCone)) return { error: "Choose a vision cone from 15 to 180 degrees and a facing from 0 up to 360 degrees." };
+    else patch.visionCone = { ...body.visionCone };
   }
   if (body.senses !== undefined) {
     if (!Array.isArray(body.senses) || body.senses.length > 10) return { error: "Token senses must be an array of at most 10 entries" };
@@ -20237,10 +18040,6 @@ function tokenVisionOuterRadius(token: Pick<Token, "visionRadius" | "dimVisionRa
   return Math.max(token.dimVisionRadius ?? token.visionRadius, ...(token.senses ?? []).map((sense) => sense.range));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function responsePayloadErrorCode(payload: unknown): string | undefined {
   let value = payload;
   if (typeof value === "string" && value.length <= 64 * 1024) {
@@ -20251,10 +18050,6 @@ function responsePayloadErrorCode(payload: unknown): string | undefined {
     }
   }
   return isRecord(value) && typeof value.code === "string" ? value.code : undefined;
-}
-
-function optionalJsonObjectBody(value: unknown): Record<string, unknown> | undefined {
-  return value === undefined ? {} : isRecord(value) ? value : undefined;
 }
 
 function preparedAiTargetSetFailure(reply: FastifyReply, body: Record<string, unknown>, currentTargetSetHash: string, operation: string): FastifyReply | undefined {
@@ -20290,12 +18085,6 @@ function normalizedAiMemorySourceIds(value: unknown): string[] | undefined {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 50 || !value.every((item) => typeof item === "string" && item.trim().length > 0)) return undefined;
   return [...new Set(value.map((item) => (item as string).trim().slice(0, 160)))];
-}
-
-function normalizedStringIds(value: unknown, maxItems = 100): string[] | undefined {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > maxItems || !value.every((item) => typeof item === "string" && item.trim().length > 0)) return undefined;
-  return [...new Set(value.map((item) => (item as string).trim()))];
 }
 
 function registerRateLimit(app: FastifyInstance, store: StateStore, config: RateLimitConfig): void {
@@ -20488,6 +18277,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   if (world) return campaignPermission(world.campaignId, method === "DELETE" ? "world.delete" : "world.update");
   const scene = store.state.scenes.find((candidate) => candidate.id === record.id);
   if (scene) {
+    if (scene.levels && !canReadSceneRecord(store, userId, scene)) return false;
     if (/\/compendium-monster-placements(?:\/[^/]+\/history)?$/.test(pathname)) {
       const undo = pathname.endsWith("/history") && isRecord(body) && body.direction === "undo";
       return canReadSceneRecord(store, userId, scene) && campaignPermission(scene.campaignId, undo ? "actor.delete" : "actor.create") && campaignPermission(scene.campaignId, undo ? "token.delete" : "token.create");
@@ -20501,10 +18291,15 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   }
   const token = store.state.tokens.find((candidate) => candidate.id === record.id);
   if (token) {
-    const campaignId = store.state.scenes.find((candidate) => candidate.id === token.sceneId)?.campaignId;
+    const floor = store.state.scenes.find((candidate) => candidate.id === token.sceneId);
+    if (floor?.levels && (!canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
+    const campaignId = floor?.campaignId;
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
     const patch = isRecord(body) ? body : {};
+    if (isLampPatch(patch)) return Boolean(floor && canReadSceneRecord(store, userId, floor) &&
+      isTokenVisibleToUser(store, userId, floor.campaignId, token) &&
+      canUseLamp(store, userId, floor.campaignId, token, patch, isTokenOwnedByUser(store, userId, token)));
     const moveOnly = (patch.x !== undefined || patch.y !== undefined) && tokenMoveOnlyPatch(patch as TokenPatchBody);
     return campaignPermission(campaignId, moveOnly ? "token.move" : "token.update");
   }
@@ -20685,15 +18480,6 @@ function requestMayMutateDuringStorageRecovery(request: FastifyRequest): boolean
   const method = request.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") return true;
   return requestUsesPhasedAuthMutation(request);
-}
-
-function storageRecoveryBusy(reply: FastifyReply): FastifyReply {
-  reply.header("Retry-After", "1");
-  return reply.code(503).send({
-    error: "storage_recovery_in_progress",
-    message: "A destructive storage recovery is in progress. Retry this mutation after recovery completes.",
-    retryAfterSeconds: 1,
-  });
 }
 
 function registerStorageRecoveryMaintenanceGate(app: FastifyInstance, gate: StorageRecoveryMaintenanceGate): void {
@@ -21111,16 +18897,25 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     flight.resolve(record);
   };
   const replayRecord = (request: FastifyRequest, reply: FastifyReply, record: IdempotencyRecord): boolean => {
+    // A map may have been edited or deleted since the first response. Its compact
+    // import receipt verifies both the scene and its asset before confirming a retry.
+    if (request.routeOptions.url === "/api/v1/campaigns/:campaignId/scenes/import-universal-vtt") return false;
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
+    if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
+    if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);
+    // A seat's permissions may be unchanged while a GM has since hidden
+    // a token, template or other map feature referenced by the receipt.
+    const sceneData = record.contentType?.includes("json") &&
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|foregroundTiles|levels)"\s*:/.test(record.responseBody);
     reply
       .code(record.statusCode)
       .header("Idempotency-Replayed", "true")
       .type(record.contentType ?? "application/json")
-      .send(record.contentType?.includes("json") && record.responseBody.includes('"mapPins"') ? projectSceneResponseForUser(store, record.userId!, JSON.parse(record.responseBody)) : record.responseBody);
+      .send(sceneData && record.userId ? projectSceneResponseForUser(store, record.userId, JSON.parse(record.responseBody)) : record.responseBody);
     return true;
   };
 
@@ -21137,12 +18932,16 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // Anonymous mutation responses include bootstrap, login, registration, invite,
     // password-reset, and OIDC credentials. They are deliberately never replayed.
     if (!identity) return;
-    const context: IdempotencyContext = { key, method: request.method.toUpperCase(), path: request.url, userId: identity.userId, requestHash: hashStableJson(scimIdempotencyRequestRepresentation(routePath, request.body ?? null, request.headers)), authorizationHash: identity.authorizationHash };
+    const body = scimIdempotencyRequestRepresentation(routePath, request.body ?? null, request.headers);
+    const context: IdempotencyContext = {
+      key, method: request.method.toUpperCase(), path: request.url, userId: identity.userId,
+      requestHash: requestBodyHash(body), authorizationHash: identity.authorizationHash,
+    };
     const reservationKey = flightKey(context);
     while (true) {
       const existing = store.state.idempotencyRecords.find((record) => record.key === context.key && record.method === context.method && record.userId === context.userId);
       if (existing) {
-        if (existing.path !== context.path || existing.requestHash !== context.requestHash) return conflict(reply, "Idempotency-Key was already used for a different request");
+        if (existing.path !== context.path || !matchesStoredBody(existing.requestHash, context.requestHash, body)) return conflict(reply, "Idempotency-Key was already used for a different request");
         if (replayRecord(request, reply, existing)) return reply;
       }
       const activeFlight = inFlight.get(reservationKey);
@@ -21221,9 +19020,14 @@ function idempotencyRecordIsSafe(record: EngineState["idempotencyRecords"][numbe
 
 function idempotencyPathIsEligible(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
+  if (pathname.endsWith("/characters/import/preview")) return false;
+  if (pathname.endsWith("/library-copy/preview")) return false;
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
   // A party request owns a campaign- and creator-scoped key for its full lifetime.
   if (/^\/api\/v1\/campaigns\/[^/]+\/party-roll-requests$/.test(pathname)) return false;
+  // GM rules, safety signals and votes retain digests and re-project the current state on retry.
+  if (/^\/api\/v1\/campaigns\/[^/]+\/table-rules$/.test(pathname)) return false;
+  if (/^\/api\/v1\/campaigns\/[^/]+\/table-tools$/.test(pathname)) return false;
   if (pathname === "/api/v1/invites/accept") return false;
   if (pathname === "/api/v1/organization/invites") return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/invites$/.test(pathname)) return false;
@@ -21343,42 +19147,27 @@ function activeOrganizationIdForUser(store: StateStore, userId: string, requeste
     .find((organizationId): organizationId is string => Boolean(organizationId));
 }
 
-function hashStableJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex");
-}
-
-function stableJson(value: unknown): string {
-  return stableJsonValue(value) ?? "null";
-}
-
-function stableJsonValue(value: unknown): string | undefined {
-  if (Array.isArray(value)) return `[${value.map((entry) => stableJsonValue(entry) ?? "null").join(",")}]`;
-  if (isRecord(value)) {
-    const entries = Object.keys(value)
-      .sort()
-      .map((key) => [key, stableJsonValue(value[key])] as const)
-      .filter((entry): entry is readonly [string, string] => entry[1] !== undefined);
-    return `{${entries.map(([key, serialized]) => `${JSON.stringify(key)}:${serialized}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function permissionsForUser(store: StateStore, userId: string, campaignId: string): PermissionName[] {
   return ALL_PERMISSIONS.filter((permission) => canCampaign(store, userId, campaignId, permission));
 }
 
 interface TokenVisibilityCache {
   scenes: Map<string, CachedSceneVisibility | { key: string; overBudget: true }>;
+  levelAccess?: Map<string, Set<string>>;
 }
 
 interface CachedSceneVisibility {
   key: string;
+  memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
   hidePolygons: VisionPolygon[];
   revealPolygons: VisionPolygon[];
   lightPolygons: VisionPolygon[];
   darknessPolygons: VisionPolygon[];
+  carried: VisionPolygon[][];
+  lightsByUser?: Map<string, VisionPolygon[]>;
+  foregroundByUser?: Map<string, ResolvedForeground>;
   ownedVisionByStoreTokens: Map<string, VisionPolygon[]>;
   ownedVisionByProvidedTokens: WeakMap<Token[], Map<string, VisionPolygon[]>>;
 }
@@ -21388,9 +19177,35 @@ function createTokenVisibilityCache(): TokenVisibilityCache {
 }
 
 function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, tokens: Token[], cache?: TokenVisibilityCache): Token[] {
-  if (canReadHiddenTokens(store, userId, campaignId)) return tokens;
+  if (canReadHiddenTokens(store, userId, campaignId) && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
   const visibilityCache = cache ?? createTokenVisibilityCache();
   return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
+}
+
+function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]) {
+  if (!store.state.sceneMemories.length) return;
+  const present = scene.active ? travellers : travellers.filter((token) => scene.levels?.arrivals?.includes(token.id));
+  if (!present.length) return;
+  const cache = createTokenVisibilityCache();
+  rememberSight(store.state, scene, present,
+    (userId) => !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(boardPlayerSeat(store, userId, scene)),
+    (userId, token) => isTokenOwnedByUser(store, userId, token),
+    (userId, tokens) => {
+      const visibility = sceneVisibilityForCache(store, scene, cache);
+      if ("overBudget" in visibility) return;
+      const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+      return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
+    });
+}
+
+function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
+  const { campaignId } = scene;
+  const cache = createTokenVisibilityCache();
+  const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
+  return {
+    vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
+    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id), cache) : undefined,
+  };
 }
 
 function canReadHiddenTokens(store: StateStore, userId: string, campaignId: string): boolean {
@@ -21399,28 +19214,60 @@ function canReadHiddenTokens(store: StateStore, userId: string, campaignId: stri
 
 function canMoveToken(store: StateStore, userId: string, campaignId: string, token: Token): boolean {
   if (canReadHiddenTokens(store, userId, campaignId)) return true;
-  if (tokenLayer(token) !== "player") return false;
+  // A GM lock takes precedence over both direct ownership and the linked
+  // character's owner. Editors retain their explicit placement controls.
+  if (token.locked || tokenLayer(token) !== "player") return false;
   return canCampaign(store, userId, campaignId, "token.move") && isTokenOwnedByUser(store, userId, token);
 }
 
 function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache): boolean {
-  if (canReadHiddenTokens(store, userId, campaignId)) return true;
-  if (tokenLayer(token) === "gm") return false;
-  if (token.hidden) return false;
-  if (isTokenOwnedByUser(store, userId, token)) return true;
+  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+  if (!canReveal && (tokenLayer(token) === "gm" || token.hidden)) return false;
   const scene = store.state.scenes.find((item) => item.id === token.sceneId);
   if (!scene) return false;
-  const visibility = sceneVisibilityForCache(store, scene, cache);
-  if ("overBudget" in visibility) return false;
-  return isPointVisibleInSceneVision(centerOfToken(token), {
-    visibilityMode: scene.visibilityMode,
-    fogActive: visibility.activeFog.length > 0,
-    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, sceneTokens), ...visibility.lightPolygons]
-  });
+  if (scene.levels) {
+    const key = JSON.stringify([campaignId, userId]);
+    const roomCache = cache && (cache.levelAccess ??= new Map());
+    let access = roomCache?.get(key);
+    if (!access) {
+      access = new Set(readableScenesForUser(store, userId, campaignId).map((floor) => floor.id));
+      roomCache?.set(key, access);
+    }
+    if (!access.has(scene.id)) return false;
+  }
+  if (canReveal) return true;
+  if (isTokenOwnedByUser(store, userId, token)) return true;
+  return isScenePositionVisible(store, userId, scene, centerOfToken(token), cache, sceneTokens);
 }
 
-function isTokenOwnedByUser(store: StateStore, userId: string, token: Token): boolean {
-  return Boolean(token.ownerUserIds?.includes(userId) || (token.actorId && store.state.actors.some((actor) => actor.id === token.actorId && actor.ownerUserId === userId)));
+function mapCastAudience(store: StateStore, campaignId: string, cast: MapSignal) {
+  const scene = store.state.scenes.find((candidate) => candidate.campaignId === campaignId && candidate.id === cast.sceneId);
+  if (!scene || !castFitsScene(cast, scene)) return () => false;
+  const cache = createTokenVisibilityCache();
+  const viewers = new Map<string, boolean>();
+  const visible = (userId: string) => {
+    if (!canReadSceneRecord(store, userId, scene)) return false;
+    if (canReadHiddenTokens(store, userId, campaignId)) return true;
+    if (cast.kind === "effect") {
+      return isScenePositionVisible(store, userId, scene, cast.from, cache) && isScenePositionVisible(store, userId, scene, cast.to, cache);
+    }
+    const visibility = sceneVisibilityForCache(store, scene, cache);
+    if ("overBudget" in visibility) return false;
+    const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+    return isPathVisibleInSceneVision(scene, cast.points, liveSight(store, userId, scene, visibility, covered), covered);
+  };
+  return (userId: string) => {
+    if (!viewers.has(userId)) viewers.set(userId, visible(userId));
+    return viewers.get(userId)!;
+  };
+}
+
+function isScenePositionVisible(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache, sceneTokens?: Token[]) {
+  const visibility = sceneVisibilityForCache(store, scene, cache);
+  if ("overBudget" in visibility) return false;
+  const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+  if (covered.some((tile) => foregroundContains(tile, center))) return false;
+  return isPointVisibleInSceneVision(center, liveSight(store, userId, scene, visibility, covered, sceneTokens));
 }
 
 function characterOfferIsAuthorized(store: StateStore, actor: Actor): boolean {
@@ -21437,18 +19284,82 @@ function isCharacterClaimManager(store: StateStore, campaignId: string, userId: 
     && canCampaign(store, userId, campaignId, "actor.update") && canCampaign(store, userId, campaignId, "token.update"));
 }
 
-function campaignMemberUserIds(store: StateStore, campaignId: string): Set<string> {
-  return new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
+function foregroundForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility): ResolvedForeground | undefined {
+  if (!scene.foregroundTiles?.length) return undefined;
+  const resolved = visibility.foregroundByUser ??= new Map();
+  const cached = resolved.get(userId);
+  if (cached) return cached;
+  const gm = canManageForeground(store, userId, scene.campaignId);
+  const seats = new Set(gm
+    ? store.state.members.filter((member) => member.campaignId === scene.campaignId && member.role === "player").map((member) => member.userId)
+    : canCampaign(store, userId, scene.campaignId, "token.move") ? [userId] : []);
+  const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === scene.campaignId && actor.ownerUserId && seats.has(actor.ownerUserId)).map((actor) => actor.id));
+  // Work from all committed tokens, never the subset in a move batch.
+  const result = resolveForeground(scene, store.state.tokens, gm,
+    (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
+    (point, covered) => isPointVisibleInSceneVision(point, liveSight(store, userId, scene, visibility, covered)));
+  resolved.set(userId, result);
+  return result;
+}
+
+function lightsForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"]) {
+  if (!visibility.carried.length) return visibility.lightPolygons;
+  const seats = visibility.lightsByUser ??= new Map();
+  const known = seats.get(userId);
+  if (known) return known;
+  const lamps = visibleLamps(visibility.carried, canReadHiddenTokens(store, userId, scene.campaignId) ? undefined : {
+    visibilityMode: scene.visibilityMode,
+    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.darknessPolygons],
+    covered,
+  });
+  const result = [...visibility.lightPolygons, ...lamps];
+  seats.set(userId, result);
+  return result;
+}
+
+function liveSight(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"], tokens?: Token[]) {
+  const lights = lightsForUser(store, userId, scene, visibility, covered);
+  return {
+    visibilityMode: scene.visibilityMode,
+    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, tokens), ...lights],
+  };
 }
 
 function visionSnapshotForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache?: TokenVisibilityCache): VisionSnapshot {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) throw new SceneVisionBudgetError();
-  const { activeFog, lightPolygons } = visibility;
-  if (canReadHiddenTokens(store, userId, campaignId) || (scene.visibilityMode !== "dynamic" && activeFog.length === 0)) {
-    return { sceneId: scene.id, userId, fogActive: false, polygons: lightPolygons };
+  const { activeFog, memory, darknessPolygons } = visibility;
+  const overhead = foregroundForUser(store, userId, scene, visibility);
+  const lightPolygons = lightsForUser(store, userId, scene, visibility, overhead?.covered ?? []);
+  const foreground = overhead?.view;
+  const base = { sceneId: scene.id, userId, ...(foreground && (foreground.entries.length || foreground.raisedTileIds.length) ? { foreground } : {}) };
+  const restricted = !canReadHiddenTokens(store, userId, campaignId);
+  const fogActive = restricted && (scene.visibilityMode === "dynamic" || activeFog.length > 0 || Boolean(memory));
+  const strict = restricted && (Boolean(memory) || darknessPolygons.length > 0);
+  const snapshot: VisionSnapshot = { ...base, fogActive, polygons: fogActive || strict
+    ? [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] : lightPolygons };
+  if (strict) snapshot.strictVisibility = true;
+  if (memory) {
+    const seat = restricted ? boardPlayerSeat(store, userId, scene) : undefined;
+    snapshot.mapMemory = projectMemory(memory, scene, seat, snapshot.polygons, overhead?.covered ?? []);
   }
-  return { sceneId: scene.id, userId, fogActive: true, polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] };
+  if (scene.levels && canCampaign(store, userId, campaignId, "token.move") && canCampaign(store, userId, campaignId, "token.read")) {
+    const offers = levelOffers(store.state, scene, snapshot);
+    if (offers.length) snapshot.levelOffers = offers;
+  }
+  if (restricted) {
+    const offers = doorOffers(store, userId, scene, snapshot, overhead?.covered ?? []);
+    if (offers.length) {
+      snapshot.sceneUpdatedAt = scene.updatedAt;
+      snapshot.doorOffers = offers;
+    }
+  } else {
+    const prompts = doorPrompts(store, userId, campaignId);
+    if (prompts.length) snapshot.doorPrompts = prompts;
+  }
+  return snapshot;
 }
 
 function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, sceneTokens?: Token[]): VisionPolygon[] {
@@ -21479,16 +19390,16 @@ function sceneVisibilityForCache(store: StateStore, scene: Scene, cache?: TokenV
   if (cached?.key === key) return cached;
   const visibility = exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id)
     ? { key, overBudget: true as const }
-    : computeSceneVisibility(scene, key);
+    : { ...computeSceneVisibility(scene, key, store.state.tokens), memory: memoryForScene(store.state, scene) };
   cache?.scenes.set(scene.id, visibility);
   return visibility;
 }
 
-function computeSceneVisibility(scene: Scene, key: string): CachedSceneVisibility {
+function computeSceneVisibility(scene: Scene, key: string, tokens: readonly Token[]): CachedSceneVisibility {
   const activeFog = scene.fog.filter((region) => !region.hidden);
   const fogPolygons = activeFog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
   const lightPolygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
-  return { key, activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
+  return { key, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
 }
 
 function normalizeVisionSamplePoint(scene: Scene, x: string | undefined, y: string | undefined): VisionPoint | undefined {
@@ -21505,7 +19416,8 @@ function visionPointSampleForUser(store: StateStore, userId: string, campaignId:
   const illuminatedBy = containingPolygons.filter((polygon) => polygon.source === "light" && polygon.lightingEffect !== "darkness");
   const revealedBy = containingPolygons.filter((polygon) => polygon.source !== "light" && polygon.mode !== "hide");
   const darkness = containingPolygons.filter((polygon) => polygon.lightingEffect === "darkness");
-  const visible = canReadHiddenTokens(store, userId, campaignId) || isPointVisibleInSceneVision(point, { visibilityMode: scene.visibilityMode, fogActive: snapshot.fogActive, polygons: snapshot.polygons });
+  const covered = scene.foregroundTiles?.some((tile) => tile.audience === "players" && tile.kind !== "cue" && !snapshot.foreground?.raisedTileIds.includes(tile.id) && foregroundContains(tile, point));
+  const visible = canReadHiddenTokens(store, userId, campaignId) || (!covered && isPointVisibleInSceneVision(point, { visibilityMode: scene.visibilityMode, fogActive: snapshot.fogActive, polygons: snapshot.polygons }));
   return { sceneId: scene.id, userId, point, fogActive: snapshot.fogActive, visible, revealedBy, hiddenBy, illuminatedBy, blockedBy: visible ? [] : visionBlockersForPoint(store, userId, scene, point) };
 }
 
@@ -21533,7 +19445,8 @@ function sceneRenderingDiagnostics(store: StateStore, scene: Scene) {
   const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
   const overBudget = exceedsSceneVisionBudget(scene.walls, scene.lights, sceneTokens, scene.id);
   const fogPolygons = scene.fog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
-  const lightPolygons = overBudget ? [] : scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
+  const carried = overBudget ? [] : lampFrames(scene, sceneTokens);
+  const lightPolygons = overBudget ? [] : [...scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light)), ...visibleLamps(carried)];
   const tokenPolygons = overBudget ? [] : sceneTokens.filter((token) => token.visionEnabled && tokenVisionOuterRadius(token) > 0).flatMap((token) => computeTokenVisionPolygons(scene, token));
   const polygons = [...fogPolygons, ...lightPolygons, ...tokenPolygons];
   const complexity = sceneRenderingComplexity(polygons);
@@ -21548,7 +19461,7 @@ function sceneRenderingDiagnostics(store: StateStore, scene: Scene) {
     sceneId: scene.id,
     generatedAt: nowIso(),
     dimensions: { width: scene.width, height: scene.height, gridSize: scene.gridSize },
-    counts: { fogRegionCount: scene.fog.length, revealFogRegionCount: scene.fog.filter((region) => (region.mode ?? "reveal") === "reveal" && !region.hidden).length, hideFogRegionCount: scene.fog.filter((region) => region.mode === "hide" && !region.hidden).length, wallCount: scene.walls.length, visionBlockingWallCount: scene.walls.filter(wallBlocksVision).length, terrainWallCount: scene.walls.filter((wall) => wall.kind === "terrain").length, degenerateWallCount: scene.walls.filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1) < 0.001).length, lightCount: scene.lights.length, tokenVisionSourceCount: tokenPolygons.length, polygonCount: polygons.length, polygonVertexCount: complexity.polygonVertexCount, maxPolygonVertexCount: complexity.maxPolygonVertexCount, issueCount: issues.length },
+    counts: { fogRegionCount: scene.fog.length, revealFogRegionCount: scene.fog.filter((region) => (region.mode ?? "reveal") === "reveal" && !region.hidden).length, hideFogRegionCount: scene.fog.filter((region) => region.mode === "hide" && !region.hidden).length, wallCount: scene.walls.length, visionBlockingWallCount: scene.walls.filter(wallBlocksVision).length, terrainWallCount: scene.walls.filter((wall) => wall.kind === "terrain").length, degenerateWallCount: scene.walls.filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1) < 0.001).length, lightCount: scene.lights.length + carried.length, tokenVisionSourceCount: tokenPolygons.length, polygonCount: polygons.length, polygonVertexCount: complexity.polygonVertexCount, maxPolygonVertexCount: complexity.maxPolygonVertexCount, issueCount: issues.length },
     complexity,
     budget,
     issueSeverityCounts,
@@ -22282,12 +20195,6 @@ function normalizeOrganizationWorkspacePatch(body: OrganizationWorkspaceDefaults
   return { ok: true, value: patch };
 }
 
-function normalizeNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 function campaignVisibility(value: unknown, fallback?: Campaign["visibility"]): Campaign["visibility"] | undefined {
   if (value === "private" || value === "invite_only" || value === "public") return value;
   return fallback;
@@ -22315,10 +20222,30 @@ function realtimeClientAuthorizationIsCurrent(store: StateStore, client: Realtim
   return !campaign.organizationId || activeOrganizationIdForUser(store, client.userId, session.activeOrganizationId) === campaign.organizationId;
 }
 
+function levelRefreshEvent(event: EngineEvent): EngineEvent {
+  return { ...event, type: "scene.levels.changed", targetId: event.campaignId, actorUserId: undefined, payload: { refreshRequired: true } };
+}
+
 function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: string | undefined, visibilityCache?: TokenVisibilityCache): EngineEvent | undefined {
   if (!userId || !canCampaign(store, userId, event.campaignId, "campaign.read")) return undefined;
+  if (event.type === "scene.levels.changed") return canCampaign(store, userId, event.campaignId, "scene.read")
+    ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  if (event.type === "scene.doors.changed") {
+    const pending = store.state.doorRequests.some((row) => row.campaignId === event.campaignId && row.userId === userId && Date.parse(row.expiresAt) > Date.now());
+    return pending || doorManager(store, userId, event.campaignId) ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  }
   if (event.type.startsWith("campaign.member.") && isRecord(event.payload) && "source" in event.payload && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
     return redactedRealtimeEvent(event, publicCampaignMember(event.payload));
+  }
+  if (event.type === "tableRules.updated") {
+    return ruleManager(store, event.campaignId, userId) ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  }
+  if (event.type === "tableTools.updated") {
+    const safety = isRecord(event.payload) && event.payload.safety === true;
+    return redactedRealtimeEvent(event, tableToolsForEvent(store.state, event.campaignId, userId, safety));
+  }
+  if (event.type === "cardDeck.updated" || event.type === "cardDeck.deleted") {
+    return cardDeckEventForUser(store, event, userId);
   }
   if (event.type === "partyRoll.updated") {
     const request = store.state.partyRollRequests.find((entry) => entry.id === event.targetId && entry.campaignId === event.campaignId);
@@ -22351,8 +20278,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("campaign.session.")) {
     const payload = isRecord(event.payload) ? event.payload : {};
     if (canAccessPreparedScenes(store, userId, event.campaignId)) return event;
+    if (event.type === "campaign.session.completed") return redactedRealtimeEvent(event, { refreshRequired: true });
     if (payload.status !== "live") return undefined;
-    return redactedRealtimeEvent(event, { ...payload, agenda: "", notes: "", encounterIds: [], recapProposalId: undefined, recapJournalId: undefined });
+    const allowedScenes = new Set(readableScenesForUser(store, userId, event.campaignId).map((scene) => scene.id));
+    const sceneIds = Array.isArray(payload.sceneIds) ? payload.sceneIds.filter((id) => allowedScenes.has(id)) : [];
+    return redactedRealtimeEvent(event, { ...payload, agenda: "", notes: "", sceneIds, encounterIds: [], recapProposalId: undefined, recapJournalId: undefined });
   }
   if (event.type.startsWith("audio.")) {
     if (canAccessPreparedScenes(store, userId, event.campaignId)) return event;
@@ -22424,17 +20354,16 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("actor.")) {
     if (!canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
     const actor = actorFromRealtimeEvent(store, event);
+    if (actor && event.type === "actor.updated" && !canAccessPreparedScenes(store, userId, event.campaignId) &&
+      store.state.tokens.some((token) => token.actorId === actor.id && store.state.scenes.some((floor) => floor.id === token.sceneId && floor.levels))) {
+      // Actor ownership can change which seats follow a token between floors.
+      return levelRefreshEvent(event);
+    }
     if (!actor) return canReadActorPrivateData(store, userId, event.campaignId) ? event : redactedRealtimeEvent(event, redactedTargetPayload(event.targetId));
     if (canReadActorPrivateData(store, userId, actor.campaignId, actor)) return event;
     return redactedRealtimeEvent(event, redactedActorPayload(actor));
   }
-  if (event.type.startsWith("item.")) {
-    if (!canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
-    const payload = isRecord(event.payload) ? (event.payload as unknown as Item) : undefined;
-    const item = store.state.items.find((candidate) => candidate.id === event.targetId && candidate.campaignId === event.campaignId) ?? payload;
-    if (!item || !visibleItemsForUser(store, userId, event.campaignId).some((candidate) => candidate.id === item.id)) return undefined;
-    return redactedRealtimeEvent(event, itemPayloadForUser(store, userId, item));
-  }
+  if (event.type.startsWith("item.")) return inventoryEventForUser(store, userId, event);
   if (event.type.startsWith("encounter.")) {
     const payload = isRecord(event.payload) ? (event.payload as unknown as Encounter & { previouslyActive?: boolean }) : undefined;
     const encounter = store.state.encounters.find((item) => item.id === event.targetId && item.campaignId === event.campaignId) ?? payload;
@@ -22460,9 +20389,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const scene = event.payload as Partial<Scene> | undefined;
     const storedScene = store.state.scenes.find((candidate) => candidate.id === (scene?.id ?? event.targetId) && candidate.campaignId === event.campaignId);
     const readableScene = storedScene ?? (scene?.campaignId === event.campaignId && typeof scene.active === "boolean" ? (scene as Scene) : undefined);
-    if (readableScene && !canReadSceneRecord(store, userId, readableScene)) return undefined;
+    if (readableScene && !canReadSceneRecord(store, userId, readableScene)) {
+      return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
+    }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && Array.isArray(scene.annotations)) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles) || scene.levels || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -22489,6 +20420,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   const campaignId = campaignIdForScene(store, token.sceneId) ?? event.campaignId;
   if (!canCampaign(store, userId, campaignId, "campaign.read")) return undefined;
   const scene = store.state.scenes.find((candidate) => candidate.id === token.sceneId && candidate.campaignId === campaignId);
+  // A creation, assignment or deletion can grant or revoke a whole floor.
+  // Refresh the old seat too, even when it can no longer read that floor.
+  if (scene?.levels && event.type !== "token.moved" && !canAccessPreparedScenes(store, userId, campaignId)) {
+    return canCampaign(store, userId, campaignId, "scene.read") ? levelRefreshEvent(event) : undefined;
+  }
   if (!scene || !canReadSceneRecord(store, userId, scene)) return undefined;
   if (isTokenVisibleToUser(store, userId, campaignId, token as Token, undefined, visibilityCache)) return event;
   return { ...event, type: "scene.updated", targetId: token.sceneId, payload: { id: token.sceneId, redacted: true } };
@@ -22504,41 +20440,6 @@ function journalEntryFromRealtimeEvent(store: StateStore, event: EngineEvent): J
 function isJournalEntryPayload(payload: Record<string, unknown> | undefined, campaignId: string): boolean {
   if (!payload) return false;
   return typeof payload.id === "string" && payload.campaignId === campaignId && typeof payload.title === "string" && typeof payload.body === "string" && typeof payload.visibility === "string" && Array.isArray(payload.visibleToUserIds) && Array.isArray(payload.visibleToActorIds) && Array.isArray(payload.tags);
-}
-
-function canReadJournalEntry(store: StateStore, userId: string, journal: JournalEntry): boolean {
-  if (!canCampaign(store, userId, journal.campaignId, "journal.read")) return false;
-  if (journal.visibility === "public") return true;
-  if (journal.visibleToUserIds.includes(userId)) return true;
-  if (journal.visibleToActorIds.some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === journal.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, journal.campaignId, "journal.readSecret");
-}
-
-function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {
-  const journal = normalizeJournalEntry(rawJournal);
-  const parentVisible = !journal.parentId || store.state.journals.some((parent) => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent));
-  const canReviewCanon = canCampaign(store, userId, journal.campaignId, "campaign.update");
-  return { ...journal, parentId: parentVisible ? journal.parentId : undefined, links: (journal.links ?? []).filter((link) => journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId)), revisions: undefined, canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined, canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined, canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined };
-}
-
-function canReadHandout(store: StateStore, userId: string, rawHandout: Handout): boolean {
-  const handout = normalizeHandout(rawHandout);
-  if (!canCampaign(store, userId, handout.campaignId, "handout.read")) return false;
-  if (handout.visibility === "public") return true;
-  if ((handout.visibleToUserIds ?? []).includes(userId)) return true;
-  if ((handout.visibleToActorIds ?? []).some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === handout.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, handout.campaignId, "handout.readSecret");
-}
-
-function canReadEncounter(store: StateStore, userId: string, encounter: Encounter): boolean {
-  if (!canCampaign(store, userId, encounter.campaignId, "campaign.read")) return false;
-  return canAccessPreparedScenes(store, userId, encounter.campaignId) || store.state.combats.some((combat) => combat.campaignId === encounter.campaignId && combat.active && combat.encounterId === encounter.id);
-}
-
-function encounterPayloadForUser(store: StateStore, userId: string, encounter: Encounter): Encounter & { redacted?: true } {
-  if (canAccessPreparedScenes(store, userId, encounter.campaignId)) return encounter;
-  const { difficulty: _difficulty, partyActorIds: _partyActorIds, threats: _threats, ...visible } = encounter;
-  return { ...visible, summary: "", tokenIds: [], redacted: true };
 }
 
 function diceRollFromRealtimeEvent(store: StateStore, event: EngineEvent): DiceRoll | undefined {
@@ -22608,33 +20509,6 @@ function isActorPayload(payload: Record<string, unknown> | undefined, campaignId
   return typeof payload.id === "string" && payload.campaignId === campaignId && typeof payload.systemId === "string" && typeof payload.type === "string" && typeof payload.name === "string" && isRecord(payload.data) && isRecord(payload.permissions);
 }
 
-function canReadActorPrivateData(store: StateStore, userId: string, campaignId: string, actor?: Actor): boolean {
-  return Boolean(canCampaign(store, userId, campaignId, "actor.readPrivate") || actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate"));
-}
-
-function actorPayloadForUser(store: StateStore, userId: string, actor: Actor): Actor & { redacted?: true } {
-  return canReadActorPrivateData(store, userId, actor.campaignId, actor) ? actor : redactedActorPayload(actor);
-}
-
-function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
-  const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor) return item;
-  return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
-}
-
-function visibleItemsForUser(store: StateStore, userId: string, campaignId: string): Item[] {
-  return store.state.items.filter((item) => {
-    if (item.campaignId !== campaignId) return false;
-    if (!item.actorId) return true;
-    const actor = store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === campaignId);
-    return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
-  });
-}
-
-function redactedActorPayload(actor: Actor): Actor & { redacted: true } {
-  return { ...actor, data: {}, permissions: {}, redacted: true };
-}
-
 function combatFromRealtimeEvent(store: StateStore, event: EngineEvent): Combat | undefined {
   const payload = isRecord(event.payload) ? event.payload : undefined;
   const combatId = typeof payload?.id === "string" ? payload.id : event.targetId;
@@ -22650,17 +20524,36 @@ function nextCombatantInTurnOrder(combat: Combat): Combat["combatants"][number] 
   return undefined;
 }
 
+/** Splitting a location must not disclose another floor's token IDs through
+ * initiative. Standalone scene combat keeps its existing campaign semantics. */
+function hiddenCombatTokensOnLevels(store: StateStore, userId: string, campaignId: string, ids: string[]): Set<string> {
+  const floors = new Set(store.state.scenes.filter((scene) => scene.campaignId === campaignId && scene.levels).map((scene) => scene.id));
+  const hidden = new Set<string>();
+  if (!floors.size || !ids.length) return hidden;
+  const targets = new Set(ids);
+  const cache = createTokenVisibilityCache();
+  for (const token of store.state.tokens) {
+    if (targets.has(token.id) && floors.has(token.sceneId) && !isTokenVisibleToUser(store, userId, campaignId, token, undefined, cache)) hidden.add(token.id);
+  }
+  return hidden;
+}
+
 function combatPayloadForUser(store: StateStore, userId: string, combat: Combat): Combat {
   const canManage = canCampaign(store, userId, combat.campaignId, "combat.manage");
   const activeCombatant = combat.combatants[combat.turnIndex];
   const activeCombatantId = activeCombatant?.id;
   const nextCombatant = nextCombatantInTurnOrder(combat);
-  const canPresent = (combatant: Combat["combatants"][number] | undefined) => combatant && (canManage || combatant.hidden !== true);
+  const hidden = canManage ? new Set<string>() : hiddenCombatTokensOnLevels(store, userId, combat.campaignId, combat.combatants.map((item) => item.tokenId));
+  const canPresent = (combatant: Combat["combatants"][number] | undefined) => combatant && (canManage || (combatant.hidden !== true && !hidden.has(combatant.tokenId)));
+  if (hidden.size && combat.actions) {
+    const actors = new Set(combat.combatants.filter((item) => hidden.has(item.tokenId)).map((item) => item.actorId));
+    combat = { ...combat, actions: combat.actions.filter((action) => !actors.has(action.actorId) && !action.targetActorIds.some((id) => actors.has(id))) };
+  }
   const turnPresentation: NonNullable<Combat["turnPresentation"]> = {
     ...(canPresent(activeCombatant) ? { currentCombatantId: activeCombatant!.id } : {}),
     ...(canPresent(nextCombatant) ? { nextCombatantId: nextCombatant!.id } : {}),
   };
-  const visibleCombatants = combat.combatants.filter((combatant) => canManage || combatant.hidden !== true);
+  const visibleCombatants = combat.combatants.filter(canPresent);
   const visibleTurnIndex = activeCombatantId
     ? Math.max(
         0,
@@ -22748,9 +20641,12 @@ function combatAuditLogPayloadForUser(store: StateStore, userId: string, campaig
 
 function combatAuditValueForUser(store: StateStore, userId: string, campaignId: string, value: unknown): unknown {
   if (!isRecord(value) || !Array.isArray(value.combatants)) return value;
+  const hidden = canCampaign(store, userId, campaignId, "combat.manage") ? new Set<string>() :
+    hiddenCombatTokensOnLevels(store, userId, campaignId, value.combatants.flatMap((combatant) =>
+      isRecord(combatant) && typeof combatant.tokenId === "string" ? [combatant.tokenId] : []));
   return {
     ...value,
-    combatants: value.combatants.map((combatant) => {
+    combatants: value.combatants.filter((combatant) => !isRecord(combatant) || typeof combatant.tokenId !== "string" || !hidden.has(combatant.tokenId)).map((combatant) => {
       if (!isRecord(combatant) || typeof combatant.actorId !== "string" || canReadActorPrivateDataById(store, userId, campaignId, combatant.actorId)) return combatant;
       const redacted = { ...combatant };
       delete redacted.conditions;
@@ -22764,20 +20660,6 @@ function combatAuditValueForUser(store: StateStore, userId: string, campaignId: 
       return redacted;
     }),
   };
-}
-
-function canReadActorPrivateDataById(store: StateStore, userId: string, campaignId: string, actorId: string): boolean {
-  const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId);
-  return actor ? canReadActorPrivateData(store, userId, campaignId, actor) : canCampaign(store, userId, campaignId, "actor.readPrivate");
-}
-
-function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
-  return item.campaignId === campaignId && (!item.actorId || canReadActorPrivateDataById(store, userId, campaignId, item.actorId));
-}
-
-function canReadItemPrivateDataById(store: StateStore, userId: string, campaignId: string, itemId: string): boolean {
-  const item = store.state.items.find((candidate) => candidate.id === itemId && candidate.campaignId === campaignId);
-  return Boolean(item && canReadItemPrivateData(store, userId, campaignId, item));
 }
 
 function redactedTargetPayload(targetId: string | undefined): Record<string, unknown> {
@@ -23074,12 +20956,6 @@ function isLocalhostUrl(url: URL): boolean {
 
 function base64Url(input: Buffer): string {
   return input.toString("base64url");
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (isRecord(error) && typeof error.message === "string") return error.message;
-  return String(error);
 }
 
 function findLoginUser(store: StateStore, input: { userId?: string; email?: string }): User | undefined {
@@ -23822,67 +21698,6 @@ function adminUserInfo(store: StateStore, user: User): PublicUser & { disabled: 
   return { ...publicUser(user), disabled: isDisabledUser(user), membershipCount: store.state.members.filter((member) => member.userId === user.id).length, identityCount: store.state.identities.filter((identity) => identity.userId === user.id).length, sessionCount: store.state.sessions.filter((session) => session.userId === user.id && Date.parse(session.expiresAt) > Date.now()).length };
 }
 
-interface AdminAuditLogOptions {
-  filters: { campaignId?: string; actorUserId?: string; actorType?: AuditLog["actorType"]; action?: string; targetType?: string; targetId?: string; since?: string; until?: string };
-  limit: number;
-  format: "json" | "ndjson";
-}
-
-interface ServerAuditLogInput {
-  campaignId?: string;
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
-}
-
-function appendServerAuditLog(store: StateStore, adminUserId: string, input: ServerAuditLogInput): AuditLog {
-  const log = createTimestamped("audit", { campaignId: input.campaignId, actorUserId: adminUserId, actorType: "user" as const, action: input.action, targetType: input.targetType, targetId: input.targetId, before: input.before, after: input.after }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
-function appendWorkerAuditLog(store: StateStore, execution: WorkerJobExecution, input: Omit<ServerAuditLogInput, "before"> & { after?: Record<string, unknown> }): AuditLog {
-  const log = createTimestamped("audit", { campaignId: input.campaignId, actorType: "system" as const, action: input.action, targetType: input.targetType, targetId: input.targetId, after: { ...(input.after ?? {}), workerId: execution.workerId, jobId: execution.job.id, jobType: execution.job.type } }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
-function authenticateWorkerRoute(reply: FastifyReply, headers: Record<string, string | string[] | undefined>): { ok: true; principal: WorkerPrincipal } | { ok: false; response: FastifyReply } {
-  const result = authenticateWorkerPrincipal(headers);
-  if (result.ok) return result;
-  return { ok: false, response: reply.code(result.statusCode).send({ error: result.statusCode === 401 ? "unauthorized" : "forbidden", message: result.message }) };
-}
-
-function authorizeWorkerLeaseRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, jobId: string): WorkerRouteAuthorization {
-  const authentication = authenticateWorkerRoute(reply, headers);
-  if (!authentication.ok) return authentication;
-  const job = store.state.jobs.find((candidate) => candidate.id === jobId);
-  if (!job || activeWorkerLeaseError(job, authentication.principal, workerJobIdFromHeaders(headers), workerLeaseRevisionFromHeaders(headers))) {
-    return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
-  }
-  return { ok: true, execution: { ...authentication.principal, job } };
-}
-
-function authorizeWorkerDispatchRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, request: WorkerDispatchRequest): WorkerRouteAuthorization {
-  const jobId = workerJobIdFromHeaders(headers);
-  if (!jobId) return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
-  const authorization = authorizeWorkerLeaseRoute(store, reply, headers, jobId);
-  if (!authorization.ok) return authorization;
-  const { execution } = authorization;
-  if (execution.job.dispatchStartedAt || !workerDispatchMatches(execution.job, request)) {
-    return { ok: false, response: forbidden(reply, "Worker operation is not authorized by this job lease") };
-  }
-  const now = nowIso();
-  execution.job.dispatchStartedAt = now;
-  execution.job.updatedAt = now;
-  appendJobLog(execution.job, { at: now, level: "info", message: `Dispatch claimed by ${execution.workerId}` });
-  appendWorkerAuditLog(store, execution, { action: "worker.job.dispatch", targetType: "job", targetId: execution.job.id, after: { method: request.method, path: request.path } });
-  store.save();
-  return authorization;
-}
-
 function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution: WorkerJobExecution): string | FastifyReply {
   const userId = execution.job.createdByUserId;
   if (!userId || !isActiveUserId(store, userId)) return forbidden(reply, "Worker job creator is unavailable");
@@ -23891,82 +21706,6 @@ function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution
 
 function appendRenderingAuthoringFailureAudit(store: StateStore, userId: string, input: { campaignId: string; sceneId: string; attemptedAction: string; targetType: "fog" | "wall" | "light"; targetId?: string; reason: string; message: string }): AuditLog {
   return appendServerAuditLog(store, userId, { campaignId: input.campaignId, action: "scene.renderingAuthoring.failed", targetType: input.targetType, targetId: input.targetId, after: { sceneId: input.sceneId, attemptedAction: input.attemptedAction, targetType: input.targetType, targetId: input.targetId, reason: input.reason, message: input.message } });
-}
-
-function appendAssetDeliveryAuditLog(store: StateStore, asset: MapAsset, input: { status: "served" | "denied" | "unavailable" | "missing_bytes" | "signing_failed"; accessMode: "signed" | "session"; reason?: string; bytes?: number; cacheControl?: string; lifecycleStatus?: string; variant?: "thumbnail" | "optimized" }): AuditLog {
-  const log = createTimestamped("audit", { campaignId: asset.campaignId, actorType: "system" as const, action: "asset.delivery", targetType: "asset", targetId: asset.id, after: { status: input.status, accessMode: input.accessMode, reason: input.reason, bytes: input.bytes, cacheControl: input.cacheControl, variant: input.variant, provider: asset.storage?.provider ?? "missing", lifecycleStatus: input.lifecycleStatus ?? asset.lifecycle?.status ?? "active" } }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
-function normalizeAdminAuditLogQuery(query: AdminAuditLogQuery): AdminAuditLogOptions | { error: string } {
-  const format = query.format === undefined || query.format === "" ? "json" : query.format;
-  if (format !== "json" && format !== "ndjson") return { error: "Audit export format must be json or ndjson" };
-  const limit = normalizeAuditLogLimit(query.limit);
-  if (!limit) return { error: "Audit export limit must be an integer from 1 to 10000" };
-  const since = normalizeAuditLogDate(query.since, "since");
-  if ("error" in since) return since;
-  const until = normalizeAuditLogDate(query.until, "until");
-  if ("error" in until) return until;
-  const actorType = normalizeAuditActorType(query.actorType);
-  if (query.actorType && !actorType) return { error: "Audit actorType must be user, ai, plugin, or system" };
-
-  return { format, limit, filters: compactRecord({ campaignId: nonEmptyQueryValue(query.campaignId), actorUserId: nonEmptyQueryValue(query.actorUserId), actorType, action: nonEmptyQueryValue(query.action), targetType: nonEmptyQueryValue(query.targetType), targetId: nonEmptyQueryValue(query.targetId), since: since.value, until: until.value }) };
-}
-
-function filterAuditLogs(auditLogs: AuditLog[], options: AdminAuditLogOptions): AuditLog[] {
-  const sinceMs = options.filters.since ? Date.parse(options.filters.since) : undefined;
-  const untilMs = options.filters.until ? Date.parse(options.filters.until) : undefined;
-  return auditLogs
-    .filter((entry) => {
-      if (options.filters.campaignId !== undefined && entry.campaignId !== options.filters.campaignId) return false;
-      if (options.filters.actorUserId !== undefined && entry.actorUserId !== options.filters.actorUserId) return false;
-      if (options.filters.actorType !== undefined && entry.actorType !== options.filters.actorType) return false;
-      if (options.filters.action !== undefined && entry.action !== options.filters.action) return false;
-      if (options.filters.targetType !== undefined && entry.targetType !== options.filters.targetType) return false;
-      if (options.filters.targetId !== undefined && entry.targetId !== options.filters.targetId) return false;
-      const createdAtMs = Date.parse(entry.createdAt);
-      if (sinceMs !== undefined && createdAtMs < sinceMs) return false;
-      if (untilMs !== undefined && createdAtMs > untilMs) return false;
-      return true;
-    })
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id))
-    .slice(0, options.limit);
-}
-
-function adminAuditLogExportSummary(auditLogs: AuditLog[], options: AdminAuditLogOptions) {
-  const truncated = auditLogs.length >= options.limit;
-  const oldest = auditLogs.at(-1);
-  const newest = auditLogs.at(0);
-  const adminActionCount = auditLogs.filter((entry) => entry.action.startsWith("admin.")).length;
-  return {
-    actionRequired: truncated,
-    actionReasons: truncated ? ["audit_export_limit_reached"] : [],
-    remediationQueue: truncated ? [{ code: "narrow_audit_export_filters", severity: "warning" as const, action: "Narrow audit export filters by action, target type, actor, campaign, or time range before treating this sample as complete.", affectedCount: auditLogs.length, samples: oldest ? [{ oldestReturnedAt: oldest.createdAt, newestReturnedAt: newest?.createdAt, limit: options.limit, filters: options.filters }] : [] }] : [],
-    byAction: topCountEntries(
-      countBy(auditLogs, (entry) => entry.action),
-      8,
-    ),
-    byTargetType: topCountEntries(
-      countBy(auditLogs, (entry) => entry.targetType),
-      8,
-    ),
-    byActorType: topCountEntries(
-      countBy(auditLogs, (entry) => entry.actorType),
-      8,
-    ),
-    byCampaign: topCountEntries(
-      countBy(
-        auditLogs.filter((entry) => entry.campaignId),
-        (entry) => entry.campaignId ?? "unknown",
-      ),
-      8,
-    ),
-    adminActionCount,
-    oldestReturnedAt: oldest?.createdAt,
-    newestReturnedAt: newest?.createdAt,
-    truncated,
-  };
 }
 
 function isOptionalString(value: unknown): value is string | undefined {
@@ -23989,36 +21728,10 @@ function appendSystemAuditLog(store: StateStore, input: Omit<ServerAuditLogInput
   return log;
 }
 
-function normalizeAuditLogLimit(value: string | number | undefined): number | undefined {
-  if (value === undefined || (typeof value === "string" && value.trim() === "")) return 1000;
-  const limit = Number(value);
-  return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : undefined;
-}
-
 function normalizeExportLimit(value: string | number | undefined, fallback: number): number {
   if (value === undefined || (typeof value === "string" && value.trim() === "")) return fallback;
   const limit = Number(value);
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
-}
-
-function normalizeAuditLogDate(value: string | undefined, name: string): { value?: string } | { error: string } {
-  if (value === undefined || value.trim() === "") return {};
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return { error: `Audit ${name} must be a valid ISO date` };
-  return { value: parsed.toISOString() };
-}
-
-function normalizeAuditActorType(value: string | undefined): AuditLog["actorType"] | undefined {
-  return value === "user" || value === "ai" || value === "plugin" || value === "system" ? value : undefined;
-}
-
-function nonEmptyQueryValue(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
-function compactRecord<T extends Record<string, unknown>>(record: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
-  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
 interface PublicMfaInfo {
@@ -24140,202 +21853,6 @@ function publicRegistrationEnabled(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
-function normalizeListPagination(query: ListPaginationQuery): ListPagination | { error: string } {
-  const hasLimit = hasQueryValue(query.limit);
-  const hasCursor = hasQueryValue(query.cursor);
-  const hasOffset = hasQueryValue(query.offset);
-  if (!hasLimit && !hasCursor && !hasOffset) return { requested: false };
-  if (hasCursor && hasOffset) return { error: "Use either cursor or offset, not both" };
-
-  const limit = hasLimit ? parseIntegerQueryValue(query.limit, "Pagination limit") : { value: LIST_DEFAULT_LIMIT };
-  if ("error" in limit) return limit;
-  if (limit.value < 1 || limit.value > LIST_MAX_LIMIT) return { error: `Pagination limit must be an integer from 1 to ${LIST_MAX_LIMIT}` };
-
-  if (hasCursor) {
-    const offset = decodeListCursor(query.cursor);
-    if (offset === undefined) return { error: "Pagination cursor is invalid" };
-    return { requested: true, limit: limit.value, offset };
-  }
-
-  const offset = hasOffset ? parseIntegerQueryValue(query.offset, "Pagination offset") : { value: 0 };
-  if ("error" in offset) return offset;
-  if (offset.value < 0) return { error: "Pagination offset must be a nonnegative integer" };
-  return { requested: true, limit: limit.value, offset: offset.value };
-}
-
-function paginateList<T>(items: T[], pagination: Extract<ListPagination, { requested: true }>): PaginatedList<T> {
-  const pageItems = items.slice(pagination.offset, pagination.offset + pagination.limit);
-  const nextOffset = pagination.offset + pageItems.length;
-  return { items: pageItems, pagination: { limit: pagination.limit, offset: pagination.offset, totalCount: items.length, ...(nextOffset < items.length ? { nextCursor: encodeListCursor(nextOffset) } : {}) } };
-}
-
-function hasQueryValue(value: string | undefined): boolean {
-  return value !== undefined && value !== "";
-}
-
-function parseIntegerQueryValue(value: string | undefined, label: string): { value: number } | { error: string } {
-  if (value === undefined || value === "") return { error: `${label} is required` };
-  if (!/^\d+$/.test(value)) return { error: `${label} must be an integer` };
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed)) return { error: `${label} must be a safe integer` };
-  return { value: parsed };
-}
-
-function encodeListCursor(offset: number): string {
-  return Buffer.from(JSON.stringify({ offset }), "utf8").toString("base64url");
-}
-
-function decodeListCursor(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as { offset?: unknown };
-    const offset = parsed.offset;
-    return typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0 ? offset : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseChatMessageCreateBody(value: unknown, reply: FastifyReply): { ok: true; body: ChatMessageCreateBody } | { ok: false; reply: FastifyReply } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reply: badRequest(reply, "Chat message payload must be an object") };
-  const input = value as Record<string, unknown>;
-  const campaignId = typeof input.campaignId === "string" ? input.campaignId.trim() : "";
-  if (!campaignId) return { ok: false, reply: badRequest(reply, "Chat campaignId is required") };
-  if (typeof input.body !== "string" || input.body.trim().length === 0 || input.body.length > CHAT_MESSAGE_BODY_MAX_LENGTH) {
-    return { ok: false, reply: badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE) };
-  }
-
-  const body: ChatMessageCreateBody = { campaignId, body: input.body };
-  if (input.sceneId !== undefined) {
-    if (typeof input.sceneId !== "string") return { ok: false, reply: badRequest(reply, "Chat sceneId must be a string") };
-    const sceneId = input.sceneId.trim();
-    if (sceneId) body.sceneId = sceneId;
-  }
-  if (input.type !== undefined) {
-    if (!isChatMessageType(input.type)) return { ok: false, reply: badRequest(reply, "Chat message type is invalid") };
-    body.type = input.type;
-  }
-  if (input.visibility !== undefined) {
-    if (!isChatVisibility(input.visibility)) return { ok: false, reply: badRequest(reply, "Chat visibility must be public, gm_only, or whisper") };
-    body.visibility = input.visibility;
-  }
-  if (input.recipientUserIds !== undefined) {
-    if (!Array.isArray(input.recipientUserIds) || input.recipientUserIds.some((recipientId) => typeof recipientId !== "string")) {
-      return { ok: false, reply: badRequest(reply, "Whisper recipients must be an array of user ids") };
-    }
-    body.recipientUserIds = input.recipientUserIds;
-  }
-  if (input.rollId !== undefined) {
-    if (typeof input.rollId !== "string") return { ok: false, reply: badRequest(reply, "Chat rollId must be a string") };
-    const rollId = input.rollId.trim();
-    if (rollId) body.rollId = rollId;
-  }
-  body.replyToMessageId = input.replyToMessageId;
-  return { ok: true, body };
-}
-
-function parseChatMessageEditBody(value: unknown, reply: FastifyReply): { ok: true; body: string } | { ok: false; reply: FastifyReply } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reply: badRequest(reply, "Chat message payload must be an object") };
-  const input = value as Record<string, unknown>;
-  if (typeof input.body !== "string" || input.body.trim().length === 0 || input.body.length > CHAT_MESSAGE_BODY_MAX_LENGTH) {
-    return { ok: false, reply: badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE) };
-  }
-  return { ok: true, body: input.body };
-}
-
-function isChatMessageType(value: unknown): value is MessageType {
-  return typeof value === "string" && (CHAT_MESSAGE_TYPES as readonly string[]).includes(value);
-}
-
-function isChatVisibility(value: unknown): value is ChatMessage["visibility"] {
-  return typeof value === "string" && (CHAT_MESSAGE_VISIBILITIES as readonly string[]).includes(value);
-}
-
-function normalizeChatRecipients(store: StateStore, campaignId: string, userId: string, visibility: ChatMessage["visibility"], recipientUserIds: string[] | undefined, reply: FastifyReply): string[] | FastifyReply {
-  if (visibility !== "whisper") return [];
-  if (recipientUserIds !== undefined && !Array.isArray(recipientUserIds)) return badRequest(reply, "Whisper recipients must be an array");
-  const uniqueRecipientIds = Array.from(new Set((recipientUserIds ?? []).map((recipientId) => (typeof recipientId === "string" ? recipientId.trim() : "")).filter(Boolean))).filter((recipientId) => recipientId !== userId);
-  if (uniqueRecipientIds.length === 0) return badRequest(reply, "Whisper messages require at least one recipient");
-  const memberUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
-  const invalidRecipient = uniqueRecipientIds.find((recipientId) => !memberUserIds.has(recipientId));
-  if (invalidRecipient) return badRequest(reply, "Whisper recipients must be campaign members");
-  return uniqueRecipientIds;
-}
-
-function normalizeChatRollLink(store: StateStore, campaignId: string, userId: string, rollId: string | undefined, visibility: ChatMessage["visibility"], recipientUserIds: string[], reply: FastifyReply): { ok: true; rollId?: string } | { ok: false; reply: FastifyReply } {
-  if (!rollId) return { ok: true };
-  const roll = store.state.rolls.find((item) => item.id === rollId && item.campaignId === campaignId);
-  if (!roll || !canReadDiceRoll(store, userId, roll)) {
-    return { ok: false, reply: notFound(reply, "Dice roll not found") };
-  }
-  if (store.state.chat.some((message) => message.campaignId === campaignId && message.rollId === roll.id)) {
-    return { ok: false, reply: conflict(reply, "Dice roll is already linked to a chat message") };
-  }
-  if (visibility !== roll.visibility) {
-    return { ok: false, reply: badRequest(reply, "Chat visibility must match the linked dice roll") };
-  }
-  if (roll.visibility === "whisper" && recipientUserIds.length === 0) {
-    return { ok: false, reply: badRequest(reply, "Whisper roll links require at least one recipient") };
-  }
-  return { ok: true, rollId: roll.id };
-}
-
-function normalizeChatReplyToMessageId(store: StateStore, campaignId: string, userId: string, value: unknown, reply: FastifyReply): string | undefined | FastifyReply {
-  if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string") return badRequest(reply, "Reply target must be a chat message id");
-  const messageId = value.trim();
-  if (!messageId) return undefined;
-  const parent = store.state.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
-  if (!parent) return badRequest(reply, "Reply target message not found");
-  if (!canReadChatMessage(store, userId, parent)) return forbidden(reply, "Reply target message is not visible to this user");
-  return parent.id;
-}
-
-function normalizeChatModerationStatus(value: unknown): ChatMessage["moderationStatus"] | undefined {
-  return value === "open" || value === "follow_up" || value === "reviewed" ? value : undefined;
-}
-
-function canReadChatMessage(store: StateStore, userId: string, message: ChatMessage): boolean {
-  if (message.visibility === "public") return true;
-  if (message.visibility === "whisper") {
-    return message.userId === userId || message.recipientUserIds.includes(userId) || canCampaign(store, userId, message.campaignId, "chat.moderate");
-  }
-  return message.userId === userId || canCampaign(store, userId, message.campaignId, "chat.moderate") || canCampaign(store, userId, message.campaignId, "journal.readSecret") || canCampaign(store, userId, message.campaignId, "ai.readGmMemory");
-}
-
-function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRoll, linkedMessage?: ChatMessage): boolean {
-  const canModerate = canCampaign(store, userId, roll.campaignId, "chat.moderate");
-  const linkedMessageVisible = linkedMessage ? canReadChatMessage(store, userId, linkedMessage) : true;
-  if (!linkedMessageVisible) return false;
-  if (roll.visibility === "public") return true;
-  if (roll.visibility === "whisper") {
-    return roll.userId === userId || canModerate || Boolean(linkedMessage && linkedMessage.visibility === "whisper" && linkedMessage.recipientUserIds.includes(userId));
-  }
-  return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
-}
-
-function normalizeAudioTrackKind(value: unknown): AudioTrackKind {
-  return value === "music" || value === "ambient" || value === "sfx" ? value : "ambient";
-}
-
-function normalizeAudioVolume(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 0.8;
-  return Math.max(0, Math.min(1, value));
-}
-
-function normalizeAudioTrackUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 2000) return undefined;
-  if (trimmed.startsWith("/")) return trimmed;
-  try {
-    const url = new URL(trimmed);
-    return url.protocol === "http:" || url.protocol === "https:" ? trimmed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 interface CampaignSnapshotResult {
   generatedAt: string;
   /** Cursor clients persist; any non-consecutive event requires a fresh snapshot. */
@@ -24346,6 +21863,8 @@ interface CampaignSnapshotResult {
   members: ReturnType<typeof memberSessionInfo>[];
   presences?: CampaignPresence[];
   partyRollRequests: PartyRollRequest[];
+  tableRules?: ReturnType<typeof tableRulesForUser>;
+  tableTools: ReturnType<typeof tableToolsForUser>;
   campaignSessions: CampaignSession[];
   worlds: World[];
   worldRecords: WorldRecord[];
@@ -24367,6 +21886,7 @@ interface CampaignSnapshotResult {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: CardDeck[];
   encounters: Encounter[];
   combats: Combat[];
   proposals: Proposal[];
@@ -24476,6 +21996,8 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
+    tableRules: tableRulesForUser(store, campaignId, userId),
+    tableTools: tableToolsForUser(store.state, campaignId, userId),
     campaignSessions: store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live")).map((session) => (canViewPrep ? session : { ...session, agenda: "", notes: "", encounterIds: session.encounterIds.filter((encounterId) => store.state.combats.some((combat) => combat.active && combat.campaignId === campaignId && combat.encounterId === encounterId)), sceneIds: session.sceneIds.filter((sceneId) => scenes.some((scene) => scene.id === sceneId)) })),
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
     worldRecords: readableWorldRecords,
@@ -24507,6 +22029,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     chat: canChat ? store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message)) : [],
     rolls: canChat ? store.state.rolls.filter((roll) => roll.campaignId === campaignId && canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) : [],
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
+    cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
     encounters: store.state.encounters.filter((encounter) => encounter.campaignId === campaignId && (canViewPrep || store.state.combats.some((combat) => combat.campaignId === campaignId && combat.active && combat.encounterId === encounter.id))),
     combats: store.state.combats.filter((combat) => combat.campaignId === campaignId).map((combat) => combatPayloadForUser(store, userId, combat)),
@@ -24522,12 +22045,26 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
 }
 
 const SCENE_EDIT_HISTORY_LIMIT = 50;
-const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
+const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
 
-function assignSceneBackgroundAsset(scene: Scene, backgroundAssetId: string): boolean {
+function refersToMapVideo(store: StateStore, campaignId: string, assetId: unknown): boolean {
+  return typeof assetId === "string" && store.state.assets.some((asset) =>
+    asset.campaignId === campaignId && asset.id === assetId && isMapVideoMimeType(asset.mimeType));
+}
+
+function canSetSceneBackground(store: StateStore, userId: string, campaignId: string, assetId: string): boolean {
+  const asset = store.state.assets.find((candidate) => candidate.id === assetId && candidate.campaignId === campaignId);
+  if (!asset || !isAssetDeliverable(asset) || !canReadAssetRecord(store, userId, asset)) return false;
+  if (asset.mimeType.startsWith("image/")) return true;
+  return isMapVideoMimeType(asset.mimeType) && isMapVideoMetadata(asset.video) && Boolean(asset.storage)
+    && asset.sizeBytes > 0 && asset.sizeBytes <= mapVideoLimits.bytes && asset.url === `/api/v1/assets/${asset.id}/blob`;
+}
+
+function assignSceneBackgroundAsset(store: StateStore, scene: Scene, backgroundAssetId: string): boolean {
   if (scene.backgroundAssetId === backgroundAssetId) return false;
   scene.backgroundAssetId = backgroundAssetId;
   resetSceneMapCalibration(scene);
+  resetChangedSurface(store.state, scene);
   return true;
 }
 
@@ -24540,7 +22077,7 @@ function resetSceneMapCalibration(scene: Scene): void {
 }
 
 function cloneSceneEditableState(scene: Scene): SceneEditableState {
-  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
+  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
@@ -24565,13 +22102,18 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.gridOrigin = restored.gridOrigin;
   scene.visibilityMode = restored.visibilityMode;
   scene.backgroundAssetId = restored.backgroundAssetId;
+  scene.weather = restored.weather;
   scene.folder = restored.folder;
   scene.fog = restored.fog;
   scene.walls = restored.walls;
   scene.lights = restored.lights;
-  scene.annotations = restored.annotations;
+  // An older snapshot can predate a crossing, deletion or token replacement.
+  const present = new Set(tokens.filter((token) => token.sceneId === scene.id).map((token) => token.id));
+  scene.annotations = restored.annotations.map((annotation) => annotation.affectedTokenIds ?
+    annotationWithTargets(annotation, annotation.affectedTokenIds.filter((id) => present.has(id))) : annotation);
+  scene.foregroundTiles = restored.foregroundTiles;
   scene.difficultTerrain = restored.difficultTerrain ?? [];
-  scene.coverOverrides = restored.coverOverrides ?? [];
+  scene.coverOverrides = (restored.coverOverrides ?? []).filter((cover) => present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
   scene.metadata = restored.metadata;
   scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
   return last;
@@ -24592,9 +22134,32 @@ function sceneAnnotationIsPublic(annotation: Pick<SceneAnnotation, "visibility">
   return annotation.visibility === undefined || annotation.visibility === "public";
 }
 
+function canManageForeground(store: StateStore, userId: string, campaignId: string): boolean {
+  return canCampaign(store, userId, campaignId, "campaign.update") && canCampaign(store, userId, campaignId, "token.reveal");
+}
+
+function canManageLevels(store: StateStore, userId: string, campaignId: string): boolean {
+  return canManageForeground(store, userId, campaignId) && canCampaign(store, userId, campaignId, "scene.update");
+}
+
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
+  if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
+  if (!doorManager(store, userId, campaignId) && (archive.data.scenes.some(hasDoorAccess) ||
+    archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
+      (change) => change.entity === "scene" && hasDoorAccess(change.data)) ||
+      proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && hasDoorAccess(guard.expected))))) return false;
+  if (!canManageLevels(store, userId, campaignId) && (archive.data.scenes.some((scene) => scene.levels) ||
+    archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
+      (change) => change.entity === "scene" && "levels" in change.data) ||
+      proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && guard.expected && "levels" in guard.expected)))) return false;
   const canReveal = canCampaign(store, userId, campaignId, "token.reveal");
+  if (!canManageForeground(store, userId, campaignId) && (
+    archive.data.scenes.some((scene) => scene.foregroundTiles?.length) ||
+    archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some((change) =>
+      change.entity === "scene" && containsForegroundData(change.data)) ||
+      proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && containsForegroundData(guard.expected)))
+  )) return false;
   if (archive.data.journals.some((entry) => !canReadJournalEntry(store, userId, entry)) ||
       archive.data.handouts.some((entry) => !canReadHandout(store, userId, entry))) return false;
   if (archive.data.scenes.some((scene) => scene.mapPins?.some((pin) =>
@@ -24614,23 +22179,54 @@ function canReadMapPinTarget(store: StateStore, userId: string, campaignId: stri
 function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): Scene {
   const stripped = withoutSceneEditHistory(scene);
   let result = stripped;
-  if (scene.mapPins !== undefined) {
-    const current = store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId);
-    result = projectMapPins(stripped, current && canReadSceneRecord(store, userId, current) ? current : undefined,
-      canCampaign(store, userId, scene.campaignId, "token.reveal"), (pin) => canReadMapPinTarget(store, userId, scene.campaignId, pin));
+  const reveal = canCampaign(store, userId, scene.campaignId, "token.reveal");
+  const hasArt = scene.mapPins !== undefined || scene.foregroundTiles !== undefined;
+  const stored = hasArt || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length))
+    ? store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId) : undefined;
+  if (hasArt) {
+    const current = stored && canReadSceneRecord(store, userId, stored) ? stored : undefined;
+    result = projectMapPins(stripped, current, reveal, (pin) => canReadMapPinTarget(store, userId, scene.campaignId, pin));
+    if (scene.foregroundTiles !== undefined) result = { ...result, foregroundTiles: projectForegroundTiles(scene, current, canManageForeground(store, userId, scene.campaignId)) };
   }
-  if (canCampaign(store, userId, scene.campaignId, "token.reveal")) return result;
+  if (result.levels && !canManageLevels(store, userId, scene.campaignId)) {
+    const { levels: _levels, activationHistory: _activations, ...visible } = result;
+    const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
+    result = occupied ? { ...visible, occupiedLevel: true } : visible;
+  }
+  if (hasDoorAccess(result) && !doorManager(store, userId, scene.campaignId)) {
+    result = { ...result, walls: result.walls.map(({ playerAccess: _access, ...wall }) => wall) };
+  }
+  if (reveal) return result;
   // Fog history records hidden and since-removed fog geometry; it is GM data, like GET /fog/history.
   const { fogHistory: _fogHistory, ...playerScene } = result;
-  const privateIds = new Set((scene.annotations ?? []).filter((annotation) => !sceneAnnotationIsPublic(annotation)).map((annotation) => annotation.id));
-  const publicAnnotations = (scene.annotations ?? []).filter(sceneAnnotationIsPublic);
-  const visibleTokenIds = publicAnnotations.some((annotation) => annotation.affectedTokenIds?.length)
+  // An old public event can outlive an edit to GM-only visibility. For a
+  // removed mark its last history entry carries the final audience. Undo
+  // may restore the annotation, in which case the live record wins.
+  const publicIds = new Map<string, boolean>();
+  const current = stored ?? scene;
+  for (const entry of current.annotationHistory ?? []) if (entry.annotationId) publicIds.set(entry.annotationId, sceneAnnotationIsPublic(entry));
+  for (const mark of current.annotations ?? []) if (mark.id) publicIds.set(mark.id, sceneAnnotationIsPublic(mark));
+  // An older receipt may refer to a deletion since evicted from history.
+  // Only a current scene or a proposed change can introduce new IDs.
+  const canIntroduce = !scene.updatedAt || scene.updatedAt >= current.updatedAt;
+  const allowed = (id: string) => publicIds.get(id) ?? canIntroduce;
+  // A proposal can include new, unnumbered annotations. Evaluate their
+  // audiences independently, even if there are several without IDs.
+  for (const mark of scene.annotations ?? []) if (mark.id && !sceneAnnotationIsPublic(mark)) publicIds.set(mark.id, false);
+  const publicAnnotations = (scene.annotations ?? []).filter((mark) => sceneAnnotationIsPublic(mark) && allowed(mark.id));
+  const history = scene.annotationHistory?.filter((entry) => sceneAnnotationIsPublic(entry) && allowed(entry.annotationId));
+  const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((mark) => mark.affectedTokenIds?.length) || history?.some((entry) => entry.affectedTokenIds?.length)
     ? new Set(visibleTokensForUser(store, userId, scene.campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id)).map((token) => token.id))
     : new Set<string>();
   return {
     ...playerScene,
-    annotations: publicAnnotations.map((annotation) => annotation.affectedTokenIds ? { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : annotation),
-    ...(scene.annotationHistory ? { annotationHistory: scene.annotationHistory.filter((entry) => sceneAnnotationIsPublic(entry) && !privateIds.has(entry.annotationId)).map((entry) => entry.affectedTokenIds ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) } : {}),
+    ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) => visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
+    annotations: publicAnnotations.map((annotation) => {
+      if (!annotation.affectedTokenIds && annotation.kind !== "template") return annotation;
+      return annotationWithTargets(annotation, annotation.affectedTokenIds?.filter((id) => visibleTokenIds.has(id)));
+    }),
+    ...(history && { annotationHistory: history.map((entry) => entry.affectedTokenIds
+      ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) }),
   };
 }
 
@@ -24644,6 +22240,7 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     const existing = store.state.scenes.find((scene) => scene.id === sceneId);
     const sceneCampaignId = campaignId ?? existing?.campaignId ?? (typeof data.campaignId === "string" ? data.campaignId : undefined);
     const projectedData = { ...data };
+    delete projectedData.foregroundTile;
     // Proposal changes contain partial scenes without identity fields. Supply
     // their authoritative context for projection, while keeping the wire patch partial.
     const annotationRecords = (value: unknown) => Array.isArray(value) ? value.filter(isRecord).map((annotation) => ({
@@ -24652,17 +22249,18 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     })) : [];
     const projected = sceneCampaignId ? scenePayloadForUser(store, userId, {
       ...data, id: sceneId ?? "", campaignId: sceneCampaignId,
+      ...(data.walls !== undefined ? { walls: Array.isArray(data.walls) ? data.walls.filter(isRecord) : [] } : {}),
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["walls", "levels", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || hasDoorAccess(payload))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
@@ -24944,6 +22542,17 @@ function requireCampaignPermission(store: StateStore, reply: FastifyReply, heade
   return requireCampaignPermissionForUser(store, reply, headers, userId, campaignId, permission);
 }
 
+function requireTableDisplayAccess(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, userId: string, campaignId: string): true | FastifyReply {
+  if (!store.state.members.some((member) => member.userId === userId && member.campaignId === campaignId)) {
+    return forbidden(reply, "Table display requires campaign membership");
+  }
+  for (const permission of ["campaign.update", "scene.update", "scene.read", "token.read"] as const) {
+    const allowed = requireCampaignPermissionForUser(store, reply, headers, userId, campaignId, permission);
+    if (allowed !== true) return allowed;
+  }
+  return true;
+}
+
 function requireCampaignPermissionForUser(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, userId: string, campaignId: string, permission: PermissionName): true | FastifyReply {
   const activeOrganization = requireCampaignActiveOrganization(store, reply, headers, userId, campaignId);
   if (activeOrganization !== true) return activeOrganization;
@@ -24977,38 +22586,26 @@ function requireCampaignArchiveImportOperationUpdatePermission(store: StateStore
   return true;
 }
 
-function canCampaign(store: StateStore, userId: string, campaignId: string, permission: PermissionName): boolean {
-  return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
-}
-
-/**
- * Scene read permission means "may participate at the table" for players and
- * observers.  It must not implicitly disclose the GM's inactive prep scenes.
- * Roles which can author or administer the table retain access to the full
- * scene collection.
- */
-function canAccessPreparedScenes(store: StateStore, userId: string, campaignId: string): boolean {
-  return canCampaign(store, userId, campaignId, "campaign.update") || canCampaign(store, userId, campaignId, "scene.create") || canCampaign(store, userId, campaignId, "scene.update") || canCampaign(store, userId, campaignId, "scene.delete") || canCampaign(store, userId, campaignId, "scene.activate") || canCampaign(store, userId, campaignId, "token.reveal") || canCampaign(store, userId, campaignId, "combat.manage");
-}
-
-function canReadSceneRecord(store: StateStore, userId: string, scene: Scene): boolean {
-  if (!canScenePermission(store, userId, scene, "scene.read")) return false;
-  return scene.active || canAccessPreparedScenes(store, userId, scene.campaignId) || hasDelegatedScenePermission(scene, userId, "scene.read");
-}
-
-function readableScenesForUser(store: StateStore, userId: string, campaignId: string): Scene[] {
-  const includePrepared = canAccessPreparedScenes(store, userId, campaignId);
-  return store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") && (includePrepared || scene.active || hasDelegatedScenePermission(scene, userId, "scene.read")));
-}
-
-function hasDelegatedScenePermission(scene: Scene, userId: string, permission: PermissionName): boolean {
-  return scene.permissions?.[userId]?.includes(permission) === true;
-}
-
-function canScenePermission(store: StateStore, userId: string, scene: Scene, permission: PermissionName): boolean {
-  if (canCampaign(store, userId, scene.campaignId, permission)) return true;
-  const member = store.state.members.some((candidate) => candidate.campaignId === scene.campaignId && candidate.userId === userId);
-  return member && hasDelegatedScenePermission(scene, userId, permission);
+/** A membership hash cannot encode changes of floor, token control or sight.
+ * Level acknowledgements contain no map data and remain safe after a crossing. */
+function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: string): boolean {
+  const route = request.routeOptions.url;
+  if (!route || !isRecord(request.params)) return true;
+  if (route.startsWith("/api/v1/scenes/:sceneId") && route !== "/api/v1/scenes/:sceneId/levels") {
+    const { sceneId } = request.params;
+    const scene = store.state.scenes.find((floor) => floor.id === sceneId);
+    return !scene || canReadSceneRecord(store, userId, scene);
+  }
+  if (route.startsWith("/api/v1/tokens/:tokenId")) {
+    const { tokenId } = request.params;
+    const token = store.state.tokens.find((piece) => piece.id === tokenId);
+    const scene = token && store.state.scenes.find((floor) => floor.id === token.sceneId);
+    if (isLampPatch(request.body)) return Boolean(scene && token && canReadSceneRecord(store, userId, scene) &&
+      isTokenVisibleToUser(store, userId, scene.campaignId, token) &&
+      canUseLamp(store, userId, scene.campaignId, token, request.body, isTokenOwnedByUser(store, userId, token)));
+    if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
+  }
+  return true;
 }
 
 function requireScenePermission(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, scene: Scene, permission: PermissionName): true | FastifyReply {
@@ -25029,6 +22626,9 @@ function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: 
   const ids = new Set<string>();
   for (const scene of scenes) {
     if (scene.backgroundAssetId) ids.add(scene.backgroundAssetId);
+    for (const tile of scene.foregroundTiles ?? []) {
+      if (tile.audience === "players" && tile.kind === "image" && tile.imageAssetId) ids.add(tile.imageAssetId);
+    }
   }
   const visibleTokens = visibleTokensForUser(
     store,
@@ -25078,10 +22678,6 @@ function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset):
   return readableAssetIdsForUser(store, userId, asset.campaignId).has(asset.id);
 }
 
-function campaignIdForScene(store: StateStore, sceneId: string): string | undefined {
-  return store.state.scenes.find((scene) => scene.id === sceneId)?.campaignId;
-}
-
 function compareScenesForDisplay(left: Scene, right: Scene): number {
   return left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt) || left.name.localeCompare(right.name);
 }
@@ -25091,11 +22687,6 @@ function appendSceneActivationHistory(scene: Scene, input: { activatedAt: string
   history.push({ id: createId("sact"), sceneId: scene.id, activatedAt: input.activatedAt, activatedByUserId: input.activatedByUserId, previousActiveSceneId: input.previousActiveSceneId, deactivatedSceneIds: input.deactivatedSceneIds, source: input.source });
   if (history.length > 20) history.splice(0, history.length - 20);
   scene.activationHistory = history;
-}
-
-function normalizeBoundedText(value: unknown, maxLength: number): string | undefined {
-  if (typeof value !== "string" || value.length > maxLength) return undefined;
-  return value.trim();
 }
 
 function activateSceneForCampaignSession(store: StateStore, scene: Scene, userId: string, activatedAt: string): void {
@@ -25223,7 +22814,7 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
   if (types.has("handout")) {
     for (const rawHandout of store.state.handouts) {
       const handout = normalizeHandout(rawHandout);
-      if (handout.campaignId !== campaignId || !inWorld(handout.worldId) || !canReadHandoutRecord(store, userId, handout)) continue;
+      if (handout.campaignId !== campaignId || !inWorld(handout.worldId) || !canReadHandout(store, userId, handout)) continue;
       add({ type: "handout", id: handout.id, title: handout.title, searchable: `${handout.tags?.join(" ") ?? ""} ${handout.body}`, snippetSource: handout.body, updatedAt: handout.updatedAt, worldId: handout.worldId, visibility: handout.visibility });
     }
   }
@@ -25263,10 +22854,6 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
     }
   }
   return results.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title) || left.type.localeCompare(right.type) || left.id.localeCompare(right.id) || (left.target.systemId ?? "").localeCompare(right.target.systemId ?? ""));
-}
-
-function canReadHandoutRecord(store: StateStore, userId: string, handout: Handout): boolean {
-  return canReadHandout(store, userId, handout);
 }
 
 function normalizeCampaignSearchText(value: string): string {
@@ -25545,10 +23132,6 @@ function campaignLifecycleAuditSummary(campaign: Campaign): Record<string, unkno
 
 function campaignUpdateAuditSummary(campaign: Campaign): Record<string, unknown> {
   return { id: campaign.id, name: campaign.name, descriptionLength: campaign.description.length, visibility: campaign.visibility, defaultSystemId: campaign.defaultSystemId };
-}
-
-function diceMacroAuditSummary(macro: DiceMacro): Record<string, unknown> {
-  return { id: macro.id, campaignId: macro.campaignId, createdBy: macro.createdBy, name: macro.name, formula: macro.formula, visibility: macro.visibility };
 }
 
 function campaignActorOwnerUserId(store: StateStore, campaignId: string, requestedOwnerUserId: unknown, fallbackOwnerUserId?: string): { ok: true; value: string | undefined } | { ok: false; error: string } {
@@ -25934,6 +23517,8 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.scimGroupRoleMappings = store.state.scimGroupRoleMappings.filter((item) => item.campaignId !== campaignId);
   store.state.worlds = store.state.worlds.filter((item) => item.campaignId !== campaignId);
   store.state.scenes = store.state.scenes.filter((item) => item.campaignId !== campaignId);
+  store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.campaignId !== campaignId);
+  store.state.doorRequests = store.state.doorRequests.filter((item) => item.campaignId !== campaignId);
   store.state.assets = store.state.assets.filter((item) => item.campaignId !== campaignId);
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
@@ -25943,10 +23528,14 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.chat = store.state.chat.filter((item) => item.campaignId !== campaignId);
   store.state.rolls = store.state.rolls.filter((item) => item.campaignId !== campaignId);
   store.state.rollableTables = store.state.rollableTables.filter((table) => table.campaignId !== campaignId);
+  store.state.cardDecks = store.state.cardDecks.filter((deck) => deck.campaignId !== campaignId);
   store.state.diceMacros = store.state.diceMacros.filter((item) => item.campaignId !== campaignId);
   store.state.audioTracks = store.state.audioTracks.filter((item) => item.campaignId !== campaignId);
   store.state.encounters = store.state.encounters.filter((item) => item.campaignId !== campaignId);
   store.state.partyRollRequests = store.state.partyRollRequests.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableRules = store.state.tableRules.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableTools = store.state.tableTools.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableClocks = store.state.tableClocks.filter((clock) => clock.campaignId !== campaignId);
   store.state.campaignSessions = store.state.campaignSessions.filter((item) => item.campaignId !== campaignId);
   store.state.combats = store.state.combats.filter((item) => item.campaignId !== campaignId);
   store.state.proposals = store.state.proposals.filter((item) => item.campaignId !== campaignId);
@@ -25968,6 +23557,8 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   const tokenIds = new Set(store.state.tokens.filter((token) => token.sceneId === sceneId).map((token) => token.id));
 
   store.state.scenes = store.state.scenes.filter((item) => item.id !== sceneId);
+  store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.sceneId !== sceneId);
+  store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.sourceSceneId !== sceneId);
@@ -26347,6 +23938,7 @@ function preparePluginBridgeProposals(store: StateStore, campaignId: string, plu
         request: request.input,
         canReadToken: (token) => isTokenVisibleToUser(store, actorUserId, campaignId, token),
         canMoveToken: (token) => canMoveToken(store, actorUserId, campaignId, token),
+        movementContext: () => movementContextForUser(store, actorUserId, scene),
       });
       if (!preparedMove.ok) return pluginTokenMoveBridgeFailure(preparedMove.error);
       for (const change of preparedMove.value.changes) {
@@ -26407,7 +23999,7 @@ function pluginTokenMoveBridgeFailure(failure: TokenMoveBatchCommandFailure): Pl
 
 function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plugin: LoadedPlugin, tokenMoves: PreparedPluginBridgeTokenMove[], trigger: PluginBridgeTrigger): EngineEvent[] {
   return tokenMoves.map(({ requestId, prepared }) => {
-    const committed = commitPreparedTokenMoveBatchCommand(prepared);
+    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers) => rememberSceneSight(store, floor, travellers));
     store.state.auditLogs.push(createTimestamped("audit", {
       campaignId,
       actorUserId: plugin.id,
@@ -26422,6 +24014,7 @@ function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plu
         triggeringUserId: trigger.actorUserId,
         trigger: trigger.kind === "command" ? { kind: "command", command: trigger.command } : { kind: "event", eventType: trigger.eventType, eventId: trigger.eventId },
         movedAt: committed.result.movedAt,
+        ...(prepared.checkedPlan ? { movementPlan: prepared.checkedPlan } : {}),
         tokens: committed.result.tokens.map((token) => ({ tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt })),
       },
     }) satisfies AuditLog);
@@ -26891,163 +24484,6 @@ function pluginReviewOperationSamples(plugins: ReturnType<typeof adminPluginRevi
     .slice(0, 5);
 }
 
-function adminSystemOperations(store: StateStore) {
-  const manifests = registeredSystems(store.state);
-  const systems = manifests.map((system) => systemOperationsSummary(store, system));
-  const issueCount = systems.reduce((total, system) => total + system.issues.length, 0);
-  const productionReadiness = systemProductionReadinessSummary(systems);
-  const productionGapCounts = systemProductionGapCounts(systems);
-  const activityOperations = systemActivityOperationsSummary(store, systems);
-  const promotionBlockers = systemPromotionBlockers(systems);
-  const actionReasons = systemOperationsActionReasons(issueCount, productionReadiness, activityOperations);
-  return { generatedAt: nowIso(), actionRequired: actionReasons.length > 0, actionReasons, totals: { installedSystemCount: manifests.length, activeCampaignCount: store.state.campaigns.length, actorCount: store.state.actors.length, itemCount: store.state.items.length, systemsWithActors: systems.filter((system) => system.usage.actorCount > 0).length, systemsWithContentIssues: systems.filter((system) => system.issues.length > 0).length, issueCount }, productionReadiness, activeSystemCounts: countBy(store.state.campaigns, (campaign) => campaign.defaultSystemId ?? DEFAULT_SYSTEM_ID), actorSystemCounts: countBy(store.state.actors, (actor) => actor.systemId), itemSystemCounts: countBy(store.state.items, (item) => item.systemId), activityOperations, productionGapCounts, promotionBlockers, remediationQueue: systemOperationsRemediationQueue(productionGapCounts, activityOperations), systems };
-}
-
-function systemOperationsActionReasons(issueCount: number, productionReadiness: ReturnType<typeof systemProductionReadinessSummary>, activityOperations: ReturnType<typeof systemActivityOperationsSummary>) {
-  return [issueCount > 0 ? "system_content_issues" : undefined, productionReadiness.actionRequired ? "non_primary_runtime_in_use" : undefined, activityOperations.nonPrimaryActivityCount > 0 ? "non_primary_runtime_recent_activity" : undefined].filter((reason): reason is string => Boolean(reason));
-}
-
-function systemOperationsSummary(store: StateStore, system: SystemManifest) {
-  const templates = hasSystemRuntimeCapability(system.id, "character-templates") ? characterTemplatesForSystem(system.id) : [];
-  const compendium = hasSystemRuntimeCapability(system.id, "compendium") ? compendiumEntriesForSystem(system.id) : [];
-  const threats = hasSystemRuntimeCapability(system.id, "encounter-builder") ? encounterThreatsForSystem(system.id) : [];
-  const activeCampaigns = store.state.campaigns.filter((campaign) => (campaign.defaultSystemId ?? DEFAULT_SYSTEM_ID) === system.id);
-  const actors = store.state.actors.filter((actor) => actor.systemId === system.id);
-  const items = store.state.items.filter((item) => item.systemId === system.id);
-  const issues = systemOperationsIssues(system, templates.length, compendium.length, threats.length);
-  const readiness = systemProductionReadiness(system.id, activeCampaigns.length, actors.length, items.length);
-  const capabilityEvidence = systemCapabilityEvidence(system.id, compendium, threats);
-  const runtimeCapabilities = system.definition?.kind === "declarative-v1" ? declarativeSystemCapabilities(structuredClone(system)) : systemRuntimeCapabilities(system.id);
-  const coverage = { characterTemplateCount: templates.length, compendiumEntryCount: compendium.length, compendiumTypeCounts: countBy([...compendium] as Array<{ type: string }>, (entry) => entry.type), conditionEntryCount: compendium.filter((entry) => entry.type === "condition").length, encounterThreatCount: threats.length, supportsOrigins: capabilityEvidence.origins.count > 0, supportsMonsterCreation: capabilityEvidence.monsterCreation.count > 0, supportsEquipmentPurchase: capabilityEvidence.equipmentPurchase.count > 0, supportsCharacterImport: runtimeCapabilities.includes("character-import"), supportsAdvancement: runtimeCapabilities.includes("advancement"), supportsRest: runtimeCapabilities.includes("rest"), supportsEncounterPlanning: threats.length > 0, supportsCompendium: compendium.length > 0, capabilityEvidence };
-  const productionCapability = systemProductionCapabilitySummary(coverage);
-  const productionGaps = systemProductionGaps(readiness, coverage, issues);
-  return { id: system.id, name: system.name, version: system.version, compatibleCore: system.compatibleCore, readiness, usage: { activeCampaignCount: activeCampaigns.length, actorCount: actors.length, itemCount: items.length, actorTypeCounts: countBy(actors, (actor) => actor.type), campaignIds: activeCampaigns.map((campaign) => campaign.id) }, manifest: { hasClientEntrypoint: Boolean(system.entrypoints.client), hasServerEntrypoint: Boolean(system.entrypoints.server), hasActorSchema: Boolean(system.schemas.actor), hasItemSchema: Boolean(system.schemas.item), permissionCount: system.permissions.length, permissions: [...system.permissions] }, coverage, productionCapability, issues, productionGaps };
-}
-
-function systemProductionCapabilitySummary(coverage: { characterTemplateCount: number; compendiumEntryCount: number; conditionEntryCount: number; encounterThreatCount: number; supportsOrigins: boolean; supportsMonsterCreation: boolean; supportsEquipmentPurchase: boolean; supportsCharacterImport: boolean; supportsAdvancement: boolean; supportsRest: boolean; supportsEncounterPlanning: boolean; supportsCompendium: boolean; capabilityEvidence?: ReturnType<typeof systemCapabilityEvidence> }) {
-  const capabilities = [
-    { code: "character_templates", label: "Character templates", supported: coverage.characterTemplateCount > 0, evidenceCount: coverage.characterTemplateCount, remediation: "Add at least one production-ready character template with starting data and items." },
-    { code: "compendium", label: "Compendium content", supported: coverage.supportsCompendium, evidenceCount: coverage.compendiumEntryCount, remediation: "Add bounded compendium entries for actions, gear, conditions, and runtime-specific resources." },
-    { code: "conditions", label: "Condition catalog", supported: coverage.conditionEntryCount > 0, evidenceCount: coverage.conditionEntryCount, remediation: "Add condition entries plus apply/remove behavior and sheet/roll integration." },
-    { code: "encounter_threats", label: "Encounter threats", supported: coverage.encounterThreatCount > 0, evidenceCount: coverage.encounterThreatCount, remediation: "Add threat or bestiary entries with encounter math metadata." },
-    { code: "origin_builder", label: "Origin builder", supported: coverage.supportsOrigins, evidenceCount: coverage.capabilityEvidence?.origins.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.origins.samples ?? [], remediation: "Add guided background/species or equivalent origin choices with validation." },
-    { code: "monster_creation", label: "Monster creation", supported: coverage.supportsMonsterCreation, evidenceCount: coverage.capabilityEvidence?.monsterCreation.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.monsterCreation.samples ?? [], remediation: "Wire threat entries into adversary actor creation and action quick rolls." },
-    { code: "equipment_purchase", label: "Equipment purchase", supported: coverage.supportsEquipmentPurchase, evidenceCount: coverage.capabilityEvidence?.equipmentPurchase.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.equipmentPurchase.samples ?? [], remediation: "Add priced gear, currency mutation, inventory creation, and insufficient-funds checks." },
-    { code: "character_import", label: "Character import", supported: coverage.supportsCharacterImport, evidenceCount: coverage.supportsCharacterImport ? 1 : 0, remediation: "Add normalized import with compendium-backed items and conditions." },
-    { code: "advancement", label: "Advancement", supported: coverage.supportsAdvancement, evidenceCount: coverage.supportsAdvancement ? 1 : 0, remediation: "Add guided advancement options and validated level-up mutations." },
-    { code: "rest_recovery", label: "Rest recovery", supported: coverage.supportsRest, evidenceCount: coverage.supportsRest ? 1 : 0, remediation: "Add short/long rest recovery for HP and system resources." },
-    { code: "encounter_planning", label: "Encounter planning", supported: coverage.supportsEncounterPlanning, evidenceCount: coverage.supportsEncounterPlanning ? coverage.encounterThreatCount : 0, remediation: "Add party budget math, threat selection, and optional encounter persistence." },
-  ];
-  const supportedCapabilityCount = capabilities.filter((capability) => capability.supported).length;
-  return { capabilityCount: capabilities.length, supportedCapabilityCount, coverageRate: ratio(supportedCapabilityCount, capabilities.length), missingCapabilities: capabilities.filter((capability) => !capability.supported).map((capability) => ({ code: capability.code, label: capability.label, remediation: capability.remediation })), capabilities };
-}
-
-function systemActivityOperationsSummary(store: StateStore, systems: Array<{ id: string; name: string; readiness: ReturnType<typeof systemProductionReadiness> }>) {
-  const systemById = new Map(systems.map((system) => [system.id, system]));
-  const activityLogs = store.state.auditLogs.filter((log) => log.action === "system.actor.roll" || log.action === "system.actor.rest" || log.action === "system.actor.advance").sort(sortTimestampsDesc);
-  const rows = activityLogs
-    .map((log) => {
-      const after = isRecord(log.after) ? log.after : {};
-      const systemId = typeof after.systemId === "string" ? after.systemId : undefined;
-      const system = systemId ? systemById.get(systemId) : undefined;
-      return { auditLogId: log.id, action: log.action, campaignId: log.campaignId, actorUserId: log.actorUserId, systemId, systemName: system?.name, productionReady: system?.readiness.productionReady ?? false, actorId: typeof after.actorId === "string" ? after.actorId : log.targetId, actorType: typeof after.actorType === "string" ? after.actorType : undefined, rollId: typeof after.rollId === "string" ? after.rollId : undefined, label: typeof after.label === "string" ? after.label : undefined, restType: typeof after.restType === "string" ? after.restType : undefined, optionId: typeof after.optionId === "string" ? after.optionId : undefined, consumeResources: after.consumeResources === true, applyEffect: after.applyEffect === true, hasUsage: after.hasUsage === true, hasEffect: after.hasEffect === true, createdAt: log.createdAt };
-    })
-    .filter((row) => row.systemId);
-  const nonPrimaryRows = rows.filter((row) => !row.productionReady);
-  const systemsWithRecentActivity = [...new Set(nonPrimaryRows.map((row) => row.systemId).filter((systemId): systemId is string => Boolean(systemId)))];
-  return { activityCount: rows.length, nonPrimaryActivityCount: nonPrimaryRows.length, systemsWithRecentActivity, actionCounts: countBy(rows, (row) => row.action), nonPrimaryActionCounts: countBy(nonPrimaryRows, (row) => row.action), systemCounts: countBy(rows, (row) => row.systemId ?? "unknown"), nonPrimarySystemCounts: countBy(nonPrimaryRows, (row) => row.systemId ?? "unknown"), recentActivity: rows.slice(0, 12), recentNonPrimaryActivity: nonPrimaryRows.slice(0, 12) };
-}
-
-function systemCapabilityEvidence(systemId: string, compendium: ReadonlyArray<{ id: string; name: string; data?: Record<string, unknown> }>, threats: ReadonlyArray<{ id: string; name: string }>) {
-  if (systemId !== DND_5E_SRD_SYSTEM_ID) {
-    return { origins: { count: 0, samples: [] as string[] }, monsterCreation: { count: 0, samples: [] as string[] }, equipmentPurchase: { count: 0, samples: [] as string[] } };
-  }
-  const origins = dnd5eSrdCharacterOrigins();
-  const monsterCreationThreats = threats.filter((threat) => Boolean(dnd5eSrdMonsterActorData(threat.id)));
-  const purchasableEntries = compendium.filter((entry) => {
-    const data = entry.data ?? {};
-    return Number.isFinite(Number(data.costGp)) && Number(data.costGp) >= 0 && typeof data.equipmentCategory === "string";
-  });
-  return { origins: { count: origins.backgrounds.length + origins.species.length, samples: [...origins.backgrounds.slice(0, 2).map((origin) => `background:${origin.id}`), ...origins.species.slice(0, 2).map((origin) => `species:${origin.id}`)] }, monsterCreation: { count: monsterCreationThreats.length, samples: monsterCreationThreats.slice(0, 4).map((threat) => threat.id) }, equipmentPurchase: { count: purchasableEntries.length, samples: purchasableEntries.slice(0, 4).map((entry) => entry.id ?? entry.name ?? "unknown") } };
-}
-
-function systemProductionGaps(readiness: ReturnType<typeof systemProductionReadiness>, coverage: { supportsOrigins: boolean; supportsMonsterCreation: boolean; supportsEquipmentPurchase: boolean; supportsEncounterPlanning: boolean; supportsCompendium: boolean }, issues: string[]) {
-  if (readiness.productionReady) return [];
-  return [...readiness.reasons, ...issues, coverage.supportsOrigins ? undefined : "missing_origin_builder", coverage.supportsMonsterCreation ? undefined : "missing_monster_creation", coverage.supportsEquipmentPurchase ? undefined : "missing_equipment_purchase", coverage.supportsEncounterPlanning ? undefined : "missing_encounter_planning", coverage.supportsCompendium ? undefined : "missing_compendium_support"].filter((gap): gap is string => Boolean(gap));
-}
-
-function systemProductionReadiness(systemId: string, activeCampaignCount: number, actorCount: number, itemCount: number) {
-  const productionReady = systemId === DND_5E_SRD_SYSTEM_ID;
-  const used = activeCampaignCount > 0 || actorCount > 0 || itemCount > 0;
-  return { tier: productionReady ? "primary" : "demo", productionReady, actionRequired: !productionReady && used, reasons: productionReady || !used ? [] : ["non_primary_runtime_in_use"] };
-}
-
-function systemProductionReadinessSummary(systems: Array<{ id: string; readiness: ReturnType<typeof systemProductionReadiness>; usage: { activeCampaignCount: number; actorCount: number; itemCount: number } }>) {
-  const nonPrimaryInUse = systems.filter((system) => system.readiness.actionRequired);
-  return { primarySystemId: DND_5E_SRD_SYSTEM_ID, productionReadySystemCount: systems.filter((system) => system.readiness.productionReady).length, demoSystemCount: systems.filter((system) => !system.readiness.productionReady).length, nonPrimaryActiveCampaignCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.activeCampaignCount, 0), nonPrimaryActorCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.actorCount, 0), nonPrimaryItemCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.itemCount, 0), systemsNeedingProductionDepth: nonPrimaryInUse.map((system) => system.id), actionRequired: nonPrimaryInUse.length > 0 };
-}
-
-function systemProductionGapCounts(systems: Array<{ id: string; name: string; productionGaps: string[]; usage: { activeCampaignCount: number; actorCount: number; itemCount: number } }>) {
-  const gapCounts = new Map<string, { code: string; count: number; systems: Array<{ id: string; name: string; activeCampaignCount: number; actorCount: number; itemCount: number }> }>();
-  for (const system of systems) {
-    for (const gap of system.productionGaps) {
-      const entry = gapCounts.get(gap) ?? { code: gap, count: 0, systems: [] };
-      entry.count += 1;
-      entry.systems.push({ id: system.id, name: system.name, activeCampaignCount: system.usage.activeCampaignCount, actorCount: system.usage.actorCount, itemCount: system.usage.itemCount });
-      gapCounts.set(gap, entry);
-    }
-  }
-  return [...gapCounts.values()]
-    .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
-    .slice(0, 8)
-    .map((entry) => {
-      const detail = systemProductionGapDetail(entry.code);
-      return { ...entry, ...detail, systems: entry.systems.sort((left, right) => right.activeCampaignCount + right.actorCount + right.itemCount - (left.activeCampaignCount + left.actorCount + left.itemCount) || left.name.localeCompare(right.name)).slice(0, 4) };
-    });
-}
-
-function systemProductionGapDetail(code: string): { severity: "warning" | "critical"; message: string; remediation: string } {
-  switch (code) {
-    case "non_primary_runtime_in_use":
-      return { severity: "critical", message: "A demo rules runtime is being used by live campaign data.", remediation: "Migrate the campaign or harden that runtime to primary-system depth before treating the deployment as Roll20-class." };
-    case "missing_origin_builder":
-      return { severity: "warning", message: "The runtime does not expose guided character origin choices.", remediation: "Add background/species or equivalent origin catalogs and creation-time validation." };
-    case "missing_monster_creation":
-      return { severity: "warning", message: "The runtime cannot create adversary actors from threat or bestiary entries.", remediation: "Add threat stat blocks plus actor creation and action quick-roll wiring." };
-    case "missing_equipment_purchase":
-      return { severity: "warning", message: "The runtime lacks a first-class equipment purchase flow.", remediation: "Add priced compendium entries, currency mutation, inventory creation, and insufficient-funds checks." };
-    case "missing_encounter_planning":
-      return { severity: "warning", message: "The runtime has no encounter-planning threat budget support.", remediation: "Add threat catalogs, party budget math, and optional encounter persistence." };
-    case "missing_compendium_support":
-      return { severity: "warning", message: "The runtime lacks compendium-backed content.", remediation: "Add bounded compendium entries for actions, gear, conditions, and runtime-specific resources." };
-    default:
-      return { severity: "warning", message: "The runtime has an unresolved manifest or content issue.", remediation: "Inspect the system manifest, schemas, templates, compendium entries, and encounter threats for this gap code." };
-  }
-}
-
-function systemPromotionBlockers(systems: Array<{ id: string; name: string; readiness: ReturnType<typeof systemProductionReadiness>; usage: { activeCampaignCount: number; actorCount: number; itemCount: number }; productionGaps: string[] }>) {
-  return systems
-    .filter((system) => !system.readiness.productionReady && system.productionGaps.length > 0)
-    .map((system) => {
-      const blockers = system.productionGaps.map((gap) => ({ code: gap, ...systemProductionGapDetail(gap) }));
-      return { systemId: system.id, name: system.name, activeCampaignCount: system.usage.activeCampaignCount, actorCount: system.usage.actorCount, itemCount: system.usage.itemCount, blockerCount: blockers.length, criticalBlockerCount: blockers.filter((blocker) => blocker.severity === "critical").length, blockers };
-    })
-    .sort((left, right) => right.criticalBlockerCount - left.criticalBlockerCount || right.activeCampaignCount + right.actorCount + right.itemCount - (left.activeCampaignCount + left.actorCount + left.itemCount) || right.blockerCount - left.blockerCount || left.name.localeCompare(right.name))
-    .slice(0, 8);
-}
-
-function systemOperationsRemediationQueue(gapCounts: ReturnType<typeof systemProductionGapCounts>, activityOperations?: ReturnType<typeof systemActivityOperationsSummary>) {
-  const remediations = gapCounts.map((gap) => ({ code: gap.code, severity: gap.severity, action: gap.remediation, affectedCount: gap.count, message: gap.message, samples: gap.systems.map((system) => ({ systemId: system.id, name: system.name, activeCampaignCount: system.activeCampaignCount, actorCount: system.actorCount, itemCount: system.itemCount })) }));
-  if (activityOperations && activityOperations.nonPrimaryActivityCount > 0) {
-    remediations.push({ code: "non_primary_runtime_recent_activity", severity: "critical", action: "Review recent demo-runtime rolls, rests, and advancement before promoting or migrating those campaigns.", affectedCount: activityOperations.nonPrimaryActivityCount, message: "A demo rules runtime is actively handling recent table operations.", samples: activityOperations.recentNonPrimaryActivity.slice(0, 4).map((activity) => ({ systemId: activity.systemId ?? "unknown", name: activity.systemName ?? activity.systemId ?? "Unknown system", activeCampaignCount: activity.campaignId ? 1 : 0, actorCount: activity.actorId ? 1 : 0, itemCount: 0, action: activity.action, actorId: activity.actorId, createdAt: activity.createdAt })) });
-  }
-  return remediations.sort((left, right) => (right.severity === "critical" ? 2 : 1) - (left.severity === "critical" ? 2 : 1) || right.affectedCount - left.affectedCount || left.code.localeCompare(right.code)).slice(0, 8);
-}
-
-function systemOperationsIssues(system: SystemManifest, templateCount: number, compendiumCount: number, threatCount: number): string[] {
-  return [system.definition?.kind === "declarative-v1" || system.entrypoints.client ? undefined : "missing_client_entrypoint", system.definition?.kind === "declarative-v1" || system.entrypoints.server ? undefined : "missing_server_entrypoint", system.schemas.actor ? undefined : "missing_actor_schema", system.schemas.item ? undefined : "missing_item_schema", templateCount > 0 ? undefined : "missing_character_templates", compendiumCount > 0 ? undefined : "missing_compendium_entries", threatCount > 0 ? undefined : "missing_encounter_threats"].filter((issue): issue is string => Boolean(issue));
-}
-
 async function syncPluginRegistriesForRequest(pluginRegistry: PluginRuntimeRegistry, registryUrl: string | undefined, reply: FastifyReply) {
   const configuredRegistries = configuredPluginRegistryUrls();
   if (!configuredRegistries.length) return badRequest(reply, "No plugin registries are configured");
@@ -27292,14 +24728,6 @@ function findSystemActor(store: StateStore, campaignId: string, systemId: string
   return store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === campaignId && actor.systemId === systemId);
 }
 
-function hasSystemRuntimeCapability(systemId: string, capability: SystemCapability): boolean {
-  return systemRuntimeCapabilities(systemId).includes(capability);
-}
-
-function assertSystemRuntimeCapability(systemId: string, capability: SystemCapability): void {
-  if (!hasSystemRuntimeCapability(systemId, capability)) throw new UnsupportedSystemCapabilityError(systemId, capability);
-}
-
 function systemRuntimeInfo(store: { state: Pick<EngineState, "systemInstallations"> }, system: SystemManifest, active = false, binding?: SystemManifestIdentity) {
   const installation = store.state.systemInstallations.find((entry) => entry.manifest.id === system.id && entry.manifest.version === system.version);
   const runtimeCapabilities = system.definition?.kind === "declarative-v1" ? declarativeSystemCapabilities(structuredClone(system)) : systemRuntimeCapabilities(system.id);
@@ -27315,12 +24743,17 @@ function buildCampaignCompatibilityReport(store: StateStore, campaign: Campaign)
   const manifestById = new Map(manifests.map((manifest) => [manifest.id, manifest]));
   const referencedSystemIds = new Set<string>([campaign.defaultSystemId, ...(campaign.systemBindings ?? []).map((binding) => binding.systemId), ...actors.map((actor) => actor.systemId), ...items.map((item) => item.systemId)].filter(Boolean));
   const issues: CampaignCompatibilityIssue[] = [];
-  const pushIssue = (issue: Omit<CampaignCompatibilityIssue, "id">) => {
+  const occurrences = new Map<string, number>();
+  const pushIssue = (issue: Omit<CampaignCompatibilityIssue, "id">, fieldId?: string) => {
     const digest = createHash("sha256")
-      .update(`${issue.group}:${issue.code}:${issue.entityType ?? ""}:${issue.entityId ?? ""}:${issue.detail}`)
+      .update(JSON.stringify([issue.group, issue.code, issue.entityType, issue.entityId, fieldId, issue.detail]))
       .digest("hex")
       .slice(0, 12);
-    issues.push({ id: `compat-${issue.group}-${digest}`, ...issue });
+    // Multiple fields on one character can share an explanation. Even an
+    // identical validation message must retain a distinct row in the report.
+    const count = (occurrences.get(digest) ?? 0) + 1;
+    occurrences.set(digest, count);
+    issues.push({ id: `compat-${issue.group}-${digest}${count > 1 ? "-" + count : ""}`, ...issue });
   };
   const countValues = (values: string[]): Record<string, number> =>
     values
@@ -27386,7 +24819,7 @@ function buildCampaignCompatibilityReport(store: StateStore, campaign: Campaign)
         if (field.flags.ambiguous) calculationFlags.ambiguousFields += 1;
         if (!field.flags.manual && !field.flags.override && !field.flags.unsupported && !field.flags.ambiguous) continue;
         const code = field.flags.unsupported ? "calculation.unsupported" : field.flags.manual ? "calculation.manual" : field.flags.override ? "calculation.override" : "calculation.ambiguous";
-        pushIssue({ group: "manual", severity: "warning", code, title: `${field.label} needs review`, detail: field.flags.reasons.join(" ") || "The calculation carries a manual, override, unsupported, or ambiguous flag.", action: "Open the actor calculation explanation and review the ordered source terms. No value is changed by this report.", entityType: "actor", entityId: actor.id });
+        pushIssue({ group: "manual", severity: "warning", code, title: `${field.label} needs review`, detail: field.flags.reasons.join(" ") || "The calculation carries a manual, override, unsupported, or ambiguous flag.", action: "Open the actor calculation explanation and review the ordered source terms. No value is changed by this report.", entityType: "actor", entityId: actor.id }, field.id);
       }
     } catch {
       calculationFlags.unsupportedFields += 1;
@@ -27474,192 +24907,12 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
   });
 }
 
-function compendiumEntriesForSystem(systemId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCompendium();
-  if (systemId === "generic-fantasy") return genericFantasyCompendium();
-  if (systemId === "stellar-frontiers") return stellarFrontiersCompendium();
-  if (systemId === "mystic-noir") return mysticNoirCompendium();
-  assertSystemRuntimeCapability(systemId, "compendium");
-  return [];
-}
-
-function compendiumEntryForSystem(systemId: string, entryId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCompendiumEntry(entryId);
-  if (systemId === "generic-fantasy") return genericFantasyCompendiumEntry(entryId);
-  if (systemId === "stellar-frontiers") return stellarFrontiersCompendiumEntry(entryId);
-  if (systemId === "mystic-noir") return mysticNoirCompendiumEntry(entryId);
-  assertSystemRuntimeCapability(systemId, "compendium");
-  return undefined;
-}
-
-function compendiumProvenanceFromValue(value: unknown, systemId: string): CompendiumProvenance | undefined {
-  if (!isRecord(value)) return undefined;
-  const sourceKind = value.sourceKind;
-  if (sourceKind !== "srd" && sourceKind !== "bundled" && sourceKind !== "user") return undefined;
-  const sourceName = normalizeNonEmptyString(value.sourceName);
-  const sourceVersion = normalizeNonEmptyString(value.sourceVersion);
-  const contentVersion = normalizeNonEmptyString(value.contentVersion);
-  const provenanceSystemId = normalizeNonEmptyString(value.systemId);
-  const systemVersion = normalizeNonEmptyString(value.systemVersion);
-  const rulesVersion = normalizeNonEmptyString(value.rulesVersion);
-  if (!sourceName || !sourceVersion || !contentVersion || provenanceSystemId !== systemId || !systemVersion || !rulesVersion) return undefined;
-  if (!isRecord(value.license)) return undefined;
-  const licenseName = normalizeNonEmptyString(value.license.name);
-  const usage = value.license.usage;
-  if (!licenseName || (usage !== "srd" && usage !== "open" && usage !== "user_provided" && usage !== "private_home_game")) return undefined;
-  const licenseUrl = value.license.url === undefined ? undefined : normalizeNonEmptyString(value.license.url);
-  const attribution = value.license.attribution === undefined ? undefined : normalizeNonEmptyString(value.license.attribution);
-  if ((value.license.url !== undefined && !licenseUrl) || (value.license.attribution !== undefined && !attribution)) return undefined;
-  return { sourceKind, sourceName, sourceVersion, contentVersion, systemId, systemVersion, rulesVersion, license: { name: licenseName, usage, ...(licenseUrl ? { url: licenseUrl } : {}), ...(attribution ? { attribution } : {}) } };
-}
-
-function cloneCompendiumProvenance(provenance: CompendiumProvenance): CompendiumProvenance {
-  return { ...provenance, license: { ...provenance.license } };
-}
-
-function campaignHomebrewCompendiumEntries(store: StateStore, campaignId: string, systemId: string): CompendiumCatalogEntry[] {
-  return store.state.items.flatMap((item) => {
-    if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return [];
-    const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
-    if (!provenance || provenance.sourceKind !== "user") return [];
-    const data = cloneRecord(item.data);
-    delete data.compendiumProvenance;
-    const summary = normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type} with user-supplied provenance.`;
-    return [{ id: `campaign-item:${item.id}`, type: item.type, name: item.name, summary, data, provenance: cloneCompendiumProvenance(provenance) }];
-  });
-}
-
-function isDndCustomContentItem(item: Item, campaignId: string): boolean {
-  if (item.campaignId !== campaignId || item.systemId !== DND_5E_SRD_SYSTEM_ID || item.actorId !== undefined) return false;
-  if (!DND_CUSTOM_CONTENT_KINDS.includes(item.type as (typeof DND_CUSTOM_CONTENT_KINDS)[number])) return false;
-  if (item.data.customContentKind !== item.type || item.data.builderSchemaVersion !== "1.0.0") return false;
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  return provenance?.sourceKind === "user";
-}
-
-function dndCustomContentPayload(item: Item) {
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId)!;
-  const data = cloneRecord(item.data);
-  delete data.compendiumProvenance;
-  const summary = normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type}.`;
-  const draftData = cloneRecord(data);
-  delete draftData.summary;
-  delete draftData.customContentKind;
-  delete draftData.builderSchemaVersion;
-  delete draftData.monsterVariant;
-  return { item: { ...item, data: cloneRecord(item.data) }, entry: { id: `campaign-item:${item.id}`, type: item.type, name: item.name, summary, data, provenance: cloneCompendiumProvenance(provenance) } satisfies CompendiumCatalogEntry, draft: { kind: item.type, name: item.name, summary, sourceName: provenance.sourceName, sourceVersion: provenance.sourceVersion, contentVersion: provenance.contentVersion, license: { ...provenance.license }, data: draftData } };
-}
-
-function dndCustomContentAuditSummary(item: Item): Record<string, unknown> {
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  return { kind: item.type, name: item.name, updatedAt: item.updatedAt, contentVersion: provenance?.contentVersion, sourceName: provenance?.sourceName, licenseUsage: provenance?.license.usage };
-}
-
-function campaignCompendiumEntries(store: StateStore, campaignId: string, systemId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry[] {
-  const bundled = hasSystemRuntimeCapability(systemId, "compendium") ? compendiumEntriesForSystem(systemId) : [];
-  const homebrew = includeCampaignHomebrew ? campaignHomebrewCompendiumEntries(store, campaignId, systemId) : [];
-  return [...bundled, ...homebrew].map((entry) => ({ ...entry, data: cloneRecord(entry.data), provenance: cloneCompendiumProvenance(entry.provenance) })).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
-}
-
-function filteredCampaignCompendiumEntries(entries: CompendiumCatalogEntry[], query: { q?: string; type?: string; types?: string }): CompendiumCatalogEntry[] {
-  const search = query.q?.trim().toLocaleLowerCase().slice(0, 160) ?? "";
-  const requestedTypes = new Set(
-    [query.type, query.types]
-      .flatMap((value) => value?.split(",") ?? [])
-      .map((value) => value.trim().toLocaleLowerCase())
-      .filter(Boolean),
-  );
-  return entries.filter((entry) => {
-    if (requestedTypes.size > 0 && !requestedTypes.has(entry.type.toLocaleLowerCase())) return false;
-    if (!search) return true;
-    return `${entry.name} ${entry.summary} ${entry.type} ${entry.provenance.sourceName}`.toLocaleLowerCase().includes(search);
-  });
-}
-
-function compendiumProvenanceSummary(allEntries: CompendiumCatalogEntry[], filteredEntries: CompendiumCatalogEntry[]): CompendiumProvenanceSummary {
-  const types: Record<string, number> = {};
-  for (const entry of allEntries) types[entry.type] = (types[entry.type] ?? 0) + 1;
-  const sources = new Map<string, CompendiumProvenanceSummary["sources"][number]>();
-  for (const entry of filteredEntries) {
-    const provenance = entry.provenance;
-    const key = stableJson([provenance.sourceKind, provenance.sourceName, provenance.sourceVersion, provenance.contentVersion, provenance.license]);
-    const existing = sources.get(key);
-    if (existing) existing.entryCount += 1;
-    else {
-      sources.set(key, { sourceKind: provenance.sourceKind, sourceName: provenance.sourceName, sourceVersion: provenance.sourceVersion, contentVersion: provenance.contentVersion, license: { ...provenance.license }, entryCount: 1 });
-    }
-  }
-  return { totalEntries: allEntries.length, filteredEntries: filteredEntries.length, types: Object.fromEntries(Object.entries(types).sort(([left], [right]) => left.localeCompare(right))), sources: [...sources.values()].sort((left, right) => left.sourceName.localeCompare(right.sourceName) || left.contentVersion.localeCompare(right.contentVersion)) };
-}
-
-function campaignCompendiumEntry(store: StateStore, campaignId: string, systemId: string, entryId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry | undefined {
-  return campaignCompendiumEntries(store, campaignId, systemId, includeCampaignHomebrew).find((entry) => entry.id === entryId);
-}
-
-function isGenericFantasyCompendiumCatalogEntry(entry: CompendiumCatalogEntry): entry is GenericFantasyCompendiumEntry {
-  return entry.type === "item" || entry.type === "spell" || entry.type === "condition";
-}
-
-function compendiumConflictChoice(value: unknown): CompendiumConflictChoice | undefined {
-  return value === "keep_existing" || value === "replace_existing" || value === "merge_existing" ? value : undefined;
-}
-
-function actorCompendiumItem(store: StateStore, actor: Actor, entryId: string): Item | undefined {
-  return actorItems(store, actor).find((item) => item.data.compendiumId === entryId);
-}
-
-function compendiumItemConflict(item: Item, entry: CompendiumCatalogEntry, choices: CompendiumConflictChoice[]): CompendiumConflict {
-  const existingProvenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  const existingVersion = existingProvenance?.contentVersion;
-  return { kind: existingVersion === entry.provenance.contentVersion ? "exact_duplicate" : "version_conflict", entryId: entry.id, requestedVersion: entry.provenance.contentVersion, ...(existingVersion ? { existingVersion } : {}), existingItemId: item.id, choices };
-}
-
-function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
-  if (!Array.isArray(actor.data.conditions)) return false;
-  return actor.data.conditions.some((condition) => condition === conditionId || (isRecord(condition) && condition.id === conditionId));
-}
-
-function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
-  const records = isRecord(actor.data.compendiumConditionProvenance) ? actor.data.compendiumConditionProvenance : {};
-  return compendiumProvenanceFromValue(records[conditionId], actor.systemId);
-}
-
-function withActorConditionProvenance(data: Record<string, unknown>, entry: CompendiumCatalogEntry): Record<string, unknown> {
-  const records = isRecord(data.compendiumConditionProvenance) ? cloneRecord(data.compendiumConditionProvenance) : {};
-  records[entry.id] = cloneCompendiumProvenance(entry.provenance);
-  return { ...data, compendiumConditionProvenance: records };
-}
-
-function compendiumItemData(entry: CompendiumCatalogEntry, existing?: Item, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const preservedKeys = ["quantity", "equipped", "attuned", "prepared", "uses", "charges", "purchasedForGp"] as const;
-  const preserved = existing ? Object.fromEntries(preservedKeys.flatMap((key) => (existing.data[key] === undefined ? [] : [[key, existing.data[key]]]))) : {};
-  return { ...cloneRecord(entry.data), ...preserved, ...overrides, compendiumId: entry.id, compendiumProvenance: cloneCompendiumProvenance(entry.provenance) };
-}
-
-function characterTemplatesForSystem(systemId: string): CharacterTemplate[] {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCharacterTemplates();
-  if (systemId === "generic-fantasy") return genericFantasyCharacterTemplates();
-  if (systemId === "stellar-frontiers") return stellarFrontiersCharacterTemplates();
-  if (systemId === "mystic-noir") return mysticNoirCharacterTemplates();
-  assertSystemRuntimeCapability(systemId, "character-templates");
-  return [];
-}
-
 function createTemplateItems(campaignId: string, actor: Actor, template: CharacterTemplate): Item[] {
   return template.items.flatMap((templateItem) => {
     const entry = compendiumEntryForSystem(template.systemId, templateItem.entryId);
     if (!entry || entry.type === "condition") return [];
     return [createTimestamped("itm", { campaignId, systemId: template.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: { ...cloneRecord(entry.data), ...(templateItem.data ? cloneRecord(templateItem.data) : {}), compendiumId: entry.id, quantity: templateItem.quantity ?? 1 } }) satisfies Item];
   });
-}
-
-function characterImportForSystem(systemId: string, input: CharacterImportInput): CharacterImportResult {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCharacterImport(input);
-  if (systemId === "generic-fantasy") return genericFantasyCharacterImport(input);
-  if (systemId === "stellar-frontiers") return stellarFrontiersCharacterImport(input);
-  if (systemId === "mystic-noir") return mysticNoirCharacterImport(input);
-  assertSystemRuntimeCapability(systemId, "character-import");
-  throw new UnsupportedSystemCapabilityError(systemId, "character-import");
 }
 
 function createImportedItems(campaignId: string, actor: Actor, imported: CharacterImportResult): Item[] {
@@ -27802,9 +25055,8 @@ function dnd5eSrdAdvancementWeaponMasteryInfo(actor: Actor, className: string, n
   const selectedWeaponIds = dnd5eSrdStoredWeaponMasteryIds(actor, className);
   const requiresSelection = requiredCount > 0 && (requiredCount !== priorCount || new Set(selectedWeaponIds).size !== requiredCount);
   const eligibleWeaponIds = dnd5eSrdWeaponMasteryEligibleWeaponIds(className);
-  const compendium = eligibleWeaponIds.length > 0 ? dnd5eSrdCompendium() : [];
   const options = eligibleWeaponIds.flatMap((id) => {
-    const entry = compendium.find((candidate) => candidate.id === id);
+    const entry = dnd5eSrdCompendiumEntry(id);
     if (!entry) return [];
     return [{ id, name: entry.name, mastery: stringValue(entry.data.mastery) ?? "mastery" }];
   });
@@ -27857,40 +25109,13 @@ function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?:
   });
 }
 
-function encounterThreatsForSystem(systemId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdEncounterThreats();
-  if (systemId === "stellar-frontiers") return stellarFrontiersEncounterThreats();
-  if (systemId === "mystic-noir") return mysticNoirEncounterThreats();
-  if (systemId === "generic-fantasy") return genericFantasyEncounterThreats();
-  assertSystemRuntimeCapability(systemId, "encounter-builder");
-  return [];
-}
-
-function encounterPlanForSystem(systemId: string, party: Actor[], threats: EncounterThreatSelection[]): EncounterPlan {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdEncounterPlan(party, threats);
-  if (systemId === "generic-fantasy") return genericFantasyEncounterPlan(party, threats);
-  if (systemId === "stellar-frontiers") return stellarFrontiersEncounterPlan(party, threats);
-  if (systemId === "mystic-noir") return mysticNoirEncounterPlan(party, threats);
-  throw new UnsupportedSystemCapabilityError(systemId, "encounter-builder");
-}
-
 function partyActorsForSystem(store: StateStore, campaignId: string, systemId: string, actorIds?: string[]): Actor[] {
   const selectedIds = actorIds === undefined ? undefined : new Set(actorIds);
   return store.state.actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === systemId && actor.type === "character" && (!selectedIds || selectedIds.has(actor.id)));
 }
 
-// JSON round-trip, not structuredClone: also canonicalizes (drops undefined members)
-// so stored state stays byte-comparable with HTTP JSON bodies in stableJson diffs.
-function cloneRecord(value: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-}
-
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function actorItems(store: StateStore, actor: Actor): Item[] {
-  return store.state.items.filter((item) => item.actorId === actor.id && item.campaignId === actor.campaignId);
 }
 
 function boundedDeathSaveCount(value: unknown): number {
@@ -28002,14 +25227,6 @@ function restoreActorResource(resources: Record<string, unknown>, resourceKey: s
   resources[resourceKey] = { ...currentResource, current: nextCurrent };
 }
 
-function canUpdateActorForUser(store: StateStore, userId: string, actor: Actor): boolean {
-  return canCampaign(store, userId, actor.campaignId, "actor.update") || (actor.ownerUserId === userId && canCampaign(store, userId, actor.campaignId, "actor.updateOwned"));
-}
-
-function broadcastActorUpdated(broadcast: (event: EngineEvent) => void, actor: Actor): void {
-  broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }));
-}
-
 function truthyQuery(value: string | undefined): boolean {
   return value === "1" || value === "true" || value === "yes";
 }
@@ -28029,13 +25246,15 @@ async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetSto
   folder?: string;
   tags: string[];
   security?: AssetSecurityScan;
+  video?: MapAsset["video"];
+  prepared?: AssetRenditionBuildResult;
 }) {
-  const { campaignId, body, mimeType, sourceName, checksum, folder, tags, security } = input;
-  const renditionBuild = await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
+  const { campaignId, body, mimeType, sourceName, checksum, folder, tags, security, video } = input;
+  const renditionBuild = video ? { image: undefined, renditions: [], warnings: [] } : input.prepared ?? await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
   const plannedRenditionBytes = renditionBuild.renditions.reduce((total, rendition) => total + rendition.sizeBytes, 0);
   const quotaExceeded = assetQuotaExceeded(store, campaignId, body.length + plannedRenditionBytes);
   if (quotaExceeded) return { quotaExceeded };
-  const asset: MapAsset = createTimestamped("asset", { campaignId, name: sourceName, url: "", mimeType, sizeBytes: body.length, checksum, folder, tags, lifecycle: defaultAssetLifecycle(), security, image: renditionBuild.image });
+  const asset: MapAsset = createTimestamped("asset", { campaignId, name: sourceName, url: "", mimeType, sizeBytes: body.length, checksum, folder, tags, lifecycle: defaultAssetLifecycle(), security, image: renditionBuild.image, ...(video ? { video } : {}) });
   asset.storage = await storage.put(asset, body);
   const storedRenditions = await storeAssetRenditions(storage, asset, renditionBuild.renditions);
   if (storedRenditions.renditions.length > 0) asset.renditions = storedRenditions.renditions;
@@ -28045,7 +25264,7 @@ async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetSto
 }
 
 function reusableUploadedAsset(store: StateStore, campaignId: string, checksum: string, sizeBytes: number, mimeType: string): MapAsset | undefined {
-  return store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === sizeBytes && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset));
+  return store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === sizeBytes && asset.mimeType === mimeType && (!isMapVideoMimeType(mimeType) || isMapVideoMetadata(asset.video)) && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset));
 }
 
 async function storeAssetRenditions(storage: Pick<AssetStorage, "put">, asset: MapAsset, renditions: BuiltAssetRendition[]): Promise<{ renditions: NonNullable<MapAsset["renditions"]>; warnings: AssetRenditionBuildWarning[] }> {
@@ -28077,11 +25296,6 @@ function displayNameFromHeader(value: string | string[] | undefined): string | u
 function headerText(value: string | string[] | undefined): string | undefined {
   const raw = Array.isArray(value) ? value[0] : value;
   return raw ? safeDecodeURIComponent(raw).trim() : undefined;
-}
-
-function opaqueHeaderText(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw && raw.length > 0 ? raw : undefined;
 }
 
 function normalizeAssetFolder(value: unknown): string | undefined {
@@ -28311,84 +25525,8 @@ function recordKeys(value: unknown): string[] {
   return isRecord(value) ? Object.keys(value).sort() : [];
 }
 
-function normalizeAdminStorageReason(value: unknown): { ok: true; value?: string } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (typeof value !== "string") return { ok: false, error: "reason must be a string" };
-  const reason = value.trim();
-  if (reason.length > 160) return { ok: false, error: "reason must be at most 160 characters" };
-  return { ok: true, ...(reason ? { value: reason } : {}) };
-}
-
-function normalizeOptionalBoolean(value: unknown): { ok: true; value: boolean } | { ok: false } {
-  if (value === undefined) return { ok: true, value: false };
-  return typeof value === "boolean" ? { ok: true, value } : { ok: false };
-}
-
-function normalizeOptionalBackupFileName(value: unknown): { ok: true; value?: string } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (typeof value !== "string") return { ok: false, error: "backupFileName must be a string" };
-  const fileName = value.trim();
-  if (!fileName || fileName.length > 255 || basename(fileName) !== fileName || !fileName.endsWith(".sqlite")) {
-    return { ok: false, error: "backupFileName must be a plain .sqlite filename no longer than 255 characters" };
-  }
-  return { ok: true, value: fileName };
-}
-
-function normalizeRestoreStateRevision(value: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
-    return { ok: false, error: "expectedStateRevision must be the exact sha256 revision returned by storage operations" };
-  }
-  return { ok: true, value };
-}
-
-function normalizeAdminAssetSnapshotIdentity(value: AdminAssetSnapshotIdentityInput | undefined, activeProvider: AssetSnapshotProvider): { ok: true; value?: AssetSnapshotIdentity } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "Asset snapshot identity must be an object" };
-  const keys = Object.keys(value);
-  if (keys.some((key) => key !== "provider" && key !== "snapshotId" && key !== "createdAt")) {
-    return { ok: false, error: "Asset snapshot identity contains unsupported fields" };
-  }
-  if (value.provider !== "local" && value.provider !== "s3") return { ok: false, error: "Asset snapshot provider must be local or s3" };
-  if (value.provider !== activeProvider) return { ok: false, error: "Asset snapshot provider must exactly match the active asset provider" };
-  if (typeof value.snapshotId !== "string" || value.snapshotId !== value.snapshotId.trim() || value.snapshotId.length < 1 || value.snapshotId.length > 200 || /[\u0000-\u001f\u007f]/.test(value.snapshotId)) {
-    return { ok: false, error: "Asset snapshot ID must be 1 to 200 visible characters without surrounding whitespace" };
-  }
-  if (typeof value.createdAt !== "string" || value.createdAt.length > 40) return { ok: false, error: "Asset snapshot createdAt must be a canonical ISO timestamp" };
-  const timestamp = Date.parse(value.createdAt);
-  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value.createdAt) {
-    return { ok: false, error: "Asset snapshot createdAt must be a canonical ISO timestamp" };
-  }
-  return { ok: true, value: { provider: value.provider, snapshotId: value.snapshotId, createdAt: value.createdAt } };
-}
-
-function asAdminStorageCapableStore(store: StateStore): AdminStorageCapableStore | undefined {
-  const candidate = store as Partial<AdminStorageCapableStore>;
-  if (typeof candidate.storageOperations !== "function" || typeof candidate.createBackup !== "function" || typeof candidate.runRestoreDrill !== "function" || typeof candidate.restoreBackup !== "function" || typeof candidate.backupArtifactDirectory !== "function") return undefined;
-  return candidate as AdminStorageCapableStore;
-}
-
-function adminStorageRestoreStateRevision(store: AdminStorageCapableStore): string {
-  const revision = store.storageOperations().restoreStateRevision;
-  if (typeof revision !== "string" || !/^sha256:[a-f0-9]{64}$/.test(revision)) {
-    throw new Error("SQLite storage restore-state revision is unavailable");
-  }
-  return revision;
-}
-
 function flushStore(store: StateStore): void {
   store.flush?.();
-}
-
-function storageOperationsForStore(store: StateStore, scheduledBackups?: StorageBackupSchedulerStatus): AdminStorageOperations {
-  const storageStore = asAdminStorageCapableStore(store);
-  if (storageStore) {
-    return { ...storageStore.storageOperations(), ...(scheduledBackups ? { scheduledBackups } : {}) };
-  }
-  return { provider: "non-sqlite-state-store", supported: false, actionRequired: true, actionReasons: ["sqlite_store_required"], ...(scheduledBackups ? { scheduledBackups } : {}), remediation: "Use the SQLite-backed state store for v1 storage operations, backups, and restore drills." };
-}
-
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
 }
 
 function sendTokenMoveBatchCommandFailure(reply: FastifyReply, failure: TokenMoveBatchCommandFailure): FastifyReply {
@@ -28396,10 +25534,6 @@ function sendTokenMoveBatchCommandFailure(reply: FastifyReply, failure: TokenMov
   if (failure.kind === "not_found") return notFound(reply, failure.message);
   if (failure.kind === "forbidden") return forbidden(reply, failure.message);
   return staleWriteConflict(reply, failure);
-}
-
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
 }
 
 function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
@@ -28412,169 +25546,8 @@ function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
   return `D&D ${result.source.entityKind} ${result.source.entityId || "(unknown)"} schema ${result.source.schemaVersion} validation failed at ${blocking.path || "/"} (${blocking.code}): ${blocking.message}`;
 }
 
-function unauthorized(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(401).send({ error: "unauthorized", message });
-}
-
-function forbidden(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(403).send({ error: "forbidden", message });
-}
-
-function conflict(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(409).send({ error: "conflict", message });
-}
-
 function compendiumConflictResponse(reply: FastifyReply, conflictState: CompendiumConflict, entry: CompendiumCatalogEntry): FastifyReply {
   return reply.code(409).send({ error: "conflict", code: "compendium_conflict", message: conflictState.kind === "exact_duplicate" ? `${entry.name} at content version ${conflictState.requestedVersion} is already present. Choose how to resolve the exact duplicate.` : `${entry.name} conflicts with a different imported content version. Choose whether to keep or replace the existing entry.`, conflict: conflictState, entry });
-}
-
-function campaignDndPartyStash(store: StateStore, campaignId: string, stashId?: string): Item | undefined {
-  return store.state.items.find((item) => item.campaignId === campaignId && item.systemId === DND_5E_SRD_SYSTEM_ID && item.type === DND5E_PARTY_STASH_ITEM_TYPE && (!stashId || item.id === stashId) && Boolean(dnd5ePartyStashData(item)));
-}
-
-function campaignDndMerchants(store: StateStore, campaignId: string): Item[] {
-  return store.state.items.filter((item) => item.campaignId === campaignId && item.systemId === DND_5E_SRD_SYSTEM_ID && Boolean(dnd5eMerchantData(item)));
-}
-
-function dndInventoryOwnerRef(value: unknown): Dnd5eInventoryOwnerRef | undefined {
-  if (!isRecord(value)) return undefined;
-  if (value.kind === "actor") {
-    const actorId = normalizeNonEmptyString(value.actorId);
-    return actorId ? { kind: "actor", actorId } : undefined;
-  }
-  if (value.kind === "party_stash") {
-    const stashId = normalizeNonEmptyString(value.stashId);
-    return stashId ? { kind: "party_stash", stashId } : undefined;
-  }
-  return undefined;
-}
-
-function dndInventoryOwnerResource(store: StateStore, campaignId: string, owner: Dnd5eInventoryOwnerRef): Actor | Item | undefined {
-  return owner.kind === "actor" ? store.state.actors.find((actor) => actor.id === owner.actorId && actor.campaignId === campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID) : campaignDndPartyStash(store, campaignId, owner.stashId);
-}
-
-function canUpdateDndInventoryOwner(store: StateStore, userId: string, owner: Dnd5eInventoryOwnerRef, resource: Actor | Item): boolean {
-  if (owner.kind === "party_stash") return canCampaign(store, userId, resource.campaignId, "campaign.update");
-  return canUpdateActorForUser(store, userId, resource as Actor);
-}
-
-function dndInventoryOwnerRevisionGuard(store: StateStore, reply: FastifyReply, userId: string, owner: Dnd5eInventoryOwnerRef, resource: Actor | Item, expectedUpdatedAt: unknown, label: string): true | FastifyReply {
-  return requireExpectedRevision(reply, { resourceType: owner.kind === "actor" ? "actor" : "item", resourceId: resource.id, currentUpdatedAt: resource.updatedAt, expectedUpdatedAt, current: owner.kind === "actor" ? actorPayloadForUser(store, userId, resource as Actor) : resource, label });
-}
-
-function dndInventoryOverview(store: StateStore, userId: string, campaignId: string, actorId?: string): Record<string, unknown> {
-  const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
-  const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-  const canReadActor = actor ? canReadActorPrivateData(store, userId, campaignId, actor) : false;
-  const stash = campaignDndPartyStash(store, campaignId);
-  const stashData = stash ? dnd5ePartyStashData(stash) : undefined;
-  const actorOwner = actor ? ({ kind: "actor", actorId: actor.id } as const) : undefined;
-  const stashOwner = stash ? ({ kind: "party_stash", stashId: stash.id } as const) : undefined;
-  const actorItems = actor && canReadActor ? dnd5eInventoryItemsForOwner(store.state.items, actorOwner!) : [];
-  const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(store.state.items, stashOwner) : [];
-  const lootItems = stashItems.filter((item) => Boolean(dnd5eLootData(item)));
-  const canManageCampaign = canCampaign(store, userId, campaignId, "campaign.update");
-  const merchants = campaignDndMerchants(store, campaignId).map((merchant) => {
-    const data = dnd5eMerchantData(merchant);
-    if (canManageCampaign || !data?.currency) return merchant;
-    return { ...merchant, data: { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: { ...data, currency: undefined } } };
-  });
-  return {
-    campaignId,
-    campaignUpdatedAt: campaign?.updatedAt ?? "",
-    actorItems,
-    ...(actor && canReadActor ? { actor: actorPayloadForUser(store, userId, actor), actorSummary: dnd5eInventorySummary(actorOwner!, store.state.items, { actor }) } : {}),
-    ...(stash ? { partyStash: stash, partyStashItems: stashItems, partyStashSummary: dnd5eInventorySummary(stashOwner!, store.state.items, { capacityLb: stashData?.capacityLb }) } : { partyStashItems: [] }),
-    merchants,
-    lootItems: lootItems.map((item) => {
-      const loot = dnd5eLootData(item);
-      if (!loot) return item;
-      if (loot.claimedByUserId === userId || canCampaign(store, userId, campaignId, "campaign.update")) return item;
-      return { ...item, data: { ...item.data, [DND5E_LOOT_DATA_KEY]: { ...loot, claimedByUserId: undefined } } };
-    }),
-    warnings: [...(actor && !canReadActor ? ["Actor inventory is private"] : []), ...(!stash ? ["The campaign has no party stash yet"] : []), ...merchants.filter((merchant) => dnd5eMerchantData(merchant)?.currency === undefined).map((merchant) => `${merchant.name} uses manual merchant liquidity`)],
-  };
-}
-
-function normalizeDndMerchantCatalog(store: StateStore, campaignId: string, value: unknown): { ok: true; value: Dnd5eMerchantCatalogEntry[] } | { ok: false; error: string } {
-  if (!Array.isArray(value)) return { ok: false, error: "catalog must be an array" };
-  const catalog: Dnd5eMerchantCatalogEntry[] = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) return { ok: false, error: "catalog entries must be objects" };
-    const compendiumEntryId = normalizeNonEmptyString(raw.compendiumEntryId);
-    const compendium = compendiumEntryId ? campaignCompendiumEntry(store, campaignId, DND_5E_SRD_SYSTEM_ID, compendiumEntryId, true) : undefined;
-    if (compendiumEntryId && (!compendium || !isGenericFantasyCompendiumCatalogEntry(compendium) || compendium.type === "condition")) {
-      return { ok: false, error: `Unknown purchasable compendium entry: ${compendiumEntryId}` };
-    }
-    const id = normalizeNonEmptyString(raw.id) ?? compendiumEntryId;
-    const name = normalizeNonEmptyString(raw.name) ?? compendium?.name;
-    const type = normalizeNonEmptyString(raw.type) ?? compendium?.type;
-    const defaultPrice = compendium && typeof compendium.data.costGp === "number" ? compendium.data.costGp : undefined;
-    const unitPriceGp = typeof raw.unitPriceGp === "number" ? raw.unitPriceGp : defaultPrice;
-    const sellPriceGp = typeof raw.sellPriceGp === "number" ? raw.sellPriceGp : undefined;
-    const availableQuantity = raw.availableQuantity === undefined ? undefined : Number(raw.availableQuantity);
-    if (!id || !name || !type || unitPriceGp === undefined) return { ok: false, error: "Each catalog entry needs id, name, type, and unitPriceGp" };
-    catalog.push({ id, name, type, unitPriceGp, ...(sellPriceGp !== undefined ? { sellPriceGp } : {}), ...(availableQuantity !== undefined ? { availableQuantity } : {}), ...(compendiumEntryId ? { compendiumEntryId } : {}), data: compendium ? compendiumItemData(compendium) : cloneRecord(isRecord(raw.data) ? raw.data : {}) });
-  }
-  try {
-    dnd5eAssertMerchantData({ version: 1, name: "Validation", description: "", buybackRate: 0.5, catalog });
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Invalid merchant catalog" };
-  }
-  return { ok: true, value: catalog };
-}
-
-function normalizeDndMerchantMutation(store: StateStore, campaignId: string, body: DndMerchantMutationBody, current?: Dnd5eMerchantData): { ok: true; value: Dnd5eMerchantData } | { ok: false; error: string } {
-  const name = body.name === undefined ? (current?.name ?? "Merchant") : normalizeNonEmptyString(body.name);
-  if (!name) return { ok: false, error: "name must be a non-empty string" };
-  const description = body.description === undefined ? (current?.description ?? "") : typeof body.description === "string" ? body.description.trim() : undefined;
-  if (description === undefined) return { ok: false, error: "description must be a string" };
-  const buybackRate = body.buybackRate === undefined ? (current?.buybackRate ?? 0.5) : typeof body.buybackRate === "number" ? body.buybackRate : Number.NaN;
-  const catalogResult = body.catalog === undefined ? { ok: true as const, value: current?.catalog ?? [] } : normalizeDndMerchantCatalog(store, campaignId, body.catalog);
-  if (!catalogResult.ok) return catalogResult;
-  const currency = body.currency === undefined ? current?.currency : body.currency === null ? undefined : isRecord(body.currency) ? dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(body.currency)) : null;
-  if (currency === null) return { ok: false, error: "currency must be an object or null" };
-  const data: Dnd5eMerchantData = { version: 1, name, description, buybackRate, ...(currency ? { currency } : {}), catalog: catalogResult.value };
-  try {
-    dnd5eAssertMerchantData(data);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Invalid merchant" };
-  }
-  return { ok: true, value: data };
-}
-
-function dndMerchantCatalogItemData(merchant: Item, entry: Dnd5eMerchantCatalogEntry, quantity: number): Record<string, unknown> {
-  return { ...entry.data, quantity, merchantId: merchant.id, merchantCatalogEntryId: entry.id, purchasedForGp: (Math.round(entry.unitPriceGp * 100) * quantity) / 100, [DND5E_INVENTORY_METADATA_KEY]: { version: 1, quantity, weightLb: typeof entry.data.weightLb === "number" && Number.isFinite(entry.data.weightLb) && entry.data.weightLb >= 0 ? entry.data.weightLb : 0 } satisfies Dnd5eInventoryMetadata };
-}
-
-function dndMerchantCatalogEntryForSoldItem(merchantItem: Item, merchant: Dnd5eMerchantData, item: Item): Dnd5eMerchantCatalogEntry | undefined {
-  const compendiumId = normalizeNonEmptyString(item.data.compendiumId);
-  const sourceMerchantId = normalizeNonEmptyString(item.data.merchantId);
-  const sourceEntryId = normalizeNonEmptyString(item.data.merchantCatalogEntryId);
-  return merchant.catalog.find((entry) => (sourceMerchantId === merchantItem.id && sourceEntryId && entry.id === sourceEntryId) || (compendiumId && entry.compendiumEntryId === compendiumId));
-}
-
-function dndLootItemDrafts(store: StateStore, campaignId: string, value: unknown): { ok: true; value: Array<{ name: string; type: string; quantity: number; weightLb: number; containerCapacityLb?: number; data: Record<string, unknown> }> } | { ok: false; error: string } {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) return { ok: false, error: "items must contain 1 to 50 loot entries" };
-  const drafts = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) return { ok: false, error: "Loot entries must be objects" };
-    const compendiumEntryId = normalizeNonEmptyString(raw.compendiumEntryId);
-    const compendium = compendiumEntryId ? campaignCompendiumEntry(store, campaignId, DND_5E_SRD_SYSTEM_ID, compendiumEntryId, true) : undefined;
-    if (compendiumEntryId && (!compendium || !isGenericFantasyCompendiumCatalogEntry(compendium) || compendium.type === "condition")) return { ok: false, error: `Unknown loot compendium entry: ${compendiumEntryId}` };
-    const name = normalizeNonEmptyString(raw.name) ?? compendium?.name;
-    const type = normalizeNonEmptyString(raw.type) ?? compendium?.type ?? "gear";
-    const quantity = raw.quantity === undefined ? 1 : Number(raw.quantity);
-    const sourceData = compendium ? compendiumItemData(compendium) : cloneRecord(isRecord(raw.data) ? raw.data : {});
-    const weightLb = raw.weightLb === undefined ? Number(sourceData.weightLb ?? 0) : Number(raw.weightLb);
-    const containerCapacityLb = raw.containerCapacityLb === undefined ? (typeof sourceData.capacityLb === "number" ? sourceData.capacityLb : undefined) : Number(raw.containerCapacityLb);
-    if (!name || name.length > 160) return { ok: false, error: "Loot names must be 1 to 160 characters" };
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999_999) return { ok: false, error: "Loot quantity must be an integer from 1 to 999999" };
-    if (!Number.isFinite(weightLb) || weightLb < 0 || weightLb > 1_000_000) return { ok: false, error: "Loot weightLb must be from 0 to 1000000" };
-    if (containerCapacityLb !== undefined && (!Number.isFinite(containerCapacityLb) || containerCapacityLb <= 0 || containerCapacityLb > 1_000_000)) return { ok: false, error: "Loot containerCapacityLb must be greater than 0 and no more than 1000000" };
-    drafts.push({ name, type, quantity, weightLb, ...(containerCapacityLb !== undefined ? { containerCapacityLb } : {}), data: sourceData });
-  }
-  return { ok: true, value: drafts };
 }
 
 function requireCombatMechanicMutationGuard(request: FastifyRequest, reply: FastifyReply, combat: Combat, expectedUpdatedAtValue: unknown, operation: string): true | FastifyReply {
@@ -28797,15 +25770,6 @@ function requireSceneTacticalMutationGuard(request: FastifyRequest, reply: Fasti
   if (!Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
   if (expectedUpdatedAt !== scene.updatedAt) {
     return staleWriteConflict(reply, { resourceType: "scene", resourceId: scene.id, expectedUpdatedAt, currentUpdatedAt: scene.updatedAt, current: withoutSceneEditHistory(scene) });
-  }
-  return true;
-}
-
-function requireExpectedRevision(reply: FastifyReply, input: { resourceType: RevisionResourceType; resourceId: string; currentUpdatedAt: string; expectedUpdatedAt: unknown; current: unknown; label: string }): true | FastifyReply {
-  const expectedUpdatedAt = normalizeNonEmptyString(input.expectedUpdatedAt);
-  if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, `${input.label} expectedUpdatedAt must be a valid date-time`);
-  if (expectedUpdatedAt !== input.currentUpdatedAt) {
-    return staleWriteConflict(reply, { resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
   }
   return true;
 }
@@ -29167,18 +26131,6 @@ function broadcastControlledCreatureMutation(broadcast: (event: EngineEvent) => 
   for (const combat of result.combats) {
     broadcast(createEvent({ campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
   }
-}
-
-function staleWriteConflict(reply: FastifyReply, input: { resourceType: RevisionResourceType; resourceId: string; expectedUpdatedAt: string; currentUpdatedAt: string; current: unknown }): FastifyReply {
-  return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${input.resourceType === "actor" ? "Actor" : input.resourceType === "campaign" ? "Campaign" : input.resourceType === "combat" ? "Combat" : input.resourceType === "item" ? "Item" : input.resourceType === "scene" ? "Scene" : input.resourceType === "token" ? "Token" : input.resourceType === "user" ? "Profile" : "Journal entry"} changed after this action was prepared. Review the latest state and retry.`, resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt: input.expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
-}
-
-type RevisionResourceType = "rollable_table" | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session" | "character_transfer" | "combat" | "content_import" | "item" | "journal" | "organization" | "organization_member" | "plugin_storage" | "scene" | "token" | "user" | "world_record" | "world_relation";
-
-function advanceCampaignAggregateRevision(store: StateStore, campaignId: string): Campaign | undefined {
-  const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
-  if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-  return campaign;
 }
 
 function recoverInterruptedCampaignWebhookDeliveries(store: StateStore): number {

@@ -1,0 +1,136 @@
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { DiceRoll } from "@open-tabletop/core";
+import { diceCastPlan, newDiceCastRolls, type DiceCastPlan } from "./dice-3d.js";
+import { castPhysicsDiceWhenReady, clearPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
+import { dice3dPreferenceEnvironment } from "./startup-state.js";
+
+const rolling = "Rolling dice...";
+type Options = {
+  identity: string;
+  rolls: DiceRoll[];
+  ready: boolean;
+  enabled: boolean;
+  reducedMotion: boolean;
+  canReadGmRolls: boolean;
+  isCurrent(): boolean;
+  playCue(): void;
+  setStatus: Dispatch<SetStateAction<string>>;
+  setQuietStatus(value: string): void;
+};
+
+/**
+ * The roll response and the filtered snapshot can arrive in either order.
+ * Only the snapshot starts a cast. Never wait for a cast that has settled,
+ * was filtered out, or fell outside the two-roll animation window.
+ */
+export function useDiceReveal(options: Options) {
+  const { identity, rolls, ready, enabled, reducedMotion, canReadGmRolls, isCurrent, playCue, setStatus, setQuietStatus } = options;
+  const [activeDiceCasts, setCasts] = useState<DiceCastPlan[]>([]);
+  const [concealedRollIds, setHidden] = useState<Set<string>>(() => new Set());
+  const seen = useRef<Set<string> | null>(null);
+  const pending = useRef(new Set<string>());
+  const timers = useRef(new Set<number>());
+  const epoch = useRef(0);
+  const status = useRef<{ id: string; result: string; fallback: number } | undefined>(undefined);
+  const staticRoll = () => reducedMotion || dice3dPreferenceEnvironment().saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  useEffect(() => {
+    if (!enabled || !ready || staticRoll()) return;
+    const timer = window.setTimeout(() => void primePhysicsDiceStage(), 100);
+    return () => window.clearTimeout(timer);
+  }, [enabled, ready, reducedMotion]);
+
+  useLayoutEffect(() => {
+    seen.current = null;
+  }, [identity]);
+
+  useLayoutEffect(() => {
+    setCasts([]);
+    setHidden(new Set());
+    return () => {
+      epoch.current++;
+      clearPhysicsDice();
+      for (const timer of timers.current) window.clearTimeout(timer);
+      timers.current.clear();
+      pending.current.clear();
+      if (status.current) setStatus((current) => current === rolling ? "Synced" : current);
+      status.current = undefined;
+    };
+  }, [identity, enabled]);
+
+  function schedule(action: () => void, ms: number) {
+    const timer = window.setTimeout(() => {
+      timers.current.delete(timer);
+      action();
+    }, ms);
+    timers.current.add(timer);
+    return timer;
+  }
+
+  function releaseStatus(id: string) {
+    const current = status.current;
+    if (!current || current.id !== id) return;
+    window.clearTimeout(current.fallback);
+    timers.current.delete(current.fallback);
+    status.current = undefined;
+    setStatus((value) => value === rolling || value === "Synced" ? current.result : value);
+  }
+
+  function setRollStatusAfterDiceReveal(roll: DiceRoll, result: string) {
+    const id = roll.id;
+    const alreadySettled = seen.current?.has(id) && !pending.current.has(id);
+    if (!enabled || staticRoll() || alreadySettled || (roll.visibility === "gm_only" && !canReadGmRolls) || !diceCastPlan(roll, () => .5).dice.length) {
+      status.current = undefined;
+      setStatus(result);
+      return;
+    }
+    // A dropped websocket event or failed refresh must not strand the roller.
+    // A running animation owns its own precise reveal deadline.
+    const fallback = schedule(() => { if (!pending.current.has(id)) releaseStatus(id); }, 2400);
+    status.current = { id, result, fallback };
+    setQuietStatus(rolling);
+  }
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const fresh = seen.current ? newDiceCastRolls(rolls, seen.current, Date.now()) : [];
+    const known = seen.current ?? new Set<string>();
+    for (const roll of rolls) known.add(roll.id);
+    seen.current = known;
+    const casts = enabled ? fresh.slice(-2).map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length) : [];
+    const still = staticRoll();
+    const generation = epoch.current;
+    const current = () => generation === epoch.current && isCurrent();
+    function show(plan: DiceCastPlan) {
+      if (!current()) return;
+      setCasts((items) => [...items.slice(-1), plan]);
+      schedule(() => setCasts((items) => items.filter((item) => item.rollId !== plan.rollId)), plan.ttlMs);
+      if (!plan.settleMs) return;
+      schedule(() => {
+        pending.current.delete(plan.rollId);
+        setHidden(new Set(pending.current));
+        playCue();
+        releaseStatus(plan.rollId);
+      }, plan.settleMs);
+    }
+    if (fresh.length && !casts.length) playCue();
+    for (const cast of casts) {
+      if (still) {
+        playCue();
+        show({ ...cast, dice: [], settleMs: 0 });
+        continue;
+      }
+      pending.current.add(cast.rollId);
+      setHidden(new Set(pending.current));
+      const linger = physicsDiceLingerMs + (cast.highlight ? 400 : 0);
+      // Fall back promptly when the optional renderer is still warming up.
+      void castPhysicsDiceWhenReady(cast, linger, 700, current).then((physics) => {
+        show(physics ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + linger } : cast);
+      }, () => show(cast));
+    }
+    const last = status.current;
+    if (last && known.has(last.id) && !pending.current.has(last.id)) releaseStatus(last.id);
+  }, [enabled, ready, rolls, identity]);
+
+  return { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal };
+}

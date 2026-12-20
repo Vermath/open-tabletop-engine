@@ -1,7 +1,10 @@
-import { sceneGridOrigin, sceneGridSize, type Actor, type Scene, type Token } from "@open-tabletop/core";
+import { gridMetrics, isProjectedGrid, sceneGridSize, type Actor, type Scene, type Token } from "@open-tabletop/core";
 import { Users } from "lucide-react";
 import { useMemo } from "react";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { dungeonRoomNumber } from "./dungeon/format.js";
+
+type StagingMap = Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin" | "mapPins"> & Partial<Pick<Scene, "metadata">>;
 
 export interface PartyTokenPlacement {
   actorId: string;
@@ -50,7 +53,7 @@ interface TokenRectangle {
  * a party member while filling a new map.
  */
 export function planMissingPartyTokenPlacements(
-  scene: Pick<Scene, "id" | "width" | "height" | "gridSize" | "gridType" | "gridOrigin">,
+  scene: Pick<Scene, "id"> & StagingMap,
   partyActors: readonly Pick<Actor, "id" | "name">[],
   tokens: readonly Token[]
 ): PartyTokenPlacementPlan {
@@ -60,18 +63,12 @@ export function planMissingPartyTokenPlacements(
   const missingActors = uniquePartyActors.filter((actor) => !representedActorIds.has(actor.id));
   if (missingActors.length === 0) return { placements: [], missingActorIds: [], blockedActorIds: [] };
   const tokenSize = sceneGridSize(scene);
-  const candidates = stagingCandidates(scene, tokenSize);
   const occupied: TokenRectangle[] = sceneTokens.map(tokenRectangle);
   const placements: PartyTokenPlacement[] = [];
   const blockedActorIds: string[] = [];
 
   for (const actor of missingActors) {
-    const candidateIndex = candidates.findIndex((candidate) => occupied.every((rectangle) => !rectanglesOverlap(candidate, rectangle)));
-    if (candidateIndex < 0) {
-      blockedActorIds.push(actor.id);
-      continue;
-    }
-    const [candidate] = candidates.splice(candidateIndex, 1);
+    const candidate = stagingSpace(scene, occupied, tokenSize);
     if (!candidate) {
       blockedActorIds.push(actor.id);
       continue;
@@ -143,7 +140,7 @@ export function ScenePartyPlacementControl({
   busy = false,
   onPlaceMissingParty,
 }: {
-  scene?: Pick<Scene, "id" | "name" | "width" | "height" | "gridSize" | "gridType" | "gridOrigin">;
+  scene?: Pick<Scene, "id" | "name"> & StagingMap;
   partyActors: readonly Actor[];
   tokens: readonly Token[];
   canCreateToken: boolean;
@@ -195,38 +192,59 @@ function uniqueActors<T extends Pick<Actor, "id">>(actors: readonly T[]): T[] {
   });
 }
 
-function stagingCandidates(
-  scene: Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin">,
-  tokenSize: number
-): TokenRectangle[] {
-  const origin = sceneGridOrigin(scene);
-  const firstX = scene.gridType === "square" ? positiveModulo(origin.x, tokenSize) : 0;
-  const firstY = scene.gridType === "square" ? positiveModulo(origin.y, tokenSize) : 0;
-  const columns = Math.floor((scene.width - firstX) / tokenSize);
-  const rows = Math.floor((scene.height - firstY) / tokenSize);
-  if (columns < 1 || rows < 1) return [];
-
-  const maxX = firstX + (columns - 1) * tokenSize;
-  const maxY = firstY + (rows - 1) * tokenSize;
-  const preferredX = clampToGrid(scene.width * 0.35 - tokenSize / 2, firstX, maxX, tokenSize);
-  const preferredY = clampToGrid(scene.height * 0.65 - tokenSize / 2, firstY, maxY, tokenSize);
-  const candidates: TokenRectangle[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    const y = firstY + row * tokenSize;
-    for (let column = 0; column < columns; column += 1) {
-      const x = firstX + column * tokenSize;
-      candidates.push({ x, y, width: tokenSize, height: tokenSize });
+/**
+ * A nearest free location is either in the preferred row or directly
+ * above/below an occupied rectangle. Within that row we can skip an entire
+ * blocked interval. The work depends on pieces on the map, never its area.
+ */
+function stagingSpace(
+  scene: StagingMap,
+  occupied: readonly TokenRectangle[],
+  size: number
+): TokenRectangle | undefined {
+  const { center, repeat } = gridMetrics(scene);
+  const entrance = scene.mapPins?.find((pin) => dungeonRoomNumber(scene, pin) === "1");
+  const target = { x: (entrance?.x ?? scene.width * .35) - size / 2, y: (entrance?.y ?? scene.height * .65) - size / 2 };
+  let best: TokenRectangle | undefined;
+  let distance = Infinity;
+  for (const phase of isProjectedGrid(scene.gridType) ? [0, .5] : [0]) {
+    const x0 = scene.gridType === "gridless" ? 0 : positiveModulo(center.x - size / 2 + phase * repeat.x, repeat.x);
+    const y0 = scene.gridType === "gridless" ? 0 : positiveModulo(center.y - size / 2 + phase * repeat.y, repeat.y);
+    const lastColumn = Math.floor((scene.width - size - x0) / repeat.x);
+    const lastRow = Math.floor((scene.height - size - y0) / repeat.y);
+    if (lastColumn < 0 || lastRow < 0) continue;
+    const column = Math.min(lastColumn, Math.max(0, Math.round((target.x - x0) / repeat.x)));
+    const row = Math.min(lastRow, Math.max(0, Math.round((target.y - y0) / repeat.y)));
+    const rows = new Set([row]);
+    for (const box of occupied) {
+      rows.add(Math.floor((box.y - size - y0) / repeat.y));
+      rows.add(Math.ceil((box.y + box.height - y0) / repeat.y));
+    }
+    for (const index of rows) {
+      if (index < 0 || index > lastRow) continue;
+      const y = y0 + index * repeat.y;
+      if (Math.abs(y - target.y) > distance) continue;
+      const spans = occupied.filter((box) => box.y < y + size && box.y + box.height > y)
+        .map((box) => ({ start: Math.floor((box.x - size - x0) / repeat.x) + 1, end: Math.ceil((box.x + box.width - x0) / repeat.x) - 1 }))
+        .sort((a, b) => a.start - b.start);
+      const consider = (start: number, end: number) => {
+        if (end < start) return;
+        const x = x0 + Math.max(start, Math.min(end, column)) * repeat.x;
+        const score = Math.abs(x - target.x) + Math.abs(y - target.y);
+        if (score < distance || (score === distance && best && (y < best.y || (y === best.y && x < best.x)))) {
+          best = { x, y, width: size, height: size };
+          distance = score;
+        }
+      };
+      let first = 0;
+      for (const span of spans) {
+        consider(first, Math.min(lastColumn, span.start - 1));
+        first = Math.max(first, span.end + 1);
+      }
+      consider(first, lastColumn);
     }
   }
-  return candidates.sort((left, right) => {
-    const leftDistance = Math.abs(left.x - preferredX) + Math.abs(left.y - preferredY);
-    const rightDistance = Math.abs(right.x - preferredX) + Math.abs(right.y - preferredY);
-    return leftDistance - rightDistance || left.y - right.y || left.x - right.x;
-  });
-}
-
-function clampToGrid(value: number, minimum: number, maximum: number, gridSize: number): number {
-  return Math.max(minimum, Math.min(maximum, minimum + Math.round((value - minimum) / gridSize) * gridSize));
+  return best;
 }
 
 function positiveModulo(value: number, divisor: number): number {
@@ -240,11 +258,4 @@ function tokenRectangle(token: Pick<Token, "x" | "y" | "width" | "height">): Tok
     width: Math.max(1, token.width),
     height: Math.max(1, token.height),
   };
-}
-
-function rectanglesOverlap(left: TokenRectangle, right: TokenRectangle): boolean {
-  return left.x < right.x + right.width
-    && left.x + left.width > right.x
-    && left.y < right.y + right.height
-    && left.y + left.height > right.y;
 }

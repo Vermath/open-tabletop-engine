@@ -1,6 +1,6 @@
 import type { CompendiumProvenance } from "@open-tabletop/api-contracts";
 import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./dnd-static-content.js";
-import type { EncounterThreat } from "./index.js";
+import type { EncounterThreat, GenericFantasyCompendiumEntry } from "./index.js";
 
 export const DND_5E_SRD_COMPENDIUM_PROVENANCE: CompendiumProvenance = {
   sourceKind: "srd",
@@ -28,4 +28,46 @@ export function monsterCatalogEntries(threats: readonly EncounterThreat[]) {
     data: { challengeRating: threat.challengeRating },
     provenance: structuredClone(DND_5E_SRD_COMPENDIUM_PROVENANCE),
   }));
+}
+
+interface AdvancementSpell {
+  id: string;
+  name: string;
+  level: number;
+  school?: string;
+  ritual: boolean;
+  classes: string[];
+  source: string;
+}
+
+// Index only the bundled catalog. Campaign content belongs to the host, and
+// public callers receive independent records they can safely customize.
+export function buildDnd5eSrdIndex(entries: GenericFantasyCompendiumEntry[]) {
+  const byId = new Map<string, GenericFantasyCompendiumEntry>();
+  const conditionIds = new Set<string>();
+  const spellsByClass = new Map<string, AdvancementSpell[]>();
+  for (const entry of entries) {
+    if (!byId.has(entry.id)) byId.set(entry.id, entry);
+    if (entry.type === "condition") conditionIds.add(entry.id);
+    const { level, classes, school, ritual } = entry.data;
+    if (entry.type !== "spell" || typeof level !== "number" || !Number.isInteger(level) || level < 1 || !Array.isArray(classes)) continue;
+    const spell: AdvancementSpell = {
+      id: entry.id,
+      name: entry.name,
+      level,
+      ...(typeof school === "string" ? { school } : {}),
+      ritual: ritual === true,
+      classes: classes.filter((value): value is string => typeof value === "string"),
+      source: entry.provenance.sourceName
+    };
+    for (const key of new Set(spell.classes.map((name) => name.toLowerCase()))) {
+      const options = spellsByClass.get(key) ?? [];
+      options.push(spell);
+      spellsByClass.set(key, options);
+    }
+  }
+  for (const options of spellsByClass.values()) {
+    options.sort((left, right) => left.level - right.level || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+  }
+  return { entries, byId, conditionIds, spellsByClass };
 }

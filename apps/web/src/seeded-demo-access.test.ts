@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
+import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 
-const appSource = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+const sessionEntrySource = readFileSync(new URL("./use-session-entry.tsx", import.meta.url), "utf8");
 
 describe("seeded demo access", () => {
   it("recognizes the absent seeded identity response", () => {
@@ -18,7 +18,7 @@ describe("seeded demo access", () => {
 
   it("gives the user a useful next action and removes the failed shortcut", () => {
     expect(seededDemoUnavailableMessage).toContain("Try Blank Canvas");
-    expect(appSource).toContain("hidden={authStatus === seededDemoUnavailableMessage}");
-    expect(appSource).toContain("setAuthStatus(seededDemoLoginErrorMessage(error))");
+    expect(sessionEntrySource).toContain("hidden={authStatus === seededDemoUnavailableMessage}");
+    expect(sessionEntrySource).toContain("setAuthStatus(seededDemoLoginErrorMessage(error))");
   });
 });

@@ -1,8 +1,9 @@
 import type { Scene, VisionPolygon } from "@open-tabletop/core";
-import { memo, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import "./board-light-finish.css";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { safeLightCssColor } from "./light-color.js";
+import { TerrainArtwork } from "./terrain/art.js";
 
 /**
  * The board's static layers as memoised components. Each draws only from its
@@ -55,16 +56,35 @@ function DoorGlyph({ wall }: { wall: Wall }) {
   </g>;
 }
 
-export const BoardLightingLayer = memo(function BoardLightingLayer(props: { width: number; height: number; polygons: readonly VisionPolygon[] }) {
+/** Preserve the exact clipped polygon. Fade toward the source's true
+ * radius, independent of how much of the circle was cut off by walls. */
+export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
+  width: number; height: number; polygons: readonly VisionPolygon[]; lights?: readonly Light[];
+  animateLamps?: boolean;
+}) {
   const feather = useId();
   boardRenderCounts.lighting += 1;
   if (props.polygons.length === 0) return null;
+  const lights = new Map(props.lights?.map((light) => [light.id, light]));
   return (
     <svg className="lighting-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-hidden="true" style={{ "--light-feather": "url(#" + feather + ")" } as CSSProperties}>
       <defs><FeatherInside id={feather} /></defs>
-      {props.polygons.map((polygon) => (
-        <polygon key={polygon.id} className={lightPolygonClassName(polygon)} points={polygonPoints(polygon)} filter={"url(#" + feather + ")"} style={{ fill: safeLightCssColor(polygon.color, polygon.lightingEffect), opacity: polygon.opacity ?? 0.22 }} />
-      ))}
+      {props.polygons.map((polygon, index) => {
+        const light = polygon.lamp ?? lights.get(polygon.sourceId);
+        const color = safeLightCssColor(polygon.color, polygon.lightingEffect);
+        const id = feather + "-glow-" + index;
+        const origin = light && polygon.radius && polygon.radius > 0 && Number.isFinite(light.x + light.y + polygon.radius) ? light : undefined;
+        return <Fragment key={polygon.id}>
+          {origin && <defs><radialGradient id={id} gradientUnits="userSpaceOnUse" cx={origin.x} cy={origin.y} r={polygon.radius}>
+            <stop stopColor={color} />
+            <stop offset=".5" stopColor={color} stopOpacity=".64" />
+            <stop offset="1" stopColor={color} stopOpacity=".04" />
+          </radialGradient></defs>}
+          <polygon className={lightPolygonClassName(polygon)} points={polygonPoints(polygon)} filter={"url(#" + feather + ")"}
+            data-carried-light={polygon.lamp ? props.animateLamps ? polygon.lamp.animation : "none" : undefined}
+            style={{ fill: origin ? "url(#" + id + ")" : color, opacity: polygon.opacity ?? 0.22 }} />
+        </Fragment>;
+      })}
     </svg>
   );
 });
@@ -105,16 +125,12 @@ export const BoardDarknessLayer = memo(function BoardDarknessLayer(props: {
   );
 });
 
-export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLayer(props: { width: number; height: number; regions: NonNullable<Scene["difficultTerrain"]> }) {
+export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLayer(props: { width: number; height: number; cell?: number; originX?: number; originY?: number; regions: NonNullable<Scene["difficultTerrain"]> }) {
   boardRenderCounts.difficultTerrain += 1;
   if (props.regions.length === 0) return null;
   return (
     <svg className="difficult-terrain-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-label="Authored difficult terrain">
-      {props.regions.map((region) => (
-        <polygon key={region.id} points={region.points.map((point) => `${point.x},${point.y}`).join(" ")} style={{ fill: region.color ?? "#d97706" }}>
-          <title>{region.label}</title>
-        </polygon>
-      ))}
+      <TerrainArtwork cell={props.cell} origin={{ x: props.originX ?? 0, y: props.originY ?? 0 }} regions={props.regions} />
     </svg>
   );
 });
@@ -149,6 +165,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
   lights: readonly Light[];
   selectedWallId: string | undefined;
   selectedLightId: string | undefined;
+  compact?: boolean;
   canAnimateLight?: boolean;
   handlers: BoardStructureHandlers;
 }) {
@@ -156,9 +173,11 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
   const door = props.walls.find((wall) => wall.kind === "door" && wall.id === props.selectedWallId);
   const lockLabel = door?.locked ? "Unlock door" : "Lock door";
   const light = props.canAnimateLight ? props.lights.find(({ id, kind }) => id === props.selectedLightId && kind !== "darkness") : undefined;
+  const walls = props.compact ? props.walls.filter(({ id, kind }) => kind === "door" || kind === "window" || id === props.selectedWallId) : props.walls;
+  const lights = props.compact ? props.lights.filter(({ id }) => id === props.selectedLightId) : props.lights;
   return (
     <div className="annotation-handles structure-handles" aria-label="Wall and light handles">
-      {props.walls.map((wall) => (
+      {walls.map((wall) => (
         <button
           key={`wall-${wall.id}`}
           className={`structure-handle ${wall.kind === "terrain" ? "terrain-handle" : wall.kind === "door" ? "door-handle" : wall.kind === "window" ? "window-handle" : "wall-handle"} ${wall.open ? "open" : "closed"} ${props.selectedWallId === wall.id ? "selected" : ""}`}
@@ -188,7 +207,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); props.handlers.togglePortal(door.id, true); }}
       >{lockLabel}</button>}
-      {props.lights.map((light) => (
+      {lights.map((light) => (
         <button
           key={`light-${light.id}`}
           className={`structure-handle light-handle ${props.selectedLightId === light.id ? "selected" : ""}`}
@@ -243,7 +262,10 @@ function fogGeometry(fog: FogPolygons): string {
   return JSON.stringify([revealed, fog.hidden.map(polygonPoints)]);
 }
 
-export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: FogPolygons & { width: number; height: number; maskId: string }) {
+type FogFrame = FogPolygons & { width: number; height: number; maskId: string };
+
+/** The live mask is always painted first. A change can add shade, never uncover a hidden pixel. */
+export function FogChangeOverlay(props: FogFrame) {
   const { width, height, maskId, revealed, hidden } = props;
   const previous = useRef<{ maskId: string; geometry: string; fog: FogPolygons }>(undefined);
   const [transition, setTransition] = useState<{ from: FogPolygons; geometry: string }>();
@@ -267,27 +289,32 @@ export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: Fo
     return () => window.clearTimeout(clear);
   }, [transition]);
 
+  if (!transition) return null;
+  return <g key={transition.geometry}>
+    <defs>
+      <FogMask id={maskId + "-prior"} width={width} height={height} fog={transition.from} />
+      <FogMask id={maskId + "-prior-clear"} width={width} height={height} fog={transition.from} inverse />
+      <FogMask id={maskId + "-current-clear"} width={width} height={height} fog={props} inverse />
+    </defs>
+    <g mask={`url(#${maskId}-prior)`}>
+      <rect className="vision-dim fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-current-clear)`} />
+    </g>
+    <g mask={`url(#${maskId})`}>
+      <rect className="fog-hide-feedback fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-prior-clear)`} />
+    </g>
+  </g>;
+}
+
+export const BoardVisionMaskLayer = memo(function BoardVisionMaskLayer(props: FogFrame) {
+  const { width, height, maskId, revealed, hidden } = props;
   boardRenderCounts.visionMask += 1;
   return (
     <svg className="vision-mask-layer" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <defs>
         <FogMask id={maskId} width={width} height={height} fog={props} />
-        {transition && <>
-          <FogMask id={maskId + "-prior"} width={width} height={height} fog={transition.from} />
-          <FogMask id={maskId + "-prior-clear"} width={width} height={height} fog={transition.from} inverse />
-          <FogMask id={maskId + "-current-clear"} width={width} height={height} fog={props} inverse />
-        </>}
       </defs>
       <rect className="vision-dim" width={width} height={height} mask={`url(#${maskId})`} />
-      {transition && <g key={transition.geometry}>
-        {/* The live fog mask always applies first. Transitional paint can only cover more. */}
-        <g mask={`url(#${maskId}-prior)`}>
-          <rect className="vision-dim fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-current-clear)`} />
-        </g>
-        <g mask={`url(#${maskId})`}>
-          <rect className="fog-hide-feedback fog-shade-transition" width={width} height={height} mask={`url(#${maskId}-prior-clear)`} />
-        </g>
-      </g>}
+      <FogChangeOverlay key={maskId} {...props} />
       {revealed.map((polygon) => (
         <polygon key={`${polygon.id}-outline`} className={visionPolygonClassName(polygon)} points={polygonPoints(polygon)} />
       ))}

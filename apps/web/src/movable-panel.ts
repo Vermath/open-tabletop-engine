@@ -192,7 +192,7 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
 
   return {
     style,
-    collapsed,
+    collapsed, setCollapsed,
     panelProps: {
       "data-floating-panel-collapsed": collapsed ? "true" : undefined
     },

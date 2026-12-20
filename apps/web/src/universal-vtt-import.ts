@@ -1,4 +1,7 @@
-import { parseUniversalVtt, UNIVERSAL_VTT_LIMITS, type UniversalVttPlan } from "@open-tabletop/core";
+import {
+  layoutUniversalVtt, parseUniversalVtt, UNIVERSAL_VTT_LIMITS, UniversalVttError,
+  type UniversalVttImportOptions, type UniversalVttLayout, type UniversalVttPlan
+} from "@open-tabletop/core";
 import { applyAuthoritativeScene } from "./active-scene-state.js";
 import type { Snapshot, UniversalVttImportResult } from "./api.js";
 
@@ -18,6 +21,36 @@ type ImageDecoder = (source: string, signal: AbortSignal) => Promise<UniversalVt
 
 export function universalVttSceneName(fileName: string): string {
   return fileName.replace(/\.(?:uvtt|dd2vtt|df2vtt)$/i, "").trim().slice(0, 160) || "Imported map";
+}
+
+export function previewUniversalVttLayout(plan: UniversalVttPlan, options: UniversalVttImportOptions): { layout: UniversalVttLayout; error?: never } | { layout?: never; error: string } {
+  if (options.gridSize !== undefined && (!Number.isInteger(options.gridSize) || options.gridSize < 1 || options.gridSize > UNIVERSAL_VTT_LIMITS.gridSize)) {
+    return { error: "Choose a whole number from 1 to 4,096 pixels per cell." };
+  }
+  try {
+    return { layout: layoutUniversalVtt(plan, options) };
+  } catch (error) {
+    if (!(error instanceof UniversalVttError)) throw error;
+    const message = error.message.slice(error.path.length + 2);
+    return { error: message.charAt(0).toUpperCase() + message.slice(1) };
+  }
+}
+
+/** A lost response may arrive after the campaign change event. Only a definitive
+ * rejection allows us to edit the request and issue a fresh idempotency key.
+ */
+export function universalVttRecovery(campaignId: string, status?: number, body?: unknown) {
+  if (!status || status < 400 || status >= 500 || [408, 425, 429].includes(status)) return { action: "retry" } as const;
+  if (status === 409 && body && typeof body === "object") {
+    const problem = body as Record<string, unknown>;
+    if (problem.error === "import_already_applied") return { action: "applied" } as const;
+    if (problem.code === "stale_write" && problem.resourceType === "campaign" && problem.resourceId === campaignId &&
+      typeof problem.currentUpdatedAt === "string" && Number.isFinite(Date.parse(problem.currentUpdatedAt))) {
+      const current = problem.current as { name?: unknown } | undefined;
+      return { action: "review", updatedAt: problem.currentUpdatedAt, name: typeof current?.name === "string" ? current.name : undefined } as const;
+    }
+  }
+  return { action: "edit" } as const;
 }
 
 export function decodeUniversalVttImage(source: string, signal: AbortSignal): Promise<UniversalVttImageDimensions> {
@@ -56,7 +89,7 @@ export async function reviewUniversalVttFile(
   if (!/\.(?:uvtt|dd2vtt|df2vtt)$/i.test(file.name)) {
     throw new Error("Choose a .uvtt, .dd2vtt, or .df2vtt file exported by your map editor.");
   }
-  if (file.name.length > 255) throw new Error("The file name must be 255 characters or shorter.");
+  if (file.name.length > 255 || /[\u0000-\u001f\u007f]/.test(file.name)) throw new Error("Choose a file name with up to 255 printable characters.");
   if (file.size > UNIVERSAL_VTT_LIMITS.documentBytes) throw new Error("Universal VTT files must be 8 MiB or smaller.");
   if (file.size === 0) throw new Error("This file is empty. Choose an exported Universal VTT map.");
   const document = await file.text();

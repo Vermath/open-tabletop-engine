@@ -20,6 +20,7 @@ const runtime = await startWebStaticRuntime({
   apiBaseUrl,
   assetCdnBaseUrl: process.env.OTTE_ASSET_CDN_BASE_URL,
   callEmbedUrl: process.env.OTTE_CALL_EMBED_URL,
+  tableCalls: process.env.OTTE_TABLE_CALLS?.trim(),
   closeTimeoutMs: boundedNumber(
     process.env.OTTE_WEB_SHUTDOWN_TIMEOUT_MS,
     1_000,

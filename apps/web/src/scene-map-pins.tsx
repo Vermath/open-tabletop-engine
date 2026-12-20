@@ -5,6 +5,7 @@ import { HandoutAssetGallery, type HandoutLibraryItem } from "./handout-library-
 import { MarkdownDocument } from "./markdown-document.js";
 import type { Snapshot } from "./api.js";
 import { PresentToPlayers } from "./presentation.js";
+import { dungeonRoomNote, dungeonRoomNumber } from "./dungeon/format.js";
 import type { PinTarget } from "./scene-pin-drag.js";
 import { errorMessage } from "./sheet-format.js";
 import "./scene-map-pins.css";
@@ -24,10 +25,12 @@ type Entry = PinTarget & { title: string; body: string; updatedAt: string; asset
 export function ScenePinMarkers({ scene, onOpen }: { scene: Scene; onOpen?: (id: string) => void }) {
   return <>{scene.mapPins?.map((pin) => {
     const style = { left: `${100 * pin.x / scene.width}%`, top: `${100 * pin.y / scene.height}%` };
+    const room = dungeonRoomNumber(scene, pin);
     return onOpen ? <button type="button" className="scene-lore-pin" key={pin.id} style={style} aria-label={`Open map pin ${pin.label}`}
+      data-room-number={room} title={room ? pin.label : undefined}
       onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}
-      onClick={(event) => { event.stopPropagation(); onOpen(pin.id); }}><MapPin size={14} />{pin.label}</button>
-      : <span className="scene-lore-pin" key={pin.id} style={style}>{pin.label}</span>;
+      onClick={(event) => { event.stopPropagation(); onOpen(pin.id); }}>{room ?? <><MapPin size={14} />{pin.label}</>}</button>
+      : <span className="scene-lore-pin" key={pin.id} style={style} data-room-number={room} title={room ? pin.label : undefined}>{room ?? pin.label}</span>;
   })}</>;
 }
 
@@ -50,14 +53,23 @@ export function ScenePinDialog(props: ScenePinProps & { scene: Scene; assets: Ma
     return () => element?.close();
   }, [available]);
   if (!available) return null;
+  const note = pin && entry && dungeonRoomNumber(props.scene, pin) ? dungeonRoomNote(entry.body, pin.label) : undefined;
+  const article = entry && <>
+    <h3>{entry.title}</h3><MarkdownDocument source={entry.body} label={entry.title} />
+    {entry.assetIds && <HandoutAssetGallery assets={props.assets.filter((asset) => entry.assetIds!.includes(asset.id))} />}
+    {pin && props.presentationMembers && (entry.targetType === "journal" ? props.canPresentJournalPin : props.canPresentHandoutPin) && <>
+      {note && <p>Showing this journal to players shares the entire room key, including GM notes.</p>}
+      <PresentToPlayers key={pin.id} campaignId={props.scene.campaignId} members={props.presentationMembers}
+        target={{ targetType: entry.targetType, targetId: entry.targetId, expectedUpdatedAt: entry.updatedAt, pinId: pin.id, sceneId: props.scene.id }} />
+    </>}
+  </>;
   return <dialog ref={dialog} className="scene-pin-dialog" aria-label={editing ? "Edit map pin" : "Linked entry"} onCancel={props.onClose}>
     <div className="lore-editor-title"><strong>{editing ? (pin ? "Edit map pin" : "Place map pin") : pin?.label}</strong>
       <button type="button" className="ghost-button small" onClick={props.onClose}>Close</button></div>
     {editing && props.onSavePin ? <PinForm scene={props.scene} entries={entries} pin={pin} target={entry} point={selection.kind === "add" ? selection.point : undefined} onSave={props.onSavePin} onClose={props.onClose} />
-      : entry && <><h3>{entry.title}</h3><MarkdownDocument source={entry.body} label={entry.title} />
-        {entry.assetIds && <HandoutAssetGallery assets={props.assets.filter((asset) => entry.assetIds!.includes(asset.id))} />}
-        {pin && props.presentationMembers && (entry.targetType === "journal" ? props.canPresentJournalPin : props.canPresentHandoutPin) && <PresentToPlayers key={pin.id} campaignId={props.scene.campaignId} members={props.presentationMembers}
-          target={{ targetType: entry.targetType, targetId: entry.targetId, expectedUpdatedAt: entry.updatedAt, pinId: pin.id, sceneId: props.scene.id }} />}
+      : entry && <>
+        {note && pin ? <><MarkdownDocument source={note} label={pin.label} />
+          <details className="lore-link-drawer"><summary>Full room key</summary>{article}</details></> : article}
         {props.onSavePin && <button type="button" className="ghost-button" onClick={() => setEditing(true)}>Edit map pin</button>}</>}
   </dialog>;
 }

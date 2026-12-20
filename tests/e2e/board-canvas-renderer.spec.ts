@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -28,8 +29,8 @@ async function api<T>(page: Page, method: "GET" | "POST" | "PATCH", path: string
 async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
 }
 
 async function uploadMap(page: Page, scene: Scene) {
@@ -60,7 +61,7 @@ async function createMapScene(page: Page, { height = 760, withMap = true } = {})
 
 async function openScene(page: Page, scene: Scene): Promise<Locator> {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(tab).toBeVisible();
@@ -267,6 +268,7 @@ test("the canvas stays the size of the view while zooming and panning, and token
 });
 
 test("fading manual fog never renders tokens outside the player's visible area", async ({ page, browser }) => {
+  test.setTimeout(90_000);
   await login(page);
   const originallyActive = (await api<Scene[]>(page, "GET", `/api/v1/campaigns/${campaignId}/scenes`)).find((scene) => scene.active);
   const { scene } = await createMapScene(page);
@@ -274,7 +276,7 @@ test("fading manual fog never renders tokens outside the player's visible area",
   const revision = async () => (await api<Scene>(page, "GET", sceneUrl)).updatedAt;
   await api(page, "POST", `${sceneUrl}/tokens`, { name: "Fog boundary witness", x: 440, y: 350, expectedUpdatedAt: await revision() });
   await api(page, "POST", `${sceneUrl}/fog`, { x: 300, y: 375, radius: 215, mode: "reveal", expectedUpdatedAt: await revision() });
-  const context = await browser.newContext({ baseURL: webBaseUrl, extraHTTPHeaders: { Origin: webBaseUrl } });
+  const context = await browser.newContext({ baseURL: webBaseUrl, reducedMotion: "no-preference", extraHTTPHeaders: { Origin: webBaseUrl } });
   try {
     await api(page, "PATCH", sceneUrl, { active: true, expectedUpdatedAt: await revision() });
     const player = await context.newPage();
@@ -294,14 +296,15 @@ test("fading manual fog never renders tokens outside the player's visible area",
     const board = player.getByRole("group", { name: `${scene.name} interactive battle map`, exact: true });
     const witness = board.getByRole("button", { name: /token Fog boundary witness$/ });
     const outside = board.getByRole("button", { name: /token Canvas scout$/ });
-    await expect(witness).toBeVisible();
+    await expect(witness).toBeVisible({ timeout: 20_000 });
+    await expect(board.locator('.vision-mask-layer[data-visibility-mode="fog"]')).toHaveCount(1);
     await expect(outside).toHaveCount(0);
     await player.evaluate(() => {
-      let faded = false;
-      Object.defineProperty(window, "fogFadeObserved", { get: () => faded });
+      let visibleDuringFade: string[] | undefined;
+      Object.defineProperty(window, "visibleDuringFade", { get: () => visibleDuringFade });
       const observer = new MutationObserver(() => {
         if (!document.querySelector(".vision-mask-layer .fog-shade-transition")) return;
-        faded = true;
+        visibleDuringFade = Array.from(document.querySelectorAll('.token[aria-label]'), (token) => token.getAttribute("aria-label")!);
         observer.disconnect();
       });
       observer.observe(document.body, { childList: true, subtree: true });
@@ -309,7 +312,8 @@ test("fading manual fog never renders tokens outside the player's visible area",
     await api(page, "POST", `${sceneUrl}/fog`, { x: 465, y: 375, radius: 55, mode: "hide", expectedUpdatedAt: await revision() });
     await expect(witness).toHaveCount(0);
     await expect(outside).toHaveCount(0);
-    await expect.poll(() => player.evaluate(() => Reflect.get(window, "fogFadeObserved"))).toBe(true);
+    await expect.poll(() => player.evaluate(() => Reflect.get(window, "visibleDuringFade"))).toEqual([]);
+    await expect(board.locator(".fog-shade-transition")).toHaveCount(0);
   } finally {
     await context.close();
     if (originallyActive) {

@@ -1,0 +1,170 @@
+/* The reachable cells stay below sight masks. Only a transparent hit area
+   sits above tokens. Local reviews are omitted from board captures. */
+.scene-board > .movement-range-paint,
+.scene-board > .movement-destination {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+.scene-board > .movement-destination {
+  z-index: 15;
+  pointer-events: auto;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.scene-board > .movement-destination:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -3px;
+}
+.scene-board[data-board-capture="true"] > :is(.movement-range-paint, .movement-destination) { display: none; }
+.scene-board .token[data-movement-review] { transition: none; }
+.movement-band {
+  fill: var(--teal);
+  fill-opacity: .23;
+  stroke: var(--teal);
+  stroke-opacity: .57;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.movement-band.dash { stroke: var(--brass); fill: var(--brass); stroke-dasharray: 3 2; }
+.movement-route { fill: var(--paper); stroke-linejoin: round; stroke-linecap: round; }
+.movement-route polyline { fill: none; vector-effect: non-scaling-stroke; }
+.movement-route[data-selected="false"] polyline { stroke-dasharray: 6 6; }
+.movement-route circle { stroke: var(--surface-0); vector-effect: non-scaling-stroke; }
+.movement-endpoint { stroke: var(--paper); fill: var(--paper); }
+.movement-endpoint ellipse { fill: var(--teal); fill-opacity: .55; vector-effect: non-scaling-stroke; }
+.movement-price {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 16px));
+  pointer-events: none;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-0);
+  color: var(--paper);
+  border: 1px solid var(--teal);
+  border-radius: var(--radius-s);
+  font-size: var(--type-small);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-1);
+}
+.movement-price[data-below="true"] { transform: translate(-50%, 16px); }
+
+/* Reserve a row for the controls. Every highlighted destination remains
+   clickable, including cells directly underneath the previous dock. */
+.map-play-surface:has(> .movement-plan) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.map-play-surface:has(> .movement-plan) > .scene-viewport { grid-area: 1 / 1; }
+.map-play-surface:has(> .movement-plan) > :is(.scene-canvas-tools, .personal-hotbar, .initiative-strip, .foreground-messages),
+.table-area:has(.movement-plan) > :is(.toolbar, .claim-at-table, .map-layer-dock[data-collapsed="true"]) { visibility: hidden; }
+.movement-plan,
+.movement-receipt {
+  position: relative;
+  z-index: 14;
+  width: min(100%, 36rem);
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.movement-plan {
+  grid-area: 2 / 1;
+  width: min(100%, 40rem);
+  justify-self: center;
+  display: grid;
+  gap: var(--space-2);
+  max-height: min(20rem, 43dvh);
+  overflow: auto;
+}
+.movement-plan > header,
+.movement-actions,
+.movement-plan label,
+.movement-receipt,
+.movement-receipt > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.movement-plan > header > svg { color: var(--accent-strong); flex-shrink: 0; }
+.movement-plan > header { min-width: 0; }
+.movement-plan > header strong {
+  font: 650 var(--type-title) var(--font-display);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.movement-plan > header output {
+  margin-left: auto;
+  text-align: right;
+  font-weight: 650;
+  color: var(--teal);
+  flex-shrink: 0;
+}
+.movement-meter {
+  position: relative;
+  border-radius: var(--radius-s);
+  height: 5px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.movement-meter > div { height: 100%; background: var(--teal); }
+.movement-meter[data-dash="true"] > div { background: var(--brass); }
+.movement-meter[data-dash="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 50% 0 auto;
+  width: 2px;
+  background: var(--paper);
+}
+.movement-actions { flex-wrap: wrap; }
+/* Keep the board still when the first waypoint enables Undo and the
+   destination hint replaces the smaller distance readout. */
+.movement-summary { min-block-size: 2lh; }
+.movement-actions button { font-variant-numeric: tabular-nums; }
+.movement-plan input[type="number"] {
+  width: 5.25rem;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--type-body);
+}
+.movement-plan input[type="checkbox"] { flex-shrink: 0; margin: 0; }
+.movement-plan button { flex-shrink: 0; min-width: 0; }
+.movement-plan button[aria-pressed="true"] {
+  color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 13%, var(--surface-1));
+  border-color: var(--brass);
+}
+.movement-plan .primary-button { margin-left: auto; }
+.movement-plan p { margin: 0; color: var(--muted); line-height: 1.35; }
+.movement-plan p[role="alert"],
+.movement-receipt span[role="alert"] { color: var(--red); }
+.movement-reactions { color: var(--brass); cursor: pointer; }
+.movement-receipt {
+  position: absolute;
+  bottom: 66px;
+  justify-self: center;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  flex-wrap: wrap;
+}
+.movement-receipt > span > svg { color: var(--teal); }
+@media (max-width: 900px) {
+  .movement-plan { padding: var(--space-2); gap: var(--space-1); }
+  .movement-plan button { min-height: 38px; }
+  .movement-actions { gap: var(--space-1); }
+  .movement-receipt { bottom: 130px; }
+}

@@ -1,8 +1,44 @@
 # Audio and Video Integrations
 
-OpenTabletop Engine does not proxy voice or video traffic in v1. Keep realtime tabletop state, dice, chat, assets, AI, plugins, and archives in OpenTabletop, and hand audio/video to a dedicated RTC provider.
+For music, effects, scene cues and each listener’s volume controls, see the [soundboard guide](../dogfood/soundboard.md). These features work independently of voice and video calls.
 
-There are two ways to do that: share a room link (below), or let the web client embed your provider in a call panel ([Embedded Call Panel](#embedded-call-panel)). Both keep media and provider credentials outside OpenTabletop.
+Choose a [built-in table call](#built-in-table-calls), a [shared room link](#supported-handoff-pattern) or an [embedded provider](#embedded-call-panel). Both call controls start disabled. The OpenTabletop API transports room membership and connection messages for built-in calls. Media travels between browsers, optionally through the host’s TURN relay.
+
+## Built-in table calls
+
+Each campaign has its own call. Up to eight signed-in campaign members with both `chat.read` and `chat.write` can join at once, including those in private conversations. A person occupies one seat per campaign. These limits keep the number of peer connections bounded. Large groups or tables that need centralized moderation can choose a separate meeting provider.
+
+### Start a local call
+
+Set `OTTE_TABLE_CALLS=direct` on the API and web processes, then restart both. Compose passes this setting to both containers. The desktop host reads it at startup. Camera, microphone and sharing need a secure context such as HTTPS or a loopback address. Use a browser that supports WebRTC. Browser and OS support for picking a screen varies, particularly on mobile and desktop wrappers.
+
+1. From the rail choose **Table call**, or search for “voice” in the command palette. On narrow screens look for **Voice**. Read the connection notice before joining. Opening this panel does not enumerate devices, start a peer connection or request media.
+2. Choose **Join muted**. You can listen with all inputs off. Choose **Unmute**, **Camera** or **Screen** to turn on a source. Sharing a tab or screen replaces the camera and sends video only. Cancel or stop the share to end it. Use **Inputs** to select a device. Changing a device switches it off.
+3. For push to talk, open **Inputs**, enable **Push to talk**, then connect the mic. Hold **Hold to talk** or focus it and hold Space or Enter. Releasing, minimizing or leaving the control silences the mic. While connected in this mode the microphone can remain reserved by your browser. Disconnect it to release capture completely.
+4. Adjust each speaker’s volume or silence them locally. If autoplay was blocked, select **Play audio**. Double-click the header or use **Minimize** to keep listening while you move tokens. Live capture indicators and **Leave table call** remain available. The rail launcher restores the panel.
+5. To confer quietly, choose **Private conversation**, check the people you want, then **Invite and move**. Your devices stop and your old connections close. Invitees stay at the main table until they accept. Invitations expire in 45 seconds. Everyone starts muted in the new room. Return individually with **Return muted to table**. If a guest leaves, the people still in the private conversation stay there.
+6. Leave before changing accounts. A campaign or session change, disconnect, revoked access, player preview, or loss of the server heartbeat ends capture. Reconnecting does not put you back into a conversation.
+
+### Network choices
+
+| Setting | Process | Behavior |
+| --- | --- | --- |
+| `OTTE_TABLE_CALLS` | API and web | Omit to disable. Set `direct` for direct connections or `relay` to require TURN. |
+| `OTTE_TABLE_CALL_ICE_URLS` | API | Optional comma-separated list of up to eight STUN/TURN URLs. No external service is configured by default. |
+| `OTTE_TABLE_CALL_TURN_SECRET` | API | Required for every TURN configuration. Use a random secret of at least 32 characters matching the coturn REST shared secret. Supply it from your secret manager. |
+
+Direct mode can reveal a participant’s network address to other participants. On the same computer or LAN it can work without any extra servers. Across networks, NATs and firewalls may prevent direct paths. Supply your own STUN service for address discovery and a TURN service for fallback. A direct connection is still allowed in this configuration.
+
+For relay-only mode, include only TURN URLs. For example, on the API use `OTTE_TABLE_CALLS=relay` and `OTTE_TABLE_CALL_ICE_URLS=turns:turn.example.org:5349?transport=tcp`, along with the API-only secret. Set `OTTE_TABLE_CALLS=relay` on the web host. Replace the example name with your host and configure working certificates, DNS, network rules, relay bandwidth and synchronized clocks. The relay sees client network addresses. The browser uses relay candidates only. Missing relay credentials, invalid URLs, or a STUN URL in relay mode disable calls. They never silently switch the room to direct mode.
+
+The app displays configured service hostnames before join. It issues temporary credentials to joined seats, valid for one hour and refreshed after 45 minutes. A four-person call can send three outgoing copies of every active source from each participant. Close cameras or reduce the number of shares if your connection struggles.
+
+### Privacy and operation
+
+- The table service processes the participant’s identity, current audience, mic and video flags, peer descriptions and connectivity candidates in memory. It does not record media or write negotiation messages to chat, archives or replay. People on a call can still record what they see or hear with their own devices.
+- The lobby displays the number of seats at the main table. Private room media and the participant list are available to that room. Each invitee sees who invited them and the names of any other invited guests. Switching rooms generates a new connection identity. Share only the tab or window intended for those participants.
+- Use the same WebSocket origin as the campaign. In a separate reverse proxy, allow camera, microphone and display capture for `self` only when enabled, plus a trusted embed origin if also configured. Keep secrets off the web server. The project’s Node web server and nginx template set the appropriate headers.
+- Run `pnpm e2e:calls` on a development checkout with dependencies and Chromium installed. For the built version, first build the web workspace and set `OTTE_TEST_BUILT_CALLS=true`. The test uses synthetic devices, two isolated seats, a real peer connection and an original chart painted on a canvas. Verify connectivity on the actual networks and browsers your players use before a live session.
 
 ## Supported Handoff Pattern
 
@@ -18,7 +54,7 @@ Do not store provider secrets, moderator keys, recording links, or long-lived ro
 
 ## Identity Boundary
 
-OpenTabletop authentication and provider authentication are separate boundaries.
+For shared room links and embedded providers, OpenTabletop authentication and provider authentication are separate boundaries.
 
 - OIDC/SCIM can provision OpenTabletop users and roles, but it does not automatically grant access to a third-party meeting room.
 - Prefer provider-side waiting rooms, passcodes, host controls, or domain restrictions for audio/video access.
@@ -118,7 +154,7 @@ Before a production session:
 
 ## Explicit Non-Goals for v1
 
-- Built-in WebRTC mesh or SFU hosting. The embedded call panel shows your provider; it is not a media stack.
+- Hosting an SFU or TURN infrastructure inside OpenTabletop.
 - Minting provider tokens or signing users in to the provider.
 - Recording storage or transcript ingestion from RTC providers.
 - Provider-side moderation, kick/ban, or waiting-room controls inside OpenTabletop.

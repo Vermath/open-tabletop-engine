@@ -420,6 +420,26 @@ registerCommand("/move", async (_input, context) => {
     }
   });
 
+  it("preserves an optional movement plan for authoritative route checking", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-plugin-runtime-"));
+    const movementPlan = { budget: 30, dash: false, via: [], cost: 5, route: [{ x: 25, y: 25 }, { x: 75, y: 25 }] };
+    try {
+      const input = { expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z", movementPlan,
+        changes: [{ tokenId: "tok_valen", x: 50, y: 0, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" }] };
+      writePluginPackage(root, "planned-move-plugin", `
+        registerCommand("/move", async (_input, context) => {
+          const receipt = await context.moveTokens("scn_vault_entry", ${JSON.stringify(input)});
+          return { body: receipt, visibility: "public" };
+        });`, { command: "/move", permissions: ["chat.write", "token.move"] });
+      const registry = loadPluginRegistry({ pluginRoot: root });
+      await expect(registry.executeChatCommandAsync("planned-move-plugin", {
+        ...sandboxInput(), pluginId: "planned-move-plugin", command: "/move", permissions: ["chat.write", "token.move"],
+      })).resolves.toMatchObject({ bridgeRequests: [{ kind: "token.move.batch", input }] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects malformed or repeated atomic token move bridge commands", async () => {
     const pluginRoot = mkdtempSync(join(tmpdir(), "otte-plugin-runtime-"));
     try {

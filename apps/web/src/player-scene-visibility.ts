@@ -3,7 +3,9 @@ import type { Snapshot } from "./api.js";
 import { sameSnapshotValue } from "./realtime-snapshot-delta.js";
 
 export function applySceneVision(snapshot: Snapshot, response: VisionSnapshot): Snapshot {
-  const { visibleTokens, visibleTokenAssets, sceneUpdatedAt, ...vision } = response;
+  const { visibleTokens, visibleTokenAssets, visibleForegroundAssets, sceneUpdatedAt, ...sight } = response;
+  // Never bind an older door offer to a more recent wall edit.
+  const vision = sight.doorOffers?.length ? { ...sight, sceneUpdatedAt } : sight;
   if (!visibleTokens) return { ...snapshot, vision };
 
   const scene = snapshot.scenes.find(({ id }) => id === vision.sceneId);
@@ -16,10 +18,10 @@ export function applySceneVision(snapshot: Snapshot, response: VisionSnapshot): 
     tokens.push(current && current.updatedAt >= token.updatedAt ? current : token);
   }
   let assets = snapshot.assets;
-  if (visibleTokenAssets?.length) {
+  if (visibleTokenAssets?.length || visibleForegroundAssets?.length) {
     const knownAssets = new Map(assets.map((asset) => [asset.id, asset]));
     let changed = false;
-    for (const asset of visibleTokenAssets) {
+    for (const asset of [...(visibleTokenAssets ?? []), ...(visibleForegroundAssets ?? [])]) {
       const current = knownAssets.get(asset.id);
       if (current && current.updatedAt >= asset.updatedAt) continue;
       knownAssets.set(asset.id, asset);

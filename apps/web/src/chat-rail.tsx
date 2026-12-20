@@ -1,5 +1,8 @@
+import { DiceOddsLauncher } from "./dice-odds-launcher.js";
+import { TableOutboxStatus } from "./table-outbox-status.js";
+import type { TableOutbox } from "./table-outbox.js";
 import { EmptyState } from "./workspace-states.js";
-import type { ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
+import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Activity, Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
@@ -10,9 +13,20 @@ import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, r
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
+import type { MutateCardDeck } from "./card-deck-actions.js";
+import { ChatLogLauncher } from "./chat-log-launcher.js";
+import type { ChatExportFormat } from "./workspace-types.js";
+import { CardDeckLauncher } from "./card-deck-launcher.js";
+import { macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
 
 export type ChatRailProps = {
+  outbox?: TableOutbox;
+  docked?: boolean;
+  onPin?(): void;
+  onExportHistory?(format: ChatExportFormat): Promise<void>;
   tables?: RollableTable[];
+  cardDecks?: CardDeck[];
+  onCardDeckMutation?: MutateCardDeck;
   canManageTables?: boolean;
   onTableMutation?(action: TableMutation): Promise<void>;
   campaignId: string;
@@ -30,7 +44,7 @@ export type ChatRailProps = {
   diceVisibility: DiceRoll["visibility"];
   setDiceVisibility(value: DiceRoll["visibility"]): void;
   savedDiceFormulas: string[];
-  diceMacros: Snapshot["diceMacros"];
+  macroTools?: MacroControls;
   onRollDice(): Promise<void>;
   onSaveDiceFormula(): Promise<void>;
   onSubmitCommand(): Promise<void>;
@@ -50,6 +64,7 @@ export type ChatRailProps = {
 };
 
 export function diceFormulaRangeLabel(formula: string): string {
+  if (formula.includes("@")) return "Roll to review the character values and prompts.";
   if (!formula.trim()) return "Enter a formula to preview its possible total.";
   const range = safeProbabilityRange(formula.trim());
   return range ? `Possible total: ${formatNumber(range.min)} to ${formatNumber(range.max)}` : "Range unavailable: check the notation or use a bounded formula.";
@@ -64,13 +79,21 @@ export function ChatRail(props: ChatRailProps) {
 }
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
-  "onTableMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
+  "onPin", "onExportHistory", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
   "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
 ]);
 
 function CampaignChatRail(props: ChatRailProps) {
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
+  const [diceHidden, setDiceHidden] = useState(false);
+  const [tablesOpen, setTablesOpen] = useState(false);
+  const canDrawTables = Boolean(props.canRollDice && props.canWrite);
+  const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
+  // A second full-height tray would leave no space to read the draw. Keep
+  // the seat's manual dice preference when they collapse the table tools.
+  const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
+  const trayHidden = diceHidden || tablesExpanded;
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -78,7 +101,13 @@ function CampaignChatRail(props: ChatRailProps) {
   const messageById = new Map(props.messages.map((message) => [message.id, message]));
   const rollById = new Map(props.rolls.map((roll) => [roll.id, roll]));
   const sceneNames = new Map(props.scenes.map((scene) => [scene.id, scene.name]));
-  const savedFormulaOptions = [...props.diceMacros.map((macro) => ({ label: macro.name === macro.formula ? macro.formula : `${macro.name} - ${macro.formula}`, formula: macro.formula })), ...props.savedDiceFormulas.map((formula) => ({ label: formula, formula }))].filter((option, index, options) => options.findIndex((item) => item.formula === option.formula) === index);
+  const macros = props.canRollDice ? props.macroTools : undefined;
+  function repeatRoll(message: ChatMessage) {
+    if (!macros || !message.rollId || message.campaignId !== props.campaignId) return;
+    const roll = rollById.get(message.rollId);
+    const source = roll && repeatableRoll(roll, message, props.currentUserId);
+    if (source) return () => macros.reviewFormula(source.formula, source.visibility);
+  }
 
   useEffect(() => {
     const stream = streamRef.current;
@@ -98,7 +127,7 @@ function CampaignChatRail(props: ChatRailProps) {
     } else if (added > 0) {
       setUnseenMessageCount((count) => count + added);
     }
-  }, [followingLatest, props.messages]);
+  }, [followingLatest, props.messages, trayHidden, tablesExpanded]);
 
   const jumpToLatest = () => {
     const stream = streamRef.current;
@@ -118,9 +147,10 @@ function CampaignChatRail(props: ChatRailProps) {
   };
 
   return (
-    <section className="chat-rail" aria-label="Chat">
+    <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}>
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
+        {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
         <details className="chat-presence-disclosure">
           <summary>{formatNumber(props.presences.length)} online</summary>
           {props.presences.length === 0 ? <span>No participants are connected.</span> : (
@@ -134,8 +164,39 @@ function CampaignChatRail(props: ChatRailProps) {
             </ul>
           )}
         </details>
-        <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>
-        {props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
+        <div className="chat-layout-controls">
+          {macros && props.docked && <button type="button" className="ghost-button small" aria-haspopup="dialog"
+            onClick={macros.open}><Dices size={14} aria-hidden="true" /> Macros</button>}
+          {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => {
+            setTablesOpen(false);
+            setDiceHidden(!trayHidden);
+          }}>
+            <Dices size={14} aria-hidden="true" />{trayHidden ? "Show dice" : "Hide dice"}
+          </button>}
+          {props.onPin && <button className="ghost-button small chat-pin" type="button" title={props.docked ? "Return to full chat and dice" : "Keep chat below your other panels"} onClick={props.onPin}>
+            {props.docked ? "Unpin chat" : "Pin chat"}
+          </button>}
+        </div>
+        {!props.docked && <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>}
+        {!props.docked && <div className="chat-collections">
+          {macros && <button type="button" className="card-deck-launcher" aria-haspopup="dialog" onClick={macros.open}>
+            <Dices size={15} aria-hidden="true" /> Macros
+          </button>}
+          {props.onExportHistory && <ChatLogLauncher key={props.currentUserId} campaignId={props.campaignId}
+            messages={props.messages} memberNames={memberNames} concealedRollIds={props.concealedRollIds} onExport={props.onExportHistory}
+            onJump={(messageId) => {
+              const id = campaignSearchAnchorId("chat", messageId);
+              const article = streamRef.current?.querySelector<HTMLElement>("#" + CSS.escape(id));
+              article?.focus({ preventScroll: true });
+              article?.scrollIntoView({ block: "center" });
+            }} />}
+          {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])}
+            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables}
+            canManage={Boolean(props.canManageTables)} canDraw={canDrawTables} mutate={props.onTableMutation} />}
+          {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
+            decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
+            members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
+        </div>}
       </div>
       <form
         className="dice-box chat-dice-box"
@@ -157,11 +218,19 @@ function CampaignChatRail(props: ChatRailProps) {
         <button className="icon-button" type="button" title="Save dice formula" aria-label="Save dice formula" disabled={!props.diceFormula.trim()} onClick={() => void runDiceAction("Saving formula...", props.onSaveDiceFormula)}>
           <Plus size={15} />
         </button>
-        <select aria-label="Saved dice formula" value="" onChange={(event) => event.target.value && props.setDiceFormula(event.target.value)}>
+        <select aria-label="Saved dice formula" value="" onChange={(event) => {
+          const value = event.target.value;
+          const entry = macros?.entries.find((item) => macroKey(item) === value);
+          if (entry) macros?.review(entry);
+          else if (props.savedDiceFormulas.includes(value)) props.setDiceFormula(value);
+        }}>
           <option value="">Saved formulas</option>
-          {savedFormulaOptions.map((option) => (
-            <option key={option.formula} value={option.formula}>{option.label}</option>
-          ))}
+          {!!macros?.entries.length && <optgroup label="Review macro">
+            {macros.entries.map((item) => <option key={macroKey(item)} value={macroKey(item)}>
+              {item.name}{item.scope === "device" && " · Personal"}{privateMacro(item) && " · GM only"}
+            </option>)}
+          </optgroup>}
+          {[...new Set(props.savedDiceFormulas)].map((formula) => <option key={formula} value={formula}>{formula}</option>)}
         </select>
         <div className="dice-tray" role="group" aria-label="Quick dice">
           {diceTraySides.map((sides) => (
@@ -183,6 +252,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         <div className="dice-formula-guidance">
           <p role="status" aria-live="polite">{diceFormulaRangeLabel(props.diceFormula)}</p>
+          {!props.docked && !trayHidden && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])} formula={props.diceFormula} onApply={props.setDiceFormula} />}
           <details>
             <summary>Dice notation</summary>
             <p><code>NdS</code> dice, <code>d%</code> percentile, <code>+/-</code> modifiers, <code>kh/kl/dh/dl</code> keep or drop, <code>rN</code> reroll a face, <code>!</code> explode, and <code>adv/dis</code> advantage or disadvantage.</p>
@@ -199,7 +269,7 @@ function CampaignChatRail(props: ChatRailProps) {
           <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => streamRef.current?.closest(".chat-rail")?.querySelector<HTMLElement>('[aria-label="Chat message"]')?.focus() } : undefined} />
         ) : (
           props.messages.map((message) => (
-            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} roll={message.rollId ? rollById.get(message.rollId) : undefined} rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false} memberNames={memberNames} messageById={messageById} canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"} canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage} onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
+            <ChatMessageItem key={message.id} onRepeat={repeatRoll(message)} campaignId={props.campaignId} message={message} roll={message.rollId ? rollById.get(message.rollId) : undefined} rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false} memberNames={memberNames} messageById={messageById} canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"} canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage} onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
           ))
         )}
       </div>
@@ -214,7 +284,7 @@ function CampaignChatRail(props: ChatRailProps) {
 }
 
 
-export function ChatMessageItem(props: { campaignId: string; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean; memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean; onReplyToMessage?(message: ChatMessage): void; onEditMessage?(message: ChatMessage, body: string): Promise<void>; onDeleteMessage?(message: ChatMessage): Promise<void>; onModerateMessage?(message: ChatMessage, status: "open" | "follow_up" | "reviewed"): Promise<void> }) {
+export function ChatMessageItem(props: { campaignId: string; onRepeat?(): void; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean; memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean; onReplyToMessage?(message: ChatMessage): void; onEditMessage?(message: ChatMessage, body: string): Promise<void>; onDeleteMessage?(message: ChatMessage): Promise<void>; onModerateMessage?(message: ChatMessage, status: "open" | "follow_up" | "reviewed"): Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(props.message.body);
   const [editStatus, setEditStatus] = useState("");
@@ -235,7 +305,7 @@ export function ChatMessageItem(props: { campaignId: string; message: ChatMessag
         {props.message.moderationStatus && props.message.moderationStatus !== "open" && <span className="chat-visibility"><ShieldCheck size={12} aria-hidden="true" /> {props.message.moderationStatus === "follow_up" ? "Follow up" : "Reviewed"}</span>}
         <span className="chat-message-actions">
           {props.onReplyToMessage && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={12} /></button>}
-          {props.canEdit && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
+          {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
         </span>
         {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
           <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
@@ -287,7 +357,12 @@ export function ChatMessageItem(props: { campaignId: string; message: ChatMessag
           </div>
         </form>
       ) : props.roll ? (
-        <RollMessageCard campaignId={props.campaignId} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} />
+        <RollMessageCard campaignId={props.campaignId} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} onRepeat={props.onRepeat} />
+      ) : props.message.rollableTableId ? (
+        <div className="rollable-chat-result">
+          <small><Dices size={14} aria-hidden="true" /> Table draw</small>
+          <p className="chat-body">{props.message.body}</p>
+        </div>
       ) : messageKind === "emote" ? null : (
         <p className="chat-body">{props.message.body}</p>
       )}
@@ -299,7 +374,7 @@ export function ChatMessageItem(props: { campaignId: string; message: ChatMessag
 }
 
 
-export function RollMessageCard(props: { campaignId: string; message: ChatMessage; roll: DiceRoll; concealed?: boolean }) {
+export function RollMessageCard(props: { campaignId: string; message: ChatMessage; roll: DiceRoll; concealed?: boolean; onRepeat?(): void }) {
   const [verification, setVerification] = useState<DiceRollVerification | undefined>();
   const [verificationStatus, setVerificationStatus] = useState("");
   const [detailOpen, setDetailOpen] = useState(false);
@@ -356,6 +431,9 @@ export function RollMessageCard(props: { campaignId: string; message: ChatMessag
             })}
           </div>
           <div className="chat-roll-verification">
+            {props.onRepeat && <button className="ghost-button small" type="button" aria-haspopup="dialog" onClick={props.onRepeat}>
+              <Dices size={13} aria-hidden="true" /> Roll again
+            </button>}
             <button className="ghost-button small" type="button" onClick={() => void verify()}>
               <Check size={13} /> Replay recorded roll
             </button>
@@ -429,7 +507,7 @@ export function ChatComposer(props: { command: string; setCommand(value: string)
         </button>
       </div>
       {submitStatus && <p className="chat-action-status" role="alert">{submitStatus}</p>}
-      <p className="chat-command-reference">/roll /r /gmroll /gm /w /me /ooc</p>
+      <p className="chat-command-reference">/roll /r /gmroll /gm /w /me /ooc /macro</p>
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import type { Actor, Token } from "@open-tabletop/core";
+import type { Actor, MapAsset, Token } from "@open-tabletop/core";
 
 export function actorForSelection(actors: Actor[], selectedActorId: string, selectedToken: Pick<Token, "actorId"> | undefined, activeSystemId: string | undefined): Actor | undefined {
   if (selectedToken) return selectedToken.actorId ? actors.find((actor) => actor.id === selectedToken.actorId) : undefined;
@@ -12,16 +12,36 @@ export function isAdversaryActor(actor: Actor, tokens: Token[]): boolean {
   return tokens.some((token) => token.actorId === actor.id && token.disposition === "hostile");
 }
 
-export function adversaryActorsForSceneBoard(actors: Actor[], tokens: Token[], sceneId: string | undefined): Actor[] {
-  if (!sceneId) return [];
-  const sceneBoardTokens = tokens.filter((token) => token.sceneId === sceneId && token.actorId && token.layer !== "map");
-  const sceneBoardActorIds = new Set(sceneBoardTokens.map((token) => token.actorId!));
+export function campaignParty(actors: Actor[], tokens: Token[]) {
+  const hostile = new Set(tokens.filter((token) => token.disposition === "hostile").map((token) => token.actorId));
+  return actors.filter((actor) => !isActorMarkedAdversary(actor) && !hostile.has(actor.id));
+}
 
-  return actors.filter((actor) => {
-    if (!sceneBoardActorIds.has(actor.id)) return false;
-    if (isActorMarkedAdversary(actor)) return true;
-    return sceneBoardTokens.some((token) => token.actorId === actor.id && token.disposition === "hostile");
-  });
+/** Party membership is campaign-wide. Enemy rows and token art belong to the
+ * selected scene only, including when an actor has different art on each map. */
+export function actorRoster(actors: Actor[], tokens: Token[], sceneId: string | undefined, assets: MapAsset[]) {
+  const sceneHostile = new Set<string>();
+  const placed = new Map<string, Token>();
+  for (const token of tokens) {
+    if (!token.actorId) continue;
+    if (!sceneId || token.sceneId !== sceneId || token.layer === "map") continue;
+    if (token.disposition === "hostile") sceneHostile.add(token.actorId);
+    if (!placed.has(token.actorId)) placed.set(token.actorId, token);
+  }
+  const partyActors = campaignParty(actors, tokens);
+  const adversaryActors = actors.filter((actor) => placed.has(actor.id) && (isActorMarkedAdversary(actor) || sceneHostile.has(actor.id)));
+  const portraits = new Map<string, MapAsset>();
+  for (const asset of assets) {
+    if (asset.mimeType.startsWith("image/") && asset.lifecycle?.status !== "deleted") portraits.set(asset.id, asset);
+  }
+  return { partyActors, adversaryActors, placed, portraits };
+}
+
+export function rosterVitals(actor: Actor, token: Token | undefined, viewerId: string, manageCombat: boolean) {
+  if (!manageCombat && (!viewerId || (actor.ownerUserId !== viewerId && !token?.ownerUserIds?.includes(viewerId)))) return;
+  const { current, max } = recordValue(actor.data.hp);
+  if (typeof current !== "number" || typeof max !== "number" || !Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return;
+  return { current, max, ratio: Math.max(0, Math.min(1, current / max)) };
 }
 
 function isActorMarkedAdversary(actor: Actor): boolean {

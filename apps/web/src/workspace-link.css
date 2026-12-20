@@ -1,0 +1,34 @@
+.icon-button.workspace-link {
+  flex: none;
+  align-self: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.icon-button.workspace-link:is(:hover, :focus-visible) {
+  color: var(--accent-strong);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.workspace-link-dialog {
+  width: min(26rem, 90vw);
+  padding: 18px;
+  background: var(--surface-1);
+  color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+
+.workspace-link-dialog::backdrop { background: color-mix(in srgb, var(--ink) 75%, transparent); }
+.workspace-link-dialog input { width: 100%; margin-top: 8px; }
+.workspace-link-dialog p { color: var(--muted); font-size: var(--type-small); }
+.journal-entry[data-current="true"] { border-color: var(--accent-border); background: var(--accent-soft); }
+.journal-entry h3 a { color: inherit; text-decoration: none; }
+.journal-entry h3 a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }

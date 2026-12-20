@@ -1,8 +1,128 @@
 .rollable-tables { min-width: 0; width: 100%; }
-.rollable-tables summary { cursor: pointer; font-weight: 600; }
-.rollable-table-controls, .rollable-table-controls fieldset { display: grid; gap: .45rem; }
-.rollable-table-controls { max-height: 40vh; padding-block: .4rem; overflow-y: auto; }
-.rollable-table-controls fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.rollable-table-controls label { display: grid; gap: .15rem; min-width: 0; }
-.rollable-table-controls input, .rollable-table-controls select { width: 100%; min-width: 0; }
-.rollable-table-entry { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem auto; gap: .35rem; align-items: end; }
+.rollable-tables > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 24px;
+}
+.rollable-tables > summary::marker,
+.rollable-tables > summary:hover { color: var(--accent-strong); }
+.rollable-table-controls {
+  max-height: clamp(112px, 100dvh - 520px, 310px);
+  padding-block: var(--space-1);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.rollable-table-controls fieldset { border: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; }
+.rollable-table-controls > fieldset,
+.rollable-table-controls label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.rollable-table-controls > fieldset { gap: var(--space-2); }
+.rollable-table-controls p {
+  overflow-wrap: anywhere;
+  margin: 0;
+  line-height: 1.45;
+}
+.rollable-table-controls [role="alert"] { color: var(--red); }
+.rollable-table-controls :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  color: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background-color: var(--surface-1);
+  font: 400 var(--type-body)/1.35 var(--font-sans);
+}
+.rollable-table-controls select { padding-right: 26px; }
+.rollable-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+.rollable-modes, .rollable-buttons {
+  display: flex;
+  gap: var(--space-1);
+}
+.rollable-buttons { flex-wrap: wrap; }
+.rollable-table-controls > fieldset button {
+  min-height: 32px;
+  padding: 4px 7px;
+  gap: var(--space-1);
+  font-size: var(--type-small);
+}
+.rollable-buttons button, .rollable-modes button { flex: 1 1 auto; }
+.rollable-management button:only-child { flex-grow: 0; }
+.rollable-management button:last-child:not(:only-child) { color: var(--red); }
+.rollable-modes {
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line);
+  padding: 2px;
+  background: var(--surface-0);
+}
+.rollable-modes button {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--muted);
+  font-weight: 650;
+}
+.rollable-modes button:hover, .rollable-modes button[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--accent-strong);
+}
+.rollable-table-controls .rollable-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rollable-count select { width: 5rem; }
+.rollable-chat-result {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  background: linear-gradient(105deg, var(--accent-soft), transparent);
+  border-left: 2px solid var(--brass);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+}
+.rollable-chat-result small {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent-strong);
+  font-size: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-weight: 650;
+}
+.rollable-chat-result p.chat-body { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0; line-height: 1.6; }
+@media (max-width: 640px) {
+  /* A phone shares its height with the map and composer. Keep the current
+     draw bar and its result in view, with just one scrolling tools area. */
+  .chat-rail[data-compact]:has(.rollable-tables[open]) {
+    grid-template-rows: fit-content(50%) minmax(0, 1fr) auto;
+  }
+  .chat-presence-summary:has(.rollable-tables[open]) {
+    min-height: 0;
+    align-content: flex-start;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .chat-collections:has(.rollable-tables[open]),
+  .chat-collections .rollable-tables[open] { order: -1; }
+  .rollable-tables[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-1);
+  }
+  .rollable-table-controls { max-height: none; overflow: visible; }
+}
+@media (pointer: coarse) {
+  .rollable-table-controls > fieldset button { min-height: 40px; }
+}

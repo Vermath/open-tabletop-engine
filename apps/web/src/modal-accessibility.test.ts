@@ -5,9 +5,10 @@ import { modalFocusableElements } from "./modal-accessibility.js";
 
 const hookSource = readFileSync(resolve(__dirname, "modal-accessibility.ts"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8").replace(/\r\n/g, "\n");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const tabletopOverlaysSource = readFileSync(resolve(__dirname, "tabletop-overlays.tsx"), "utf8").replace(/\r\n/g, "\n");
-const appModalSources = `${appSource}\n${actorPanelSource}\n${tabletopOverlaysSource}`;
+const appModalSources = `${appSource}\n${advancementSource}\n${actorPanelSource}\n${tabletopOverlaysSource}`;
 const creatorSource = readFileSync(resolve(__dirname, "character-creator-dialog.tsx"), "utf8").replace(/\r\n/g, "\n");
 const encounterSource = readFileSync(resolve(__dirname, "encounter-builder.tsx"), "utf8").replace(/\r\n/g, "\n");
 

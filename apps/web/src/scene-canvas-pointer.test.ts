@@ -94,4 +94,10 @@ describe("annotation translation", () => {
     const draft = { ...annotation([{ x: 30, y: 40 }, { x: 150, y: 120 }]), mode: "point" as const, pointIndex: 1 };
     expect(editedAnnotationPoints(scene, draft, { x: 400, y: -50 })).toEqual([{ x: 30, y: 40 }, { x: 300, y: 0 }]);
   });
+
+  it("shows snapped endpoints at their final calibrated grid coordinates", () => {
+    const calibrated = { ...scene, gridOrigin: { x: 12.5, y: -2.25 } };
+    const draft = { ...annotation([{ x: 62.5, y: 47.75 }, { x: 162.5, y: 97.75 }]), mode: "point" as const, pointIndex: 1, snapToGrid: true };
+    expect(editedAnnotationPoints(calibrated, draft, { x: 202, y: 129 })).toEqual([draft.originalPoints[0], { x: 212.5, y: 147.75 }]);
+  });
 });

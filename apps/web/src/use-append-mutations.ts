@@ -1,0 +1,19 @@
+import { useRef } from "react";
+import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
+
+/** Reuse a key only for retries of the same intent. Each owner has a separate lifetime. */
+export function useAppendMutations() {
+  const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
+
+  function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
+    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), scope, appendMutationFingerprint(intent), () => window.crypto.randomUUID());
+    appendMutationAttemptsRef.current.set(scope, attempt);
+    return attempt;
+  }
+
+  function completeAppendMutation(scope: string, attempt: AppendMutationAttempt) {
+    if (appendMutationAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) appendMutationAttemptsRef.current.delete(scope);
+  }
+
+  return { beginAppendMutation, completeAppendMutation };
+}

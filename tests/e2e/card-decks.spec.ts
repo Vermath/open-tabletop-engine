@@ -1,0 +1,213 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+
+const collection = tableApi + "/campaigns/camp_demo/card-decks";
+
+function cards(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Card decks", exact: true });
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const hand = dialog.getByRole("group", { name: "Hand cards" }).getByRole("button");
+  const table = dialog.getByRole("group", { name: "Played cards" }).getByRole("button");
+  const deck = dialog.getByRole("combobox", { name: "Campaign deck" });
+  const launch = page.getByRole("button", { name: "Card decks", exact: true });
+  async function open() {
+    await launch.click();
+    await expect(dialog).toBeVisible();
+  }
+  async function create(name: string) {
+    await open();
+    if (await button("New deck").count()) await button("New deck").click();
+    await dialog.getByLabel("Deck name").fill(name);
+  }
+  async function remove() {
+    await button("Edit deck").click();
+    await button("Delete deck").click();
+    await button("Confirm deletion").click();
+    await expect(button("Confirm deletion")).toHaveCount(0);
+  }
+  return { dialog, deck, launch, button, hand, table, open, create, remove };
+}
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
+}
+
+async function checkWidth(dialog: Locator) {
+  expect(await dialog.evaluate((root) => {
+    const rect = root.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= window.innerWidth &&
+      [root, ...root.querySelectorAll(".deck-play-area, .deck-editor-fields, .deck-tray")].every((node) => node.scrollWidth <= node.clientWidth + 1);
+  })).toBe(true);
+}
+
+test("two seats deal, pass, play blind, reveal, discard and recover their private hands", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(120_000);
+  const phone = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! }, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  const peer = await phone.newPage();
+  const name = "High card " + randomUUID().slice(0, 6);
+  const gm = cards(page), player = cards(peer);
+  try {
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await tableSeat(page, "gm");
+    await tableSeat(peer, "player");
+    await selectInspectorPanel(page, "Chat");
+    await peer.getByRole("button", { name: "Chat · full screen" }).click();
+    await gm.create(name);
+    await capture(page, info, "playing-card-builder");
+    await gm.button("Create deck").click();
+    await expect(gm.dialog.getByText("54 / 54 left")).toBeVisible();
+    const deckId = await gm.deck.inputValue();
+    await player.open();
+    await player.deck.selectOption(deckId);
+    await expect(player.button("Deal")).toHaveCount(0);
+
+    await gm.button("Shuffle").click();
+    await gm.button("Shuffle now").click();
+    await expect(gm.dialog.getByText("Draw pile shuffled")).toBeVisible();
+    await gm.button("Deal").click();
+    const seats = gm.dialog.getByRole("group", { name: "Recipients" });
+    for (const box of await seats.getByRole("checkbox").all()) await box.uncheck();
+    await seats.getByLabel("Demo GM").check();
+    await seats.getByLabel("Demo Player").check();
+    await gm.dialog.getByLabel("Cards per seat").selectOption("4");
+    await gm.button("Deal now").click();
+    await expect(gm.hand).toHaveCount(4);
+    await expect(player.hand).toHaveCount(4);
+    await expect(gm.dialog.getByText("46 / 54 left")).toBeVisible();
+    const hidden = await player.hand.first().getAttribute("aria-label");
+    expect(hidden).toBeTruthy();
+    await player.hand.first().click();
+    await checkWidth(player.dialog);
+    await capture(peer, info, "private-hand-phone");
+    await player.button("Play face down").click();
+    await expect(gm.table).toHaveAttribute("aria-label", "Face-down card");
+    await expect(gm.button(hidden!)).toHaveCount(0);
+    await expect(gm.dialog).not.toContainText(hidden!);
+    const snapshot = await page.request.get(collection);
+    expect(snapshot.ok()).toBe(true);
+    const gmDeck = (await snapshot.json()).find((entry: { id: string }) => entry.id === deckId);
+    expect(JSON.stringify(gmDeck)).not.toContain(hidden!);
+    await gm.hand.first().click();
+    await checkWidth(gm.dialog);
+    await capture(page, info, "card-table");
+    await gm.button("Play face up").click();
+    await expect(player.table).toHaveCount(2);
+    await gm.button("Reveal all").click();
+    await gm.button("Reveal now").click();
+    await expect(player.table.first()).toHaveAttribute("aria-label", hidden!);
+    await player.table.first().click();
+    await player.button("Discard").click();
+    await expect(gm.table).toHaveCount(1);
+    await gm.button("Show discard pile").click();
+    await expect(gm.dialog.getByRole("group", { name: "Discarded cards" }).getByRole("button", { name: hidden! })).toBeVisible();
+    await gm.button("Back to table").click();
+
+    const passed = await player.hand.first().getAttribute("aria-label");
+    await player.hand.first().click();
+    await player.dialog.getByLabel("Give to").selectOption({ label: "Demo GM" });
+    await player.button("Pass privately").click();
+    await expect(gm.hand).toHaveCount(4);
+    await expect(gm.button(passed!)).toBeVisible();
+    await expect(player.hand).toHaveCount(2);
+    const retained = await player.hand.first().getAttribute("aria-label");
+    await peer.reload();
+    await expectEmberTable(peer);
+    if (!(await player.launch.isVisible())) await peer.getByRole("button", { name: "Chat · full screen" }).click();
+    await player.open();
+    await player.deck.selectOption(deckId);
+    await expect(player.hand.first()).toHaveAttribute("aria-label", retained!);
+    await player.button("Draw").click();
+    await expect(player.hand).toHaveCount(3);
+    await expect(gm.dialog.getByText("45 / 54 left")).toBeVisible();
+    await gm.button("Recall").click();
+    await gm.button("Recall and shuffle").click();
+    await expect(player.dialog.getByText("54 / 54 left")).toBeVisible();
+    await expect(player.hand).toHaveCount(0);
+    await expect(gm.table).toHaveCount(0);
+    await gm.remove();
+    await expect(player.dialog.locator("option", { hasText: name })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(gm.dialog).toBeHidden();
+    await expect(gm.launch).toBeFocused();
+    await expect(page.getByLabel("Chat messages")).toContainText(name + " · Revealed " + hidden);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("custom cards carry symbols, effects and copies with locked live settings and stale edit protection", async ({ page }, info) => {
+  test.setTimeout(80_000);
+  const name = "Fortune " + randomUUID().slice(0, 6);
+  const gm = cards(page);
+  await tableSeat(page, "gm");
+  await selectInspectorPanel(page, "Chat");
+  await gm.create(name);
+  await gm.button("Custom deck").click();
+  await gm.button("Jade").click();
+  await gm.dialog.getByLabel("Deck visibility").selectOption("gm_only");
+  await gm.dialog.getByLabel("Card name").fill("The Compass");
+  await gm.dialog.getByLabel("Symbol").selectOption("star");
+  await gm.dialog.getByLabel("Copies").fill("2");
+  const cardText = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
+  await cardText.fill("Choose the road that leads home.");
+  await capture(page, info, "custom-card-builder");
+  const downloading = page.waitForEvent("download");
+  await gm.button("Export CSV").click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  await gm.button("Remove card").click();
+  const preset = gm.dialog.getByText("Import cards or paste a list", { exact: true });
+  await preset.click();
+  await gm.dialog.getByLabel("CSV, TSV or text file").setInputFiles({
+    name: "fortune.csv", mimeType: "text/csv", buffer: await readFile(await download.path()),
+  });
+  await gm.button("Add to draft").click();
+  await expect(cardText).toHaveValue("Choose the road that leads home.");
+  await preset.click();
+  await gm.button("Create deck").click();
+  await expect(gm.dialog.getByText("2 / 2 left")).toBeVisible();
+  const id = await gm.deck.inputValue();
+  await gm.button("Draw").click();
+  await expect(gm.hand).toHaveCount(1);
+  await gm.hand.press("Enter");
+  await expect(gm.dialog.getByText("Choose the road that leads home.")).toBeVisible();
+  await gm.button("Play face up").click();
+  await expect(gm.table).toHaveAttribute("aria-label", "The Compass");
+  await gm.button("Edit deck").click();
+  await expect(gm.dialog.getByLabel("Deck visibility")).toBeDisabled();
+  await expect(gm.dialog.getByLabel("Card name")).toBeDisabled();
+  await gm.dialog.getByLabel("Deck name").fill(name + " draft");
+  const latest = (await (await page.request.get(collection)).json()).find((entry: { id: string }) => entry.id === id);
+  const result = await page.request.post(collection + "/" + id + "/actions", {
+    headers: { "idempotency-key": randomUUID() }, data: { expectedUpdatedAt: latest.updatedAt, action: { type: "recall", from: "all" } },
+  });
+  expect(result.ok(), await result.text()).toBe(true);
+  await expect(gm.button("Save deck")).toBeDisabled();
+  await expect(gm.dialog.getByLabel("Deck name")).toHaveValue(name + " draft");
+  await gm.button("Cancel").click();
+  await gm.button("Edit deck").click();
+  await expect(gm.dialog.getByLabel("Deck visibility")).toBeEnabled();
+  await gm.dialog.getByLabel("Deck visibility").selectOption("public");
+  await gm.dialog.getByLabel("Players can draw their own cards").uncheck();
+  await gm.button("Add card").click();
+  await gm.dialog.getByLabel("Card name").fill("The Gate");
+  await gm.dialog.getByLabel("Symbol").selectOption("key");
+  await gm.button("Save deck").click();
+  await expect(gm.dialog.getByText("3 / 3 left")).toBeVisible();
+  await gm.dialog.getByLabel("Cards to draw").selectOption("3");
+  await gm.button("Draw").click();
+  await expect(gm.hand).toHaveCount(3);
+  await gm.button("The Gate").click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(gm.button("Play face up")).toBeVisible();
+  await checkWidth(gm.dialog);
+  await capture(page, info, "custom-card-phone");
+  await gm.button("Discard privately").click();
+  await expect(gm.hand).toHaveCount(2);
+  await gm.remove();
+  await gm.button("Close card decks").click();
+  await expect(page.getByLabel("Chat messages")).not.toContainText(name);
+});

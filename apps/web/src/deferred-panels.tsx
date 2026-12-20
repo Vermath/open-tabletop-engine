@@ -1,5 +1,6 @@
 import { RefreshCw } from "lucide-react";
-import { Component, lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
+import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
 
 /**
  * Explicit importers make direct-navigation coverage possible without eagerly
@@ -8,6 +9,15 @@ import { Component, lazy, Suspense, type ReactNode } from "react";
 export const deferredPanelImporters = {
   archives: () => import("./archive-wizards.js"),
   partyRolls: () => import("./party-roll-panel.js"),
+  tableTools: () => import("./table-tools-panel.js"),
+  levels: () => import("./scene-level-editor.js"),
+  mapMemory: () => import("./scene-memory-dialog.js"),
+  lamp: () => import("./token-lamp-dialog.js"),
+  movement: () => import("./movement-planner.js"),
+  tableSchedule: () => import("./table-schedule-planner.js"),
+  sessionReplay: () => import("./session-replay-panel.js"),
+  sessionCheck: () => import("./session-check-panel.js"),
+  diceMacros: () => import("./dice-macro-panel.js"),
   admin: () => import("./admin-panel.js"),
   ai: () => import("./ai-panel.js"),
   actor: () => import("./actor-panel.js"),
@@ -18,6 +28,7 @@ export const deferredPanelImporters = {
   contentImport: () => import("./content-import-panel.js"),
   universalVttImport: () => import("./universal-vtt-import-panel.js"),
   controlledCreatures: () => import("./controlled-creatures-panel.js"),
+  characterImport: () => import("./character-import-dialog.js"),
   characterCreator: () => import("./character-creator-dialog.js"),
   advancement: () => import("./advancement-flow.js"),
   dndCharacterReview: () => import("./dnd-character-review-panel.js"),
@@ -29,9 +40,16 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+export const LazyMovementPlanner = lazy(deferredPanelImporters.movement);
 export const LazyArchiveImportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveImportWizard }));
 export const LazyArchiveExportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveExportWizard }));
 export const LazyPartyRollPanel = lazy(async () => ({ default: (await deferredPanelImporters.partyRolls()).PartyRollPanel }));
+export const LazyTableToolsPanel = lazy(async () => ({ default: (await deferredPanelImporters.tableTools()).TableToolsPanel }));
+export const LazyTableSchedulePlanner = lazy(async () => ({ default: (await deferredPanelImporters.tableSchedule()).TableSchedulePlanner }));
+export const LazySessionReplayEditor = lazy(async () => ({ default: (await deferredPanelImporters.sessionReplay()).SessionReplayEditor }));
+export const LazySessionReplayViewer = lazy(async () => ({ default: (await deferredPanelImporters.sessionReplay()).SessionReplayViewer }));
+export const LazySessionCheckPanel = lazy(async () => ({ default: (await deferredPanelImporters.sessionCheck()).SessionCheckPanel }));
+export const LazyDiceMacroPanel = lazy(async () => ({ default: (await deferredPanelImporters.diceMacros()).DiceMacroPanel }));
 export const LazyAdminPanel = lazy(async () => ({ default: (await deferredPanelImporters.admin()).AdminPanel }));
 export const LazyAiPanel = lazy(async () => ({ default: (await deferredPanelImporters.ai()).AiPanel }));
 export const LazyActorPanel = lazy(async () => ({ default: (await deferredPanelImporters.actor()).LiveActorPanel }));
@@ -42,37 +60,13 @@ export const LazyCompatibilityPanel = lazy(async () => ({ default: (await deferr
 export const LazyContentImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.contentImport()).ContentImportPanel }));
 export const LazyUniversalVttImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.universalVttImport()).UniversalVttImportPanel }));
 export const LazyControlledCreaturesPanel = lazy(async () => ({ default: (await deferredPanelImporters.controlledCreatures()).ControlledCreaturesPanel }));
+export const LazyCharacterImportDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterImport()).CharacterImportDialog }));
 export const LazyCharacterCreatorDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterCreator()).CharacterCreatorDialog }));
 export const LazyAdvancementFlow = lazy(async () => ({ default: (await deferredPanelImporters.advancement()).AdvancementFlow }));
 export const LazyDndCharacterReviewPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCharacterReview()).DndCharacterReviewPanel }));
 export const LazyDndCustomContentPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCustomContent()).DndCustomContentPanel }));
 export const LazyDndInventoryCommercePanel = lazy(async () => ({ default: (await deferredPanelImporters.dndInventoryCommerce()).DndInventoryCommercePanel }));
 export const LazySdkPanel = lazy(async () => ({ default: (await deferredPanelImporters.sdk()).SdkPanel }));
-
-interface DeferredPanelBoundaryProps {
-  label: string;
-  children: ReactNode;
-}
-
-export class DeferredPanelErrorBoundary extends Component<DeferredPanelBoundaryProps, { failed: boolean }> {
-  override state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  override render() {
-    if (this.state.failed) {
-      return (
-        <div className="empty-state" role="alert">
-          <p>The {this.props.label} could not be loaded.</p>
-          <button className="ghost-button" type="button" onClick={() => window.location.reload()}>Reload workspace</button>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 export function DeferredPanel({ label, children }: DeferredPanelBoundaryProps) {
   return (

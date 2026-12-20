@@ -3,15 +3,16 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8");
 const creatorSource = readFileSync(resolve(__dirname, "character-creator-dialog.tsx"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("character creator", () => {
   it("exposes a guided creator wizard driving the origins endpoint", () => {
     expect(creatorSource).toContain("function CharacterCreatorDialog");
-    expect(appSource).toContain("character-origins");
+    expect(characterCreationSource).toContain("character-origins");
     expect(appSource).toContain("openCharacterCreator");
-    expect(appSource).toContain("createCharacterFromCreator");
+    expect(characterCreationSource).toContain("createCharacterFromCreator");
     expect(stylesSource).toContain(".modal-dialog.character-creator");
     expect(stylesSource).toContain(".creator-card.selected");
   });

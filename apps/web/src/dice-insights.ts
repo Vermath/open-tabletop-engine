@@ -33,7 +33,7 @@ export function adjustDiceModifier(formula: string, delta: -1 | 1): string {
 }
 
 function keptValues(term: RollTermLike): number[] {
-  return term.kept && term.kept.length > 0 ? term.kept : (term.results ?? []);
+  return term.kept ?? term.results ?? [];
 }
 
 /** Natural-20-style table drama: only d20 terms qualify, kept dice take priority, crits beat fumbles. */

@@ -1,0 +1,130 @@
+.template-presets,
+.template-fields,
+.template-controls,
+.template-review,
+.template-review fieldset,
+.template-review .template-stale {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.template-controls p,
+.template-review p,
+.template-review small {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: var(--type-small);
+}
+
+.template-presets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.template-controls .template-presets button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  line-height: 1.25;
+}
+
+.template-presets small {
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+
+.template-presets span,
+.template-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.template-options {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.template-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.template-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: var(--type-small);
+}
+
+.template-fields :is(input, select, button) {
+  width: 100%;
+  min-width: 0;
+}
+
+.template-fields .ghost-button {
+  padding: 5px;
+}
+
+.template-review {
+  font-size: var(--type-control);
+}
+
+.template-review fieldset {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-s);
+  max-height: 180px;
+  overflow: auto;
+}
+
+.template-review .inline-check {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.template-review .inline-check span {
+  overflow-wrap: anywhere;
+}
+
+.template-review .template-stale p {
+  color: var(--accent-strong);
+}
+
+.table-tool-panel.annotation-panel .annotation-panel-header {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  margin: -10px -10px 0;
+  padding: 10px;
+  background: var(--surface-0);
+}
+
+/* The board may occupy only a small strip above a phone's inspector.
+   Keep the controls reachable, then close the palette to use the board. */
+@media (max-width: 760px) {
+  .table-tool-panel.annotation-panel.movable-panel {
+    position: fixed;
+    inset: auto 8px calc(78px + env(safe-area-inset-bottom));
+    z-index: 44;
+    width: auto;
+    max-width: 420px;
+    margin-inline: auto;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    max-height: min(570px, calc(100dvh - 110px - env(safe-area-inset-bottom)));
+    overscroll-behavior: contain;
+  }
+
+  .table-tool-panel.annotation-panel.movable-panel .floating-panel-resize-handle {
+    display: none;
+  }
+
+  .table-tool-panel.annotation-panel .annotation-panel-header .icon-button {
+    min-width: 42px;
+    min-height: 42px;
+  }
+}

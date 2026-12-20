@@ -1,3 +1,4 @@
+import { stableJson } from "./stable-json.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -87,8 +88,14 @@ const stateCollections = [
   "chat",
   "rolls",
   "partyRollRequests",
+  "tableRules",
+  "tableTools",
+  "sceneMemories",
+  "doorRequests",
+  "tableClocks",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
@@ -2183,21 +2190,6 @@ export function restoreStateRevision(state: EngineState): string {
   return `sha256:${sha256Text(stableJson(canonicalState))}`;
 }
 
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value
-      .map((entry) => (entry === undefined ? "null" : stableJson(entry)))
-      .join(",")}]`;
-  }
-  if (isRecord(value)) {
-    return `{${Object.keys(value)
-      .filter((key) => value[key] !== undefined)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
 
 const forwardRestoreIntentPhases = [
   "preparing",

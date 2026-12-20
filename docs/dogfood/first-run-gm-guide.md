@@ -32,6 +32,12 @@ Select the campaign, then open **Manage → People → Invites**. Enter the play
 
 Check that the player appears in the campaign members list. The [invite and session guide](./invite-session-guide.md) explains existing accounts, desktop sharing, expired invites, and returning to the table.
 
+## Bring an existing character
+
+Choose **Party → Import character** to review a portable character file, a JSON sheet, an attribute list or one CSV row. The table shows changed values and skipped entries before creating anything. A player can use **Download for GM** and give you the checked file privately. When importing, choose the player as owner. Each import adds a separate character.
+
+To take a character to another game, select it in **Party**, then use **Stats → Export character → Download character JSON**. Keep the file private. See [portable character files](../api/character-files.md) for examples, supported systems, limits and recovery.
+
 ## Prepare the first scene
 
 The **First-session steps** card under **Manage → Campaign** links to character creation, invitations, scene preparation, encounters, and play. You can return to it as you prepare.
@@ -55,6 +61,43 @@ Open **Live**. Have the invited player open the same campaign using their own ac
 - The player can open the intended character sheet and shared handouts; private GM material stays private.
 
 If a player cannot move a token, check its owner, lock, visibility, and active scene before changing their campaign role. Invite roles and character/token ownership are separate settings.
+
+## Set a difficulty
+
+Enter `1d20+5` in the **Chat** dice tray and open **Odds**. At a target of **15**, the chance of rolling at least that total is **55%**. Choose **Compare** to see how advantage changes it to **79.75%**. Drag the target on the chart or use the arrow keys to try another difficulty.
+
+The [dice odds guide](./dice-odds.md) explains comparisons, exact totals and supported formulas. Close the dialog to leave your tray unchanged, or use a formula in the tray and roll separately.
+
+## Mark the party on the map
+
+Select a token and open **Token settings**. Choose **Leader** to mark it, then **Add aura** to draw a measured ring. Use the preview to see who’s inside. The [markers and auras guide](./markers-and-auras.md) explains targeting, distance and character conditions.
+
+In a D&D game, choose **Review damage** beside a character’s HP and **Use my marks** to bring those targets into one [damage review](./review-damage.md). Check each result before applying the hit.
+
+## Change the mood
+
+Open **Soundboard** and use the headphones beside **Fireside** to listen privately. Choose the cue’s play button to bring harp music and a crackling fire to the whole table. No files or links are required. Use **Stop all** to end playback for everyone.
+
+The [soundboard guide](./soundboard.md) explains how to save a cue that changes the scene and weather, add your own tracks and advance an ordered playlist.
+
+## Bookmark and share a view
+
+Use **Back** and **Forward** to revisit a campaign, scene, inspector panel or record. Select a journal title to focus that entry. Bookmark the resulting address to return to it later. Save or discard pending Scene Manager changes before navigating away.
+
+To send a link to a player, choose the chain icon beside the selected scene, on a character card or in a journal entry’s actions. If your browser blocks clipboard access, copy the selected address in the dialog. Use the table’s reachable web address when sharing remotely.
+
+These links open **Live Table**. A record link leaves your current prep scene out of the address. The recipient signs in with their own account and needs existing access. A scene link never activates the scene. Players can follow it only when the scene is active. Private or missing records produce the same unavailable message.
+
+## Show the map on a TV or projector
+
+Use **Table display** for in-person play with an extended desktop. The second window runs on your signed-in computer. Keep control of that computer and show only the display window to the table. Its address alone cannot pair a screen.
+
+1. In **Live Table** or **Prep**, choose **Table display → Open display**. Allow pop-ups for your table if prompted. Move the new window to the TV and press **F** there for full screen.
+2. Use the camera panel in the GM window to zoom. Drag the miniature map or focus it and use the arrow keys to pan. **Fit** shows the whole scene. Closing the controls leaves the display running.
+3. For physical miniatures, choose **1-inch grid**. Hold a real ruler against the TV and adjust the slider or **Pixels per inch** until the gold line measures one inch (25.4 mm). Select **Set scale**. Choose **Hide digital tokens at 1 inch** to leave room for your pieces while keeping the scenery. The browser remembers the calibration. Check it again after changing the monitor, system scaling or browser zoom. A gridless scene always uses visual zoom.
+4. **Combat turns** shows only visible participants. **Reduce motion** pauses moving map effects on the display. Use **Hide map** for an intermission, **Show map** to resume and **Stop display** to close the window.
+
+The screen follows the active scene while you prepare other scenes. It uses the sight of a visitor with no owned tokens. Shared fog reveals work on the screen. A scene that requires personal token sight stays dark. Private notes, sheets, chat and GM layers stay off the display. If the connection fails, the map clears while the GM window retries.
 
 ## Save a backup and return next time
 

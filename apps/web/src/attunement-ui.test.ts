@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const loadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
 
 describe("D&D attunement inventory controls", () => {
   it("uses the explicit optimistic and idempotent attunement transaction", () => {
-    expect(appSource).toContain("/actors/${latest.id}/attunement");
-    expect(appSource).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(appSource).toContain('...(options?.breakCurse ? { breakCurse: true } : {})');
-    expect(appSource).toContain('idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`');
+    expect(inventorySource).toContain("/actors/${latest.id}/attunement");
+    expect(inventorySource).toContain("expectedUpdatedAt: latest.updatedAt");
+    expect(inventorySource).toContain('...(options?.breakCurse ? { breakCurse: true } : {})');
+    expect(inventorySource).toContain('idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`');
   });
 
   it("shows attunement status and a permission-gated inventory control", () => {

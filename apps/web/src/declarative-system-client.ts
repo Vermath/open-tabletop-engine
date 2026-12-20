@@ -1,28 +1,11 @@
-import type { Actor, ChatMessage, DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, DeclarativeScalarSchema, DiceRoll } from "@open-tabletop/core";
+import type { Actor, ChatMessage, DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, DiceRoll } from "@open-tabletop/core";
+import { parseDeclarativeScalar, type DeclarativeFieldInput } from "./declarative-scalar.js";
 import { apiPatch, apiPost } from "./api.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 
-export type DeclarativeFieldInput = string | boolean;
+export { parseDeclarativeScalar, type DeclarativeFieldInput };
 export type DeclarativeFieldInputs = Record<string, DeclarativeFieldInput>;
 export const declarativeFieldKey = (path: readonly string[]): string => JSON.stringify(path);
-
-export function parseDeclarativeScalar(schema: DeclarativeScalarSchema, input: DeclarativeFieldInput): string | number | boolean {
-  let value: string | number | boolean;
-  if (schema.type === "boolean") {
-    if (typeof input !== "boolean") throw new Error("Choose a boolean value.");
-    value = input;
-  } else if (schema.type === "string") {
-    if (typeof input !== "string" || input.length > schema.maxLength) throw new Error(`Enter text of at most ${schema.maxLength} characters.`);
-    value = input;
-  } else {
-    if (typeof input !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(input.trim())) throw new Error("Enter a finite number.");
-    value = Number(input);
-    if (!Number.isFinite(value) || (schema.type === "integer" && !Number.isSafeInteger(value))) throw new Error(`Enter a finite ${schema.type}.`);
-    if (value < schema.minimum || value > schema.maximum) throw new Error(`Enter a value from ${schema.minimum} to ${schema.maximum}.`);
-  }
-  if (schema.enum && !(schema.enum as readonly unknown[]).includes(value)) throw new Error("Choose one of the declared values.");
-  return value;
-}
 
 function scalarContainer(data: Record<string, unknown>, path: readonly string[]): { parent: Record<string, unknown>; key: string } {
   if (path.length === 0 || path.length > 16 || path.some((part) => !part || part.length > 128 || ["__proto__", "prototype", "constructor"].includes(part))) throw new Error("Invalid field path.");

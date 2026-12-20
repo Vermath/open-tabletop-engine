@@ -1,0 +1,238 @@
+import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { useState } from "react";
+import { apiChatExport, apiDelete, apiPatch, type Snapshot } from "./api.js";
+import { blankCanvasChatMessage, blankCanvasTableRoll } from "./blank-canvas-demo.js";
+import { submitCardDeckMutation } from "./card-deck-actions.js";
+import { parseChatCommand } from "./chat-command.js";
+import type { ChatRailProps } from "./chat-rail.js";
+import { resolveChatRecipientId } from "./chat-recipient.js";
+import type { MacroControls } from "./dice-macro-state.js";
+import { submitTableMutation } from "./rollable-table-actions.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
+import { initialSavedDiceFormulas } from "./startup-state.js";
+import type { TableOutbox } from "./table-outbox.js";
+import type { OutboundAction } from "./table-outbox-store.js";
+import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
+import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
+
+interface TableChatOptions extends SnapshotUpdates {
+  campaignId: string;
+  currentUserId: string;
+  messages: ChatMessage[];
+  diceFormula: string;
+  diceVisibility: DiceRoll["visibility"];
+  demo?: { sceneId?: string; nextId(prefix: string): string };
+  requests: Pick<WorkspaceRequests, "workspaceRequestIsCurrent" | "runWorkspaceBoundAction" | "beginAppendMutation" | "completeAppendMutation">;
+  outbox: Pick<TableOutbox, "post">;
+  macroDesk: { command(query: string): void; controls?: Pick<MacroControls, "create" | "reviewFormula"> };
+  refreshTable(syncStatus?: boolean): Promise<unknown>;
+  invalidateInFlightRefreshes(): void;
+  setStatus(message: string): void;
+  setRollStatusAfterDiceReveal(roll: DiceRoll, result: string): void;
+}
+
+type MessageChange = { kind: "edit"; body: string } | { kind: "delete" } | { kind: "moderate"; moderationStatus: ChatModerationResolution };
+type Origin = "table" | "chat-command";
+
+export function useTableChat(options: TableChatOptions) {
+  const { campaignId, currentUserId, messages, snapshotRef, setSnapshot, demo, diceFormula, diceVisibility,
+    macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
+  const { workspaceRequestIsCurrent, runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = options.requests;
+  const [savedDiceFormulas, setSavedDiceFormulas] = useState(initialSavedDiceFormulas);
+  const empty = { campaignId, currentUserId, command: "", replyId: "" };
+  const [draft, setDraft] = useState(empty);
+  const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
+  const { command, replyId } = sameSeat(draft) ? draft : empty;
+  const replyTarget = messages.find((message) => message.id === replyId && message.campaignId === campaignId);
+
+  function updateComposer(patch: { command?: string; replyId?: string }) {
+    setDraft((value) => ({ ...(sameSeat(value) ? value : empty), ...patch }));
+  }
+
+  function assertCurrent() {
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) throw new Error("The campaign or account changed. Reopen chat.");
+  }
+
+  function requireCampaign() {
+    assertCurrent();
+    if (demo) throw new Error("Open a campaign to use this tool.");
+  }
+
+  // A delayed send or macro review must not erase the next draft or reply.
+  function clearSubmitted() {
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+    setDraft((value) => !sameSeat(value) ? value : {
+      ...value, command: value.command === command ? "" : value.command, replyId: value.replyId === replyId ? "" : value.replyId
+    });
+  }
+
+  function macros() {
+    if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
+    return macroDesk.controls;
+  }
+
+  async function saveCurrentDiceFormula() {
+    assertCurrent();
+    const formula = diceFormula.trim();
+    if (!formula) return;
+    if (!demo) return macros().create();
+    setSavedDiceFormulas((items) => [formula, ...items.filter((item) => item !== formula)].slice(0, 12));
+    setStatus(`Saved ${formula} for this demo tab`);
+  }
+
+  async function send(origin: Origin, action: OutboundAction, demoLabel = "Table roll") {
+    assertCurrent();
+    const fromChat = origin === "chat-command";
+    if (demo) {
+      const author = { campaignId, userId: currentUserId };
+      const roll = action.kind === "roll"
+        ? blankCanvasTableRoll({ ...author, id: demo.nextId("roll_demo") }, action.data.formula, action.data.visibility, demoLabel)
+        : undefined;
+      const message = blankCanvasChatMessage({ ...author, id: demo.nextId("chat_demo"), sceneId: demo.sceneId },
+        action.kind === "chat" ? action.data : {
+          body: action.data.formula, type: "roll", visibility: action.data.visibility, recipientUserIds: [],
+          rollId: roll?.id, replyToMessageId: fromChat ? replyTarget?.id : undefined
+        });
+      setSnapshot((current) => ({ ...current, chat: [...current.chat, message], rolls: roll ? [...current.rolls, roll] : current.rolls }));
+      if (fromChat) clearSubmitted();
+      if (roll) setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
+      else setStatus("Message added for this demo tab");
+      return;
+    }
+    if (action.kind === "roll") {
+      const { formula, visibility } = action.data;
+      if (formula.includes("@") || /^\/gmroll\s/i.test(formula.trim())) {
+        return macros().reviewFormula(formula, visibility, fromChat ? clearSubmitted : undefined);
+      }
+    }
+
+    const scope = action.kind === "chat" ? "chat:create" : `dice-roll:${origin}`;
+    await runWorkspaceBoundAction(async ({ controller }) => {
+      const attempt = beginAppendMutation(scope, { userId: currentUserId, data: action.data });
+      const result = await outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal });
+      completeAppendMutation(scope, attempt);
+      return result;
+    }, async (result) => {
+      if (fromChat) clearSubmitted();
+      if (!result) return setStatus(action.kind === "chat" ? "Message queued for reconnection" : "Roll queued for reconnection");
+      if ("total" in result) setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      await refreshTable(action.kind === "chat");
+    });
+  }
+
+  function rollDice(formulaOverride?: string, demoLabel?: string) {
+    const formula = typeof formulaOverride === "string" && formulaOverride.trim() ? formulaOverride.trim() : diceFormula;
+    return send("table", { kind: "roll", data: { campaignId, formula, visibility: diceVisibility, label: "Table roll" } }, demoLabel);
+  }
+
+  async function submitChatCommand() {
+    assertCurrent();
+    const parsed = parseChatCommand(command);
+    if (!parsed) return;
+    if (parsed.kind === "error") return setStatus(parsed.message);
+    if (parsed.kind === "macro") {
+      macroDesk.command(parsed.query);
+      updateComposer({ command: "" });
+      return;
+    }
+    if (parsed.kind === "roll") {
+      return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
+    }
+    const recipientUserIds: string[] = [];
+    if (parsed.visibility === "whisper") {
+      const others = snapshotRef.current.members.filter((member) => member.campaignId === campaignId && member.user.id !== currentUserId);
+      const recipient = resolveChatRecipientId(others, parsed.recipientQuery);
+      if (!recipient) return setStatus(parsed.recipientQuery ? `No whisper recipient matched "${parsed.recipientQuery}"` : "Use /w name message to whisper");
+      recipientUserIds.push(recipient);
+    }
+    return send("chat-command", { kind: "chat", data: {
+      campaignId, body: parsed.body, type: parsed.messageType, visibility: parsed.visibility, recipientUserIds, replyToMessageId: replyTarget?.id
+    } });
+  }
+
+  async function changeMessage(message: ChatMessage, change: MessageChange) {
+    assertCurrent();
+    if (message.campaignId !== campaignId) throw new Error("This message belongs to another campaign.");
+    if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
+    const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
+    if (demo) {
+      const updatedAt = new Date().toISOString();
+      const patch = change.kind === "edit" ? { body: change.body, editedAt: updatedAt, editedByUserId: currentUserId }
+        : change.kind === "moderate" ? { moderationStatus: change.moderationStatus, moderatedAt: updatedAt, moderatedByUserId: currentUserId }
+        : undefined;
+      setSnapshot((current) => ({
+        ...current,
+        chat: patch ? current.chat.map((item) => item.id === message.id ? { ...item, ...patch, updatedAt } : item)
+          : current.chat.filter((item) => item.id !== message.id)
+      }));
+      setStatus("Demo message " + (marked ?? (change.kind === "delete" ? "deleted locally" : "edited locally")));
+      return;
+    }
+    const latest = snapshotRef.current.chat.find((item) => item.id === message.id) ?? message;
+    const path = "/api/v1/chat/messages/" + encodeURIComponent(message.id);
+    const scope = `chat:${change.kind}:${message.id}`;
+    await runWorkspaceBoundAction(({ controller }) => {
+      const signal = controller.signal;
+      if (change.kind === "delete") return apiDelete<ChatMessage>(path + "?expectedUpdatedAt=" + encodeURIComponent(latest.updatedAt), {
+        signal, idempotencyKey: sharedMutationIdempotencyKey(scope, latest.updatedAt, {})
+      });
+      const fields = change.kind === "edit" ? { body: change.body } : { moderationStatus: change.moderationStatus };
+      const payload = { ...fields, expectedUpdatedAt: latest.updatedAt };
+      return apiPatch<ChatMessage>(change.kind === "edit" ? path : path + "/moderation", payload, {
+        signal, idempotencyKey: sharedMutationIdempotencyKey(scope, latest.updatedAt, payload)
+      });
+    }, async (updated) => {
+      if (change.kind === "edit") {
+        if (updated.id !== message.id || updated.campaignId !== campaignId || updated.userId !== currentUserId) return;
+        setSnapshot((current) => ({ ...current, chat: current.chat.map((item) =>
+          item.id === updated.id && item.updatedAt <= updated.updatedAt ? updated : item) }));
+        return setStatus("Message edited");
+      }
+      setStatus("Chat message " + (marked ?? "deleted"));
+      await refreshTable(change.kind === "delete");
+    });
+  }
+
+  async function exportChatHistory(format: ChatExportFormat) {
+    requireCampaign();
+    await runWorkspaceBoundAction(
+      (request) => apiChatExport(request.campaignId, format, request.controller.signal),
+      (blob, request) => {
+        downloadBlob(`chat-${request.campaignId}-${new Date().toISOString().slice(0, 10)}.${format}`, blob);
+        setStatus(`Exported chat history as ${format.toUpperCase()}`);
+      }
+    );
+  }
+
+  function apply(update: (current: Snapshot) => Snapshot) {
+    options.invalidateInFlightRefreshes();
+    setSnapshot(update);
+  }
+
+  const rail = {
+    command, replyTarget, savedDiceFormulas,
+    setCommand: (text) => updateComposer({ command: text }),
+    onReplyToMessage: (message) => updateComposer({ replyId: message.id }),
+    onClearReply: () => updateComposer({ replyId: "" }),
+    onRollDice: rollDice, onSaveDiceFormula: saveCurrentDiceFormula, onSubmitCommand: submitChatCommand,
+    onEditMessage: (message, body) => changeMessage(message, { kind: "edit", body }),
+    onDeleteMessage: (message) => changeMessage(message, { kind: "delete" }),
+    onModerateMessage: (message, moderationStatus) => changeMessage(message, { kind: "moderate", moderationStatus }),
+    async onCardDeckMutation(mutation, onApplied?: (deckId: string) => void) {
+      requireCampaign();
+      await runWorkspaceBoundAction(
+        (request) => submitCardDeckMutation(request, mutation, beginAppendMutation, completeAppendMutation),
+        ({ update, deckId }) => { apply(update); onApplied?.(deckId); }
+      );
+    },
+    async onTableMutation(mutation) {
+      requireCampaign();
+      await runWorkspaceBoundAction(
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation), apply
+      );
+    }
+  } satisfies Partial<ChatRailProps>;
+
+  return { rail, rollDice, exportChatHistory, resetComposer: () => setDraft(empty) };
+}

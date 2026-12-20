@@ -400,6 +400,9 @@ function extensionForMimeType(mimeType: string): string {
       return ".wav";
     case "audio/ogg":
       return ".ogg";
+    case "video/mp4":
+      return ".mp4";
+    case "video/webm":
     case "audio/webm":
       return ".webm";
     case "audio/aac":

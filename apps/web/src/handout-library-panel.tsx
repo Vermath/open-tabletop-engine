@@ -1,10 +1,11 @@
 import { PresentToPlayers } from "./presentation.js";
 import { writePinDrag } from "./scene-pin-drag.js";
 import { EmptyState } from "./workspace-states.js";
+import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
-import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Search, Trash2, Users } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiPatch, apiPost, assetBlobUrl, assetThumbnailUrl, type Snapshot } from "./api.js";
+import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { apiDelete, apiPatch, apiPost, assetBlobUrl, assetThumbnailUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
 import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
@@ -12,6 +13,8 @@ import { MarkdownDocument } from "./markdown-document.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 import type { LoreCollectionLoadState, WorldAtlasWorld } from "./world-atlas-panel.js";
+
+const PageClipDialog = lazy(() => import("./page-clip-dialog.js"));
 
 export interface HandoutLibraryItem {
   id: string;
@@ -140,6 +143,7 @@ export function HandoutLibraryPanel(props: {
   canUpdate: boolean;
   canDelete: boolean;
   canPresent?: boolean;
+  pageClipAccess?: { handout: boolean; scene: boolean };
   loadState?: LoreCollectionLoadState;
   loadError?: string;
   onRetryLoad?(): void;
@@ -152,6 +156,7 @@ export function HandoutLibraryPanel(props: {
   const [readFilter, setReadFilter] = useState<HandoutReadFilter>("all");
   const [selectedId, setSelectedId] = useState("");
   const [creating, setCreating] = useState(false);
+  const [clipping, setClipping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteArmed, setDeleteArmed] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -212,6 +217,21 @@ export function HandoutLibraryPanel(props: {
     }
   }
 
+  function pageSaved(result: PageClipResult) {
+    setClipping(false);
+    if (result.destination === "handout") {
+      props.onHandoutsChange((current) => upsertHandoutItem(current, result.handout, true));
+      setSelectedId(result.handout.id);
+      setCreating(false);
+      setDeleteArmed(false);
+      setQuery("");
+      setReadFilter("all");
+      setWorldFilter("");
+      props.onStatus(props.canPresent ? "Private handout saved. Choose Show to players to present it." : "Private handout saved.");
+    } else props.onStatus(`${result.scene.name} saved as an inactive map in Prep.`);
+    void props.onRefreshSharedState().catch(() => props.onStatus("Clipping saved. Refresh to load the latest image."));
+  }
+
   async function deleteHandout() {
     if (!selected || busy) return;
     setBusy(true);
@@ -236,10 +256,21 @@ export function HandoutLibraryPanel(props: {
             <div className="section-title">Handout Library</div>
             <h2>Clues, lore &amp; player handouts</h2>
           </div>
-          {props.canCreate && <button className="primary-button" type="button" aria-label="Create handout" title="Create handout" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Create handout</button>}
+          <div className="admin-actions">
+            <button className="ghost-button" type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setClipping(true)}>
+              <Scissors size={15} aria-hidden="true" /> Clip a page
+            </button>
+            {props.canCreate && <button className="primary-button" type="button" aria-label="Create handout" title="Create handout" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Create handout</button>}
+          </div>
         </div>
         <p className="account-summary">Keep campaign documents together and choose who can read each one.</p>
       </div>
+
+      {clipping && <Suspense fallback={<span role="status">Opening page editor…</span>}>
+        <PageClipDialog key={getSessionTransportEpoch()} campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt}
+          access={props.pageClipAccess ?? { scene: false, handout: false }} close={() => setClipping(false)}
+          saved={pageSaved} refresh={props.onRefreshSharedState} />
+      </Suspense>}
 
       {props.loadState === "loading" && <div className="lore-load-state" role="status">Loading handouts…</div>}
       {props.loadState === "error" && (
@@ -317,7 +348,7 @@ export function HandoutLibraryPanel(props: {
               onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
             />
 
-            {selected && props.canPresent && <PresentToPlayers key={selected.id} campaignId={props.campaignId} members={props.members}
+            {selected && props.canPresent && <PresentToPlayers key={`present:${selected.id}`} campaignId={props.campaignId} members={props.members}
               target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }} />}
             {selected && props.canDelete && (
               <div className="handout-danger-row">

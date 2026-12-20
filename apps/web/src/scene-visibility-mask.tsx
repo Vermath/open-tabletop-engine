@@ -1,10 +1,18 @@
 import { visionSenseBypassesAmbientDarkness } from "@open-tabletop/core";
-import type { Scene, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
-
-const points = (polygon: VisionPolygon) => polygon.points.map((point) => `${point.x},${point.y}`).join(" ");
+import type { Scene, VisionSnapshot } from "@open-tabletop/core";
+import { memo, useId } from "react";
+import { FogChangeOverlay, polygonPoints as points } from "./board-layers.js";
+import { RememberedMap, type RememberedGround } from "./scene-memory-view.js";
 
 /** SVG composition matches isPointVisibleInSceneVision without exposing unlit map pixels. */
-export function DynamicVisibilityMask({ scene, vision }: { scene: Pick<Scene, "id" | "width" | "height">; vision: VisionSnapshot }) {
+export const DynamicVisibilityMask = memo(function DynamicVisibilityMask({ scene, vision, ground, art }: {
+  scene: Pick<Scene, "id" | "width" | "height" | "visibilityMode">;
+  vision: VisionSnapshot;
+  ground?: RememberedGround;
+  art?: string;
+}) {
+  const id = useId().replace(/:/g, "");
+  const dynamic = scene.visibilityMode === "dynamic";
   const polygons = vision.polygons.filter((polygon) => polygon.points.length >= 3);
   const sight = polygons.filter((polygon) => polygon.source === "token");
   const senses = sight.filter((polygon) => visionSenseBypassesAmbientDarkness(polygon.senseType));
@@ -12,11 +20,12 @@ export function DynamicVisibilityMask({ scene, vision }: { scene: Pick<Scene, "i
   const darkness = polygons.filter((polygon) => polygon.lightingEffect === "darkness");
   const magicalBypass = senses.filter((polygon) => polygon.senseType !== "darkvision");
   const hidden = polygons.filter((polygon) => polygon.source === "fog" && polygon.mode === "hide");
-  const lightClipId = `dynamic-light-${scene.id}`;
-  const darknessMaskId = `dynamic-darkness-${scene.id}`;
-  const fogMaskId = `dynamic-fog-${scene.id}`;
+  const revealed = polygons.filter((polygon) => polygon.source === "fog" && polygon.mode !== "hide");
+  const lightClipId = "dynamic-light-" + id;
+  const darknessMaskId = "dynamic-darkness-" + id;
+  const fogMaskId = "dynamic-fog-" + id;
   const bounds = { x: 0, y: 0, width: scene.width, height: scene.height };
-  return <svg className="vision-mask-layer" data-visibility-mode="dynamic" viewBox={`0 0 ${scene.width} ${scene.height}`} aria-hidden="true">
+  return <svg className="vision-mask-layer" data-visibility-mode={dynamic ? "dynamic" : "fog"} viewBox={`0 0 ${scene.width} ${scene.height}`} aria-hidden="true">
     <defs>
       <clipPath id={lightClipId} clipPathUnits="userSpaceOnUse">
         {lights.map((polygon) => <polygon key={polygon.id} points={points(polygon)} />)}
@@ -31,14 +40,21 @@ export function DynamicVisibilityMask({ scene, vision }: { scene: Pick<Scene, "i
       <mask id={fogMaskId} maskUnits="userSpaceOnUse" {...bounds}>
         <rect {...bounds} fill="white" />
         <g mask={`url(#${darknessMaskId})`}>
-          <g clipPath={`url(#${lightClipId})`}>
+          <g clipPath={dynamic ? `url(#${lightClipId})` : undefined}>
             {sight.map((polygon) => <polygon key={polygon.id} points={points(polygon)} fill="black" />)}
+            {!dynamic && !vision.fogActive && <rect {...bounds} fill="black" />}
+            {!dynamic && revealed.map((polygon) => <polygon key={polygon.id} points={points(polygon)} fill="black" />)}
           </g>
-          {senses.map((polygon) => <polygon key={polygon.id} points={points(polygon)} fill="black" />)}
+          {dynamic && senses.map((polygon) => <polygon key={polygon.id} points={points(polygon)} fill="black" />)}
         </g>
         {hidden.map((polygon) => <polygon key={polygon.id} points={points(polygon)} fill="white" />)}
       </mask>
     </defs>
-    <rect {...bounds} fill="#05080c" mask={`url(#${fogMaskId})`} />
+    <g mask={`url(#${fogMaskId})`}>
+      <rect {...bounds} fill="#05080c" />
+      {ground && <RememberedMap id={"memory-" + id} width={scene.width} height={scene.height} ground={ground} art={art} />}
+    </g>
+    {!dynamic && vision.fogActive && <FogChangeOverlay key={scene.id} width={scene.width} height={scene.height}
+      maskId={fogMaskId} revealed={[...sight, ...revealed]} hidden={hidden} />}
   </svg>;
-}
+});

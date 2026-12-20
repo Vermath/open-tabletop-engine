@@ -14,7 +14,8 @@ const sheet: Sheet = {
   ],
   quickRolls: [
     { id: "cast", label: "Cast", formula: "2d6+7", available: true, cost: { path: ["focus"], amount: 2, before: 3, after: 1 }, issues: [] },
-    { id: "sealed", label: "Sealed power", available: false, issues: [{ path: ["focus"], code: "insufficient_resource", message: "Requires five Focus." }] }
+    { id: "sealed", label: "Sealed power", available: false, cost: { path: ["focus"], amount: 5, before: 3, after: -2 },
+      issues: [{ path: ["focus"], code: "insufficient_resource", message: "Requires five Focus." }] }
   ]
 };
 
@@ -29,7 +30,9 @@ describe("declarative character sheet", () => {
     expect(result).toContain('aria-label="Ready" type="checkbox"');
     expect(result).toMatch(/aria-label="Missing field"[^>]*disabled=""/);
     expect(result).toContain("2d6+7");
-    expect(result).toContain("Cost: 2 focus (3 → 1)");
+    expect(result).toContain("Costs 2 Focus · 3 → 1");
+    expect(result).toContain("Costs 5 Focus · 3 remaining");
+    expect(result).not.toContain("→ -2");
     expect(result).toContain("Requires five Focus.");
     expect(result).toMatch(/aria-label="Roll Sealed power"[^>]*disabled=""/);
     expect(result).not.toContain("1d20");

@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActorPanel } from "./actor-panel.js";
+import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 
 const timestamp = "2026-07-17T00:00:00.000Z";
 
@@ -111,6 +112,22 @@ describe("ActorPanel campaign-scale actor placement", () => {
     expect(html).toContain("Showing 48 of 48 actors.");
     expect(html).toContain("Sentinel 48");
     expect(html.match(/aria-label="Place Sentinel/g)).toHaveLength(48);
+  });
+
+  it("makes basic checks immediately available only in a local Ember Vault trial", () => {
+    const game = createVaultDemoSnapshot(timestamp);
+    const hero = game.actors[0]!;
+    const input = {
+      ...props(), campaignId: hero.campaignId, actor: hero, actors: game.actors, currentUserId: hero.ownerUserId!,
+      members: game.members, assets: game.assets, tokens: game.tokens, canUseAction: true, canUpdateActor: true
+    };
+    const local = renderToStaticMarkup(<ActorPanel {...input} onDemoCheck={vi.fn()} />);
+    expect(local).toContain("Roll Strength check 1d20+3");
+    expect(local).toContain('aria-label="Actor sheet current HP"');
+    expect(local).not.toContain("actor-rest-disclosure");
+    const connected = renderToStaticMarkup(<ActorPanel {...input} />);
+    expect(connected).not.toContain("Roll Strength check 1d20+3");
+    expect(connected).toContain("actor-rest-disclosure");
   });
 
   it("waits for an external sheet without inventing HP or generic actions", () => {

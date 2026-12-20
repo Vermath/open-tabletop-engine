@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { apiContractPolicy, dnd5eSrdRageActionRollIds, openApiSpec, routes } from "./index.js";
 
 describe("api contracts", () => {
+  it("includes an optional campaign revision only in the world creation receipt", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/worlds"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/WorldCreationReceipt" } } },
+    });
+    const { World, WorldWriteRequest, WorldCreationReceipt } = openApiSpec.components.schemas;
+    expect(WorldCreationReceipt.properties).toMatchObject({
+      ...World.properties,
+      campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true },
+    });
+    expect(WorldCreationReceipt.required).not.toContain("campaignUpdatedAt");
+    expect(World.properties).not.toHaveProperty("campaignUpdatedAt");
+    expect(WorldWriteRequest.properties).not.toHaveProperty("campaignUpdatedAt");
+  });
+
   it("publishes one campaign cursor for persisted and stable AI state while naming every transient exception", () => {
     expect(apiContractPolicy.realtime.authoritativeSequence).toContain("one monotonic per-campaign sequence");
     expect(apiContractPolicy.realtime.transientUnsequencedEventTypes).toEqual([
@@ -207,6 +222,22 @@ describe("api contracts", () => {
         },
       },
     });
+  });
+
+  it("documents the optional campaign revision only on the scene creation response", () => {
+    const operation = openApiSpec.paths["/api/v1/campaigns/{campaignId}/scenes"]?.post;
+    expect(operation?.responses["200"]).toMatchObject({
+      content: { "application/json": { schema: { $ref: "#/components/schemas/SceneCreationReceipt" } } },
+    });
+    const { Scene, SceneCreateRequest, ScenePatchRequest, SceneCreationReceipt } = openApiSpec.components.schemas;
+    expect(SceneCreationReceipt).toMatchObject({
+      allOf: [{ $ref: "#/components/schemas/Scene" }],
+      properties: { campaignUpdatedAt: { type: "string", format: "date-time", readOnly: true } },
+    });
+    expect(SceneCreationReceipt).not.toHaveProperty("required");
+    for (const schema of [Scene, SceneCreateRequest, ScenePatchRequest]) {
+      expect(schema.properties).not.toHaveProperty("campaignUpdatedAt");
+    }
   });
 
   it("publishes exact-revision preview and atomic commit contracts for scene graph duplication", () => {
@@ -472,11 +503,21 @@ describe("api contracts", () => {
 
   it("publishes atomic scene token movement with per-token revisions", () => {
     expect(routes.tokenMoves("scene/one")).toBe("/api/v1/scenes/scene%2Fone/tokens/move");
+    expect(openApiSpec.components.schemas.TokenMovementPlan).toMatchObject({
+      additionalProperties: false,
+      required: ["budget", "dash", "via", "route", "cost"],
+      properties: {
+        route: { type: "array", minItems: 2, maxItems: 256, items: { $ref: "#/components/schemas/VisionPoint" } },
+        via: { type: "array", maxItems: 6 },
+        reviewedReactions: { type: "array", maxItems: 100 },
+      },
+    });
     expect(openApiSpec.components.schemas.TokenMoveBatchRequest).toMatchObject({
       additionalProperties: false,
       required: ["expectedSceneUpdatedAt", "changes"],
       properties: {
         expectedSceneUpdatedAt: { type: "string", format: "date-time" },
+        movementPlan: { $ref: "#/components/schemas/TokenMovementPlan" },
         changes: {
           type: "array",
           minItems: 1,
@@ -704,7 +745,20 @@ describe("api contracts", () => {
       },
     });
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf[2]).toMatchObject({
-      properties: { criticalHit: { type: "boolean" } },
+      required: ["operation"],
+      oneOf: [
+        { required: ["damageType"], not: { required: ["components"] } },
+        { required: ["components"], not: { anyOf: expect.arrayContaining([{ required: ["targetDamages"] }]) } },
+      ],
+      properties: {
+        criticalHit: { type: "boolean" },
+        components: { minItems: 1, maxItems: 50, items: { properties: { amount: { type: "integer", minimum: 0 } } } },
+        successfulConcentrationSaves: { maxItems: 50, items: {
+          additionalProperties: false,
+          required: ["actorId", "expectedActorUpdatedAt", "damage", "dc"],
+          properties: { damage: { minimum: 1 }, dc: { minimum: 10, maximum: 30 } },
+        } },
+      },
     });
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewResponse.properties.preparation.properties).toMatchObject({
       combatId: { type: "string" },
@@ -1339,6 +1393,8 @@ describe("api contracts", () => {
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import"],
+      ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
+      ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
       ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-threats"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-plan"],
       ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/compendium"],

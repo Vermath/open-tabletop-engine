@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
@@ -31,20 +32,26 @@ for (const viewport of [
   { width: 320, height: 740 },
   { width: 390, height: 844 },
   { width: 820, height: 1180 },
+  { width: 1024, height: 768 },
   { width: 1280, height: 900 },
 ]) {
   test(`navigation labels fit and remain reachable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
     await expect(page.getByRole("button", { name: "More inspector panels" })).toBeVisible();
     await expect.poll(() => tabs.getByRole("tab").evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1);
     await expectUnclippedLabels(tabs.getByRole("tab"));
-    if (viewport.width <= 640) {
-      const railControls = page.locator(".workspace-mode-switcher button, .rail > .ai-agent-toggle");
+    if (viewport.width <= 1040) {
+      const railControls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
+      await expect(railControls).toHaveCount(6);
       await expectUnclippedLabels(railControls);
+      await expect.poll(() => railControls.evaluateAll(controls => {
+        const tops = controls.map(button => button.getBoundingClientRect().top);
+        return Math.max(...tops) - Math.min(...tops);
+      })).toBeLessThan(1);
       const unreachable = await railControls.evaluateAll((controls) => controls.flatMap((control) => {
         const box = control.getBoundingClientRect();
         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
@@ -53,6 +60,14 @@ for (const viewport of [
           : [];
       }));
       expect(unreachable).toEqual([]);
+      const tools = page.getByRole("button", { name: "Tools", exact: true });
+      await tools.click();
+      const cast = page.getByRole("button", { name: "Table display", exact: true });
+      await expect(cast).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "AI Agent", exact: true })).toBeInViewport({ ratio: 1 });
+      await cast.press("Escape");
+      await expect(tools).toBeFocused();
+      await expect(cast).toBeHidden();
     }
     await tabs.getByRole("tab", { name: "Actors", exact: true }).focus();
     await page.keyboard.press("End");
@@ -74,7 +89,7 @@ test("the inspector menu toggles closed and Escape preserves the active canvas t
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   const more = page.getByRole("button", { name: "More inspector panels" });
   const menu = page.getByRole("menu", { name: "More inspector panels" });
   const ruler = page.getByRole("button", { name: "Ruler", exact: true });
@@ -94,7 +109,7 @@ test("the inspector menu toggles closed and Escape preserves the active canvas t
 test("desktop Prep content keeps measured inspector tabs in one row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await selectInspectorPanel(page, "Sessions");
   await expect(page.getByRole("region", { name: "Session Desk" })).toBeVisible();
@@ -126,7 +141,7 @@ test("desktop Prep content keeps measured inspector tabs in one row", async ({ p
 
 test("chat replies and edits open directly from the message", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await selectInspectorPanel(page, "Chat");
   const text = "Direct chat actions " + randomUUID();
   await page.getByRole("textbox", { name: "Chat message", exact: true }).fill(text);
@@ -165,8 +180,8 @@ test.describe("320px touch navigation", () => {
 
   test("Soundboard stays in the fixed rail and opens on tap", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
     await page.evaluate(() => document.fonts.ready);
     const soundboard = page.getByRole("button", { name: "Soundboard", exact: true });
     await expect(soundboard).toBeInViewport({ ratio: 1 });
@@ -182,8 +197,8 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
   await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
 
   const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
@@ -264,7 +279,7 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
 test("actor details stay compact until the player opens the relevant controls", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   const apiBase = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
   const response = await page.request.get(`${apiBase}/api/v1/campaigns/camp_demo/snapshot`);
@@ -333,7 +348,7 @@ test.describe("short phone scene view", () => {
 
   test("gives the scene unobstructed pointer space and restores the selected inspector", async ({ page }, testInfo) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     const inspector = page.locator("#workspace-inspector");
     const actors = page.getByRole("tablist", { name: "Inspector panels" }).getByRole("tab", { name: "Actors", exact: true });
@@ -345,6 +360,16 @@ test.describe("short phone scene view", () => {
     await expect(inspector).toBeHidden();
     const board = page.getByRole("group", { name: "Vault Entry interactive battle map", exact: true });
     await expect(board).toBeVisible();
+    const dock = page.locator(".map-layer-dock");
+    const buttons = dock.locator("button:visible");
+    await expect(buttons).toHaveCount(5);
+    await expectUnclippedLabels(buttons);
+    expect(await buttons.evaluateAll((items) => {
+      const boxes = items.map((item) => item.getBoundingClientRect());
+      return boxes.every((box) => box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth
+        && Math.abs(box.top + box.height / 2 - boxes[0]!.top - boxes[0]!.height / 2) <= 1);
+    }), "weather, zoom and layers remain a single row of touch targets").toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("short-phone-board.png"), animations: "disabled" });
 
     const usableMap = await board.evaluate((element) => {
       const boardBox = element.getBoundingClientRect();
@@ -383,6 +408,24 @@ test.describe("short phone scene view", () => {
     await expect(board).not.toHaveClass(/token-selecting/);
     await expect(inspector).toBeHidden();
 
+    const toggle = page.getByRole("button", { name: "Board actions", exact: true });
+    const foreground = page.getByRole("button", { name: "Foreground", exact: true });
+    await expect(foreground).toBeHidden();
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const name of ["Board actions", "Place map pin", "Foreground", "Levels"]) {
+      const control = page.getByRole("button", { name, exact: true });
+      await expect(control).toBeInViewport({ ratio: 1 });
+      expect(await control.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return button.contains(hit) ? Math.min(box.width, box.height) : 0;
+      }), name + " is a reachable touch target").toBeGreaterThanOrEqual(44);
+    }
+    await foreground.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(foreground).toBeHidden();
+
     await page.getByRole("button", { name: "Show inspector", exact: true }).click();
     await expect(inspector).toBeVisible();
     await expect(scene).toBeHidden();
@@ -410,7 +453,7 @@ test.describe("short phone scene view", () => {
 
 test("a hidden chat inspector reports new messages and clears unread only when reopened", async ({ browser, page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
@@ -428,7 +471,7 @@ test("a hidden chat inspector reports new messages and clears unread only when r
   const player = await browser.newPage();
   try {
     await player.goto("/");
-    await player.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await player.getByRole("button", { name: "Explore demo", exact: true }).click();
     await player.getByLabel("Session user", { exact: true }).selectOption("usr_demo_player");
     await expect(player.getByLabel("Session user", { exact: true })).toHaveValue("usr_demo_player");
     await player.locator("#inspector-tab-chat").click();

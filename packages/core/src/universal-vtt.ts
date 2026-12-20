@@ -1,4 +1,12 @@
-import type { LightSource, VisionPoint, Wall } from "./types.js";
+import { gridMetrics, isGridType } from "./scene-grid.js";
+import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS } from "./scene-vision-budget.js";
+import type { GridType, LightSource, PermissionName, UniversalVttImportOptions, VisionPoint, Wall } from "./types.js";
+
+/** In addition to scene creation, a private room key needs the same grants
+ * as editing GM map pins and creating and reading their journal target. */
+export const roomKeyPermissions = [
+  "scene.update", "campaign.update", "token.reveal", "journal.create", "journal.read", "journal.readSecret",
+] as const satisfies readonly PermissionName[];
 
 /** Checked before image allocation or polyline expansion. */
 export const UNIVERSAL_VTT_LIMITS = {
@@ -28,6 +36,7 @@ export interface UniversalVttPlan {
   width: number;
   height: number;
   gridSize: number;
+  gridType?: GridType;
   gridOrigin?: VisionPoint;
   image: UniversalVttImage;
   walls: Array<Omit<Wall, "id">>;
@@ -35,6 +44,9 @@ export interface UniversalVttPlan {
   provenance: { software?: string; creator?: string };
   warnings: string[];
 }
+
+const openPortalWarning = "Open portals are imported as open doors. Some exporters also use these for windows; review their movement blocking after import.";
+const bakedLightWarning = "Lighting is baked into the background image. Imported light overlays may make it brighter than the original.";
 
 export class UniversalVttError extends Error {
   constructor(public readonly path: string, reason: string) {
@@ -73,7 +85,12 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
   const warnUnknown = (value: Record<string, unknown>, fields: string[]) => {
     if (Object.keys(value).some((key) => !fields.includes(key))) warnings.add("Exporter-specific fields are not imported.");
   };
-  warnUnknown(resolution, ["map_origin", "map_size", "pixels_per_grid"]);
+  warnUnknown(resolution, ["map_origin", "map_size", "pixels_per_grid", "grid_type"]);
+  // Classic UVTT assumes square pixels per unit. Honor the optional exporter
+  // extension only when it identifies an unambiguous orientation.
+  const kind = resolution.grid_type ?? document.grid_type;
+  const gridType = isGridType(kind) ? kind : "square";
+  if (kind !== undefined && !isGridType(kind)) warnings.add("Unknown grid type. Using square cells. Check the grid before play.");
   const walls: UniversalVttPlan["walls"] = [];
   let segmentCount = 0;
   const toPixels = (value: unknown, path: string): VisionPoint => {
@@ -86,7 +103,7 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
     if (++segmentCount > UNIVERSAL_VTT_LIMITS.wallSegments) fail(path, "exceeds the 20000 wall segment limit");
     if (Math.hypot(b.x - a.x, b.y - a.y) < 0.000001) fail(path, "zero-length wall segments are invalid");
     // Exporters may retain geometry beyond a cropped image. Clip its perimeter.
-    const clipped = clipSegment(a, b, width, height);
+    const clipped = clipMapSegment(a, b, width, height);
     if (!clipped) { warnings.add("Geometry outside the cropped map was omitted."); return; }
     if (clipped.a.x !== a.x || clipped.a.y !== a.y || clipped.b.x !== b.x || clipped.b.y !== b.y) warnings.add("Geometry crossing the cropped map boundary was clipped.");
     walls.push({ x1: clipped.a.x, y1: clipped.a.y, x2: clipped.b.x, y2: clipped.b.y, ...properties });
@@ -115,8 +132,9 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
     if (portal.position !== undefined) toPixels(portal.position, path + ".position");
     if (portal.rotation !== undefined) number(portal.rotation, path + ".rotation", -1_000_000, 1_000_000);
     if (portal.freestanding !== undefined) boolean(portal.freestanding, path + ".freestanding");
-    if (!closed) warnings.add("Open portals are imported as open doors. Some exporters also use these for windows; review their movement blocking after import.");
-    addSegment(toPixels(bounds[0], path + ".bounds[0]"), toPixels(bounds[1], path + ".bounds[1]"), path, { kind: "door", open: !closed, blocksVision: closed, blocksMovement: closed });
+    if (!closed) warnings.add(openPortalWarning);
+    // These flags describe the closed door. The open state bypasses both.
+    addSegment(toPixels(bounds[0], path + ".bounds[0]"), toPixels(bounds[1], path + ".bounds[1]"), path, { kind: "door", open: !closed, blocksVision: true, blocksMovement: true });
   });
   const lights: UniversalVttPlan["lights"] = [];
   array(document.lights, "lights", UNIVERSAL_VTT_LIMITS.lights).forEach((value, index) => {
@@ -135,13 +153,13 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
   if (document.environment !== undefined) {
     const environment = record(document.environment, "environment");
     warnUnknown(environment, ["baked_lighting", "ambient_light"]);
-    if (environment.baked_lighting !== undefined && boolean(environment.baked_lighting, "environment.baked_lighting")) warnings.add("Lighting is baked into the background image. Imported light overlays may make it brighter than the original.");
+    if (environment.baked_lighting !== undefined && boolean(environment.baked_lighting, "environment.baked_lighting")) warnings.add(bakedLightWarning);
     if (environment.ambient_light !== undefined) {
       parseColor(environment.ambient_light, "environment.ambient_light");
       warnings.add("The source ambient light color is not applied; the background image and individual lights are preserved.");
     }
   }
-  const knownFields = new Set(["format", "resolution", "line_of_sight", "objects_line_of_sight", "portals", "environment", "lights", "image", "software", "creator"]);
+  const knownFields = new Set(["format", "grid_type", "resolution", "line_of_sight", "objects_line_of_sight", "portals", "environment", "lights", "image", "software", "creator"]);
   if (Object.keys(document).some((key) => !knownFields.has(key))) warnings.add("Exporter-specific fields are not imported.");
   const provenance: UniversalVttPlan["provenance"] = {};
   for (const key of ["software", "creator"] as const) {
@@ -150,12 +168,93 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
       else warnings.add("Unsupported source attribution was omitted; software and creator must be short strings.");
     }
   }
-  const offset = (coordinate: number) => {
-    const result = ((-coordinate * gridSize) % gridSize + gridSize) % gridSize;
-    return Math.abs(result) < 0.000001 || Math.abs(result - gridSize) < 0.000001 ? 0 : result;
+  const metrics = gridMetrics({ gridType, gridSize });
+  const gridOrigin = {
+    x: offset(-origin.x * gridSize, metrics.repeat.x),
+    y: offset(-origin.y * gridSize, metrics.repeat.y),
   };
-  const gridOrigin = { x: offset(origin.x), y: offset(origin.y) };
-  return { format, width, height, gridSize, ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), image, walls, lights, provenance, warnings: [...warnings] };
+  return { format, width, height, gridSize, ...(gridType !== "square" ? { gridType } : {}), ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), image, walls, lights, provenance, warnings: [...warnings] };
+}
+
+function offset(coordinate: number, period: number) {
+  const result = (coordinate % period + period) % period;
+  return Math.abs(result) < 0.000001 || Math.abs(result - period) < 0.000001 ? 0 : result;
+}
+
+export interface UniversalVttLayout extends Pick<UniversalVttPlan, "width" | "height" | "gridOrigin" | "walls" | "lights" | "warnings"> {
+  settings: Required<UniversalVttImportOptions>;
+}
+
+/** The preview and the import route derive the same layout from validated source data.
+ * Geometry uses image edges, so a clockwise turn maps (x, y) to (height - y, x).
+ */
+export function layoutUniversalVtt(source: UniversalVttPlan, options: UniversalVttImportOptions = {}): UniversalVttLayout {
+  const rotation = options.rotation ?? 0;
+  if (![0, 90, 180, 270].includes(rotation)) fail("options.rotation", "choose a quarter turn");
+  const quarter = rotation === 90 || rotation === 270;
+  const originalGrid = source.gridType ?? "square";
+  const rotatedGrid = quarter && originalGrid === "hex-flat" ? "hex-pointy" : quarter && originalGrid === "hex-pointy" ? "hex-flat" : originalGrid;
+  const gridType = options.gridType ?? rotatedGrid;
+  if (!isGridType(gridType)) fail("options.gridType", "unknown grid type");
+  const gridSize = number(options.gridSize ?? source.gridSize, "options.gridSize", 1, UNIVERSAL_VTT_LIMITS.gridSize);
+  if (!Number.isInteger(gridSize)) fail("options.gridSize", "choose a whole number of pixels");
+  const settings: Required<UniversalVttImportOptions> = {
+    rotation, gridSize, gridType, showGrid: gridType !== "gridless" && (options.showGrid ?? true),
+    includeWalls: options.includeWalls ?? true, includeLights: options.includeLights ?? true,
+    portals: options.portals ?? "doors", visibilityMode: options.visibilityMode ?? "dynamic",
+  };
+  const scale = gridSize / source.gridSize;
+  const originalWidth = quarter ? source.height : source.width;
+  const originalHeight = quarter ? source.width : source.height;
+  const width = Math.round(originalWidth * scale), height = Math.round(originalHeight * scale);
+  validateDimensions(width, height, "options.gridSize");
+  if (source.image.contentType === "image/webp" && Math.max(width, height) > 16383) {
+    fail("options.gridSize", "WebP maps allow up to 16,383 pixels per side. Reduce the cell size.");
+  }
+  const warnings = source.warnings.filter((warning) =>
+    (warning !== openPortalWarning || settings.portals === "doors") && (warning !== bakedLightWarning || settings.includeLights));
+  if (quarter && (gridType === "isometric" || gridType === "dimetric")) warnings.push("Diamond grids stay horizontal after a quarter turn. Check the grid alignment before play.");
+  if (scale > 1) warnings.push("Enlarging the image increases storage use without adding detail.");
+
+  // Rounding to whole output pixels can change the horizontal and vertical scales very slightly.
+  const sx = width / originalWidth, sy = height / originalHeight;
+  function transform(x: number, y: number): VisionPoint {
+    switch (rotation) {
+      case 90: return { x: (source.height - y) * sx, y: x * sy };
+      case 180: return { x: (source.width - x) * sx, y: (source.height - y) * sy };
+      case 270: return { x: y * sx, y: (source.width - x) * sy };
+      default: return { x: x * sx, y: y * sy };
+    }
+  }
+
+  // Rotating one cell center preserves the phase of staggered rows on cropped hex maps.
+  const metrics = gridMetrics(settings);
+  const { center } = gridMetrics(source);
+  const anchor = transform(center.x, center.y);
+  const origin = gridType === rotatedGrid ? { x: anchor.x - metrics.center.x, y: anchor.y - metrics.center.y } :
+    transform(source.gridOrigin?.x ?? 0, source.gridOrigin?.y ?? 0);
+  const gridOrigin = { x: offset(origin.x, metrics.repeat.x), y: offset(origin.y, metrics.repeat.y) };
+  const walls: UniversalVttLayout["walls"] = [];
+  for (const wall of source.walls) {
+    const portal = wall.kind === "door";
+    if (portal ? settings.portals === "omit" : !settings.includeWalls) continue;
+    const a = transform(wall.x1, wall.y1), b = transform(wall.x2, wall.y2);
+    const segment = { ...wall, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+    walls.push(portal && wall.open && settings.portals === "open_as_windows"
+      ? { ...segment, kind: "window", open: false, blocksVision: false, blocksMovement: true } : segment);
+  }
+  const lights = settings.includeLights ? source.lights.map((light) => {
+    const position = transform(light.x, light.y);
+    const radius = light.radius * scale;
+    if (Math.max(Math.abs(position.x), Math.abs(position.y), radius) > UNIVERSAL_VTT_LIMITS.coordinate) {
+      fail("options.gridSize", "a light would exceed the coordinate limit. Reduce the scale or omit lights.");
+    }
+    return { ...light, ...position, radius };
+  }) : [];
+  if (exceedsSceneVisionBudget(walls, lights, [])) {
+    fail("options", `This layout exceeds the vision budget. Keep at most ${MAX_SCENE_WALLS} wall segments and ${MAX_SCENE_LIGHTS} lights. Omit dense walls, portals or lights to continue.`);
+  }
+  return { width, height, settings, ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), walls, lights, warnings };
 }
 
 function fail(path: string, reason: string): never { throw new UniversalVttError(path, reason); }
@@ -191,7 +290,8 @@ function parseColor(value: unknown, path: string): string {
   // https://github.com/shdwjk/Roll20API/tree/master/UniversalVTTImporter
   return "#" + (hex.length === 8 ? hex.slice(2) + hex.slice(0, 2) : hex);
 }
-function clipSegment(a: VisionPoint, b: VisionPoint, width: number, height: number): { a: VisionPoint; b: VisionPoint } | undefined {
+/** Clip an imported line to the map while preserving the original endpoint order. */
+export function clipMapSegment(a: VisionPoint, b: VisionPoint, width: number, height: number): { a: VisionPoint; b: VisionPoint } | undefined {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let start = 0;

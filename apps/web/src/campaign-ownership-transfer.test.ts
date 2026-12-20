@@ -10,7 +10,7 @@ import {
 } from "./campaign-ownership-transfer.js";
 
 const componentSource = readFileSync(resolve(__dirname, "campaign-ownership-transfer.tsx"), "utf8");
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const peopleSource = readFileSync(resolve(__dirname, "use-campaign-people.tsx"), "utf8");
 
 function member(input: Partial<CampaignMemberInfo> & Pick<CampaignMemberInfo, "id" | "userId">): CampaignMemberInfo {
   return {
@@ -53,8 +53,8 @@ describe("campaign ownership transfer surface", () => {
     expect(componentSource).toContain("expectedUpdatedAt: props.campaign.updatedAt");
     expect(componentSource).toContain("[props.campaign.id, props.campaign.updatedAt]");
     expect(componentSource).toContain('aria-label="Confirm campaign ownership transfer"');
-    expect(appSource).toContain("transferCampaignOwnership(reviewedCampaign.id, input, idempotencyKey");
-    expect(appSource).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false })");
-    expect(appSource).toContain("error.status === 403 || error.status === 409");
+    expect(peopleSource).toContain("transferCampaignOwnership(reviewedCampaign.id, input, idempotencyKey");
+    expect(peopleSource).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false })");
+    expect(peopleSource).toContain("error.status === 403 || error.status === 409");
   });
 });

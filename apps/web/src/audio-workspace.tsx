@@ -1,26 +1,30 @@
-import type { AudioTrack } from "@open-tabletop/core";
-import { Grip, Hand, Music, Pause, Play, Plus, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { activeAudioCount, desiredAudioStates, shouldReplaceAudioSource } from "./audio-sync.js";
+import type { AudioTrack, Scene } from "@open-tabletop/core";
+import { tableSoundFromUrl, type AudioCueCommand } from "@open-tabletop/api-contracts/audio-cue";
+import { AudioLines, ChevronDown, Grip, Hand, Music, Pause, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
+import { createAudioPlayer, linkedSite } from "./audio-player.js";
+import { loadSound } from "./audio-source.js";
+import { DeferredPanel } from "./deferred-panels.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
+import type { useSoundboard } from "./use-soundboard.js";
+import "./audio-workspace.css";
 
-const apiBase = import.meta.env.VITE_API_URL ?? "";
+const CueDesk = lazy(() => import("./audio-cue-desk.js"));
+type Soundboard = ReturnType<typeof useSoundboard>;
+type Playback = Soundboard["playback"] & { tracks: AudioTrack[] };
+type Controls = Playback & Soundboard["controls"];
+type Panel = Controls & { closing?: boolean; scenes: Scene[]; canManage: boolean; canActivate: boolean };
 
 export function audioTrackNameFromFile(file: File): string {
   return file.name.replace(/\.[^.]+$/, "").trim() || file.name || "Uploaded audio";
 }
 
-function authenticatedAudioUrl(url: string): string {
-  if (/^(https?:|data:|blob:)/.test(url)) return url;
-  if (!apiBase) return url;
-  return `${apiBase.replace(/\/+$/, "")}${url.startsWith("/") ? url : `/${url}`}`;
-}
-
 function initialSoundboardPanelSize() {
   return {
-    width: Math.min(300, Math.max(260, window.innerWidth - 32)),
-    height: Math.min(440, Math.max(320, window.innerHeight - 96))
+    width: Math.min(414, Math.max(280, window.innerWidth - 32)),
+    height: Math.min(660, Math.max(320, window.innerHeight - 112))
   };
 }
 
@@ -33,81 +37,77 @@ function initialSoundboardPanelPosition() {
   };
 }
 
-export function AudioPlaybackLayer(props: { tracks: AudioTrack[]; masterVolume: number; muted: boolean }) {
-  const elementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
-  const desired = useMemo(() => desiredAudioStates(props.tracks, { masterVolume: props.masterVolume, muted: props.muted }), [props.masterVolume, props.muted, props.tracks]);
+export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onToggleMuted(): void }) {
+  const player = useRef<ReturnType<typeof createAudioPlayer> | undefined>(undefined);
+  const { resumeRef, onStatus, tracks, preview, masterVolume, muted, files, linked } = props;
+  useEffect(() => {
+    const next = createAudioPlayer({ element: () => new Audio(), load: loadSound, report: onStatus });
+    player.current = next;
+    resumeRef.current = next.resume;
+    return () => {
+      next.close();
+      resumeRef.current = player.current = undefined;
+    };
+  }, [resumeRef, onStatus]);
 
   useEffect(() => {
-    const elements = elementsRef.current;
-    const desiredIds = new Set(desired.map((state) => state.trackId));
-    for (const [id, element] of elements) {
-      if (!desiredIds.has(id)) {
-        element.pause();
-        elements.delete(id);
-      }
-    }
-    for (const state of desired) {
-      let element = elements.get(state.trackId);
-      if (!element) {
-        element = new Audio();
-        element.preload = "auto";
-        elements.set(state.trackId, element);
-      }
-      const playbackUrl = authenticatedAudioUrl(state.url);
-      if (shouldReplaceAudioSource({
-        currentSourceUrl: element.getAttribute("data-otte-source-url"),
-        currentPlaybackUrl: element.getAttribute("data-otte-src"),
-        nextSourceUrl: state.sourceUrl,
-        nextPlaybackUrl: playbackUrl,
-        paused: element.paused
-      })) {
-        element.setAttribute("data-otte-source-url", state.sourceUrl);
-        element.setAttribute("data-otte-src", playbackUrl);
-        element.src = playbackUrl;
-      }
-      element.loop = state.loop;
-      element.volume = state.volume;
-      if (state.playing && element.paused) {
-        // Browsers may block autoplay until a user gesture; the GM's click counts as one.
-        void element.play().catch(() => undefined);
-      } else if (!state.playing && !element.paused) {
-        element.pause();
-        element.currentTime = 0;
-      }
-    }
-  }, [desired]);
+    player.current?.sync(tracks, { masterVolume, muted, linked, files }, preview);
+  }, [tracks, masterVolume, muted, linked, files, preview]);
 
-  useEffect(
-    () => () => {
-      for (const element of elementsRef.current.values()) element.pause();
-      elementsRef.current.clear();
-    },
-    []
-  );
-
-  return null;
+  if (props.status !== "blocked" || muted || !masterVolume || props.panelOpen) return null;
+  return <div className="audio-unlock" role="group" aria-label="Table audio paused by your browser">
+    <button className="primary-button small" type="button" onClick={() => resumeRef.current?.()}><Volume2 size={15} /> Enable table audio</button>
+    <button className="ghost-button small" type="button" onClick={props.onToggleMuted}>Stay muted</button>
+  </div>;
 }
 
-export function AudioSoundboard(props: {
-  closing?: boolean;
-  tracks: AudioTrack[];
-  masterVolume: number;
-  muted: boolean;
-  onMasterVolumeChange(volume: number): void;
-  onToggleMuted(): void;
-  onToggleTrack(track: AudioTrack): void;
-  onDeleteTrack(track: AudioTrack): void;
-  onCreateTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }): Promise<void>;
-  onUploadTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }): Promise<void>;
-  onClose(): void;
-}) {
+function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
+  const sites = [...new Set(props.tracks.map((track) => linkedSite(track.url)).filter(Boolean))];
+  const playing = props.tracks.filter((track) => track.playing);
+  const ongoing = playing.filter((track) => track.loop && track.kind !== "sfx").map((track) => track.name).join(" + ");
+  const blocked = props.status === "blocked";
+  const unavailable = props.status === "unavailable";
+  const settingsNeeded = props.status === "files" || props.status === "linked";
+  return <>
+    <div className="audio-soundboard-master">
+      <button className="icon-button" type="button" aria-label={props.muted ? "Unmute" : "Mute"} title={props.muted ? "Unmute on this device" : "Mute on this device"} onClick={props.onToggleMuted}>
+        {props.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+      </button>
+      <input type="range" min={0} max={1} step={0.05} value={props.masterVolume} aria-label="Master volume" onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))} />
+      <span>{props.muted ? "Muted" : Math.round(props.masterVolume * 100) + "%"}</span>
+      {props.canManage && <button className="ghost-button small" type="button" disabled={props.busy || !playing.length}
+        title="Stop all audio for everyone at the table" onClick={props.stopAll}><Square size={13} /> Stop all</button>}
+    </div>
+    <details className="audio-device" key={String(settingsNeeded)} open={settingsNeeded || undefined}>
+      <summary><ChevronDown size={14} /> Listening on this device{settingsNeeded ? " · files paused" : ""}</summary>
+      <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> Play audio files</label>
+      <p>Turn off files to save data. Built-in sounds are generated here.</p>
+      {(sites.length > 0 || props.linked) && <>
+        <label><input type="checkbox" checked={props.linked} onChange={(event) => props.onLinked(event.target.checked)} /> Allow audio from linked sites</label>
+        <p>Linked sites receive your network address.{sites.length > 0 ? " Sources include " + sites.join(", ") + "." : ""}</p>
+      </>}
+      <p>Master volume and mute affect this device, including interface sounds.</p>
+    </details>
+    {props.sessionOnly && <p role="status">Listening preferences are temporary because browser storage is unavailable.</p>}
+    {(blocked || unavailable) && <div className="audio-warning" role="status">
+      <span>{blocked ? "Your browser paused playback." : "A sound could not load."}</span>
+      <button type="button" className="ghost-button small" onClick={() => props.resumeRef.current?.()}>{blocked ? "Enable table audio" : "Retry audio"}</button>
+    </div>}
+    {props.auditionName
+      ? <div className="audio-preview" role="status"><span>Private preview · {props.auditionName}</span><button type="button" className="ghost-button small" onClick={props.onEndAudition}>End preview</button></div>
+      : <div className="audio-now" role="status" data-live={Boolean(playing.length)}>
+        <AudioLines size={16} /><strong>{ongoing ? "Live" : playing.length ? "Last played" : "Quiet"}</strong>
+        <span>{ongoing || playing[0]?.name || "No audio playing"}</span>
+      </div>}
+  </>;
+}
+
+function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task: () => Promise<void>): void; play(command: AudioCueCommand): void }) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [kind, setKind] = useState<AudioTrack["kind"]>("ambient");
-  const [uploading, setUploading] = useState(false);
-  const action = useRetryableAction("audio-soundboard");
-  const playingCount = activeAudioCount(props.tracks);
-  const soundboardPanel = useMovablePanel(initialSoundboardPanelPosition, initialSoundboardPanelSize, { minWidth: 260, minHeight: 320 });
+  const [deleting, setDeleting] = useState<string>();
+  const tracks = props.tracks.filter((track) => !tableSoundFromUrl(track.url));
 
   const submit = async () => {
     if (!name.trim() || !url.trim()) return;
@@ -115,94 +115,114 @@ export function AudioSoundboard(props: {
     setName("");
     setUrl("");
   };
-
-  const uploadFile = async (file: File, input: HTMLInputElement) => {
-    setUploading(true);
-    try {
-      await props.onUploadTrack(file, { name: name.trim() || audioTrackNameFromFile(file), kind, loop: kind !== "sfx" });
-      setName("");
-      setUrl("");
-    } finally {
-      input.value = "";
-      setUploading(false);
-    }
+  const upload = async (file: File) => {
+    await props.onUploadTrack(file, { name: name.trim() || audioTrackNameFromFile(file), kind, loop: kind !== "sfx" });
+    setName("");
+    setUrl("");
   };
 
-  return (
-    <aside className="audio-soundboard movable-panel" data-interface-exit={props.closing || undefined} inert={props.closing} aria-label="Soundboard" style={soundboardPanel.style} {...soundboardPanel.panelProps}>
-      <header className="audio-soundboard-header floating-panel-header" title="Drag panel" {...soundboardPanel.dragHandleProps}>
-        <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-        <div className="section-title">
-          <Music size={16} /> Soundboard
-        </div>
-        <button className="icon-button" type="button" aria-label="Close soundboard" title="Close" onClick={props.onClose}>
-          <X size={16} />
-        </button>
-      </header>
-      <RetryableActionNotice
-        operation={action.operation}
-        onRetry={action.retryAction ? () => void action.retryAction?.() : undefined}
-        onDismiss={action.clearAction}
-      />
-      <div className="audio-soundboard-master">
-        <button className="icon-button" type="button" aria-label={props.muted ? "Unmute" : "Mute"} title={props.muted ? "Unmute" : "Mute"} onClick={props.onToggleMuted}>
-          {props.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-        </button>
-        <input type="range" min={0} max={1} step={0.05} value={props.masterVolume} aria-label="Master volume" onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))} />
-        <span className="audio-soundboard-count">{playingCount} playing</span>
-      </div>
-      <ul className="audio-soundboard-list">
-        {props.tracks.length === 0 ? <li className="audio-soundboard-empty">No tracks yet. Add a music or ambience URL below.</li> : null}
-        {props.tracks.map((track) => (
-          <li key={track.id} className={track.playing ? "audio-track playing" : "audio-track"}>
-            <button className="icon-button" type="button" aria-label={track.playing ? `Stop ${track.name}` : `Play ${track.name}`} title={track.playing ? "Stop" : "Play"} onClick={() => props.onToggleTrack(track)}>
-              {track.playing ? <Pause size={15} /> : <Play size={15} />}
-            </button>
-            <span className="audio-track-name" title={track.url}>{track.name}</span>
-            <span className="audio-track-kind">{track.kind}</span>
-            <button className="icon-button" type="button" aria-label={`Delete ${track.name}`} title="Delete" onClick={() => props.onDeleteTrack(track)}>
-              <Trash2 size={15} />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="audio-soundboard-add"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void action.runAction("Add audio track", submit);
-        }}
-      >
-        <input value={name} placeholder="Track name" aria-label="Track name" onChange={(event) => setName(event.target.value)} />
-        <input value={url} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
-        <label className="audio-upload-control">
-          <span><Upload size={14} /> Upload audio</span>
-          <input
-            type="file"
-            accept="audio/*"
-            aria-label="Upload audio file"
-            disabled={uploading}
-            onChange={(event) => {
-              const input = event.currentTarget;
-              const file = input.files?.[0];
-              if (file) void action.runAction(`Upload ${file.name}`, () => uploadFile(file, input));
-            }}
-          />
-        </label>
-        <div className="audio-soundboard-add-row">
-          <select value={kind} aria-label="Track kind" onChange={(event) => setKind(event.target.value as AudioTrack["kind"])}>
-            <option value="ambient">Ambience</option>
-            <option value="music">Music</option>
-            <option value="sfx">Effect</option>
-          </select>
-          <button className="primary-button" type="submit" disabled={uploading || !name.trim() || !url.trim()}>
-            <Plus size={15} /> Add
+  return <div className="audio-track-library">
+    <ul className="audio-soundboard-list" aria-label="Your tracks">
+      {!tracks.length && <li className="audio-soundboard-empty">Upload a soundtrack, ambience or effect to use it in cues and playlists.</li>}
+      {tracks.map((track) => {
+        const effect = track.kind === "sfx";
+        const stop = !effect && track.playing;
+        const toggle = () => effect
+          ? props.play(playTrackCommand(props.tracks, track))
+          : props.run(stop ? "Stop track" : "Play track", () => props.onToggleTrack(track));
+        return <li key={track.id} className={!stop ? "audio-track" : "audio-track playing"}>
+          <button className="icon-button" type="button" disabled={props.busy} aria-label={(stop ? "Stop " : "Play ") + track.name} onClick={toggle}>
+            {stop ? <Pause size={15} /> : <Play size={15} />}
           </button>
+          <span className="audio-track-name" title={track.name}>{track.name}</span>
+          {deleting === track.id ? <>
+            <button type="button" className="ghost-button small" onClick={() => setDeleting(undefined)}>Cancel</button>
+            <button type="button" className="ghost-button small" disabled={props.busy} onClick={() => props.run("Remove track", () => props.onDeleteTrack(track))}>Remove</button>
+          </> : <>
+            <span className="audio-track-kind">{kindNames[track.kind]}</span>
+            <button className="icon-button" type="button" aria-label={"Delete " + track.name} title="Delete" onClick={() => setDeleting(track.id)}><Trash2 size={15} /></button>
+          </>}
+        </li>;
+      })}
+    </ul>
+    <form className="audio-soundboard-add" onSubmit={(event) => { event.preventDefault(); props.run("Add audio track", submit); }}>
+      <div className="audio-soundboard-add-row">
+        <input value={name} disabled={props.busy} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setName(event.target.value)} />
+        <select value={kind} disabled={props.busy} aria-label="Track kind" onChange={(event) => setKind(event.target.value as AudioTrack["kind"])}>
+          <option value="ambient">Ambience</option><option value="music">Music</option><option value="sfx">Effect</option>
+        </select>
+      </div>
+      <label className="audio-upload-control">
+        <span><Upload size={14} /> Upload audio</span>
+        <input type="file" accept="audio/*" aria-label="Upload audio file" disabled={props.busy} onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) props.run("Upload " + file.name, () => upload(file));
+        }} />
+      </label>
+      <small>Listeners can see the name and source of a playing track.</small>
+      <details className="audio-links">
+        <summary>Link an audio file</summary>
+        <p>Each device must allow linked sites before playing external audio. Use links without private tokens.</p>
+        <div><input value={url} disabled={props.busy} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
+          <button className="primary-button" type="submit" disabled={props.busy || !name.trim() || !url.trim()}><Plus size={15} /> Add</button>
         </div>
-      </form>
-      <button className="floating-panel-resize-handle" type="button" aria-label="Resize soundboard panel" title="Resize panel" {...soundboardPanel.resizeHandleProps}>
+      </details>
+    </form>
+  </div>;
+}
+
+export function AudioSoundboard(props: Panel) {
+  const title = props.canManage ? "Soundboard" : "Table audio";
+  const action = useRetryableAction(props.keyScope);
+  const busy = action.operation?.kind === "pending";
+  const panel = useMovablePanel(initialSoundboardPanelPosition, initialSoundboardPanelSize, { minWidth: 320, minHeight: 330 });
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    // This panel loads on demand. Leave focus alone if the user moved on.
+    const active = document.activeElement;
+    if (props.closing || active === closeButton.current) return;
+    launcher.current = active instanceof HTMLButtonElement && active.matches(".rail-utility") &&
+      active.getAttribute("aria-label") === title ? active : null;
+    if (launcher.current) closeButton.current?.focus({ preventScroll: true });
+  }, [props.closing, title]);
+
+  function close() {
+    launcher.current?.focus({ preventScroll: true });
+    props.onClose();
+  }
+
+  function play(command: AudioCueCommand, after?: () => void) {
+    if (!props.canManage || busy) return;
+    props.onEndAudition();
+    void action.runAction(command.layers.length ? "Play cue" : "Stop audio", async () => {
+      if (await props.onCue(command)) after?.();
+    });
+  }
+  return (
+    <aside className="audio-soundboard movable-panel audio-desk" data-interface-exit={props.closing || undefined}
+      data-listener={!props.canManage || undefined} inert={props.closing} aria-label={title} style={panel.style} {...panel.panelProps}>
+      <header className="audio-soundboard-header floating-panel-header" title="Drag panel" {...panel.dragHandleProps}>
+        <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
+        <div className="section-title"><Music size={16} /> {title}</div>
+        <button ref={closeButton} className="icon-button" type="button" aria-label={"Close " + title.toLowerCase()} title="Close" onClick={close}><X size={16} /></button>
+      </header>
+      <div className="audio-desk-body">
+        <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
+        <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
+        {props.canManage && <DeferredPanel label="sound cues">
+          <CueDesk tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
+            quiet={props.muted || props.masterVolume === 0} busy={busy} play={play}
+            preview={(name, layers) => props.onAudition(name, layers, props.tracks)}>
+            <TrackLibrary {...props} busy={busy} run={action.runAction} play={play} />
+          </CueDesk>
+        </DeferredPanel>}
+      </div>
+      {props.canManage && <button className="floating-panel-resize-handle" type="button" aria-label="Resize soundboard panel" title="Resize panel" {...panel.resizeHandleProps}>
         <Grip size={13} aria-hidden="true" />
-      </button>
+      </button>}
     </aside>
   );
 }

@@ -1,0 +1,301 @@
+/* The overhead art has no hit targets. It sits above tokens in normal play.
+   With active fog, the mask immediately after this layer must win paint order.
+   Player tokens inside closed roofs are already absent from that seat. */
+.scene-foreground {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+}
+.scene-foreground[data-fog] { z-index: 4; }
+.scene-board:has(> .scene-foreground) > .token:focus-visible { z-index: 8; }
+.foreground-tile,
+.foreground-swatch {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-0);
+}
+.foreground-tile {
+  position: absolute;
+  box-shadow: var(--shadow-2);
+  transition: opacity var(--motion-slow) var(--ease-enter);
+}
+:is(.foreground-tile, .foreground-swatch)[data-shape="ellipse"] { border-radius: 50%; }
+.foreground-art,
+.foreground-art svg,
+.foreground-swatch > img:not([hidden]),
+.foreground-tile > img:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.foreground-label {
+  position: absolute;
+  max-width: 90%;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: var(--type-title);
+  color: var(--paper);
+  background: var(--glass);
+  border-radius: var(--radius-s);
+}
+.scene-foreground[data-gm] .foreground-tile { opacity: .56; }
+.scene-foreground[data-gm] .foreground-tile[data-audience="gm"] { outline: 2px dashed var(--brass); }
+.scene-foreground .foreground-tile[data-raised="true"] { opacity: .075; box-shadow: none; }
+.scene-foreground[data-gm] .foreground-tile[data-kind="cue"],
+.foreground-swatch[data-kind="cue"] {
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent-strong);
+  box-shadow: none;
+}
+:root[data-reduced-motion="true"] .foreground-tile { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .foreground-tile { transition: none; }
+}
+
+/* The controls are siblings of the scrollable viewport so they stay put
+   through a zoom, even when the board is much larger than the viewport. */
+.scene-canvas-tools {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 4;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+.map-play-surface:has(> .personal-hotbar) > .scene-canvas-tools { bottom: 54px; }
+.scene-canvas-tools > .ghost-button {
+  position: static;
+  background: var(--glass);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-1);
+}
+.scene-canvas-tools > .ghost-button:hover { border-color: var(--accent-strong); }
+.foreground-editor {
+  width: min(31rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+}
+.foreground-editor::backdrop { background: color-mix(in srgb, var(--color-black) 60%, transparent); }
+.foreground-editor > header,
+.foreground-actions,
+.foreground-switches,
+.foreground-switches label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.foreground-editor > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.foreground-editor h2 {
+  flex: 1;
+  margin: 0;
+  font: 650 var(--type-heading) var(--font-display);
+}
+.foreground-editor fieldset {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.foreground-editor label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--type-small);
+  font-weight: 650;
+}
+.foreground-editor :is(input:not([type=checkbox]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--type-body);
+  font-weight: 450;
+}
+.foreground-editor input[type=color] { height: 35px; padding: 2px; cursor: pointer; }
+.foreground-editor textarea { resize: vertical; min-height: 54px; }
+.foreground-editor p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: var(--type-body);
+}
+.foreground-editor p[role=alert] { color: var(--red); }
+.foreground-pair,
+.foreground-kinds,
+.foreground-placement-row,
+.foreground-coordinates > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: end;
+}
+.foreground-kinds > .ghost-button {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 60px;
+  padding-inline: var(--space-1);
+  font-size: var(--type-small);
+}
+.foreground-kinds > [aria-pressed="true"] {
+  color: var(--accent-strong);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.foreground-pair { grid-template-columns: minmax(0, 1fr) minmax(110px, .8fr); }
+.foreground-placement-row { grid-template-columns: 56px minmax(0, 1fr) auto auto; }
+.foreground-placement-row > .foreground-swatch { width: 56px; height: 42px; align-self: center; }
+.foreground-placement-row > .ghost-button { grid-column-end: -1; }
+.foreground-coordinates summary { cursor: pointer; color: var(--paper); }
+.foreground-coordinates summary span { float: right; color: var(--muted); font-size: var(--type-small); }
+.foreground-coordinates > div { padding-top: var(--space-2); }
+.foreground-editor .foreground-switches { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.foreground-editor .foreground-switches label { display: flex; cursor: pointer; }
+.foreground-actions { padding-top: var(--space-2); border-top: 1px solid var(--line); flex-wrap: wrap; }
+.foreground-actions > .primary-button { margin-left: auto; }
+.foreground-actions > .ghost-button { color: var(--red); }
+
+.scene-canvas-tools:has(> .foreground-placement-bar) {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+}
+.scene-canvas-tools:has(> .foreground-placement-bar) > button { display: none; }
+.foreground-placement-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+}
+.foreground-placement-bar > span { flex: 1 1 155px; font-size: var(--type-small); max-width: 200px; }
+.foreground-placement-bar output { font-variant-numeric: tabular-nums; color: var(--accent-strong); }
+.table-area:has(.foreground-placement-bar) > :is(.toolbar, .map-layer-dock[data-collapsed="true"]) { visibility: hidden; }
+.foreground-placement {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+}
+.scene-board:has(> .foreground-placement) > .scene-foreground { opacity: .35; }
+.scene-board[data-board-capture="true"] > .foreground-placement { display: none; }
+.foreground-outline {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent-strong);
+  cursor: move;
+}
+.foreground-outline > .foreground-swatch { position: absolute; inset: 0; opacity: .75; }
+.foreground-outline > svg { position: relative; color: var(--paper); filter: drop-shadow(0 0 3px var(--color-black)); }
+.foreground-outline > i {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--surface-0);
+  background: var(--accent-strong);
+  border-radius: 50%;
+}
+.foreground-outline [data-edit-foreground=nw] { left: -8px; top: -8px; cursor: nwse-resize; }
+.foreground-outline [data-edit-foreground=ne] { right: -8px; top: -8px; cursor: nesw-resize; }
+.foreground-outline [data-edit-foreground=sw] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.foreground-outline [data-edit-foreground=se] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.player-preview-map:has(.foreground-messages) { position: relative; }
+.foreground-messages {
+  position: absolute;
+  z-index: 3;
+  bottom: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: var(--space-1);
+  max-height: 35%;
+  width: min(26rem, calc(100% - 24px));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.foreground-messages > button { pointer-events: auto; justify-self: center; background: var(--surface-1); }
+.foreground-entry {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  color: var(--paper);
+  background: var(--glass);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  padding: var(--space-3);
+  font-size: var(--type-body);
+  pointer-events: auto;
+}
+.foreground-entry > svg { color: var(--accent-strong); margin-top: 3px; flex-shrink: 0; }
+.foreground-entry > div { flex: 1; min-width: 0; }
+.foreground-entry strong { color: var(--accent-strong); font: 650 var(--type-title) var(--font-display); }
+.foreground-entry p { white-space: pre-wrap; margin: var(--space-1) 0 0; line-height: 1.4; }
+@media (max-width: 1499px), (max-height: 720px) {
+  .scene-canvas-tools > .ghost-button { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+  .scene-canvas-tools > .ghost-button > span { display: none; }
+}
+/* The collapsed zoom dock reserves a 104px margin at desktop sizes. Keep
+   compact tools in it when the inspector leaves room for only one column. */
+@media (min-width: 901px) and (max-width: 1250px) {
+  .scene-canvas-tools:has(> .ghost-button):not(:has(.foreground-placement-bar)) {
+    display: grid;
+    grid-template-columns: repeat(2, 40px);
+  }
+  .map-play-surface > .scene-canvas-tools:has(> .level-offers) {
+    top: 14px;
+    bottom: auto;
+    left: 112px;
+    max-width: calc(100% - 126px);
+  }
+  .scene-canvas-tools > .level-offers { max-width: 100%; }
+}
+@media (max-width: 900px) {
+  .map-play-surface > .scene-canvas-tools,
+  .map-play-surface:has(> .personal-hotbar) > .scene-canvas-tools { bottom: 72px; }
+  .scene-canvas-tools > .ghost-button { width: 44px; min-height: 44px; }
+}
+@media (max-width: 500px) {
+  .foreground-editor fieldset { padding: var(--space-3); }
+  .foreground-placement-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  .foreground-placement-row > .ghost-button { grid-column: 1 / -1; }
+  .foreground-editor .foreground-kinds { gap: var(--space-1); }
+  .foreground-placement-bar > span { display: none; }
+}

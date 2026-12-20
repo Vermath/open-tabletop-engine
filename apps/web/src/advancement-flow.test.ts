@@ -150,15 +150,15 @@ describe("advancement ability allocation", () => {
   });
 
   it("wires exact spell selections through catalog, prepared preview, and commit recovery", () => {
-    const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+    const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
     const catalogSource = readFileSync(resolve(__dirname, "advancement-catalog.ts"), "utf8");
     const flowSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"), "utf8");
     expect(catalogSource).toContain("result.spellAdvancement?.paths ?? []");
     expect(flowSource).toContain("...advancementSpellChoicePayload(activeSpellPath");
     expect(flowSource).toContain("request.classPreparedSpellChoices");
     expect(flowSource).toContain("request.wizardSpellbookAdditions");
-    expect(appSource).toContain("choices.classPreparedSpellChoices");
-    expect(appSource).toContain("choices.wizardSpellbookAdditions");
-    expect(appSource).toContain("preparedPreviewKey");
+    expect(advancementSource).toContain("choices.classPreparedSpellChoices");
+    expect(advancementSource).toContain("choices.wizardSpellbookAdditions");
+    expect(advancementSource).toContain("preparedPreviewKey");
   });
 });

@@ -1,0 +1,63 @@
+.map-memory-dialog {
+  width: min(31rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 0;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+}
+.map-memory-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 60%, transparent); }
+.map-memory-dialog header,
+.map-memory-dialog footer,
+.map-memory-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.map-memory-dialog header {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.map-memory-dialog h2 { margin: 0; font-size: var(--type-title); flex: 1; }
+.map-memory-dialog fieldset {
+  margin: var(--space-4) 0;
+  padding: 0 var(--space-4);
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+  border: 0;
+}
+.map-memory-dialog legend { font-weight: 700; padding: 0; overflow-wrap: anywhere; }
+.map-memory-dialog p,
+.map-memory-choice span span,
+.map-memory-confirm {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-body);
+  line-height: 1.5;
+}
+.map-memory-dialog p { margin-block: var(--space-1); }
+.map-memory-choice {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.map-memory-choice > span { display: grid; gap: var(--space-1); }
+.map-memory-choice[data-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-1));
+  border-color: var(--accent-strong);
+}
+.map-memory-choice[data-selected="true"] > svg { color: var(--accent-strong); }
+.map-memory-dialog input { width: 1.1rem; height: 1.1rem; flex: none; accent-color: var(--accent); }
+.map-memory-dialog [role="alert"], .map-memory-confirm { color: var(--brass); }
+.map-memory-dialog footer { border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); flex-wrap: wrap; }
+.map-memory-dialog .primary-button { margin-left: auto; }

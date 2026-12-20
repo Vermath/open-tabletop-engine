@@ -85,6 +85,7 @@ describe("desktop runtime startup", () => {
   it.each(["", "https://public.example.test"])("binds and trusts the exact renderer origin before API startup, preserving configured origin %j", async (configuredOrigin) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", configuredOrigin);
     vi.stubEnv("OTTE_PUBLIC_URL", configuredOrigin);
+    vi.stubEnv("OTTE_TABLE_CALLS", configuredOrigin ? "relay" : "");
     vi.stubEnv("OTTE_ASSET_CDN_BASE_URL", configuredOrigin ? "https://cdn.example.test" : "");
     vi.stubEnv("OTTE_CORS_ALLOWED_ORIGINS", configuredOrigin
       ? `https://existing.example.test, ${startup.webUrl},https://existing.example.test`
@@ -100,6 +101,7 @@ describe("desktop runtime startup", () => {
       OTTE_CORS_ALLOWED_ORIGINS: `https://existing.example.test,${startup.webUrl}`,
       OTTE_TRUSTED_PROXY_HOPS: "0",
     });
+    expect(startup.webOptions?.tableCalls).toBe(configuredOrigin ? "relay" : "");
     expect(startup.apiEnv!.OTTE_CORS_ALLOWED_ORIGINS).not.toContain(startup.apiUrl);
     expect(startup.events).toEqual(["web", "api", "window", "load"]);
     expect(startup.exit).not.toHaveBeenCalled();

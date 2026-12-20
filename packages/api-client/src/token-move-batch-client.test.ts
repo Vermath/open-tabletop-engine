@@ -28,5 +28,9 @@ describe("OpenTabletopClient atomic token movement", () => {
     expect(captured?.init?.method).toBe("POST");
     expect(new Headers(captured?.init?.headers).get("Idempotency-Key")).toBe("move-batch-1");
     expect(captured?.init?.body).toBe(JSON.stringify(command));
+    const planned = { ...command, movementPlan: { budget: 30, dash: false, cost: 5, via: [], route: [{ x: 15, y: 105 }, { x: 65, y: 105 }] } };
+    await client.moveTokens("scene/one", planned, "move-plan-1");
+    expect(new Headers(captured?.init?.headers).get("Idempotency-Key")).toBe("move-plan-1");
+    expect(captured?.init?.body).toBe(JSON.stringify(planned));
   });
 });

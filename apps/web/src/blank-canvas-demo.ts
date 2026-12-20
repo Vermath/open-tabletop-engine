@@ -1,5 +1,5 @@
 import { permissionsForRole } from "@open-tabletop/core";
-import type { ChatMessage, DiceRoll, MapAsset } from "@open-tabletop/core";
+import type { ChatMessage, DiceRoll, MapAsset, Scene, SceneMapPin } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import type { Snapshot } from "./api.js";
 
@@ -9,12 +9,6 @@ export const blankCanvasDemoCampaignId = "camp_blank_canvas_demo";
 export const blankCanvasDemoSceneId = "scn_blank_canvas_demo";
 export const blankCanvasDemoSystemId = "generic-fantasy";
 export const blankCanvasDemoNotice = "Demo mode: changes are local to this tab and reset when you leave or refresh.";
-export const seededDemoUnavailableMessage = "Seeded demo data is not available in this database. Try Blank Canvas or sign in with an account.";
-
-export function seededDemoLoginErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return /invalid login credentials/i.test(message) ? seededDemoUnavailableMessage : message;
-}
 
 type DemoChatInput = Pick<ChatMessage, "body" | "type" | "visibility" | "recipientUserIds" | "rollId" | "replyToMessageId">;
 
@@ -30,6 +24,26 @@ export function blankCanvasChatMessage(identity: Pick<ChatMessage, "id" | "campa
 }
 
 const blankCanvasDemoPermissions = permissionsForRole("gm");
+
+export function editBlankCanvasPin(current: Scene, base: Scene, command: SceneMapPin | { remove: string }): Scene {
+  if (current.campaignId !== blankCanvasDemoCampaignId || current.id !== base.id || current.updatedAt !== base.updatedAt) {
+    throw new Error("The scene changed while you edited the pin.");
+  }
+  const pins = current.mapPins ?? [];
+  let mapPins: SceneMapPin[];
+  if ("remove" in command) {
+    mapPins = pins.filter((pin) => pin.id !== command.remove);
+  } else {
+    if (!(command.x >= 0 && command.x <= current.width && command.y >= 0 && command.y <= current.height)) {
+      throw new Error("Place the pin inside the scene.");
+    }
+    mapPins = pins.some((pin) => pin.id === command.id)
+      ? pins.map((pin) => pin.id === command.id ? command : pin)
+      : [...pins, command];
+    if (mapPins.length > 500) throw new Error("This scene already has 500 map pins.");
+  }
+  return { ...current, mapPins, updatedAt: new Date().toISOString() };
+}
 
 export function createBlankCanvasDemoAsset(input: {
   id: string;

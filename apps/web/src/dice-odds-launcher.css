@@ -1,0 +1,20 @@
+.dice-formula-guidance:has(.dice-odds-launcher) { flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.dice-formula-guidance:has(.dice-odds-launcher) > p { margin-right: auto; }
+.dice-odds-launcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-s);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  padding: 3px 6px;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.dice-odds-launcher:hover { border-color: var(--accent-strong); }
+.dice-odds-launcher:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .dice-odds-launcher { min-height: 44px; min-width: 52px; }
+}

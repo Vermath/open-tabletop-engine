@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+
+// One reviewed inventory for all source-based route contracts. Each pair gives
+// the expected non-AI GET and mutation counts, including zero-route modules.
+const inventory = {
+  "app.ts": [77, 169],
+  "dnd-loot-routes.ts": [0, 3],
+  "dnd-inventory-routes.ts": [1, 8],
+  "admin-system-routes.ts": [1, 0],
+  "admin-audit-routes.ts": [1, 0],
+  "admin-storage-routes.ts": [2, 3],
+  "admin-job-routes.ts": [4, 7],
+  "chat-routes.ts": [2, 4],
+  "rollable-table-routes.ts": [1, 4],
+  "dice-routes.ts": [3, 4],
+  "handout-routes.ts": [2, 4],
+  "journal-routes.ts": [4, 4],
+  "campaign-world-routes.ts": [4, 10],
+  "admin-asset-routes.ts": [2, 4],
+  "admin-identity-routes.ts": [5, 9],
+  "admin-retention-routes.ts": [1, 1],
+  "archive-operations.ts": [0, 0],
+  "asset-operations.ts": [0, 0],
+  "audio-routes.ts": [1, 4],
+  "calculation-override-routes.ts": [1, 2],
+  "call-embed.ts": [1, 0],
+  "campaign-session-routes.ts": [2, 5],
+  "campaign-webhook-routes.ts": [2, 7],
+  "card-deck-routes.ts": [1, 3],
+  "compendium-placement-routes.ts": [0, 2],
+  "dnd-monster-variant-routes.ts": [2, 6],
+  "party-roll-routes.ts": [1, 2],
+  "player-preview-routes.ts": [1, 0],
+  "scene-delegation-routes.ts": [1, 1],
+  "scim-routes.ts": [7, 10],
+  "table-display-routes.ts": [1, 0],
+  "table-rules-routes.ts": [1, 1],
+  "table-tools-routes.ts": [1, 1],
+  "universal-vtt-import.ts": [0, 1],
+  "page-clip-routes.ts": [0, 1],
+  "library-copy-routes.ts": [1, 2],
+} as const;
+
+export const routeSources = Object.entries(inventory).map(([name, [reads, mutations]]) => ({
+  name, reads, mutations, source: readFileSync(new URL("../" + name, import.meta.url), "utf8")
+}));
+export const appSource = routeSources.find(({ name }) => name === "app.ts")!.source;
+
+export interface DeclaredRoute {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  sourceName: string;
+  sourceIndex: number;
+  handlerSource: string;
+}
+
+function extractRoutes(sourceName: string, source: string): DeclaredRoute[] {
+  const matches = [...source.matchAll(/app\.(get|post|put|patch|delete)(?:<[\s\S]*?>)?\(\s*"([^"]+)"/g)];
+  return matches.map((match, index) => {
+    const sourceIndex = match.index!;
+    const nextRoute = matches[index + 1]?.index ?? source.length;
+    // Wiring between handlers can legitimately reference mutation helpers.
+    // Keep that evidence out of the preceding handler's read/write contract.
+    const block = source.slice(sourceIndex, nextRoute);
+    const registrar = block.match(/\n  register[A-Z][A-Za-z0-9]*Routes?\s*\(/);
+    return {
+      method: match[1]!.toUpperCase() as DeclaredRoute["method"],
+      path: match[2]!, sourceName, sourceIndex,
+      handlerSource: block.slice(0, registrar?.index)
+    };
+  });
+}
+
+export const declaredRoutes = routeSources.flatMap(({ name, source }) => extractRoutes(name, source));
+
+// Match the product-owner boundary in AGENTS.md. Suffix and name exceptions
+// stay in the inventory for explicit classification by the mutation contract.
+export const nonAiRoutes = declaredRoutes.filter(({ path }) =>
+  !path.includes("/ai/") && !path.startsWith("/api/v1/ai/") && !path.startsWith("/api/v1/agent/")
+);

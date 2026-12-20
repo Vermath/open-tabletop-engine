@@ -59,7 +59,7 @@ function harness(initialMessages = messages(0)) {
     campaignId: "campaign", currentUserId: "reader", command: "", setCommand: noop,
     messages: initialMessages, rolls: [], concealedRollIds: new Set(), members: [], presences: [], scenes: [],
     diceFormula: "1d20", setDiceFormula: noop, diceVisibility: "public", setDiceVisibility: noop,
-    savedDiceFormulas: [], diceMacros: [], onRollDice: asyncNoop, onSaveDiceFormula: asyncNoop,
+    savedDiceFormulas: [], onRollDice: asyncNoop, onSaveDiceFormula: asyncNoop,
     onSubmitCommand: asyncNoop, onClearReply: noop, onReplyToMessage: noop, onEditMessage: asyncNoop,
     onDeleteMessage: asyncNoop, onModerateMessage: asyncNoop, canModerate: false, canRollDice: true,
     dice3dEnabled: false, onToggleDice3d: noop, notificationPreference: "all", connectionState: "connected"

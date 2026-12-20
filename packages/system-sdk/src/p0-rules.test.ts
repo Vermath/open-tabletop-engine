@@ -570,6 +570,27 @@ describe("D&D SRD P0 rules regressions", () => {
     expect(dnd5eSrdSheet(overridden, items).data.armorClass).toBe(15);
   });
 
+  it("removes only the caster's own spell instance on failure or replacement", () => {
+    const startedAt = "2026-07-12T00:00:00.000Z";
+    const current = { rollId: "spell-bless-effect", label: "Bless", sourceActorId: fighter.id, startedAt };
+    const owned = { ...current, concentration: true, id: "self" };
+    const others = [
+      { ...owned, id: "ally", sourceActorId: "another-caster" },
+      { ...owned, id: "different", rollId: "spell-another-effect" },
+      { ...owned, id: "later", startedAt: "2026-07-12T00:00:02.000Z" }
+    ];
+    const rulesEngine = { concentration: current, activeEffects: [owned, ...others] };
+    const actor = { ...fighter, data: { ...fighter.data, rulesEngine } };
+    expect(resolveDnd5eSrdConcentrationDamage(actor, 12, "success").data.rulesEngine).toEqual(rulesEngine);
+    expect(resolveDnd5eSrdConcentrationDamage(actor, 12, "failure").data.rulesEngine).toEqual({ activeEffects: others });
+    const replacement = resolveDnd5eSrdAction({
+      actor, roll: { id: "spell-new", label: "New spell", formula: "0", metadata: { concentration: true } },
+      now: "2026-07-12T00:00:03.000Z"
+    });
+    expect(replacement.actorUpdates.find((entry) => entry.actorId === actor.id)?.after.rulesEngine)
+      .toMatchObject({ activeEffects: [...others, expect.objectContaining({ rollId: "spell-new" })] });
+  });
+
   it("cleans up the caster-local concentration effect on a failed save", () => {
     const concentrating: Actor = {
       ...fighter,

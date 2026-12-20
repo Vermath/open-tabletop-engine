@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -93,11 +94,11 @@ test("main tabletop controls expose accessible names and keyboard reachability",
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await expect(page.getByRole("main", { name: "OpenTabletop workspace" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Campaigns" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -285,11 +286,11 @@ test("main tabletop controls expose accessible names and keyboard reachability",
 test("advanced panels expose labelled controls and keyboard focus states", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   const chatCommandLine = page.getByRole("textbox", { name: "Chat message" });
@@ -347,11 +348,11 @@ async function selectInspectorPanelWithKeyboard(page: Page, name: string) {
 test("multi-panel keyboard journey remains operable without pointer input", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   const nav = page.getByRole("tablist", { name: "Inspector panels" });
   let focusedTab = nav.getByRole("tab", { name: "Actors", exact: true });
@@ -396,9 +397,9 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
 
 test("desktop map focus mode moves and restores keyboard focus", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   const journalTab = await selectInspectorPanel(page, "Journal");
   await journalTab.focus();
@@ -415,11 +416,11 @@ test("desktop map focus mode moves and restores keyboard focus", async ({ page }
 test("actor sheet targeting controls expose screen-reader structure", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await expect(page.getByRole("tablist", { name: "Actor sheet views" })).toBeVisible();
 
   await page.getByRole("button", { name: "Sheet" }).click();
@@ -456,11 +457,11 @@ test("actor sheet targeting controls expose screen-reader structure", async ({ p
 test("destructive token dialog supports screen-reader and keyboard flow", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const token = await createSceneToken(page, { name: "E2E Delete Target", actorId: "act_valen", x: 420, y: 360, ownerUserIds: ["usr_demo_player"] });
   try {
     await page.reload();

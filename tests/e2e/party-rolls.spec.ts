@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 
 test("GM requests a party check and receives the player's result after a reload", async ({ page: gm, browser, baseURL }) => {
@@ -13,7 +14,7 @@ test("GM requests a party check and receives the player's result after a reload"
       localStorage.setItem("otte:sessionTransport", "cookie");
     }, (await response.json()).user.id);
     await page.goto("/");
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
   };
   try {

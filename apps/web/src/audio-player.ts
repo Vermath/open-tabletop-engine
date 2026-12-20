@@ -1,0 +1,179 @@
+import { tableSoundFromUrl } from "@open-tabletop/api-contracts/audio-cue";
+import type { AudioTrack } from "@open-tabletop/core";
+import { desiredAudioStates, type DesiredAudioState } from "./audio-sync.js";
+import type { ListeningPreferences } from "./audio-cues.js";
+
+export type PlaybackStatus = "ready" | "blocked" | "unavailable" | "linked" | "files";
+
+export interface SoundResource {
+  url: string;
+  release?(): void;
+}
+
+export interface PlaybackEnvironment {
+  load(state: DesiredAudioState, signal: AbortSignal): Promise<SoundResource>;
+  element(): HTMLAudioElement;
+  report(status: PlaybackStatus): void;
+}
+
+interface Voice {
+  element: HTMLAudioElement;
+  controller: AbortController;
+  track: AudioTrack;
+  resource?: SoundResource;
+  status: "ready" | "loading" | "blocked" | "unavailable";
+  gain: number;
+}
+
+export function linkedSite(url: string) {
+  if (!/^https?:/i.test(url)) return;
+  try { return new URL(url).host; } catch { return; }
+}
+
+function restriction(source: string, preferences: ListeningPreferences): "linked" | "files" | undefined {
+  if (tableSoundFromUrl(source)) return;
+  if (!preferences.files) return "files";
+  if (!preferences.linked && linkedSite(source)) return "linked";
+}
+
+/** Each player owns one instance for a single account and campaign. */
+export function createAudioPlayer(environment: PlaybackEnvironment) {
+  const voices = new Map<string, Voice>();
+  const retiring = new Map<Voice, ReturnType<typeof setInterval>>();
+  let first = true;
+  let blockedSource: "linked" | "files" | undefined;
+  let lastStatus: PlaybackStatus = "ready";
+  let triggers = new Map<string, string | undefined>();
+  let frame: { tracks: readonly AudioTrack[]; preferences: ListeningPreferences; preview?: readonly AudioTrack[] } | undefined;
+
+  function report() {
+    const statuses = new Set([...voices.values()].map((voice) => voice.status));
+    const status = statuses.has("blocked") ? "blocked" : statuses.has("unavailable") ? "unavailable" : blockedSource ?? "ready";
+    if (status !== lastStatus) environment.report(status);
+    lastStatus = status;
+  }
+
+  function release(voice: Voice) {
+    clearInterval(retiring.get(voice));
+    retiring.delete(voice);
+    voice.controller.abort();
+    voice.element.onloadedmetadata = voice.element.onerror = voice.element.onended = null;
+    voice.element.pause();
+    voice.element.removeAttribute("src");
+    voice.element.load();
+    voice.resource?.release?.();
+  }
+
+  function retire(voice: Voice, replacing: boolean) {
+    voices.delete(voice.track.id);
+    if (!replacing || voice.element.paused || !voice.element.loop) return release(voice);
+    // Ease out the old bed only for a layer replacement. Mute, stop and
+    // account changes always release every active or fading sound immediately.
+    let remaining = 8;
+    retiring.set(voice, setInterval(() => {
+      if (--remaining === 0) return release(voice);
+      voice.element.volume = voice.gain * remaining / 8;
+    }, 30));
+  }
+
+  function play(voice: Voice) {
+    voice.status = "loading";
+    void voice.element.play().then(() => {
+      if (voice.controller.signal.aborted) return;
+      voice.status = "ready";
+      report();
+    }).catch((error: unknown) => {
+      if (voice.controller.signal.aborted) return;
+      voice.status = error instanceof Error && error.name === "NotAllowedError" ? "blocked" : "unavailable";
+      report();
+    });
+  }
+
+  async function start(voice: Voice, state: DesiredAudioState) {
+    const { element, controller, track } = voice;
+    try {
+      const resource = await environment.load(state, controller.signal);
+      if (controller.signal.aborted) { resource.release?.(); return; }
+      voice.resource = resource;
+      element.loop = state.loop;
+      element.volume = voice.gain;
+      element.onloadedmetadata = () => {
+        if (!element.loop || !track.startedAt || !Number.isFinite(element.duration) || element.duration <= 0) return;
+        const elapsed = (Date.now() - Date.parse(track.startedAt)) / 1000;
+        if (elapsed > 0.25) element.currentTime = elapsed % element.duration;
+      };
+      element.onerror = () => {
+        voice.status = "unavailable";
+        report();
+      };
+      element.onended = () => {
+        if (voices.get(track.id) === voice) { retire(voice, false); report(); }
+      };
+      element.src = resource.url;
+      play(voice);
+    } catch {
+      if (controller.signal.aborted) return;
+      voice.status = "unavailable";
+      report();
+    }
+  }
+
+  function sync(tracks: readonly AudioTrack[], preferences: ListeningPreferences, preview?: readonly AudioTrack[]) {
+    frame = { tracks, preferences, preview };
+    const candidates = preview ?? tracks;
+    const active = new Map(candidates.filter((track) => track.playing).map((track) => [track.id, track]));
+    const desired = desiredAudioStates([...active.values()], preferences);
+    const usable = new Map<string, DesiredAudioState>();
+    blockedSource = undefined;
+    for (const state of desired) {
+      if (state.volume === 0) continue;
+      const reason = restriction(state.sourceUrl, preferences);
+      if (reason) blockedSource = reason;
+      else usable.set(state.trackId, state);
+    }
+
+    for (const voice of retiring.keys()) release(voice);
+    for (const [id, voice] of voices) {
+      const next = active.get(id);
+      if (next && usable.has(id) && voice.track.url === next.url && voice.track.startedAt === next.startedAt) continue;
+      const replacing = [...usable.keys()].some((key) => active.get(key)?.kind === voice.track.kind);
+      retire(voice, replacing);
+    }
+    for (const [id, state] of usable) {
+      const track = active.get(id)!;
+      const voice = voices.get(id);
+      if (voice) {
+        voice.element.loop = state.loop;
+        voice.gain = voice.element.volume = state.volume;
+        continue;
+      }
+      // One-shots belong to a start edge. Opening a table, repeating a
+      // snapshot, finishing a sound, or unmuting never replays an old effect.
+      if (!state.loop && ((first && !preview) || (triggers.has(id) && triggers.get(id) === track.startedAt))) continue;
+      const next: Voice = {
+        element: environment.element(), controller: new AbortController(), status: "loading", track, gain: state.volume,
+      };
+      voices.set(id, next);
+      void start(next, state);
+    }
+    first = false;
+    triggers = new Map([...tracks, ...preview ?? []].filter((track) => track.playing).map((track) => [track.id, track.startedAt]));
+    report();
+  }
+
+  return {
+    sync,
+    resume() {
+      for (const voice of voices.values()) {
+        if (voice.status === "blocked") play(voice);
+        else if (voice.status === "unavailable") retire(voice, false);
+      }
+      if (frame) sync(frame.tracks, frame.preferences, frame.preview);
+    },
+    close() {
+      for (const voice of [...voices.values(), ...retiring.keys()]) release(voice);
+      voices.clear();
+      frame = undefined;
+    }
+  };
+}

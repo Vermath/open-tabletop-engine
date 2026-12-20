@@ -12,7 +12,7 @@ async function expectDemoCampaign(page: Page): Promise<void> {
 
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectDemoCampaign(page);
 }
 
@@ -304,7 +304,7 @@ test("T35 creates, rotates, tests, and disables a campaign webhook", async ({ pa
   const createDrawer = webhooks.locator("details.webhook-create-drawer");
   await createDrawer.locator("summary").click();
   await createDrawer.getByRole("textbox", { name: "Name", exact: true }).fill(webhookName);
-  await createDrawer.getByRole("textbox", { name: "HTTPS endpoint URL" }).fill(`https://example.com/open-tabletop/${suffix}`);
+  await createDrawer.getByRole("textbox", { name: "HTTPS endpoint URL" }).fill(`https://hooks.example.test/open-tabletop/${suffix}`);
   await createDrawer.getByRole("button", { name: "Create webhook" }).click();
   await expect(statusMessage(page, "Campaign webhook created")).toBeVisible();
   await expect(webhooks.getByRole("alert")).toContainText("Signing secret shown once");
@@ -320,7 +320,10 @@ test("T35 creates, rotates, tests, and disables a campaign webhook", async ({ pa
   card = webhooks.locator("article.webhook-card").filter({ hasText: webhookName });
   await card.locator(".webhook-actions").getByRole("button", { name: "Test", exact: true }).click();
   await expect(statusMessage(page, `Test delivery queued for ${webhookName}`)).toBeVisible();
-  await expect(card.getByLabel(`Delivery ledger for ${webhookName}`)).toBeVisible();
+  const ledger = card.getByLabel(`Delivery ledger for ${webhookName}`);
+  await expect(ledger).toBeVisible();
+  await ledger.getByRole("button", { name: `Reload deliveries for ${webhookName}` }).click();
+  await expect(ledger.getByRole("row").filter({ hasText: "delivered" })).toContainText("HTTP 204");
 
   await card.locator(".webhook-actions").getByRole("button", { name: "Disable" }).click();
   await expect(statusMessage(page, `Webhook ${webhookName} disabled`)).toBeVisible();

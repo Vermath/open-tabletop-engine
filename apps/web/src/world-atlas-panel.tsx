@@ -1,4 +1,4 @@
-import type { Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { Scene, World, WorldCreationReceipt, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import { Globe2, MapPin, Plus, Save, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
@@ -6,14 +6,7 @@ import { errorMessage, formatNumber } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 import { WorldGraphPanel } from "./world-graph-panel.js";
 
-export interface WorldAtlasWorld {
-  id: string;
-  campaignId: string;
-  name: string;
-  description: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type WorldAtlasWorld = World;
 
 export function worldDraftFromWorld(world?: WorldAtlasWorld) {
   return { id: world?.id, expectedUpdatedAt: world?.updatedAt, name: world?.name ?? "", description: world?.description ?? "" };
@@ -51,8 +44,8 @@ export function filterWorldAtlas(worlds: WorldAtlasWorld[], query: string): Worl
   return worlds.filter((world) => [world.name, world.description].some((value) => value.toLocaleLowerCase().includes(normalized)));
 }
 
-export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }): Promise<WorldAtlasWorld> {
-  return apiPost<WorldAtlasWorld>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
+export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }): Promise<WorldCreationReceipt> {
+  return apiPost<WorldCreationReceipt>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
     idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input)
   });
 }
@@ -91,7 +84,9 @@ export function WorldAtlasPanel(props: {
   loadState?: LoreCollectionLoadState;
   loadError?: string;
   onRetryLoad?(): void;
+  isCurrent?(): boolean;
   onWorldsChange(worlds: WorldAtlasWorld[]): void;
+  onCampaignRevision?(updatedAt: string): void;
   onWorldRecordsChange(records: WorldRecord[]): void;
   onWorldRelationsChange(relations: WorldRelation[]): void;
   onSelectWorld(worldId: WorldAtlasFilter): void;
@@ -108,6 +103,8 @@ export function WorldAtlasPanel(props: {
   const worldDirty = JSON.stringify(worldDraft) !== JSON.stringify(worldBaseline);
   const worldStale = Boolean(selectedWorld && (selectedWorld.id !== worldDraft.id || selectedWorld.updatedAt !== worldDraft.expectedUpdatedAt));
   const [busy, setBusy] = useState(false);
+  const latest = useRef(props);
+  latest.current = props;
   const [deleteArmed, setDeleteArmed] = useState(false);
   const filteredWorlds = useMemo(() => filterWorldAtlas(props.worlds, query), [props.worlds, query]);
   const visibleScenes = props.scenes.filter((scene) => worldFilterMatchesScene(scene, props.selectedWorldId));
@@ -151,22 +148,31 @@ export function WorldAtlasPanel(props: {
 
   async function createWorld() {
     const name = newName.trim();
-    if (!name || busy) return;
+    if (!props.canCreate || !name || busy) return;
+    const current = () => props.isCurrent?.() !== false && latest.current.campaignId === props.campaignId && latest.current.canCreate;
     setBusy(true);
     try {
-      const world = await createWorldAtlasWorld(props.campaignId, {
+      const { campaignUpdatedAt, ...world } = await createWorldAtlasWorld(props.campaignId, {
         name,
         description: newDescription.trim(),
         expectedUpdatedAt: props.campaignUpdatedAt
       });
-      replaceWorld(world, true);
-      props.onSelectWorld(world.id);
+      if (!current() || world.campaignId !== props.campaignId) return;
       setNewName("");
       setNewDescription("");
-      props.onStatus(`${world.name} added to the atlas`);
-      await props.onRefreshSharedState();
+      if (campaignUpdatedAt && campaignUpdatedAt < latest.current.campaignUpdatedAt) {
+        props.onStatus("World save confirmed. Check the current atlas.");
+      } else {
+        if (campaignUpdatedAt) props.onCampaignRevision?.(campaignUpdatedAt);
+        replaceWorld(world, true);
+        props.onSelectWorld(world.id);
+        props.onStatus(`${world.name} added to the atlas`);
+      }
+      void props.onRefreshSharedState().catch(() => {
+        if (current()) props.onStatus("World created. Refresh to update the atlas.");
+      });
     } catch (error) {
-      await handleMutationError("World creation failed", error);
+      if (current()) await handleMutationError("World creation failed", error);
     } finally {
       setBusy(false);
     }

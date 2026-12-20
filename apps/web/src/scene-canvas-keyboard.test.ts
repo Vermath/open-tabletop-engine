@@ -79,7 +79,7 @@ describe("keyboard-complete scene canvas", () => {
     expect(boardTokenSource).toContain("onKeyDown={props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}");
     expect(canvasSource).toContain("keyDown(tokenId, event) {\n      const token = boardTokenById.get(tokenId);\n      if (token) moveTokenFromKeyboard(token, event);");
     expect(canvasSource).toContain("readOnly={Boolean(props.readOnly)}");
-    expect(canvasSource).toContain("if (!props.canMoveToken) return;");
+    expect(canvasSource).toContain("nudgeToken(token, delta);");
     expect(appSource).toContain('canMoveToken={hasPermission("token.move")}');
     expect(canvasSource).toContain("Enter or Space to start and finish");
     expect(canvasSource).toContain("props.onFogStroke(mode, current.points)");

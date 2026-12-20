@@ -3,6 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const rosterSource = readFileSync(resolve(__dirname, "actor-rail-list.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
+const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
 const actorLoadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
 const tokenDragSource = readFileSync(resolve(__dirname, "token-drag.ts"), "utf8");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
@@ -10,14 +14,15 @@ const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("loot flow", () => {
   it("applies item mutation responses locally", () => {
-    expect(appSource).toContain("function applyItemToSnapshot");
-    expect(appSource).toContain("applyItemToSnapshot(updated)");
+    expect(recordsSource).toContain("function applyItemToSnapshot");
+    expect(inventorySource).toContain("applyItemToSnapshot(updated)");
   });
 
   it("lets party and adversary rail rows accept item drops", () => {
     expect(tokenDragSource).toContain("itemDropMime");
-    expect(appSource).toContain("onDrop={(event) => giveDroppedItemToActor(event, actor)}");
-    expect(appSource).toContain("partyDropTargetActorId");
+    expect(appSource.match(/<ActorRailList /g)).toHaveLength(2);
+    expect(rosterSource).toContain("onDrop={(event) => giveDroppedItemToActor(event, actor)}");
+    expect(rosterSource).toContain("partyDropTargetActorId");
   });
 
   it("provides a give-to fallback per loadout item", () => {
@@ -25,7 +30,7 @@ describe("loot flow", () => {
   });
 
   it("splits party gold from combat", () => {
-    expect(appSource).toContain("function awardPartyGold");
+    expect(combatSource).toContain("function awardPartyGold");
     expect(combatPanelSource).toContain('aria-label="Party gold award"');
     expect(combatPanelSource).toContain("Split GP");
   });

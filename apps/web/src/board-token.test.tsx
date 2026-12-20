@@ -13,9 +13,9 @@ const base: BoardTokenProps = {
 };
 const render = (overrides: Partial<BoardTokenProps> = {}) => renderToStaticMarkup(<BoardToken {...base} {...overrides} />);
 
-// Every prop but the two stable references must be a primitive, or the default memo comparison would not be exact.
+// Only handlers, the handle list and the active gesture may be references.
 type ReferenceProps = { [Key in keyof BoardTokenProps]-?: BoardTokenProps[Key] extends string | number | boolean | undefined ? never : Key }[keyof BoardTokenProps];
-const onlyStableReferences: Exclude<ReferenceProps, "handlers" | "resizeHandles"> extends never ? true : false = true;
+const onlyStableReferences: Exclude<ReferenceProps, "handlers" | "resizeHandles" | "motion"> extends never ? true : false = true;
 
 describe("board token", () => {
   it("is memoised with the default comparison over primitive props", () => {
@@ -102,6 +102,17 @@ describe("board token", () => {
     expect(icons(["Grappled", "Restrained"])).toMatch(/title="Grappled"><svg[^>]+lucide-link.*title="Restrained"><svg[^>]+lucide-lock-keyhole/);
   });
 
+  it("describes measured auras and deduplicates the same map and actor label", () => {
+    const html = render({
+      conditions: JSON.stringify(["Marked", "marked", "Prone"]), auraCount: 1, auraDescription: "Beacon, 15 ft"
+    });
+    expect(html).toMatch(/token-condition-description" id="[^"]+">marked, Prone. Aura Beacon, 15 ft/i);
+    expect(html).toContain('data-count="2"');
+    expect(html.match(/token-condition-chip"/g)).toHaveLength(2);
+    expect(html).toContain('class="token-aura-count" title="Beacon, 15 ft" aria-hidden="true"');
+    expect(html).toContain("lucide-crosshair");
+  });
+
   it("rotates only the artwork", () => {
     const markup = render({ rotation: 45, imageUrl: "blob:art" });
     expect(markup).toContain('<span class="token-visual" style="transform:rotate(45deg)" aria-hidden="true">');
@@ -126,6 +137,15 @@ describe("board token", () => {
     const markup = render({ calibrationActive: true });
     expect(markup).toContain("pointer-events:none");
     expect(markup).toContain('tabindex="-1"');
+  });
+
+  it("leaves a GM-locked token focusable for inspection and targeting", () => {
+    const markup = render({ movementLocked: true });
+    expect(markup).toContain('title="Movement locked by the GM"');
+    expect(markup).toContain('class="token-lock"');
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).not.toContain("aria-keyshortcuts");
+    expect(markup).not.toContain('tabindex="-1"');
   });
 
   it("shows resize corners only when given handles", () => {

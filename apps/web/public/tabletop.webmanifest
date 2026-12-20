@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "OpenTabletop Engine",
+  "short_name": "OpenTabletop",
+  "description": "Run a campaign or join your party with a shared map, character sheets and dice.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111412",
+  "theme_color": "#191d1a",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/tabletop-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/tabletop-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

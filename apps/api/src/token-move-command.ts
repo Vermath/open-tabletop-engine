@@ -4,7 +4,9 @@ import type {
   TokenMoveBatchEventPayload,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
+  TokenMovementPlan,
 } from "@open-tabletop/core";
+import { validateTokenMovementPlan, type MovementContext } from "./token-movement-plan.js";
 
 export type TokenMoveBatchCommandFailure =
   | { kind: "bad_request"; message: string }
@@ -31,6 +33,7 @@ export interface PreparedTokenMoveBatchCommand {
     updatedAt: string;
   }>;
   undo: TokenMoveBatchRequest;
+  checkedPlan?: Omit<TokenMovementPlan, "reviewedReactions">;
 }
 
 /**
@@ -43,6 +46,7 @@ export function prepareTokenMoveBatchCommand(input: {
   request: unknown;
   canReadToken: (token: Token) => boolean;
   canMoveToken: (token: Token) => boolean;
+  movementContext?: () => MovementContext;
   now?: () => number;
 }):
   | { ok: true; value: PreparedTokenMoveBatchCommand }
@@ -101,7 +105,7 @@ export function prepareTokenMoveBatchCommand(input: {
       return { ok: false, error: { kind: "not_found", message: "Token not found" } };
     }
     if (!input.canMoveToken(token)) {
-      return { ok: false, error: { kind: "forbidden", message: "Missing token ownership" } };
+      return { ok: false, error: { kind: "forbidden", message: token.locked ? "Token is locked by the GM" : "Missing token ownership" } };
     }
     if (expectedUpdatedAt !== token.updatedAt) {
       return {
@@ -118,6 +122,14 @@ export function prepareTokenMoveBatchCommand(input: {
       };
     }
     changes.push({ token, x: rawChange.x, y: rawChange.y });
+  }
+
+  let checkedPlan: PreparedTokenMoveBatchCommand["checkedPlan"];
+  if (request.movementPlan !== undefined) {
+    if (changes.length !== 1 || !input.movementContext) return badRequest("A movement plan must move one token on the current map.");
+    const review = validateTokenMovementPlan(input.scene, changes[0]!, request.movementPlan, input.movementContext);
+    if ("error" in review) return badRequest(review.error);
+    checkedPlan = review.checked;
   }
 
   const movedAtMs = Math.max(
@@ -142,6 +154,7 @@ export function prepareTokenMoveBatchCommand(input: {
       movedAt,
       changes,
       beforePositions,
+      ...(checkedPlan ? { checkedPlan } : {}),
       undo: {
         expectedSceneUpdatedAt: input.scene.updatedAt,
         changes: beforePositions.map((position) => ({
@@ -158,7 +171,10 @@ export function prepareTokenMoveBatchCommand(input: {
 /** Commits one previously preflighted batch as a single in-memory mutation. */
 export function commitPreparedTokenMoveBatchCommand(
   prepared: PreparedTokenMoveBatchCommand,
+  remember?: (scene: Scene, travellers: Token[]) => void,
 ): { result: TokenMoveBatchResult; eventPayload: TokenMoveBatchEventPayload } {
+  const travellers = prepared.changes.filter(({ token, x, y }) => token.x !== x || token.y !== y).map(({ token }) => token);
+  if (travellers.length) remember?.(prepared.scene, travellers);
   for (const change of prepared.changes) {
     Object.assign(change.token, {
       x: change.x,
@@ -166,6 +182,7 @@ export function commitPreparedTokenMoveBatchCommand(
       updatedAt: prepared.movedAt,
     });
   }
+  if (travellers.length) remember?.(prepared.scene, travellers);
   const tokens = prepared.changes.map(({ token }) => token);
   return {
     result: { tokens, movedAt: prepared.movedAt, undo: prepared.undo },

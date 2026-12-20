@@ -1,6 +1,7 @@
 import type { MapAsset } from "@open-tabletop/core";
+import { apiMapImageBlob, apiMapVideoBlob } from "./api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptInviteSession, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
+import { acceptInviteSession, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
 
 describe("abortable API requests", () => {
   beforeEach(() => {
@@ -9,6 +10,57 @@ describe("abortable API requests", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("uses abortable credentialed video reads with the dedicated display projection", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response("map", { headers: { "content-type": "video/webm" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await apiMapVideoBlob("map/1", controller.signal)).size).toBe(3);
+    await apiMapVideoBlob("map/1", controller.signal, true);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(["/api/v1/assets/map%2F1/blob", "/api/v1/assets/map%2F1/blob?tableDisplay=true"]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init?.signal).toBe(controller.signal);
+      expect(init?.credentials).toBe("include");
+      expect(init?.cache).toBe("no-store");
+    }
+    for (const headers of [
+      new Headers({ "content-type": "image/webp" }),
+      new Headers({ "content-type": "video/mp4", "content-length": "26214401" }),
+    ]) {
+      fetchMock.mockResolvedValueOnce(new Response("map", { headers }));
+      await expect(apiMapVideoBlob("map", controller.signal)).rejects.toThrow("unavailable");
+    }
+  });
+
+  it("reads only the authenticated original for local image analysis and detects a changed media type", async () => {
+    const signal = new AbortController().signal;
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response("map", { headers: { "content-type": "image/webp" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const asset = { id: "map/1", mimeType: "image/webp", url: "https://invalid.example/foreign" } as MapAsset;
+    expect((await apiMapImageBlob(asset, signal)).type).toBe("image/webp");
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/assets/map%2F1/blob", expect.objectContaining({
+      signal, cache: "no-store", credentials: "include", headers: { authorization: expect.stringMatching(/^Bearer /) },
+    }));
+    fetchMock.mockResolvedValueOnce(new Response("not an image", { headers: { "content-type": "text/plain" } }));
+    await expect(apiMapImageBlob(asset, signal)).rejects.toThrow("changed");
+  });
+
+  it.each(["json", "ndjson"] as const)("downloads the %s chat projection from the active session", async (format) => {
+    const signal = new AbortController().signal;
+    const body = format === "json" ? '{"messages":[]}' : '{"id":"one"}\n{"id":"two"}\n';
+    const type = format === "json" ? "application/json" : "application/x-ndjson";
+    const fetchMock = vi.fn(async () => new Response(body, { headers: { "content-type": type + "; charset=utf-8" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const blob = await apiChatExport("one/two", format, signal);
+    expect(await blob.text()).toBe(body);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/campaigns/one%2Ftwo/chat/export?format=" + format, expect.objectContaining({
+      signal, cache: "no-store", credentials: "include", headers: { authorization: expect.stringMatching(/^Bearer /) }
+    }));
+    fetchMock.mockResolvedValueOnce(new Response("Sign in", { headers: { "content-type": "text/html" } }));
+    await expect(apiChatExport("one", format, signal)).rejects.toThrow("Unexpected chat export format");
+    fetchMock.mockResolvedValueOnce(new Response('{"error":"Forbidden"}', { status: 403 }));
+    await expect(apiChatExport("one", format, signal)).rejects.toMatchObject({ status: 403 });
   });
 
   it("forwards AbortSignal through GET, PATCH, and DELETE requests", async () => {
@@ -670,6 +722,23 @@ describe("loadSnapshot", () => {
     );
     expect(requests).toContain("/api/v1/assets/asset_audio/delivery-url");
   });
+
+  it("shares a fresh delivery request per snapshot and discards imported playback links", async () => {
+    const track = {
+      id: "song", campaignId: "camp_demo", name: "Song", playing: true,
+      url: "/api/v1/assets/asset_audio/blob", deliveryUrl: "https://invalid.example/old"
+    };
+    const bundled = { ...bundledSnapshotResources(), audioTracks: [
+      track, { ...track, id: "song_2" }, { ...track, id: "waiting", playing: false, url: "/api/v1/assets/waiting/blob" }
+    ] };
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets: [assetFixture({ id: "asset_audio", url: track.url, mimeType: "audio/wav" })] });
+    const snapshot = await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.endsWith("delivery-url"))).toEqual(["/api/v1/assets/asset_audio/delivery-url"]);
+    expect(JSON.stringify(snapshot.audioTracks)).not.toContain("invalid.example");
+    expect(snapshot.audioTracks[2]).not.toHaveProperty("deliveryUrl");
+    await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.endsWith("delivery-url"))).toHaveLength(2);
+  });
 });
 function assetFixture(overrides: Partial<MapAsset> & { deliveryUrl?: string } = {}): MapAsset & { deliveryUrl?: string } {
   return {
@@ -702,7 +771,7 @@ function stubSessionStorage(): void {
 }
 type BundledSnapshotResources = ReturnType<typeof bundledSnapshotResources>;
 
-function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[] }) {
+function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
   const requests: string[] = [];
   const routes = new Map<string, unknown>([
     ["/api/v1/auth/session", sessionFixture()],
@@ -710,7 +779,7 @@ function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResourc
     ["/api/v1/organization/workspace-defaults", { id: "org_demo", name: "Demo Workspace" }],
     ["/api/v1/organization/members", []],
     ["/api/v1/organization/invites", []],
-    ["/api/v1/campaigns/camp_demo/snapshot", campaignSnapshotFixture(input.bundled, input.permissions)],
+    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [] }],
     ["/api/v1/campaigns/camp_demo/assets/storage", { campaignId: "camp_demo", assetCount: 1 }],
     ["/api/v1/campaigns/camp_demo/audio", [{ id: "aud_1", campaignId: "camp_demo", name: "Fallback Audio" }]],
     ["/api/v1/campaigns/camp_demo/content-imports", [{ id: "imp_1", campaignId: "camp_demo" }]],

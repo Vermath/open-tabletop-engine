@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { boardRenderCounts } from "../../apps/web/src/board-render-counts.js";
 import type { Campaign, Scene, Token } from "../../packages/core/src/types.js";
@@ -30,8 +31,8 @@ async function api<T>(page: Page, method: "GET" | "POST" | "PATCH", path: string
 async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
 }
 
 /** A scene of its own with enough tokens and walls that re-rendering all of them would be unmistakable. */
@@ -60,7 +61,7 @@ async function createBusyScene(page: Page): Promise<{ scene: Scene; tokens: Toke
 
 async function openScene(page: Page, scene: Scene): Promise<Locator> {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(tab).toBeVisible();
@@ -111,6 +112,71 @@ async function settledCounts(page: Page): Promise<RenderCounts> {
   }
   throw new Error("The board never stopped rendering");
 }
+
+test("a pointer ruler redraws only its transient preview", async ({ page }) => {
+  await login(page);
+  const board = page.locator(".scene-board");
+  await expect(board).toBeVisible();
+  await page.getByRole("button", { name: "Ruler", exact: true }).click();
+  const box = (await board.boundingBox())!;
+  const x = box.x + box.width * .40, y = box.y + box.height * .55;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 16, y);
+  const ruler = board.locator(".annotation-layer.draft .ruler");
+  await expect(ruler).toBeVisible();
+  const end = () => ruler.locator("line").first().getAttribute("x2").then(Number);
+  const first = await end();
+  const before = await settledCounts(page);
+  await page.mouse.move(x + box.width * .2, y + 10, { steps: 32 });
+  await expect.poll(end).toBeGreaterThan(first);
+  const after = await renderCounts(page);
+  expect(after.scene - before.scene).toBe(0);
+  expect(after.token - before.token).toBe(0);
+  expect(after.lighting - before.lighting).toBe(0);
+  await page.mouse.up();
+  await expect(ruler).toHaveCount(0);
+});
+
+test("a pointer drag paints the moving piece without rendering the scene on each frame", async ({ page }) => {
+  test.setTimeout(180_000);
+  await login(page);
+  const { scene, tokens } = await createBusyScene(page);
+  const board = await openScene(page, scene);
+  const moved = tokens[11]!;
+  const piece = board.locator(`button[data-token-id="${moved.id}"]`);
+  await piece.scrollIntoViewIfNeeded();
+  const start = (await piece.boundingBox())!;
+  const x = start.x + start.width / 2, y = start.y + start.height / 2;
+  const delta = (await board.boundingBox())!.width * (100 / scene.width);
+  const pieceX = () => piece.evaluate((node) => parseFloat((node as HTMLElement).style.left));
+  const startX = await pieceX();
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  const writes: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === path) writes.push(request.postDataJSON());
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(board).toHaveClass(/token-drag-active/);
+  const before = await settledCounts(page);
+  await page.mouse.move(x + delta, y, { steps: 32 });
+  await expect.poll(pieceX).toBeGreaterThan(startX + 5);
+  const after = await renderCounts(page);
+  expect(after.token - before.token).toBeGreaterThan(0);
+  expect(after.token - before.token).toBeLessThanOrEqual(64); // Development strict mode can double a paint.
+  expect(after.scene - before.scene).toBe(0);
+  expect(after.walls - before.walls).toBe(0);
+  expect(after.lighting - before.lighting).toBe(0);
+  expect(writes).toEqual([]);
+  const response = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === path);
+  await page.mouse.up();
+  expect((await response).ok()).toBe(true);
+  expect(writes).toHaveLength(1);
+  await expect(board).not.toHaveClass(/token-drag-active/);
+  await expect.poll(async () => (await api<Token[]>(page, "GET", `/api/v1/scenes/${scene.id}/tokens`))
+    .find(({ id }) => id === moved.id)?.x).toBe(moved.x + 100);
+});
 
 test("moving one token re-renders that token, not the board", async ({ page }) => {
   test.setTimeout(180_000);

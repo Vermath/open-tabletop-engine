@@ -1,7 +1,8 @@
 import type { RulesSupportBoundary } from "@open-tabletop/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { RulesSupportBoundaryNotice } from "./rules-support-boundary.js";
+import "./consequence-review.css";
 
 export interface ConsequenceReviewItem {
   label: string;
@@ -24,9 +25,17 @@ export interface ConsequenceReviewRequest {
   blockingIssues?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
+  notice?: string;
+  isCurrent?(): boolean;
 }
 
-export function ConsequenceReviewDialog(props: { request: ConsequenceReviewRequest; onConfirm(): void; onCancel(): void }) {
+type Decision = "confirm" | "alternative" | "cancel";
+export function ConsequenceReviewDialog(props: {
+  request: ConsequenceReviewRequest;
+  onConfirm(): void;
+  onCancel(): void;
+  alternative?: { label: string; choose(): void };
+}) {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const dialogRef = useModalAccessibility<HTMLDivElement>(props.onCancel, { initialFocusRef: headingRef });
   const issues = props.request.blockingIssues ?? [];
@@ -35,12 +44,14 @@ export function ConsequenceReviewDialog(props: { request: ConsequenceReviewReque
       <div ref={dialogRef} className="modal-dialog consequence-review-dialog" role="dialog" aria-modal="true" aria-labelledby="consequence-review-title" aria-describedby="consequence-review-summary" tabIndex={-1}>
         <header className="operator-heading">
           <div>
-            <span className="section-title"><span>Structured consequence review</span> · Final confirmation - step 2 of 2</span>
+            <span className="section-title">{props.alternative ? "Record a table ruling" :
+              <><span>Structured consequence review</span> · Final confirmation - step 2 of 2</>}</span>
             <h2 id="consequence-review-title" ref={headingRef} tabIndex={-1}>{props.request.title}</h2>
           </div>
         </header>
         <p id="consequence-review-summary">{props.request.summary}</p>
-        <p className="account-summary" role="status"><strong>Nothing has been committed yet.</strong> Confirm below to apply this exact prepared action; use Cancel or Escape to leave state unchanged.</p>
+        <p className="account-summary" role="status">{props.request.notice ??
+          <><strong>Nothing has been committed yet.</strong> Confirm to apply this exact action. Cancel or press Escape to leave it unchanged.</>}</p>
         <p className="account-summary"><strong>Rule source:</strong> {props.request.source}</p>
         {props.request.boundary && <RulesSupportBoundaryNotice boundary={props.request.boundary} />}
         {issues.length > 0 && (
@@ -64,8 +75,10 @@ export function ConsequenceReviewDialog(props: { request: ConsequenceReviewReque
             </section>
           )) : <p role="status">No state-changing consequences were returned by the server.</p>}
         </div>
-        <footer className="rest-choice-grid" role="group" aria-label="Consequence review decision">
+        <footer className={props.alternative ? "consequence-choices" : "rest-choice-grid"} role="group" aria-label="Consequence review decision">
           <button className="ghost-button" type="button" onClick={props.onCancel}>{props.request.cancelLabel ?? "Cancel"}</button>
+          {props.alternative && <button className="ghost-button" type="button" disabled={issues.length > 0}
+            onClick={props.alternative.choose}>{props.alternative.label}</button>}
           <button className="primary-button" type="button" disabled={issues.length > 0} onClick={props.onConfirm}>{props.request.confirmLabel ?? "Commit reviewed consequences"}</button>
         </footer>
       </div>
@@ -73,23 +86,30 @@ export function ConsequenceReviewDialog(props: { request: ConsequenceReviewReque
   );
 }
 
-export function useConsequenceReview() {
-  const [request, setRequest] = useState<ConsequenceReviewRequest>();
-  const resolverRef = useRef<((confirmed: boolean) => void) | undefined>(undefined);
-  const settle = useCallback((confirmed: boolean) => {
+export function useConsequenceReview(scope?: string) {
+  const [request, setRequest] = useState<{ scope?: string; review: ConsequenceReviewRequest; alternative?: string }>();
+  const resolverRef = useRef<((decision: Decision) => void) | undefined>(undefined);
+  const settle = useCallback((decision: Decision) => {
     const resolve = resolverRef.current;
     resolverRef.current = undefined;
     setRequest(undefined);
-    resolve?.(confirmed);
+    resolve?.(decision);
   }, []);
-  const review = useCallback((next: ConsequenceReviewRequest): Promise<boolean> => new Promise((resolve) => {
-    resolverRef.current?.(false);
+  const choose = useCallback((next: ConsequenceReviewRequest, alternative?: string): Promise<Decision> => new Promise((resolve) => {
+    resolverRef.current?.("cancel");
     resolverRef.current = resolve;
-    setRequest(next);
-  }), []);
-  useEffect(() => () => resolverRef.current?.(false), []);
+    setRequest({ scope, review: next, alternative });
+  }), [scope]);
+  const review = useCallback(async (next: ConsequenceReviewRequest) => (await choose(next)) === "confirm", [choose]);
+  // Recheck after the current snapshot ref has been published, before painting stale details.
+  useLayoutEffect(() => {
+    if (request && (request.scope !== scope || request.review.isCurrent?.() === false)) settle("cancel");
+  });
+  useEffect(() => () => resolverRef.current?.("cancel"), []);
   return {
-    review,
-    dialog: request ? <ConsequenceReviewDialog request={request} onConfirm={() => settle(true)} onCancel={() => settle(false)} /> : null
+    review, choose,
+    dialog: request && request.scope === scope ? <ConsequenceReviewDialog request={request.review}
+      alternative={request.alternative ? { label: request.alternative, choose: () => settle("alternative") } : undefined}
+      onConfirm={() => settle("confirm")} onCancel={() => settle("cancel")} /> : null
   };
 }

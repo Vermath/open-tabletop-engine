@@ -54,7 +54,7 @@ async function endActiveCombatIfPresent(page: Page): Promise<void> {
 async function openEncounterBuilder(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Open command palette" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("textbox", { name: "Command palette search" }).fill("Open Encounter Builder");
+  await palette.getByRole("combobox", { name: "Command palette search" }).fill("Open Encounter Builder");
   await palette.getByRole("option", { name: /Open Encounter Builder/ }).click();
   const dialog = page.getByRole("dialog", { name: "Encounter builder" });
   await expect(dialog).toBeVisible();
@@ -100,7 +100,7 @@ async function closeManage(page: Page) {
 
 async function loginAsDemoGm(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectCampaignReady(page);
 }
 

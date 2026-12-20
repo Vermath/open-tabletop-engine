@@ -1,15 +1,21 @@
 import { EmptyState } from "./workspace-states.js";
-import type { ContentImportBatch, ContentImportEntityKind, ContentImportSource, MapAsset, Scene } from "@open-tabletop/core";
+import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type ContentImportSource, type MapAsset, type Scene } from "@open-tabletop/core";
 import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { assetFolderBreadcrumbsFor, assetFolderPathOptions, assetMatchesFolderFilter, childAssetFolderOptions, contentImportAdapterEntities, contentImportAdapterPresets, contentImportPreviewSource, type AssetLifecycleStatus, type ContentImportAdapterPresetId, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { assetThumbnailUrl, type CampaignAssetStorageInfo } from "./api.js";
+import { assetThumbnailUrl, getSessionTransportEpoch, type CampaignAssetStorageInfo } from "./api.js";
+import type { FoundryImportContext } from "./foundry-world-dialog.js";
+import { foundrySelectionSummary, foundryWarning } from "./foundry-world-status.js";
+import { MapThumbnail } from "./animated-map.js";
+import { isMapBackground, isVideoMap, mapAccept } from "./map-media.js";
 import { formatPercent, formatStorageBytes, contentImportStatusClass, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 
+const FoundryWorldDialog = lazy(() => import("./foundry-world-dialog.js"));
 
 export function ContentImportPanel(props: {
+  worldImportContext?: FoundryImportContext;
   assets: MapAsset[];
   assetStorage?: CampaignAssetStorageInfo;
   selectedScene?: Scene;
@@ -56,6 +62,20 @@ export function ContentImportPanel(props: {
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [importSelections, setImportSelections] = useState<Record<string, string[]>>({});
   const [draftEntities, setDraftEntities] = useState<ContentImportDraftEntity[]>([]);
+  const [worldOpen, setWorldOpen] = useState(false);
+  const [newPreview, setNewPreview] = useState("");
+  const reportsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!newPreview) return;
+    const batch = props.imports.filter((entry) => entry.source.adapterId === foundryAdapterId && entry.source.sourceName === newPreview)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    const report = Array.from(reportsRef.current?.children ?? []).find((node) => node.getAttribute("data-batch") === batch?.id);
+    if (report instanceof HTMLElement) {
+      report.focus({ preventScroll: true });
+      report.scrollIntoView({ block: "start" });
+      setNewPreview("");
+    }
+  }, [newPreview, props.imports]);
   const [adapterPresetId, setAdapterPresetId] = useState<ContentImportAdapterPresetId>("manual");
   const [adapterSourceName, setAdapterSourceName] = useState("");
   const [adapterSourceUrl, setAdapterSourceUrl] = useState("");
@@ -112,7 +132,7 @@ export function ContentImportPanel(props: {
   const quotaPercent = quotaBytes && quotaBytes > 0 ? formatPercent(quotaRatio) : "n/a";
   const quotaRiskLabel = quotaBytes === undefined ? "not configured" : quotaRatio >= 1 ? "blocked" : quotaRatio >= 0.9 ? "critical" : quotaRatio >= 0.75 ? "watch" : "healthy";
   const quotaRecommendedAction = quotaBytes === undefined
-    ? "Set OTTE_ASSET_STORAGE_QUOTA_BYTES before hosting shared campaigns."
+    ? "Set OTTE_ASSET_QUOTA_BYTES before hosting shared campaigns."
     : quotaRatio >= 0.9
       ? "Archive or delete large inactive assets before more uploads."
       : quotaRatio >= 0.75
@@ -388,7 +408,7 @@ export function ContentImportPanel(props: {
           id={uploadInputId}
           type="file"
           aria-label="Upload asset file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,application/pdf,text/plain,application/json"
+          accept={`${mapAccept},application/pdf,text/plain,application/json`}
           hidden
           onChange={(event) => {
             const input = event.currentTarget;
@@ -407,7 +427,7 @@ export function ContentImportPanel(props: {
           aria-label={props.selectedScene ? `Upload background file for ${props.selectedScene.name}` : "Upload background file"}
           data-scene-id={props.selectedScene?.id}
           disabled={!props.canCreateAsset || !props.canUpdateScene || !props.selectedScene}
-          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+          accept={mapAccept}
           hidden
           onChange={(event) => {
             const input = event.currentTarget;
@@ -442,14 +462,17 @@ export function ContentImportPanel(props: {
               const lifecycle = asset.lifecycle?.status ?? "active";
               const isDeleted = lifecycle === "deleted";
               const isImage = asset.mimeType.startsWith("image/");
+              const isBackground = isMapBackground(asset);
               const selected = selectedAssetIds.includes(asset.id);
-              const assetKind = isImage ? "Image" : asset.mimeType.includes("pdf") ? "PDF" : "File";
+              const assetKind = isVideoMap(asset)
+                ? `Video map · ${asset.video.width} × ${asset.video.height} · ${Math.ceil(asset.video.durationMs / 1000)} s`
+                : isImage ? "Image" : asset.mimeType.includes("pdf") ? "PDF" : "File";
               const folderLabel = asset.folder || "Unfiled";
               const tagPreview = (asset.tags ?? []).slice(0, 3);
               const hiddenTagCount = Math.max(0, (asset.tags?.length ?? 0) - tagPreview.length);
               return (
                 <article className={selected ? "asset-card asset-card-clean selected" : "asset-card asset-card-clean"} key={asset.id}>
-                  <div className="asset-thumb">{isImage && !isDeleted ? <img src={assetThumbnailUrl(asset)} alt="" /> : <FileText size={24} />}</div>
+                  <div className="asset-thumb">{isBackground ? <MapThumbnail asset={asset} /> : <FileText size={24} />}</div>
                   <div className="asset-detail">
                     <div className="asset-card-main">
                       <div>
@@ -487,7 +510,7 @@ export function ContentImportPanel(props: {
                       >
                         <MapPin size={16} /> Place
                       </button>
-                      <button className="ghost-button" type="button" disabled={!props.canUpdateScene || !props.selectedScene || isDeleted || !isImage} onClick={() => void action.runAction(`Set ${asset.name} as the scene background`, () => props.onSetSceneBackground(asset))}>
+                      <button className="ghost-button" type="button" disabled={!props.canUpdateScene || !props.selectedScene || !isBackground} onClick={() => void action.runAction(`Set ${asset.name} as the scene background`, () => props.onSetSceneBackground(asset))}>
                         <Eye size={16} /> Background
                       </button>
                       {lifecycle === "active" ? (
@@ -558,6 +581,15 @@ export function ContentImportPanel(props: {
           <span>{formatNumber(props.imports.length)} batches</span>
         </summary>
         <div className="content-import-drawer-body">
+          {props.canManage && props.worldImportContext && <>
+            <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={() => setWorldOpen(true)}>
+              <Boxes size={16} aria-hidden="true" /> Import Foundry documents
+            </button>
+            {worldOpen && <Suspense fallback={<span role="status">Opening local review…</span>}>
+              <FoundryWorldDialog {...props.worldImportContext} key={props.worldImportContext.campaignId + ":" + getSessionTransportEpoch()}
+                preview={props.onPreview} close={(name) => { setWorldOpen(false); setNewPreview(name ?? ""); }} />
+            </Suspense>}
+          </>}
           <form
             className="operator-section content-import-form content-import-form-clean"
             onSubmit={(event) => {
@@ -682,17 +714,18 @@ export function ContentImportPanel(props: {
         )}
           </form>
           <div className="admin-status" role="status" aria-live="polite">{props.status}</div>
-          <div className="operator-list content-import-list">
+          <div className="operator-list content-import-list" ref={reportsRef}>
         {props.imports.length === 0 ? (
           <div className="empty-state compact">No content imports for this campaign.</div>
         ) : (
           props.imports.map((batch) => {
             const selectedEntityIds = importSelections[batch.id] ?? batch.selectedEntityIds;
             const selectedCount = batch.entities.filter((entity) => selectedEntityIds.includes(entity.id)).length;
-            const warningCount = batch.entities.reduce((total, entity) => total + entity.warnings.length, 0);
-            const appliedByEntity = new Map(batch.appliedRecords.map((record) => [record.entityId, record]));
+            const world = batch.source.adapterId === foundryAdapterId;
+            const warningCount = batch.entities.reduce((total, entity) => total + (world ? entity.warnings.filter(foundryWarning) : entity.warnings).length, 0);
+            const appliedByEntity = new Map([...batch.appliedRecords].reverse().map((record) => [record.entityId, record]));
             return (
-              <article className="operator-item content-import-report" key={batch.id} aria-label={`${batch.source.sourceName} validation report`}>
+              <article className="operator-item content-import-report" key={batch.id} data-batch={batch.id} tabIndex={-1} aria-label={`${batch.source.sourceName} validation report`}>
                 <div className="operator-heading">
                   <div>
                     <h3>{batch.source.sourceName}</h3>
@@ -723,10 +756,12 @@ export function ContentImportPanel(props: {
                   {batch.source.sourceUrl && <span>{batch.source.sourceUrl}</span>}
                   <span>Submitted: {formatDateTime(batch.source.submittedAt)}</span>
                 </div>
+                {world && <p aria-live="polite">{foundrySelectionSummary(batch.entities, selectedEntityIds)}</p>}
                 <div className="content-import-entities" aria-label="Import entity selection">
                   {batch.entities.map((entity) => {
                     const selected = selectedEntityIds.includes(entity.id);
                     const applied = appliedByEntity.get(entity.id);
+                    const warnings = world ? entity.warnings.filter(foundryWarning) : entity.warnings;
                     return (
                       <label className="import-entity-row" key={entity.id}>
                         <input
@@ -746,7 +781,7 @@ export function ContentImportPanel(props: {
                         <div>
                           <strong>{titleCaseLabel(entity.kind)}: {entity.name}</strong>
                           <p>{selected ? "Selected" : "Excluded"}{applied ? ` - applied to ${applied.collection} ${applied.id}` : ""}</p>
-                          {entity.warnings.length > 0 && <p>{entity.warnings.join(", ")}</p>}
+                          {warnings.length > 0 && <p>{warnings.join(world ? " " : ", ")}</p>}
                         </div>
                       </label>
                     );

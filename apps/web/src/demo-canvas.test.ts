@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 describe("blank canvas demo", () => {
   it("builds a blank campaign snapshot for the normal tabletop shell", () => {
@@ -87,7 +88,12 @@ describe("blank canvas demo", () => {
 
   it("enters stateless demo mode through the existing app experience", () => {
     expect(appSource).toContain("startBlankCanvasDemo");
-    expect(appSource).toContain("Try Blank Canvas");
+    expect(sessionEntrySource).toContain('startLocalDemo("blank")');
+    expect(sessionEntrySource).toContain('startLocalDemo("vault")');
+    expect(appSource).toContain('launch.kind === "blank"');
+    expect(sessionEntrySource).toContain("Try Blank Canvas");
+    expect(sessionEntrySource).not.toContain("Demo GM");
+    expect(sessionEntrySource).not.toContain('switchSession("usr_demo_gm")');
     expect(appSource).not.toContain("Demo GM");
     expect(appSource).not.toContain('switchSession("usr_demo_gm")');
     expect(appSource).toContain("createBlankCanvasDemoSnapshot()");
@@ -110,14 +116,14 @@ describe("blank canvas demo", () => {
   });
 
   it("separates demos, invite entry, and account recovery into clear paths", () => {
-    expect(appSource).toContain("Explore without setup");
-    expect(appSource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^>]+aria-label=\{\["Demo", "GM"\]/);
-    expect(appSource).toContain("Account help");
-    expect(appSource).toContain("Forgot password?");
-    expect(appSource).toContain("Back to sign in");
-    expect(appSource).toContain("Have an invite token?");
-    expect(appSource).toContain('aria-label="Invite MFA code or recovery code"');
-    expect(appSource.match(/aria-label="Invite MFA code or recovery code"/g)).toHaveLength(2);
-    expect(appSource).not.toContain("Or try it without an account");
+    expect(sessionEntrySource).toContain("Explore without setup");
+    expect(sessionEntrySource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^\n]+startDemoGmSession\(\)[^\n]+>\s*<Users [^>]+> Explore demo/);
+    expect(sessionEntrySource).toContain("Account help");
+    expect(sessionEntrySource).toContain("Forgot password?");
+    expect(sessionEntrySource).toContain("Back to sign in");
+    expect(sessionEntrySource).toContain("Have an invite token?");
+    expect(sessionEntrySource).toContain('aria-label="Invite MFA code or recovery code"');
+    expect(sessionEntrySource.match(/aria-label="Invite MFA code or recovery code"/g)).toHaveLength(2);
+    expect(sessionEntrySource).not.toContain("Or try it without an account");
   });
 });

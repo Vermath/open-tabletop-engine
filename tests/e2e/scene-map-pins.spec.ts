@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, type Page } from "@playwright/test";
@@ -16,7 +17,7 @@ async function seat(page: Page, player = false) {
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, (await login.json()).user.id);
   await page.goto("/");
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Live Table", exact: true }).click();
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
@@ -80,7 +81,7 @@ test("place and move a linked handout, read from the board and revoke it live", 
     await expect(playerMarker).toHaveCount(0);
     await expect(other.getByRole("dialog")).toHaveCount(0);
     await other.reload();
-    await expect(other.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(other);
     await expect(playerMarker).toHaveCount(0);
   } finally {
     await context.close();

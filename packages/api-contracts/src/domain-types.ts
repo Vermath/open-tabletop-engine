@@ -1,11 +1,13 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
+import type { StoredTableRules } from "./table-rules.js";
+import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
 export type Visibility = "gm_only" | "public" | "specific_players" | "specific_characters";
 export type UserRole = "owner" | "gm" | "assistant_gm" | "player" | "observer" | "plugin" | "ai_assistant";
 export type ScimAssignableRole = Extract<UserRole, "gm" | "assistant_gm" | "player" | "observer">;
 export type OrganizationMemberRole = "owner" | "admin" | "member";
-export type GridType = "square" | "gridless";
+export type GridType = "square" | "gridless" | "hex-flat" | "hex-pointy" | "isometric" | "dimetric";
 export type ProposalStatus = "draft" | "pending" | "approved" | "rejected" | "applied" | "reverted";
 export type MessageType = "plain" | "emote" | "whisper" | "roll" | "system" | "gm" | "ooc" | "ai" | "plugin";
 export type ChatModerationStatus = "open" | "follow_up" | "reviewed";
@@ -219,6 +221,11 @@ export interface World extends Timestamps {
   description: string;
 }
 
+/** Older hosts may return the world without the new campaign revision. */
+export interface WorldCreationReceipt extends World {
+  campaignUpdatedAt?: string;
+}
+
 export type WorldRecordKind = "npc" | "location" | "quest" | "faction";
 export type WorldRecordLifecycle = "draft" | "active" | "inactive" | "resolved" | "archived";
 
@@ -274,6 +281,105 @@ export interface SceneMapPin extends VisionPoint {
   audience: "gm" | "readers";
 }
 
+/** Ambient map effect. Omit for clear conditions. Motion preferences belong to each viewer. */
+export interface SceneWeather {
+  kind: "rain" | "snow" | "mist" | "embers" | "storm";
+  /** Whole percent, 1–100. */
+  intensity: number;
+}
+
+/** A scene-local rectangle in map pixels. A cue has no art and never obscures the board. */
+export interface SceneForegroundTile extends VisionPoint {
+  id: ID;
+  width: number;
+  height: number;
+  kind: "roof" | "canopy" | "image" | "cue";
+  label: string;
+  audience: "players" | "gm";
+  /** Omitted shapes are rectangular. */
+  shape?: "rectangle" | "ellipse";
+  /** Optional #rrggbb tint for built-in art. */
+  tint?: string;
+  imageAssetId?: ID;
+  /** False by default. When true the roof stays raised for everyone. */
+  lifted?: boolean;
+  /** False by default. Only labelled tiles show their name on the map. */
+  showLabel?: boolean;
+  /** Authoring only. Players receive current messages through their vision snapshot. */
+  entryText?: string;
+}
+
+export type SceneForegroundCommand = SceneForegroundTile | { remove: ID };
+
+/** Authoritative per-seat state. This is never persisted on the scene. */
+export interface SceneForegroundView {
+  raisedTileIds: ID[];
+  entries: Array<{ tileId: ID; label: string; text: string }>;
+}
+
+/** One end of a two-way passage. The landing on the other floor uses its own map coordinates. */
+export interface SceneLevelArea extends VisionPoint {
+  label: string;
+  width: number;
+  height: number;
+}
+
+export interface SceneLevelLink extends SceneLevelArea {
+  id: ID;
+  kind: "stairs" | "portal";
+  audience: "players" | "gm";
+  destinationSceneId: ID;
+}
+
+/** A GM can undo the latest crossing until either floor or any traveller changes. */
+export interface SceneLevelTransfer {
+  id: ID;
+  fromSceneId: ID;
+  toSceneId: ID;
+  at: string;
+  activated: boolean;
+  tokens: Array<{ id: ID; x: number; y: number; admitted: boolean }>;
+  /** Temporary map-local references restored only by an unchanged inverse. */
+  priorCoverOverrides?: SceneCoverOverride[];
+  priorTemplateTargets?: Array<{ annotationId: ID; tokenIds: ID[] }>;
+}
+
+/** The GM edits paired links. Each floor is a complete scene with its own vision model. */
+export interface SceneLevels {
+  links: SceneLevelLink[];
+  /** Only tokens that actually arrived may grant a seat access to a different floor. */
+  arrivals?: ID[];
+  undo?: SceneLevelTransfer;
+}
+
+/** No destination details go to a player before a crossing. */
+export interface SceneLevelOffer {
+  linkId: ID;
+  tokenId: ID;
+  label: string;
+  kind: SceneLevelLink["kind"];
+}
+
+export type SceneLevelCommand = { expectedUpdatedAt: string } & (
+  | {
+      action: "connect"; linkId: ID; kind: SceneLevelLink["kind"]; audience: SceneLevelLink["audience"];
+      destinationSceneId: ID; expectedDestinationUpdatedAt: string;
+      entry: SceneLevelArea; exit: SceneLevelArea;
+    }
+  | { action: "remove"; linkId: ID; expectedDestinationUpdatedAt: string }
+  | {
+      action: "travel"; linkId: ID; tokens: Array<{ id: ID; expectedUpdatedAt: string }>;
+      /** Only GMs can request a change to the table's active floor. */
+      activate?: boolean; expectedDestinationUpdatedAt?: string;
+    }
+  | { action: "undo"; transferId: ID }
+);
+
+export interface SceneLevelResult {
+  action: SceneLevelCommand["action"];
+  movedCount: number;
+}
+
 export interface Scene extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -288,6 +394,7 @@ export interface Scene extends Timestamps {
   /** Missing or fog retains authored fog; dynamic requires live token sight and illumination. */
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
+  weather?: SceneWeather;
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -299,6 +406,12 @@ export interface Scene extends Timestamps {
   lights: LightSource[];
   annotations: SceneAnnotation[];
   mapPins?: SceneMapPin[];
+  /** Ordered from back to front. Missing on legacy scenes means no overhead layer. */
+  foregroundTiles?: SceneForegroundTile[];
+  /** Omitted on standalone maps and never included in the player scene projection. */
+  levels?: SceneLevels;
+  /** Response only. This player controls an arrival on an otherwise inactive floor. */
+  occupiedLevel?: boolean;
   /** Explicitly authored movement-cost areas. Missing on legacy scenes. */
   difficultTerrain?: DifficultTerrainRegion[];
   /** GM-authored cover rulings between a source and target token. Missing on legacy scenes. */
@@ -307,6 +420,12 @@ export interface Scene extends Timestamps {
   /** Optional member-specific delegation scoped to this scene only. */
   permissions?: Record<ID, PermissionName[]>;
   sceneEditHistory?: SceneEditSnapshot[];
+}
+
+/** Returned by scene creation. Older hosts may return the scene alone. */
+export interface SceneCreationReceipt extends Scene {
+  /** Campaign revision after creation, separate from the new scene's updatedAt. */
+  campaignUpdatedAt?: string;
 }
 
 export interface SceneDuplicationSource {
@@ -385,11 +504,13 @@ export interface SceneEditableState {
   gridOrigin?: VisionPoint;
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
+  weather?: SceneWeather;
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];
   lights: LightSource[];
   annotations: SceneAnnotation[];
+  foregroundTiles?: SceneForegroundTile[];
   difficultTerrain?: DifficultTerrainRegion[];
   coverOverrides?: SceneCoverOverride[];
   metadata: Record<string, unknown>;
@@ -454,6 +575,55 @@ export type FogHistoryAction = "create" | "delete" | "undo";
 
 export type WallKind = "wall" | "terrain" | "door" | "window";
 
+/** Omitted on existing maps. Player use is opt-in per door or window. */
+export type DoorAccess = "gm" | "ask" | "operate";
+
+export type DoorInteraction =
+  | { action: "use" | "ask"; tokenId: ID; expectedTokenUpdatedAt: string; open: boolean }
+  | { action: "approve"; requestId: ID; unlock?: boolean }
+  | { action: "decline" | "withdraw"; requestId: ID };
+
+export interface DoorOffer extends VisionPoint {
+  wallId: ID;
+  kind: "door" | "window";
+  tokenId: ID;
+  tokenUpdatedAt: string;
+  access: "operate" | "ask";
+  open: boolean;
+  locked: boolean;
+  request?: { id: ID; expiresAt: string; declined: boolean };
+}
+
+/** A private review receipt for a scene editor. No general scene read carries requests. */
+export interface DoorPrompt extends VisionPoint {
+  id: ID;
+  sceneId: ID;
+  sceneName: string;
+  sceneUpdatedAt: string;
+  tokenName: string;
+  playerName: string;
+  wallId: ID;
+  kind: "door" | "window";
+  open: boolean;
+  locked: boolean;
+  expiresAt: string;
+}
+
+export interface StoredDoorRequest extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  sceneId: ID;
+  sceneUpdatedAt: string;
+  tokenId: ID;
+  tokenUpdatedAt: string;
+  userId: ID;
+  memberId: ID;
+  wallId: ID;
+  open: boolean;
+  declined: boolean;
+  expiresAt: string;
+}
+
 export interface Wall {
   id: ID;
   x1: number;
@@ -467,6 +637,7 @@ export interface Wall {
   open?: boolean;
   /** A locked door stays closed until a scene editor unlocks it. */
   locked?: boolean;
+  playerAccess?: DoorAccess;
 }
 
 export interface CampaignRulesProfile {
@@ -496,6 +667,10 @@ export interface LightSource {
   animation?: "none" | "flicker" | "pulse";
 }
 
+/** Artwork only. All difficult ground uses the same movement multiplier. */
+export const terrainSurfaces = ["plain", "water", "roots", "rubble", "ice", "mud", "embers"] as const;
+export type TerrainSurface = typeof terrainSurfaces[number];
+
 export interface DifficultTerrainRegion extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -503,6 +678,7 @@ export interface DifficultTerrainRegion extends Timestamps {
   /** Polygon vertices in scene-space coordinates. */
   points: VisionPoint[];
   color?: string;
+  surface?: TerrainSurface;
   createdByUserId: ID;
 }
 
@@ -603,6 +779,37 @@ export interface VisionPolygon {
   senseType?: TokenSenseType;
   lightingEffect?: LightSourceKind;
   magical?: boolean;
+  /** Render a carried light only when the host has admitted its source. */
+  lamp?: VisionPoint & { animation: TokenLamp["animation"] };
+}
+
+/** Exploration remembers map artwork only. Live visibility governs tokens and interactions. */
+export type SceneMemoryMode = "individual" | "party";
+export type SceneMemoryCommand = { mode: SceneMemoryMode | "off" } | { reset: true };
+
+export interface SceneMemoryMask {
+  columns: number;
+  rows: number;
+  /** Base64 bit set, row-major, least significant bit first. */
+  cells: string;
+}
+
+export interface SceneMemoryView {
+  mode: SceneMemoryMode;
+  sceneUpdatedAt: Timestamps["updatedAt"];
+  /** Opaque identity changes on reset. No source token or seat IDs are sent. */
+  generation: ID;
+  mask?: SceneMemoryMask;
+}
+
+/** Host-only discovery data stays with the original campaign membership. */
+export interface StoredSceneMemory extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  sceneId: ID;
+  surface: string;
+  mode: SceneMemoryMode;
+  masks: Array<SceneMemoryMask & { userId?: ID; memberId?: ID }>;
 }
 
 export interface VisionSnapshot {
@@ -613,6 +820,31 @@ export interface VisionSnapshot {
   sceneUpdatedAt?: Timestamps["updatedAt"];
   visibleTokens?: Token[];
   visibleTokenAssets?: MapAsset[];
+  foreground?: SceneForegroundView;
+  visibleForegroundAssets?: MapAsset[];
+  levelOffers?: SceneLevelOffer[];
+  doorOffers?: DoorOffer[];
+  doorPrompts?: DoorPrompt[];
+  mapMemory?: SceneMemoryView;
+  /** Render authored fog and magical darkness with an opaque live-sight mask. */
+  strictVisibility?: boolean;
+}
+
+/** Active map as seen by an observer with no owned tokens, without workspace or character data. */
+export interface TableDisplayBoard {
+  scene: Scene;
+  vision: Pick<VisionSnapshot, "sceneId" | "userId" | "fogActive" | "polygons" | "foreground" | "strictVisibility">;
+  tokens: Token[];
+  assets: MapAsset[];
+  /** Only references combatants with a visible token on this map. */
+  turn?: { round: number; currentTokenId?: ID; nextTokenId?: ID };
+}
+
+export interface TableDisplayResponse {
+  readOnly: true;
+  campaignId: ID;
+  /** Absent until the GM activates a scene. */
+  board?: TableDisplayBoard;
 }
 
 export interface VisionPointSample {
@@ -668,6 +900,14 @@ export interface MapAsset extends Timestamps {
   /** Optional, rebuildable image derivatives. Original bytes remain authoritative. */
   renditions?: AssetRendition[];
   image?: AssetImageMetadata;
+  /** Inspected, managed MP4 or WebM background. Never a token image. */
+  video?: AssetVideoMetadata;
+}
+
+export interface AssetVideoMetadata {
+  width: number;
+  height: number;
+  durationMs: number;
 }
 
 export type AssetRenditionKind = "thumbnail" | "optimized";
@@ -728,6 +968,29 @@ export interface TokenSense {
   range: number;
 }
 
+/** Normal vision, darkvision and truesight face this direction.
+ * Blindsight and tremorsense stay omnidirectional. Omit for all-round sight. */
+export interface TokenVisionCone {
+  angle: number;
+  facing: number;
+}
+
+/** A carried lamp illuminates existing sight. Radii are in map pixels.
+ * Facing is clockwise from north. Angle is a 15–180 degree beam or a full circle. */
+export interface TokenLamp {
+  lit: boolean;
+  ownerControl: boolean;
+  brightRadius: number;
+  dimRadius: number;
+  angle: number;
+  facing: number;
+  color: string;
+  animation: "none" | "flicker" | "pulse";
+}
+
+/** Only the switch and the aim can be delegated to a token owner. */
+export type TokenLampControl = { lit: boolean; facing?: number } | { facing: number; lit?: boolean };
+
 export interface Token extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -749,6 +1012,8 @@ export interface Token extends Timestamps {
   dimVisionRadius?: number;
   /** Optional typed senses layered on top of legacy bright/dim vision. */
   senses?: TokenSense[];
+  visionCone?: TokenVisionCone;
+  lamp?: TokenLamp;
   disposition: "friendly" | "neutral" | "hostile";
   imageAssetId?: ID;
   ownerUserIds?: ID[];
@@ -767,11 +1032,24 @@ export interface TokenMoveBatchEntry {
   expectedUpdatedAt: string;
 }
 
+/** Optional review for a single move. Route and stops are token centres in scene
+ * pixels. Cost and base budget are feet on a grid or pixels on a gridless map. */
+export interface TokenMovementPlan {
+  budget: number;
+  dash: boolean;
+  via: VisionPoint[];
+  route: VisionPoint[];
+  cost: number;
+  reviewedReactions?: ID[];
+}
+
 /** All entries are validated before any token is moved. */
 export interface TokenMoveBatchRequest {
   /** Reject the whole move if scene geometry or grid settings changed after preparation. */
   expectedSceneUpdatedAt: string;
   changes: TokenMoveBatchEntry[];
+  /** Rebuild the route against the caller's live map and sight before committing. */
+  movementPlan?: TokenMovementPlan;
 }
 
 export interface TokenMoveBatchResult {
@@ -932,6 +1210,74 @@ export interface Dnd5eSrdPreparedActionCommitRequest {
   preparedPreviewKey: string;
   expectedUpdatedAt: string;
 }
+
+export type Dnd5eSrdConcentrationEndInput =
+  | { prepare: true; reason?: string }
+  | {
+      preparedPreviewKey: string;
+      expectedActorUpdatedAt: Record<string, string>;
+      expectedCombatUpdatedAt: Record<string, string>;
+      reason?: string;
+    };
+
+export interface Dnd5eSrdConcentrationEndResult {
+  actor: Actor;
+  concentrationEnded: true;
+  status?: "ready";
+  review?: {
+    reason: string;
+    actorUpdates: Array<{ actorId: ID; before: Record<string, unknown>; after: Record<string, unknown> }>;
+    changes: Array<{ actorId: ID; reason: string; removedEffectIds: string[]; removedConditionIds: string[] }>;
+    combatUpdates: Array<{ combatId: ID; before: Combat; after: Combat }>;
+  };
+  preparation?: {
+    preparedPreviewKey: string;
+    actorId: string;
+    request: { reason: string };
+    revisions: {
+      actorUpdatedAt: Record<string, string>;
+      combatUpdatedAt: Record<string, string>;
+    };
+    resolutionHash: string;
+  };
+  updatedActors?: Actor[];
+  updatedCombats?: Combat[];
+  rulesMutationId?: string;
+  undo?: DndRulesMutationUndoDescriptor;
+}
+
+/** A table-reported save must match the actual pending check on the current sheet. */
+export interface Dnd5eSrdConcentrationCheck {
+  actorId: ID;
+  expectedActorUpdatedAt: string;
+  /** Total for this hit after defenses, before temporary HP. */
+  damage: number;
+  dc: number;
+}
+
+/** A single total (possibly rolled by the server), or independently defended components. */
+export type Dnd5eSrdTypedDamageInput = {
+  operation: "typed-damage";
+  /** A critical hit against a creature at 0 HP causes two failed Death Saves. */
+  criticalHit?: boolean;
+  /** Additional recipients. The actor in the route is always included. */
+  targetActorIds?: ID[];
+  /** Record a successful save only. Failed saves require separate, reviewed concentration cleanup. */
+  successfulConcentrationSaves?: Dnd5eSrdConcentrationCheck[];
+} & ({
+  amount?: number;
+  formula?: string;
+  damageType: string | string[];
+  components?: never;
+  /** Per-target totals for known saving throw outcomes and manual rulings. */
+  targetDamages?: Array<{ actorId: ID; amount: number; damageType?: string | string[] }>;
+} | {
+  components: Array<{ amount: number; damageType: string }>;
+  amount?: never;
+  formula?: never;
+  damageType?: never;
+  targetDamages?: never;
+});
 
 export interface Dnd5eSrdTypedDamageApplyRequest {
   preparedPreviewKey: string;
@@ -1682,6 +2028,7 @@ export interface ChatMessage extends Timestamps {
   recipientUserIds: ID[];
   rollId?: ID;
   rollableTableId?: ID;
+  cardDeckId?: ID;
   replyToMessageId?: ID;
   moderationStatus?: ChatModerationStatus;
   moderatedByUserId?: ID;
@@ -1779,6 +2126,87 @@ export interface RollableTable extends RollableTableInput, Timestamps {
   campaignId: ID;
 }
 
+export type CardBack = "indigo" | "crimson" | "jade" | "slate";
+export type CardSymbol = "star" | "moon" | "sun" | "leaf" | "flame" | "eye" | "key" | "crown" | "sword" | "gem";
+
+export interface CustomCard {
+  name: string;
+  text?: string;
+  symbol: CardSymbol;
+  copies: number;
+}
+
+export type CardDeckContents =
+  | { kind: "standard"; jokers: boolean }
+  | { kind: "custom"; cards: CustomCard[] };
+
+export interface CardDeckSettings {
+  name: string;
+  visibility: "public" | "gm_only";
+  allowPlayerDraw: boolean;
+  back: CardBack;
+}
+
+export interface CardDeckInput extends CardDeckSettings {
+  contents: CardDeckContents;
+}
+
+export type CardFace =
+  | Omit<CustomCard, "copies">
+  | { name: string; suit: "clubs" | "diamonds" | "hearts" | "spades"; rank: "A" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" }
+  | { name: string; suit: "joker"; rank: "Red" | "Black" };
+
+/** Seat-specific view. A hidden card has no face or link to its position in the definition. */
+export interface CardDeck extends CardDeckSettings, Timestamps {
+  id: ID;
+  campaignId: ID;
+  viewerUserId: ID;
+  kind: CardDeckContents["kind"];
+  /** Only managers receive the editable definition. It contains no live card identifiers. */
+  contents?: CardDeckContents;
+  size: number;
+  drawCount: number;
+  handCounts: Array<{ userId: ID; count: number }>;
+  hand: Array<{ id: ID; face: CardFace }>;
+  table: Array<{ id: ID; userId: ID; face?: CardFace }>;
+  discard: Array<{ id: ID; face?: CardFace }>;
+}
+
+export type CardDeckAction =
+  | { type: "edit"; input: CardDeckInput }
+  | { type: "shuffle" }
+  | { type: "recall"; from: "all" | "table" | "discard" | "hands" }
+  | { type: "deal"; userIds: ID[]; count: number }
+  | { type: "draw"; count: number }
+  | { type: "give"; cardId: ID; userId: ID }
+  | { type: "play"; cardId: ID; faceDown: boolean }
+  | { type: "reveal"; cardId: ID }
+  | { type: "revealAll" }
+  | { type: "take"; cardId: ID }
+  | { type: "discard"; cardId: ID; from: "hand" | "table" };
+
+export interface CardDeckActionRequest {
+  action: CardDeckAction;
+  expectedUpdatedAt: string;
+}
+
+/** Server-only card locations. Positions refer to individual copies in the expanded definition. */
+export interface StoredCardGame {
+  drawPile: number[];
+  hands: Array<{ userId: ID; cards: Array<{ id: ID; position: number }> }>;
+  table: Array<{ id: ID; userId: ID; position: number; faceDown: boolean }>;
+  discard: Array<{ id: ID; position: number; faceDown: boolean }>;
+}
+
+export interface StoredCardDeck extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  input: CardDeckInput;
+  /** Omitted from portable campaign archives. */
+  game?: StoredCardGame;
+  creation?: { keyHash: string; inputHash: string };
+}
+
 export interface DiceMacro extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -1787,6 +2215,19 @@ export interface DiceMacro extends Timestamps {
   formula: string;
   visibility: "public" | "gm_only";
 }
+
+/** The enclosing roll formula is the reviewed, fully resolved dice expression.
+ * The server checks it against a campaign macro revision or a personal template. */
+export type DiceMacroReview = (
+  | { macroId: ID; expectedMacroUpdatedAt: string; template?: never }
+  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never }
+) & {
+  actorId?: ID;
+  expectedActorUpdatedAt?: string;
+  visibility: "public" | "gm_only";
+  inputs: { name: string; value: number }[];
+  d20?: "normal" | "advantage" | "disadvantage";
+};
 
 export type AudioTrackKind = "music" | "ambient" | "sfx";
 
@@ -2973,7 +3414,7 @@ export interface PluginReview extends Timestamps {
 
 export type ContentImportStatus = "previewed" | "applied" | "rolled_back" | "deleted";
 
-export type ContentImportEntityKind = "actor" | "item" | "journal" | "handout" | "encounter";
+export type ContentImportEntityKind = "actor" | "item" | "journal" | "handout" | "encounter" | "scene" | "rollable_table";
 
 export interface ContentImportSource {
   sourceType: "user_upload" | "adapter" | "manual";
@@ -3004,7 +3445,7 @@ export interface ContentImportEntity {
 }
 
 export interface ContentImportAppliedRecord {
-  collection: "actors" | "items" | "journals" | "handouts" | "encounters";
+  collection: "actors" | "items" | "journals" | "handouts" | "encounters" | "scenes" | "tokens" | "rollableTables";
   id: ID;
   entityId: ID;
   /**
@@ -3257,8 +3698,14 @@ export interface EngineState {
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
+  tableRules: StoredTableRules[];
+  tableTools: StoredTableTools[];
+  sceneMemories: StoredSceneMemory[];
+  doorRequests: StoredDoorRequest[];
+  tableClocks: TableClock[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: StoredCardDeck[];
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   campaignSessions: CampaignSession[];
@@ -3353,11 +3800,29 @@ export interface WorkerJobRecord extends Timestamps {
   logs: JobLogEntry[];
 }
 
+/** Optional adjustments applied identically by the local preview and the server. */
+export interface UniversalVttImportOptions {
+  rotation?: 0 | 90 | 180 | 270;
+  gridSize?: number;
+  gridType?: GridType;
+  showGrid?: boolean;
+  includeWalls?: boolean;
+  portals?: "doors" | "open_as_windows" | "omit";
+  includeLights?: boolean;
+  visibilityMode?: "fog" | "dynamic";
+}
+
 /** User-supplied Universal VTT document and the campaign revision authorizing import. */
 export interface UniversalVttImportInput {
   name: string;
   sourceFileName: string;
   document: string;
+  options?: UniversalVttImportOptions;
+  /** Optional private journal and linked GM pins in final scene pixels. */
+  gmRoomKey?: {
+    introduction: string;
+    rooms: Array<VisionPoint & { label: string; note: string }>;
+  };
   expectedCampaignUpdatedAt: string;
 }
 

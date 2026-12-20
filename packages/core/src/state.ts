@@ -32,9 +32,15 @@ export function emptyState(): EngineState {
     handouts: [],
     chat: [],
     partyRollRequests: [],
+    tableRules: [],
+    tableTools: [],
+    sceneMemories: [],
+    doorRequests: [],
+    tableClocks: [],
     rolls: [],
     diceMacros: [],
     rollableTables: [],
+    cardDecks: [],
     audioTracks: [],
     encounters: [],
     campaignSessions: [],
@@ -313,7 +319,13 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     worlds: state.worlds.filter((item) => item.campaignId === campaignId),
     worldRecords: state.worldRecords.filter((item) => item.campaignId === campaignId),
     worldRelations: state.worldRelations.filter((item) => item.campaignId === campaignId),
-    scenes: archivedScenes.map(({ sceneEditHistory: _sceneEditHistory, ...scene }) => scene),
+    scenes: archivedScenes.map(({ sceneEditHistory: _sceneEditHistory, occupiedLevel: _seat, ...scene }) => {
+      if (scene.levels) {
+        const { undo: _undo, ...levels } = scene.levels;
+        return { ...scene, levels };
+      }
+      return scene;
+    }),
     assets: state.assets.filter((item) => item.campaignId === campaignId),
     tokens: state.tokens.filter((item) => archivedSceneIds.has(item.sceneId)),
     actors: state.actors.filter((item) => item.campaignId === campaignId),
@@ -327,8 +339,20 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
     partyRollRequests: [],
+    // Rules travel as paused drafts. An import must never run an action as the source GM.
+    tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
+      ...row, paused: true, pending: [], history: [], receipts: [],
+      rules: row.rules.map(({ authorization: _authorization, ...rule }) => rule),
+    })),
+    tableTools: [],
+    sceneMemories: [],
+    doorRequests: [],
+    tableClocks: state.tableClocks.filter((item) => item.campaignId === campaignId),
     rolls: state.rolls.filter((item) => item.campaignId === campaignId),
     rollableTables: state.rollableTables.filter((item) => item.campaignId === campaignId),
+    // Even a campaign owner must not be able to export the next draw or another seat's hand.
+    cardDecks: state.cardDecks.filter((item) => item.campaignId === campaignId)
+      .map(({ id, campaignId, input, createdAt, updatedAt }) => ({ id, campaignId, input, createdAt, updatedAt })),
     diceMacros: state.diceMacros.filter((item) => item.campaignId === campaignId),
     audioTracks: state.audioTracks.filter((item) => item.campaignId === campaignId),
     encounters: state.encounters.filter((item) => item.campaignId === campaignId),

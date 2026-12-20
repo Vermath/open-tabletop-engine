@@ -1,3 +1,5 @@
+import { protocolJson } from "./stable-json.js";
+import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   createTimestamped,
@@ -24,15 +26,6 @@ const SCIM_ETAG_PATTERN = /^"scim-sha256-[a-f0-9]{64}"$/;
 export interface ScimIdempotencyIdentity {
   userId: string;
   authorizationHash: string;
-}
-
-interface ServerAuditLogInput {
-  campaignId?: string;
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
 }
 
 export interface RegisterScimRoutesOptions {
@@ -118,7 +111,7 @@ export function scimIdempotencyIdentityFromHeaders(
   return {
     userId: `scim:${credentialFingerprint}`,
     authorizationHash: createHash("sha256")
-      .update(stableJson({ principal: "scim", credentialFingerprint }))
+      .update(protocolJson({ principal: "scim", credentialFingerprint }))
       .digest("hex"),
   };
 }
@@ -508,7 +501,7 @@ export function scimGroupEtag(group: ScimGroup): string {
 }
 
 function scimStrongEtag(value: unknown): string {
-  return `"scim-sha256-${createHash("sha256").update(stableJson(value)).digest("hex")}"`;
+  return `"scim-sha256-${createHash("sha256").update(protocolJson(value)).digest("hex")}"`;
 }
 
 function requireScimBearer(reply: FastifyReply, headers: Record<string, string | string[] | undefined>): true | FastifyReply {
@@ -974,21 +967,6 @@ function scimPatchMemberValue(path: string | undefined, value: unknown): string 
   return typeof value === "string" ? value : undefined;
 }
 
-function appendServerAuditLog(store: StateStore, actorUserId: string, input: ServerAuditLogInput): AuditLog {
-  const log = createTimestamped("audit", {
-    campaignId: input.campaignId,
-    actorUserId,
-    actorType: "user" as const,
-    action: input.action,
-    targetType: input.targetType,
-    targetId: input.targetId,
-    before: input.before,
-    after: input.after,
-  }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
 function appendSystemAuditLog(store: StateStore, input: ServerAuditLogInput): AuditLog {
   const log = createTimestamped("audit", {
     campaignId: input.campaignId,
@@ -1100,14 +1078,4 @@ function singleHeader(value: string | string[] | undefined): string | undefined 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  return `{${Object.entries(value as Record<string, unknown>)
-    .filter(([, nested]) => nested !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, nested]) => `${JSON.stringify(key)}:${stableJson(nested)}`)
-    .join(",")}}`;
 }

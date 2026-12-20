@@ -1,7 +1,9 @@
 import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
-import { DND_5E_SRD_COMPENDIUM_PROVENANCE, monsterCatalogEntries } from "./dnd-compendium-catalog.js";
-import { DND_5E_SRD_MONSTER_STAT_BLOCKS, type Dnd5eSrdMonsterAction, type Dnd5eSrdMonsterStatBlock } from "./dnd-monster-stat-blocks.js";
+import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
+import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
+import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
+import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
   DND_5E_SRD_SUBCLASS_OPTIONS,
@@ -67,6 +69,7 @@ export * from "./dnd-legendary-actions.js";
 export * from "./dnd-exploration-math.js";
 export * from "./dnd-resolution-types.js";
 export { migrateDnd5eSrdLegacyLegendaryActions } from "./dnd-monster-stat-blocks.js";
+export { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, dnd5eSrdMonsterCatalog } from "./dnd-monster-catalog.js";
 export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterStatBlock } from "./dnd-monster-stat-blocks.js";
 
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
@@ -750,8 +753,6 @@ export interface StellarFrontiersCompendiumEntry extends RulesCompendiumEntry {
 export interface MysticNoirCompendiumEntry extends RulesCompendiumEntry {
   type: MysticNoirCompendiumType;
 }
-
-type GenericFantasyCompendiumEntrySeed = Omit<GenericFantasyCompendiumEntry, "provenance">;
 
 function bundledExampleCompendiumProvenance(systemId: string, sourceName: string): CompendiumProvenance {
   return {
@@ -3670,569 +3671,18 @@ export function genericFantasyCompendiumEntry(entryId: string): GenericFantasyCo
   return genericFantasyCompendium().find((entry) => entry.id === entryId);
 }
 
-interface Dnd5eSrdToolEntrySeed {
-  id: string;
-  name: string;
-  ability: string;
-  costGp: number;
-  weightLb: number;
-  summary?: string;
-  toolId?: string;
-  toolGroup?: string;
-  variantOf?: string;
-}
-
-interface Dnd5eSrdGearEntrySeed {
-  id: string;
-  name: string;
-  costGp: number;
-  weightLb: number;
-  summary?: string;
-  data?: Record<string, unknown>;
-}
-
-interface Dnd5eSrdMagicItemEntrySeed {
-  id: string;
-  name: string;
-  magicItemCategory: string;
-  rarity: "common" | "uncommon" | "rare" | "very rare" | "legendary" | "artifact";
-  summary?: string;
-  requiresAttunement?: boolean;
-  attunementRequirement?: string;
-  data?: Record<string, unknown>;
-}
-
-function dnd5eSrdToolEntry(seed: Dnd5eSrdToolEntrySeed): GenericFantasyCompendiumEntrySeed {
-  return {
-    id: seed.id,
-    type: "item",
-    name: seed.name,
-    summary: seed.summary ?? "SRD tool entry for proficiency, inventory, and equipment purchasing.",
-    data: {
-      category: "tool",
-      equipmentCategory: "tool",
-      toolId: seed.toolId ?? seed.id,
-      ability: seed.ability,
-      costGp: seed.costGp,
-      weightLb: seed.weightLb,
-      ...(seed.toolGroup ? { toolGroup: seed.toolGroup } : {}),
-      ...(seed.variantOf ? { variantOf: seed.variantOf } : {}),
-      source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION
-    }
-  };
-}
-
-function dnd5eSrdGearEntry(seed: Dnd5eSrdGearEntrySeed): GenericFantasyCompendiumEntrySeed {
-  return {
-    id: seed.id,
-    type: "item",
-    name: seed.name,
-    summary: seed.summary ?? "SRD adventuring gear with purchase cost and carried weight.",
-    data: {
-      category: "adventuring-gear",
-      equipmentCategory: "gear",
-      costGp: seed.costGp,
-      weightLb: seed.weightLb,
-      ...seed.data,
-      source: DND_5E_SRD_VERSION
-    }
-  };
-}
-
-function dnd5eSrdMagicItemEntry(seed: Dnd5eSrdMagicItemEntrySeed): GenericFantasyCompendiumEntrySeed {
-  return {
-    id: seed.id,
-    type: "item",
-    name: seed.name,
-    summary: seed.summary ?? "SRD magic item entry with rarity, attunement, and VTT automation metadata.",
-    data: {
-      category: "magic-item",
-      equipmentCategory: "magic-item",
-      magicItem: true,
-      magicItemCategory: seed.magicItemCategory,
-      rarity: seed.rarity,
-      ...(seed.requiresAttunement ? { requiresAttunement: true } : {}),
-      ...(seed.attunementRequirement ? { attunementRequirement: seed.attunementRequirement } : {}),
-      ...dnd5eSrdMagicItemCraftingMetadata(seed.rarity, booleanValue(seed.data?.consumable)),
-      ...seed.data,
-      source: DND_5E_SRD_VERSION
-    }
-  };
-}
-
-function dnd5eSrdMagicItemCraftingMetadata(rarity: Dnd5eSrdMagicItemEntrySeed["rarity"], consumable = false): Record<string, unknown> {
-  if (rarity === "artifact") {
-    return { craftable: false };
-  }
-  const table: Record<Exclude<Dnd5eSrdMagicItemEntrySeed["rarity"], "artifact">, { craftingDays: number; craftingCostGp: number }> = {
-    common: { craftingDays: 5, craftingCostGp: 50 },
-    uncommon: { craftingDays: 10, craftingCostGp: 200 },
-    rare: { craftingDays: 50, craftingCostGp: 2000 },
-    "very rare": { craftingDays: 125, craftingCostGp: 20000 },
-    legendary: { craftingDays: 250, craftingCostGp: 100000 }
-  };
-  const entry = table[rarity];
-  return consumable ? { craftingDays: entry.craftingDays / 2, craftingCostGp: entry.craftingCostGp / 2 } : entry;
-}
-
-function dnd5eSrdToolCompendiumEntries(): GenericFantasyCompendiumEntrySeed[] {
-  const tools: Dnd5eSrdToolEntrySeed[] = [
-    { id: "alchemists-supplies", name: "Alchemist's Supplies", ability: "intelligence", costGp: 50, weightLb: 8 },
-    { id: "brewers-supplies", name: "Brewer's Supplies", ability: "intelligence", costGp: 20, weightLb: 9 },
-    { id: "carpenters-tools", name: "Carpenter's Tools", ability: "strength", costGp: 8, weightLb: 6 },
-    { id: "cartographers-tools", name: "Cartographer's Tools", ability: "wisdom", costGp: 15, weightLb: 6 },
-    { id: "cobblers-tools", name: "Cobbler's Tools", ability: "dexterity", costGp: 5, weightLb: 5 },
-    { id: "cooks-utensils", name: "Cook's Utensils", ability: "wisdom", costGp: 1, weightLb: 8 },
-    { id: "glassblowers-tools", name: "Glassblower's Tools", ability: "intelligence", costGp: 30, weightLb: 5 },
-    { id: "jewelers-tools", name: "Jeweler's Tools", ability: "intelligence", costGp: 25, weightLb: 2 },
-    { id: "leatherworkers-tools", name: "Leatherworker's Tools", ability: "dexterity", costGp: 5, weightLb: 5 },
-    { id: "masons-tools", name: "Mason's Tools", ability: "strength", costGp: 10, weightLb: 8 },
-    { id: "painters-supplies", name: "Painter's Supplies", ability: "wisdom", costGp: 10, weightLb: 5 },
-    { id: "potters-tools", name: "Potter's Tools", ability: "intelligence", costGp: 10, weightLb: 3 },
-    { id: "smiths-tools", name: "Smith's Tools", ability: "strength", costGp: 20, weightLb: 8 },
-    { id: "tinkers-tools", name: "Tinker's Tools", ability: "dexterity", costGp: 50, weightLb: 10 },
-    { id: "weavers-tools", name: "Weaver's Tools", ability: "dexterity", costGp: 1, weightLb: 5 },
-    { id: "woodcarvers-tools", name: "Woodcarver's Tools", ability: "dexterity", costGp: 1, weightLb: 5 },
-    { id: "disguise-kit", name: "Disguise Kit", ability: "charisma", costGp: 25, weightLb: 3 },
-    { id: "forgery-kit", name: "Forgery Kit", ability: "dexterity", costGp: 15, weightLb: 5 },
-    { id: "gaming-set", name: "Gaming Set", ability: "wisdom", costGp: 0.1, weightLb: 0 },
-    { id: "dice-set", name: "Dice Set", ability: "wisdom", costGp: 0.1, weightLb: 0, toolId: "dice-set", toolGroup: "gaming-set", variantOf: "gaming-set" },
-    { id: "dragonchess-set", name: "Dragonchess Set", ability: "wisdom", costGp: 1, weightLb: 0, toolId: "dragonchess-set", toolGroup: "gaming-set", variantOf: "gaming-set" },
-    { id: "playing-cards", name: "Playing Cards", ability: "wisdom", costGp: 0.5, weightLb: 0, toolId: "playing-cards", toolGroup: "gaming-set", variantOf: "gaming-set" },
-    { id: "three-dragon-ante-set", name: "Three-Dragon Ante Set", ability: "wisdom", costGp: 1, weightLb: 0, toolId: "three-dragon-ante-set", toolGroup: "gaming-set", variantOf: "gaming-set" },
-    { id: "herbalism-kit", name: "Herbalism Kit", ability: "intelligence", costGp: 5, weightLb: 3 },
-    { id: "bagpipes", name: "Bagpipes", ability: "charisma", costGp: 30, weightLb: 6, toolId: "bagpipes", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "drum", name: "Drum", ability: "charisma", costGp: 6, weightLb: 3, toolId: "drum", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "dulcimer", name: "Dulcimer", ability: "charisma", costGp: 25, weightLb: 10, toolId: "dulcimer", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "flute", name: "Flute", ability: "charisma", costGp: 2, weightLb: 1, toolId: "flute", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "horn", name: "Horn", ability: "charisma", costGp: 3, weightLb: 2, toolId: "horn", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "lute", name: "Lute", ability: "charisma", costGp: 35, weightLb: 2, toolId: "lute", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "lyre", name: "Lyre", ability: "charisma", costGp: 30, weightLb: 2, toolId: "lyre", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "pan-flute", name: "Pan Flute", ability: "charisma", costGp: 12, weightLb: 2, toolId: "pan-flute", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "shawm", name: "Shawm", ability: "charisma", costGp: 2, weightLb: 1, toolId: "shawm", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "viol", name: "Viol", ability: "charisma", costGp: 30, weightLb: 1, toolId: "viol", toolGroup: "musical-instrument", variantOf: "musical-instrument" },
-    { id: "navigators-tools", name: "Navigator's Tools", ability: "wisdom", costGp: 25, weightLb: 2 },
-    { id: "poisoners-kit", name: "Poisoner's Kit", ability: "intelligence", costGp: 50, weightLb: 2 }
-  ];
-  return tools.map(dnd5eSrdToolEntry);
-}
-
-function dnd5eSrdAdventuringGearCompendiumEntries(): GenericFantasyCompendiumEntrySeed[] {
-  const gear: Dnd5eSrdGearEntrySeed[] = [
-    { id: "acid", name: "Acid", costGp: 25, weightLb: 1, data: { consumable: true, thrownRange: "20", damageFormula: "2d6", damageType: "acid", save: { ability: "dexterity" } } },
-    { id: "alchemists-fire", name: "Alchemist's Fire", costGp: 50, weightLb: 1, data: { consumable: true, thrownRange: "20", damageFormula: "1d4", damageType: "fire", save: { ability: "dexterity" }, condition: "burning" } },
-    { id: "antitoxin", name: "Antitoxin", costGp: 50, weightLb: 0, data: { consumable: true, action: "bonus", grantsAdvantageAgainst: "poisoned", duration: "1 hour" } },
-    { id: "arrows", name: "Arrows", costGp: 1, weightLb: 1, data: { ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" } },
-    { id: "crossbow-bolts", name: "Crossbow Bolts", costGp: 1, weightLb: 1.5, data: { ammunition: "bolt", amountPerPurchase: 20, storage: "crossbow-bolt-case" } },
-    { id: "firearm-bullets", name: "Firearm Bullets", costGp: 3, weightLb: 2, data: { ammunition: "bullet", amountPerPurchase: 10, storage: "pouch" } },
-    { id: "sling-bullets", name: "Sling Bullets", costGp: 0.04, weightLb: 1.5, data: { ammunition: "bullet", amountPerPurchase: 20, storage: "pouch" } },
-    { id: "blowgun-needles", name: "Blowgun Needles", costGp: 1, weightLb: 1, data: { ammunition: "needle", amountPerPurchase: 50, storage: "pouch" } },
-    { id: "arcane-focus-crystal", name: "Arcane Focus, Crystal", costGp: 10, weightLb: 1, data: { focusType: "arcane", focusForm: "crystal", classes: ["sorcerer", "warlock", "wizard"] } },
-    { id: "arcane-focus-orb", name: "Arcane Focus, Orb", costGp: 20, weightLb: 3, data: { focusType: "arcane", focusForm: "orb", classes: ["sorcerer", "warlock", "wizard"] } },
-    { id: "arcane-focus-rod", name: "Arcane Focus, Rod", costGp: 10, weightLb: 2, data: { focusType: "arcane", focusForm: "rod", classes: ["sorcerer", "warlock", "wizard"] } },
-    { id: "arcane-focus-staff", name: "Arcane Focus, Staff", costGp: 5, weightLb: 4, data: { focusType: "arcane", focusForm: "staff", alsoWeaponId: "quarterstaff", classes: ["sorcerer", "warlock", "wizard"] } },
-    { id: "arcane-focus-wand", name: "Arcane Focus, Wand", costGp: 10, weightLb: 1, data: { focusType: "arcane", focusForm: "wand", classes: ["sorcerer", "warlock", "wizard"] } },
-    { id: "backpack", name: "Backpack", costGp: 2, weightLb: 5, data: { capacityLb: 30, capacityCubicFt: 1 } },
-    { id: "ball-bearings", name: "Ball Bearings", costGp: 1, weightLb: 2, data: { action: "utilize", area: "10-foot square", saveDc: 10, save: { ability: "dexterity" }, condition: "prone" } },
-    { id: "barrel", name: "Barrel", costGp: 2, weightLb: 70, data: { liquidCapacityGallons: 40, dryCapacityCubicFt: 4 } },
-    { id: "basket", name: "Basket", costGp: 0.4, weightLb: 2, data: { capacityLb: 40, capacityCubicFt: 2 } },
-    { id: "bedroll", name: "Bedroll", costGp: 1, weightLb: 7 },
-    { id: "bell", name: "Bell", costGp: 1, weightLb: 0, data: { audibleRangeFt: 60 } },
-    { id: "blanket", name: "Blanket", costGp: 0.5, weightLb: 3 },
-    { id: "block-and-tackle", name: "Block and Tackle", costGp: 1, weightLb: 5, data: { liftMultiplier: 4 } },
-    { id: "book", name: "Book", costGp: 25, weightLb: 5, data: { knowledgeCheckBonus: 5 } },
-    {
-      id: "spellbook",
-      name: "Spellbook",
-      costGp: 50,
-      weightLb: 3,
-      summary: "A Wizard's 100-page spellbook; spell selection is handled separately from starting equipment.",
-      data: { pages: 100, spellbook: true, spellcastingFocus: "wizard", initialSpellSelection: "manual" }
-    },
-    { id: "glass-bottle", name: "Bottle, Glass", costGp: 2, weightLb: 2, data: { capacityPints: 1.5 } },
-    { id: "bucket", name: "Bucket", costGp: 0.05, weightLb: 2, data: { capacityCubicFt: 0.5 } },
-    { id: "burglars-pack", name: "Burglar's Pack", costGp: 16, weightLb: 42, data: { pack: true, contents: ["backpack", "ball-bearings", "bell", "candle", "crowbar", "hooded-lantern", "oil", "rations", "rope", "tinderbox", "waterskin"] } },
-    { id: "caltrops", name: "Caltrops", costGp: 1, weightLb: 2, data: { action: "utilize", area: "5-foot square", saveDc: 15, save: { ability: "dexterity" }, damage: "1", damageType: "piercing", speedEffect: "reduced to 0 until start of next turn" } },
-    { id: "candle", name: "Candle", costGp: 0.01, weightLb: 0, data: { light: { brightFt: 5, dimFt: 5, durationHours: 1 } } },
-    { id: "crossbow-bolt-case", name: "Case, Crossbow Bolt", costGp: 1, weightLb: 1, data: { capacityAmmunition: 20, ammunition: "bolt" } },
-    { id: "map-or-scroll-case", name: "Case, Map or Scroll", costGp: 1, weightLb: 1, data: { capacity: { paper: 10, parchment: 5 } } },
-    { id: "chain", name: "Chain", costGp: 5, weightLb: 10, data: { action: "utilize", escapeDc: 18, burstDc: 20, condition: "restrained" } },
-    { id: "chest", name: "Chest", costGp: 5, weightLb: 25, data: { capacityCubicFt: 12 } },
-    { id: "climbers-kit", name: "Climber's Kit", costGp: 25, weightLb: 12, data: { action: "utilize", anchoredMaxFallFt: 25 } },
-    { id: "fine-clothes", name: "Clothes, Fine", costGp: 15, weightLb: 6 },
-    { id: "travelers-clothes", name: "Clothes, Traveler's", costGp: 2, weightLb: 4 },
-    { id: "component-pouch", name: "Component Pouch", costGp: 25, weightLb: 2, data: { componentStorage: true } },
-    { id: "costume", name: "Costume", costGp: 5, weightLb: 4, data: { impersonationAdvantage: true } },
-    { id: "crowbar", name: "Crowbar", costGp: 2, weightLb: 5, data: { leverageAdvantage: true } },
-    { id: "diplomats-pack", name: "Diplomat's Pack", costGp: 39, weightLb: 39, data: { pack: true, contents: ["chest", "fine-clothes", "ink", "ink-pen", "lamp", "map-or-scroll-case", "oil", "paper", "parchment", "perfume", "tinderbox"] } },
-    { id: "druidic-focus-sprig-of-mistletoe", name: "Druidic Focus, Sprig of Mistletoe", costGp: 1, weightLb: 0, data: { focusType: "druidic", focusForm: "sprig-of-mistletoe", classes: ["druid", "ranger"] } },
-    { id: "druidic-focus-wooden-staff", name: "Druidic Focus, Wooden Staff", costGp: 5, weightLb: 4, data: { focusType: "druidic", focusForm: "wooden-staff", alsoWeaponId: "quarterstaff", classes: ["druid", "ranger"] } },
-    { id: "druidic-focus-yew-wand", name: "Druidic Focus, Yew Wand", costGp: 10, weightLb: 1, data: { focusType: "druidic", focusForm: "yew-wand", classes: ["druid", "ranger"] } },
-    { id: "dungeoneers-pack", name: "Dungeoneer's Pack", costGp: 12, weightLb: 55, data: { pack: true, contents: ["backpack", "caltrops", "crowbar", "oil", "rations", "rope", "tinderbox", "torch", "waterskin"] } },
-    { id: "entertainers-pack", name: "Entertainer's Pack", costGp: 40, weightLb: 58.5, data: { pack: true, contents: ["backpack", "bedroll", "bell", "bullseye-lantern", "costume", "mirror", "oil", "rations", "tinderbox", "waterskin"] } },
-    { id: "explorers-pack", name: "Explorer's Pack", costGp: 10, weightLb: 55, data: { pack: true, contents: ["backpack", "bedroll", "oil", "rations", "rope", "tinderbox", "torch", "waterskin"] } },
-    { id: "flask", name: "Flask", costGp: 0.02, weightLb: 1, data: { capacityPints: 1 } },
-    { id: "grappling-hook", name: "Grappling Hook", costGp: 2, weightLb: 4, data: { action: "utilize", rangeFt: 50, checkDc: 13, check: "dexterity-acrobatics" } },
-    { id: "healers-kit", name: "Healer's Kit", costGp: 5, weightLb: 3, data: { uses: 10, action: "utilize", stabilizesAtZeroHp: true } },
-    { id: "holy-symbol-amulet", name: "Holy Symbol, Amulet", costGp: 5, weightLb: 1, data: { focusType: "holy", focusForm: "amulet", classes: ["cleric", "paladin"] } },
-    { id: "holy-symbol-emblem", name: "Holy Symbol, Emblem", costGp: 5, weightLb: 0, data: { focusType: "holy", focusForm: "emblem", classes: ["cleric", "paladin"] } },
-    { id: "holy-symbol-reliquary", name: "Holy Symbol, Reliquary", costGp: 5, weightLb: 2, data: { focusType: "holy", focusForm: "reliquary", classes: ["cleric", "paladin"] } },
-    { id: "holy-water", name: "Holy Water", costGp: 25, weightLb: 1, data: { consumable: true, thrownRange: "20", damageFormula: "2d8", damageType: "radiant", affectsCreatureTypes: ["fiend", "undead"], save: { ability: "dexterity" } } },
-    { id: "hunting-trap", name: "Hunting Trap", costGp: 5, weightLb: 25, data: { action: "utilize", saveDc: 13, save: { ability: "dexterity" }, damage: "1d4", damageType: "piercing", speedEffect: "reduced to 0 until start of next turn" } },
-    { id: "ink", name: "Ink", costGp: 10, weightLb: 0, data: { capacityPages: 500 } },
-    { id: "ink-pen", name: "Ink Pen", costGp: 0.02, weightLb: 0 },
-    { id: "jug", name: "Jug", costGp: 0.02, weightLb: 4, data: { capacityGallons: 1 } },
-    { id: "ladder", name: "Ladder", costGp: 0.1, weightLb: 25, data: { lengthFt: 10 } },
-    { id: "lamp", name: "Lamp", costGp: 0.5, weightLb: 1, data: { light: { brightFt: 15, dimFt: 30 }, fuel: "oil" } },
-    { id: "bullseye-lantern", name: "Lantern, Bullseye", costGp: 10, weightLb: 2, data: { light: { brightFt: 60, dimFt: 60, shape: "cone" }, fuel: "oil" } },
-    { id: "hooded-lantern", name: "Lantern, Hooded", costGp: 5, weightLb: 2, data: { light: { brightFt: 30, dimFt: 30, hoodedDimFt: 5 }, fuel: "oil" } },
-    { id: "lock", name: "Lock", costGp: 10, weightLb: 1, data: { pickDc: 15, tool: "thieves-tools" } },
-    { id: "magnifying-glass", name: "Magnifying Glass", costGp: 100, weightLb: 0, data: { inspectAdvantage: true } },
-    { id: "manacles", name: "Manacles", costGp: 2, weightLb: 6, data: { action: "utilize", escapeDc: 20, burstDc: 25, pickDc: 15, condition: "restrained" } },
-    { id: "map", name: "Map", costGp: 1, weightLb: 0, data: { survivalCheckBonus: 5 } },
-    { id: "mirror", name: "Mirror", costGp: 5, weightLb: 0.5 },
-    { id: "net", name: "Net", costGp: 1, weightLb: 3, data: { action: "attack-replacement", rangeFt: 15, save: { ability: "dexterity" }, condition: "restrained", escapeDc: 10 } },
-    { id: "oil", name: "Oil", costGp: 0.1, weightLb: 1, data: { consumable: true, thrownRange: "20", extraFireDamage: 5, fuelHours: 6 } },
-    { id: "paper", name: "Paper", costGp: 0.2, weightLb: 0, data: { capacityWords: 250 } },
-    { id: "parchment", name: "Parchment", costGp: 0.1, weightLb: 0, data: { capacityWords: 250 } },
-    { id: "perfume", name: "Perfume", costGp: 5, weightLb: 0, data: { persuasionAdvantage: true, duration: "1 hour" } },
-    { id: "basic-poison", name: "Poison, Basic", costGp: 100, weightLb: 0, data: { consumable: true, action: "bonus", bonusDamageFormula: "1d4", damageType: "poison", appliesTo: ["piercing", "slashing"] } },
-    { id: "pole", name: "Pole", costGp: 0.05, weightLb: 7, data: { lengthFt: 10, jumpCheckAdvantage: true } },
-    { id: "iron-pot", name: "Pot, Iron", costGp: 2, weightLb: 10, data: { capacityGallons: 1 } },
-    { id: "potion-of-healing", name: "Potion of Healing", costGp: 50, weightLb: 0.5, data: { magicItem: true, consumable: true, action: "bonus", healingFormula: "2d4+2" } },
-    { id: "pouch", name: "Pouch", costGp: 0.5, weightLb: 1, data: { capacityLb: 6, capacityCubicFt: 0.2 } },
-    { id: "priests-pack", name: "Priest's Pack", costGp: 33, weightLb: 29, data: { pack: true, contents: ["backpack", "blanket", "holy-water", "lamp", "rations", "robe", "tinderbox"] } },
-    { id: "quiver", name: "Quiver", costGp: 1, weightLb: 1, data: { capacityAmmunition: 20, ammunition: "arrow" } },
-    { id: "portable-ram", name: "Ram, Portable", costGp: 4, weightLb: 35, data: { doorBreakCheckBonus: 4 } },
-    { id: "rations", name: "Rations", costGp: 0.5, weightLb: 2 },
-    { id: "robe", name: "Robe", costGp: 1, weightLb: 4 },
-    { id: "rope", name: "Rope", costGp: 1, weightLb: 5, data: { lengthFt: 50, knotDc: 10, burstDc: 20, escapeDc: 15 } },
-    { id: "sack", name: "Sack", costGp: 0.01, weightLb: 0.5, data: { capacityLb: 30, capacityCubicFt: 1 } },
-    { id: "scholars-pack", name: "Scholar's Pack", costGp: 40, weightLb: 22, data: { pack: true, contents: ["backpack", "book", "ink", "ink-pen", "lamp", "oil", "parchment", "tinderbox"] } },
-    { id: "shovel", name: "Shovel", costGp: 2, weightLb: 5 },
-    { id: "signal-whistle", name: "Signal Whistle", costGp: 0.05, weightLb: 0, data: { audibleRangeFt: 600 } },
-    { id: "spell-scroll-cantrip", name: "Spell Scroll, Cantrip", costGp: 30, weightLb: 0, data: { magicItem: true, consumable: true, scrollLevel: 0, spellSaveDc: 13, spellAttackBonus: 5 } },
-    { id: "spell-scroll-level-1", name: "Spell Scroll, Level 1", costGp: 50, weightLb: 0, data: { magicItem: true, consumable: true, scrollLevel: 1, spellSaveDc: 13, spellAttackBonus: 5 } },
-    { id: "iron-spikes", name: "Spikes, Iron", costGp: 1, weightLb: 5, data: { amountPerPurchase: 10 } },
-    { id: "spyglass", name: "Spyglass", costGp: 1000, weightLb: 1, data: { magnification: 2 } },
-    { id: "string", name: "String", costGp: 0.1, weightLb: 0, data: { lengthFt: 10 } },
-    { id: "tent", name: "Tent", costGp: 2, weightLb: 20, data: { capacityCreatures: 2 } },
-    { id: "tinderbox", name: "Tinderbox", costGp: 0.5, weightLb: 1 },
-    { id: "torch", name: "Torch", costGp: 0.01, weightLb: 1, data: { light: { brightFt: 20, dimFt: 20, durationHours: 1 }, improvisedDamage: "1 fire" } },
-    { id: "vial", name: "Vial", costGp: 1, weightLb: 0, data: { capacityOunces: 4 } },
-    { id: "waterskin", name: "Waterskin", costGp: 0.2, weightLb: 5, data: { capacityPints: 4, weightWhenFull: true } }
-  ];
-  return gear.map(dnd5eSrdGearEntry);
-}
-
-function dnd5eSrdMagicItemCompendiumEntries(): GenericFantasyCompendiumEntrySeed[] {
-  const creatureTypes = ["aberration", "beast", "celestial", "construct", "dragon", "elemental", "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead"];
-  const resistanceTypes = ["acid", "cold", "fire", "force", "lightning", "necrotic", "poison", "psychic", "radiant", "thunder"];
-  const magicItems: Dnd5eSrdMagicItemEntrySeed[] = [
-    { id: "adamantine-armor", name: "Adamantine Armor", magicItemCategory: "armor", rarity: "uncommon", data: { appliesTo: "Any Medium or Heavy armor except Hide Armor", criticalHitsBecomeNormalHits: true } },
-    { id: "ammunition-plus-1", name: "Ammunition, +1", magicItemCategory: "weapon", rarity: "uncommon", data: { appliesTo: "Any ammunition", consumable: true, magicBonus: 1, attackBonus: 1, damageBonus: 1, typicalQuantities: [10, 20], becomesNonmagicalOnHit: true } },
-    { id: "ammunition-plus-2", name: "Ammunition, +2", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "Any ammunition", consumable: true, magicBonus: 2, attackBonus: 2, damageBonus: 2, typicalQuantities: [10, 20], becomesNonmagicalOnHit: true } },
-    { id: "ammunition-plus-3", name: "Ammunition, +3", magicItemCategory: "weapon", rarity: "very rare", data: { appliesTo: "Any ammunition", consumable: true, magicBonus: 3, attackBonus: 3, damageBonus: 3, typicalQuantities: [10, 20], becomesNonmagicalOnHit: true } },
-    { id: "ammunition-of-slaying", name: "Ammunition of Slaying", magicItemCategory: "weapon", rarity: "very rare", data: { appliesTo: "Any ammunition", consumable: true, targetCreatureType: "GM choice", creatureTypes, extraDamageFormula: "6d10", damageType: "force", save: { ability: "constitution", dc: 17, success: "half" }, becomesNonmagicalAfterExtraDamage: true } },
-    { id: "ammunition-1-2-or-3", name: "Ammunition, +1, +2, or +3", magicItemCategory: "weapon", rarity: "uncommon", data: { appliesTo: "Any ammunition", sourceHeadingAlias: true, variants: [{ bonus: 1, rarity: "uncommon" }, { bonus: 2, rarity: "rare" }, { bonus: 3, rarity: "very rare" }], consumable: true, attackBonus: "varies", damageBonus: "varies", typicalQuantities: [10, 20], becomesNonmagicalOnHit: true } },
-    { id: "amulet-of-health", name: "Amulet of Health", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { abilityScoreSet: { constitution: 19 } } },
-    { id: "amulet-of-proof-against-detection-and-location", name: "Amulet of Proof against Detection and Location", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { blocksDivinationTargeting: true, blocksMagicalScrying: true } },
-    { id: "amulet-of-the-planes", name: "Amulet of the Planes", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { action: "magic action", spell: "plane-shift", destination: "familiar location on another plane", check: { ability: "intelligence", skill: "arcana", dc: 15 }, failureEffect: "self and creatures/objects within 15 feet travel to a random planar destination", randomDestinationTable: "1d100 creature-type planes" } },
-    { id: "animated-shield", name: "Animated Shield", magicItemCategory: "armor", rarity: "very rare", requiresAttunement: true, data: { equipmentCategory: "armor", armorBonus: 2, activation: "bonus", duration: "1 minute", handsFreeWhileAnimated: true } },
-    { id: "apparatus-of-the-crab", name: "Apparatus of the Crab", magicItemCategory: "wondrous item", rarity: "legendary", data: { weightLb: 500, hiddenCatchDc: 20, vehicle: true, size: "Large", ac: 20, hp: 200, speedFt: 30, swimSpeedFt: 30, immunity: ["poison", "psychic"], crewCapacity: 2, airtightHours: 10, maxDepthFt: 900, pressureDamageFormula: "2d6 per minute", leverCount: 10, clawAttack: { attackBonus: 8, reachFt: 5, damageFormula: "2d6", damageType: "bludgeoning" }, grappleEscapeDc: 15, lightRadiusFt: 30 } },
-    { id: "armor-plus-1", name: "Armor, +1", magicItemCategory: "armor", rarity: "rare", data: { appliesTo: "Any Light, Medium, or Heavy armor", armorEnhancementBonus: 1 } },
-    { id: "armor-plus-2", name: "Armor, +2", magicItemCategory: "armor", rarity: "very rare", data: { appliesTo: "Any Light, Medium, or Heavy armor", armorEnhancementBonus: 2 } },
-    { id: "armor-plus-3", name: "Armor, +3", magicItemCategory: "armor", rarity: "legendary", data: { appliesTo: "Any Light, Medium, or Heavy armor", armorEnhancementBonus: 3 } },
-    { id: "armor-1-2-or-3", name: "Armor, +1, +2, or +3", magicItemCategory: "armor", rarity: "rare", data: { appliesTo: "Any Light, Medium, or Heavy armor", sourceHeadingAlias: true, variants: [{ bonus: 1, rarity: "rare" }, { bonus: 2, rarity: "very rare" }, { bonus: 3, rarity: "legendary" }], armorEnhancementBonus: "varies" } },
-    { id: "armor-of-invulnerability", name: "Armor of Invulnerability", magicItemCategory: "armor", rarity: "legendary", requiresAttunement: true, data: { appliesTo: "Plate Armor", resistance: ["bludgeoning", "piercing", "slashing"], activation: "magic action", activatedImmunity: ["bludgeoning", "piercing", "slashing"], activatedDuration: "10 minutes", recovery: "next dawn" } },
-    { id: "armor-of-resistance", name: "Armor of Resistance", magicItemCategory: "armor", rarity: "rare", requiresAttunement: true, data: { appliesTo: "Any Light, Medium, or Heavy armor", resistanceChoice: resistanceTypes } },
-    { id: "armor-of-vulnerability", name: "Armor of Vulnerability", magicItemCategory: "armor", rarity: "rare", requiresAttunement: true, data: { appliesTo: "Any Light, Medium, or Heavy armor", resistanceChoice: ["bludgeoning", "piercing", "slashing"], cursed: true, curseRevealedBy: ["identify", "attunement"], vulnerabilityToOtherPhysicalDamageTypes: true, removeCurseEndsCurse: true } },
-    { id: "arrow-catching-shield", name: "Arrow-Catching Shield", magicItemCategory: "armor", rarity: "rare", requiresAttunement: true, data: { equipmentCategory: "armor", armorBonus: 2, conditionalArmorClassBonus: { bonus: 2, against: "ranged attack rolls" }, reaction: "become the target of a ranged attack against a target within 5 feet" } },
-    { id: "bag-of-beans", name: "Bag of Beans", magicItemCategory: "wondrous item", rarity: "rare", data: { chargesFormula: "3d4 beans", weightLb: 0.5, dumpExplosion: { area: "10-foot-radius sphere", damageFormula: "5d4", damageType: "force", save: { ability: "dexterity", dc: 15, success: "half" } }, plantedEffectDelay: "1 minute", plantedEffectTable: "1d100", becomesNonmagicalWhenEmpty: true } },
-    { id: "bag-of-devouring", name: "Bag of Devouring", magicItemCategory: "wondrous item", rarity: "very rare", data: { extradimensionalCreature: true, resembles: "bag-of-holding", organicMatterDestroyed: true, pullInsideChancePercent: 50, escapeCheck: { ability: "strength", skill: "athletics", dc: 15 }, rescueCheck: { ability: "strength", skill: "athletics", dc: 20 }, devoursCreaturesAtTurnStart: true, objectCapacityCubicFt: 1, dailyObjectPlanarEjection: true, tornEffect: "contents transported to a random Astral Plane location" } },
-    { id: "bag-of-holding", name: "Bag of Holding", magicItemCategory: "wondrous item", rarity: "uncommon", data: { capacityLb: 500, capacityCubicFt: 64, weightLb: 15, extradimensionalStorage: true, ruptureHazard: "contents scattered in Astral Plane" } },
-    { id: "bag-of-tricks", name: "Bag of Tricks", magicItemCategory: "wondrous item", rarity: "uncommon", data: { charges: { current: 3, max: 3, recovery: "dawn" }, action: "magic action", summons: "random Beast", duration: "until next dawn or 0 HP" } },
-    { id: "bead-of-force", name: "Bead of Force", magicItemCategory: "wondrous item", rarity: "rare", data: { consumable: true, typicalQuantityFormula: "1d4+4", action: "magic action", thrownRangeFt: 60, area: "10-foot-radius sphere", damageFormula: "5d4", damageType: "force", save: { ability: "dexterity", dc: 15 }, forceSphereDuration: "1 minute", trappedOnFailedSave: true, breathableAirPasses: true, blocksAttacksAndEffects: true, sphereWeightLb: 1 } },
-    { id: "bead-of-nourishment", name: "Bead of Nourishment", magicItemCategory: "wondrous item", rarity: "common", data: { consumable: true, action: "bonus", nourishmentDays: 1, equivalentTo: "1 day of Rations" } },
-    { id: "belt-of-dwarvenkind", name: "Belt of Dwarvenkind", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { languageProficiency: ["dwarvish"], persuasionAdvantageWith: ["dwarves", "duergar"], abilityScoreIncrease: { constitution: 2, max: 20 }, beardGrowthChancePercent: 50, nonDwarfBenefits: { darkvisionFt: 60, resistance: ["poison"], saveAdvantageAgainstCondition: "Poisoned" } } },
-    { id: "belt-of-giant-strength", name: "Belt of Giant Strength", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { abilityScoreSet: { strength: "varies" }, variants: [{ giantType: "hill", strength: 21, rarity: "rare" }, { giantType: "frost or stone", strength: 23, rarity: "very rare" }, { giantType: "fire", strength: 25, rarity: "very rare" }, { giantType: "cloud", strength: 27, rarity: "legendary" }, { giantType: "storm", strength: 29, rarity: "legendary" }], noEffectIfStrengthAtLeastScore: true } },
-    { id: "berserker-axe", name: "Berserker Axe", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: ["battleaxe", "greataxe", "halberd"], magicBonus: 1, attackBonus: 1, damageBonus: 1, hitPointMaximumBonusPerLevel: 1, cursed: true, unwillingToPartWithWeapon: true, otherWeaponAttackDisadvantage: true, berserkSave: { ability: "wisdom", dc: 15, trigger: "damaged while weapon is in possession" }, berserkTargeting: "nearest creature you can see or hear" } },
-    { id: "boots-of-elvenkind", name: "Boots of Elvenkind", magicItemCategory: "wondrous item", rarity: "uncommon", data: { stealthSoundlessSteps: true } },
-    { id: "boots-of-levitation", name: "Boots of Levitation", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { spell: "levitate", target: "self" } },
-    { id: "boots-of-speed", name: "Boots of Speed", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { activation: "bonus", speedMultiplier: 2, opportunityAttackDisadvantage: true, totalDurationMinutesPerDay: 10 } },
-    { id: "boots-of-striding-and-springing", name: "Boots of Striding and Springing", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { minimumWalkingSpeedFt: 30, jumpDistanceMultiplier: 3 } },
-    { id: "boots-of-the-winterlands", name: "Boots of the Winterlands", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { resistance: ["cold"], ignoreDifficultTerrain: "ice or snow", tolerateColdWeather: true } },
-    { id: "bowl-of-commanding-water-elementals", name: "Bowl of Commanding Water Elementals", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", requiresFilledWith: "water", activationDistanceFt: 5, summons: "Water Elemental", summonedDuration: "1 hour", dismissAction: "bonus", recovery: "next dawn", capacityGallons: 3 } },
-    { id: "bracers-of-archery", name: "Bracers of Archery", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { weaponProficiencies: ["longbow", "shortbow"], rangedWeaponDamageBonus: 2, appliesTo: ["longbow", "shortbow"] } },
-    { id: "bracers-of-defense", name: "Bracers of Defense", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { armorClassBonus: 2, requiresNoArmorOrShield: true } },
-    { id: "brazier-of-commanding-fire-elementals", name: "Brazier of Commanding Fire Elementals", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", activationDistanceFt: 5, summons: "Fire Elemental", summonedDuration: "1 hour", dismissAction: "bonus", recovery: "next dawn" } },
-    { id: "brooch-of-shielding", name: "Brooch of Shielding", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { resistance: ["force"], immunityFromSpell: "magic-missile" } },
-    { id: "broom-of-flying", name: "Broom of Flying", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { action: "magic action", flySpeedFt: 50, capacityLb: 400, overloadedThresholdLb: 200, overloadedFlySpeedFt: 30, soloTravelRangeMiles: 1, commandWordReturn: true } },
-    { id: "candle-of-invocation", name: "Candle of Invocation", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { consumable: true, action: "magic action", burnDurationHours: 4, dimLightRadiusFt: 30, d20TestAdvantageInLight: true, preparedLevel1ClericDruidSpellsNoSlot: true, spell: "gate", gateDestinationTable: "1d100 Outer Plane", destroyedAfterGate: true } },
-    { id: "cape-of-the-mountebank", name: "Cape of the Mountebank", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", spell: "dimension-door", recovery: "next dawn", teleportSmoke: true, obscuredDepartureSpace: "Lightly Obscured until the end of your next turn" } },
-    { id: "carpet-of-flying", name: "Carpet of Flying", magicItemCategory: "wondrous item", rarity: "very rare", data: { action: "magic action", commandWord: true, controlRangeFt: 30, variants: [{ size: "3 ft. x 5 ft.", capacityLb: 200, flySpeedFt: 80 }, { size: "4 ft. x 6 ft.", capacityLb: 400, flySpeedFt: 60 }, { size: "5 ft. x 7 ft.", capacityLb: 600, flySpeedFt: 40 }, { size: "6 ft. x 9 ft.", capacityLb: 800, flySpeedFt: 30 }], maxCarryMultiplier: 2, overloadedSpeedMultiplier: 0.5 } },
-    { id: "censer-of-controlling-air-elementals", name: "Censer of Controlling Air Elementals", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", summons: "Air Elemental", summonedDuration: "1 hour", dismissAction: "bonus", recovery: "next dawn" } },
-    { id: "chime-of-opening", name: "Chime of Opening", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", spell: "knock", uses: 10, audibleRangeFt: 300, destroyedAfterUses: true, weightLb: 1 } },
-    { id: "circlet-of-blasting", name: "Circlet of Blasting", magicItemCategory: "wondrous item", rarity: "uncommon", data: { spell: "scorching-ray", spellAttackBonus: 5, recovery: "next dawn" } },
-    { id: "cloak-of-arachnida", name: "Cloak of Arachnida", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { resistance: ["poison"], climbSpeedEqualsSpeed: true, spiderClimbHandsFree: true, webMovement: "webs are Difficult Terrain", webImmuneToRestraining: true, spell: "web", saveDc: 13, spellAreaMultiplier: 2, recovery: "next dawn" } },
-    { id: "cloak-of-displacement", name: "Cloak of Displacement", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { attacksAgainstWearerDisadvantage: true, suppressedAfterDamageUntilNextTurn: true } },
-    { id: "cloak-of-elvenkind", name: "Cloak of Elvenkind", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { stealthAdvantage: true, perceptionAgainstWearerDisadvantage: true, activation: "pull hood up or down" } },
-    { id: "cloak-of-invisibility", name: "Cloak of Invisibility", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { activation: "magic action", condition: "Invisible", totalDurationHours: 2, recovery: "dawn" } },
-    { id: "cloak-of-protection", name: "Cloak of Protection", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { armorClassBonus: 1, savingThrowBonus: 1 } },
-    { id: "cloak-of-the-bat", name: "Cloak of the Bat", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { stealthAdvantage: true, lightRequirement: "Dim Light or Darkness", flySpeedFt: 40, requiresGrippingEdges: true, spell: "polymorph", selfOnly: true, shapeShiftForm: "Bat", retainsMentalAbilityScores: true, recovery: "next dawn" } },
-    { id: "cloak-of-the-manta-ray", name: "Cloak of the Manta Ray", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { waterBreathing: true, swimSpeedFt: 60 } },
-    { id: "crystal-ball", name: "Crystal Ball", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { spell: "scrying", saveDc: 17, requiresTouching: true } },
-    { id: "crystal-ball-of-mind-reading", name: "Crystal Ball of Mind Reading", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { spell: "scrying", saveDc: 17, requiresTouching: true, secondarySpell: "detect-thoughts", secondarySaveDc: 17, sensorRangeFt: 30, noConcentrationForSecondarySpell: true, secondaryEndsWithScrying: true } },
-    { id: "crystal-ball-of-telepathy", name: "Crystal Ball of Telepathy", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { spell: "scrying", saveDc: 17, telepathyRangeFromSensorFt: 30, secondarySpell: "suggestion", secondarySaveDc: 17, noConcentrationForSecondarySpell: true, secondaryEndsWithScrying: true, recovery: "next dawn" } },
-    { id: "crystal-ball-of-true-seeing", name: "Crystal Ball of True Seeing", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { spell: "scrying", saveDc: 17, sense: "Truesight", senseRangeFt: 120, centeredOnSensor: true } },
-    { id: "cube-of-force", name: "Cube of Force", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { charges: { current: 10, max: 10, recoveryFormula: "1d6", recovery: "dawn" }, saveDc: 17, faces: [{ spell: "mage-armor", chargeCost: 1 }, { spell: "shield", chargeCost: 1 }, { spell: "tiny-hut", chargeCost: 3 }, { spell: "private-sanctum", chargeCost: 4 }, { spell: "resilient-sphere", chargeCost: 4 }, { spell: "wall-of-force", chargeCost: 5 }] } },
-    { id: "cubic-gate", name: "Cubic Gate", magicItemCategory: "wondrous item", rarity: "legendary", data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, keyedPlaneSides: 6, includesMaterialPlane: true, spells: [{ id: "gate", chargeCost: 1 }, { id: "plane-shift", chargeCost: 1 }], action: "magic action" } },
-    { id: "dagger-of-venom", name: "Dagger of Venom", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "dagger", magicBonus: 1, attackBonus: 1, damageBonus: 1, activation: "bonus", poisonDuration: "1 minute or until hit", poisonDamageFormula: "2d10", poisonDamageType: "poison", save: { ability: "constitution", dc: 15 }, condition: "Poisoned", conditionDuration: "1 minute", recovery: "next dawn" } },
-    { id: "dancing-sword", name: "Dancing Sword", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: ["greatsword", "longsword", "rapier", "scimitar", "shortsword"], activation: "bonus", hover: true, flySpeedFt: 30, attackCountBeforeReturn: 4, usesOwnerAttackRoll: true, usesOwnerDamageAbilityModifier: true, controlRangeFt: 30 } },
-    { id: "decanter-of-endless-water", name: "Decanter of Endless Water", magicItemCategory: "wondrous item", rarity: "uncommon", data: { action: "magic action", weightLb: 2, commandOptions: [{ command: "Splash", gallons: 1 }, { command: "Fountain", gallons: 5 }, { command: "Geyser", gallons: 30, area: "30-foot line, 1 foot wide", damageFormula: "1d4", damageType: "bludgeoning", save: { ability: "strength", dc: 13 }, condition: "Prone", maxObjectWeightLb: 200 }] } },
-    { id: "deck-of-illusions", name: "Deck of Illusions", magicItemCategory: "wondrous item", rarity: "uncommon", data: { action: "magic action", fullDeckCards: 34, missingCardsFormula: "1d20-1", thrownRangeFt: 30, illusionTable: "1d100", illusionControlRangeFt: 120, moveIllusionRangeFt: 30, investigationCheck: { ability: "intelligence", skill: "investigation", dc: 15 }, endsWhenCardMovedOrDispelled: true, cardConsumedWhenIllusionEnds: true } },
-    { id: "defender", name: "Defender", magicItemCategory: "weapon", rarity: "legendary", requiresAttunement: true, data: { appliesTo: "Any Melee Weapon", magicBonus: 3, attackBonus: 3, damageBonus: 3, transferableArmorClassBonus: 3, transferTiming: "first attack each turn", transferDuration: "until the start of your next turn", requiresHoldingForArmorClassBonus: true } },
-    { id: "demon-armor", name: "Demon Armor", magicItemCategory: "armor", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "Any Light, Medium, or Heavy armor", armorEnhancementBonus: 1, armorClassBonus: 1, languageProficiency: ["abyssal"], unarmedStrikeDamageFormula: "1d8", unarmedStrikeDamageType: "slashing", unarmedStrikeAttackBonus: 1, unarmedStrikeDamageBonus: 1, cursed: true, cannotDoffUntil: "remove-curse", attackDisadvantageAgainst: ["demons"], savingThrowDisadvantageAgainst: "demon spells and special abilities" } },
-    { id: "dimensional-shackles", name: "Dimensional Shackles", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "utilize", targetConditionRequired: "Incapacitated", fitsCreatureSizes: ["Small", "Medium", "Large"], blocksExtradimensionalMovement: true, blocksTeleportation: true, blocksPlanarTravel: true, allowsInterdimensionalPortals: true, designatedRemovers: true, escapeCheck: { ability: "strength", skill: "athletics", dc: 30, intervalDays: 30 }, destroyedOnEscape: true } },
-    { id: "dragon-orb", name: "Dragon Orb", magicItemCategory: "wondrous item", rarity: "artifact", requiresAttunement: true, data: { action: "magic action", diameterInches: { dormant: 10, active: 20 }, controlSave: { ability: "charisma", dc: 15 }, conditionOnFailedControlSave: "Charmed", cannotVoluntarilyEndAttunementWhileCharmed: true, orbSuggestionSaveDc: 18, charges: { current: 7, max: 7, recoveryFormula: "1d4+3", recovery: "dawn" }, spells: [{ id: "cure-wounds", level: 9, chargeCost: 4 }, { id: "daylight", chargeCost: 1 }, { id: "death-ward", chargeCost: 2 }, { id: "detect-magic", chargeCost: 0 }, { id: "scrying", saveDc: 18, chargeCost: 3 }], callDragonsRangeMiles: 40, callDragonsAffectedCreatureType: "chromatic dragons", callDragonsRecovery: "1 hour", ac: 20, destroyedBy: ["+3 weapon", "disintegrate"] } },
-    { id: "dragon-scale-mail", name: "Dragon Scale Mail", magicItemCategory: "armor", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "Scale Mail", armorEnhancementBonus: 1, armorClassBonus: 1, breathWeaponSaveAdvantageAgainst: "Dragons", resistanceByDragonType: { black: "acid", gold: "fire", blue: "lightning", green: "poison", brass: "fire", red: "fire", bronze: "lightning", silver: "cold", copper: "acid", white: "cold" }, action: "magic action", locateDragonRangeMiles: 30, locateDragonMatchesScaleType: true, recovery: "next dawn" } },
-    { id: "dragon-slayer", name: "Dragon Slayer", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 1, attackBonus: 1, damageBonus: 1, extraDamageAgainst: "Dragon", extraDamageFormula: "3d6", extraDamageType: "weapon" } },
-    { id: "dust-of-disappearance", name: "Dust of Disappearance", magicItemCategory: "wondrous item", rarity: "uncommon", data: { consumable: true, action: "utilize", area: "10-foot Emanation", condition: "Invisible", durationFormula: "2d4 minutes", affectsCreaturesAndObjects: true, endsForCreatureWhen: ["makes an attack roll", "deals damage", "casts a spell"] } },
-    { id: "dust-of-dryness", name: "Dust of Dryness", magicItemCategory: "wondrous item", rarity: "uncommon", data: { consumable: true, pinchQuantityFormula: "1d6+4", action: "utilize", waterAbsorptionCubeFt: 15, createsWaterPellet: true, pelletReleaseAction: "utilize", elementalTargetRangeFt: 5, elementalDamageFormula: "10d6", elementalDamageType: "necrotic", save: { ability: "constitution", dc: 13, success: "half" }, targetElementalComposition: "mostly water" } },
-    { id: "dust-of-sneezing-and-choking", name: "Dust of Sneezing and Choking", magicItemCategory: "wondrous item", rarity: "uncommon", data: { consumable: true, action: "utilize", resembles: "dust-of-disappearance", identifyRevealsAs: "dust-of-disappearance", area: "30-foot Emanation", save: { ability: "constitution", dc: 15 }, automaticSaveCreatureTypes: ["construct", "elemental", "ooze", "plant", "undead"], condition: "Incapacitated", suffocating: true, repeatSave: "end of each turn", endedBySpell: "lesser-restoration" } },
-    { id: "dwarven-plate", name: "Dwarven Plate", magicItemCategory: "armor", rarity: "very rare", data: { appliesTo: ["half-plate-armor", "plate-armor"], armorEnhancementBonus: 2, armorClassBonus: 2, reaction: "reduce forced ground movement", forcedMovementReductionFt: 10 } },
-    { id: "dwarven-thrower", name: "Dwarven Thrower", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Dwarf or creature attuned to a Belt of Dwarvenkind", data: { appliesTo: "warhammer", magicBonus: 3, attackBonus: 3, damageBonus: 3, thrownRange: "20/60", extraRangedDamageFormula: "1d8", extraRangedDamageType: "force", extraGiantDamageFormula: "2d8", returnsAfterRangedAttack: true } },
-    { id: "efficient-quiver", name: "Efficient Quiver", magicItemCategory: "wondrous item", rarity: "uncommon", data: { extradimensionalStorage: true, weightLb: 2, compartments: [{ size: "shortest", capacity: 60, holds: ["arrows", "bolts", "similar objects"] }, { size: "midsize", capacity: 18, holds: ["javelins", "similar objects"] }, { size: "longest", capacity: 6, holds: ["bows", "quarterstaffs", "spears", "similar long objects"] }], drawAsRegularQuiverOrScabbard: true } },
-    { id: "efreeti-bottle", name: "Efreeti Bottle", magicItemCategory: "wondrous item", rarity: "very rare", data: { action: "magic action", summons: "Efreeti", summonSpaceRangeFt: 30, firstOpeningTable: "1d10", hostileDurationRounds: 5, commandDuration: "1 hour", commandOpeningsBeforeEscape: 3, stopperRecoveryHours: 24, wishResultOn10: true, losesMagicAfterHostileOrWishOrFourthOpening: true } },
-    { id: "elemental-gem", name: "Elemental Gem", magicItemCategory: "wondrous item", rarity: "uncommon", data: { consumable: true, action: "utilize", summons: "Elemental", summonedDuration: "1 hour", dismissAction: "bonus", understandsYourLanguages: true, obeysCommands: true, variants: [{ gem: "blue sapphire", summons: "Air Elemental" }, { gem: "emerald", summons: "Water Elemental" }, { gem: "red corundum", summons: "Fire Elemental" }, { gem: "yellow diamond", summons: "Earth Elemental" }] } },
-    { id: "elixir-of-health", name: "Elixir of Health", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", curesMagicalContagions: true, endsConditions: ["Blinded", "Deafened", "Paralyzed", "Poisoned"] } },
-    { id: "elven-chain", name: "Elven Chain", magicItemCategory: "armor", rarity: "rare", data: { appliesTo: ["chain-mail", "chain-shirt"], armorEnhancementBonus: 1, armorClassBonus: 1, grantsArmorTraining: ["medium", "heavy"] } },
-    { id: "energy-bow", name: "Energy Bow", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: ["longbow", "shortbow"], magicBonus: 1, attackBonus: 1, damageBonus: 1, ammunitionCreated: "golden energy arrow", damageTypeOverride: "force", arrowLight: { brightFt: 20, dimFt: 20 }, arrowOfRestraint: { save: { ability: "strength", dc: 15 }, condition: "Restrained", duration: "1 minute", escapeCheck: { ability: "strength", skill: "athletics", dc: 20 } }, arrowOfTransport: { action: "magic action", rangeFt: 60, targetSize: "Medium or smaller willing creature or 5-foot Cube object", teleportDestinationRangeFt: 10 }, energyLadder: { action: "magic action", wallRangeFt: 60, ladderLengthFt: 60, duration: "1 minute" } } },
-    { id: "eversmoking-bottle", name: "Eversmoking Bottle", magicItemCategory: "wondrous item", rarity: "uncommon", data: { action: "magic action", openOrClose: true, heavilyObscured: true, startingEmanationFt: 60, emanationGrowthPerMinuteFt: 10, maxEmanationFt: 120, fixedCloudDurationAfterClosingMinutes: 10, strongWindDispersalMinutes: 1 } },
-    { id: "eyes-of-charming", name: "Eyes of Charming", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { charges: { current: 3, max: 3, recovery: "dawn" }, spell: "charm-person", saveDc: 13, baseChargeCost: 1, upcastByAdditionalCharges: true } },
-    { id: "eyes-of-minute-seeing", name: "Eyes of Minute Seeing", magicItemCategory: "wondrous item", rarity: "uncommon", data: { darkvisionFt: 1, investigationAdvantageRangeFt: 1, skillAdvantage: ["intelligence-investigation-examine-close"] } },
-    { id: "eyes-of-the-eagle", name: "Eyes of the Eagle", magicItemCategory: "wondrous item", rarity: "uncommon", data: { perceptionSightAdvantage: true, distantDetailMinimumObjectSizeFt: 2 } },
-    { id: "feather-token", name: "Feather Token", magicItemCategory: "wondrous item", rarity: "uncommon", data: { consumable: true, sourceRarity: "varies", action: "magic action", tokenTable: "1d100", variants: [{ token: "Anchor", rarity: "uncommon", durationHours: 24, immobilizesVessel: true }, { token: "Bird", rarity: "rare", summons: "Roc-like bird", carryCapacityLb: 500, overloadedCapacityLb: 1000, travelSpeedMph: 16, dailyTravelMiles: 144 }, { token: "Fan", rarity: "uncommon", windSpeedIncreaseMph: 5, durationHours: 8 }, { token: "Swan Boat", rarity: "rare", boatDimensionsFt: { length: 50, width: 20 }, speedMph: 6, durationHours: 24 }, { token: "Tree", rarity: "uncommon", treeHeightFt: 60, trunkDiameterFt: 5 }, { token: "Whip", rarity: "rare", attackBonus: 9, damageFormula: "1d6+5", damageType: "force", flySpeedFt: 20, duration: "1 hour" }] } },
-    { id: "figurine-of-wondrous-power", name: "Figurine of Wondrous Power", magicItemCategory: "wondrous item", rarity: "rare", data: { sourceRarity: "varies", action: "magic action", throwRangeFt: 60, summonsFriendlyCreature: true, understandsYourLanguages: true, obeysCommands: true, revertsAtZeroHp: true, variants: [{ figurine: "Bronze Griffon", rarity: "rare", summons: "Griffon", durationHours: 6, recoveryDays: 5 }, { figurine: "Ebony Fly", rarity: "rare", summons: "Giant Fly", durationHours: 12, recoveryDays: 2 }, { figurine: "Golden Lions", rarity: "rare", summons: "Lion", count: 2, durationHours: 1, recoveryDays: 7 }, { figurine: "Ivory Goat of Terror", rarity: "rare", summons: "Giant Goat", durationHours: 3, recoveryDays: 15, frightenSaveDc: 15 }, { figurine: "Ivory Goat of Traveling", rarity: "rare", summons: "Large goat", charges: 24, recoveryDays: 7 }, { figurine: "Ivory Goat of Travail", rarity: "rare", summons: "Giant Goat", durationHours: 3, recoveryDays: 30 }, { figurine: "Marble Elephant", rarity: "rare", summons: "Elephant", durationHours: 24, recoveryDays: 7 }, { figurine: "Obsidian Steed", rarity: "very rare", summons: "Nightmare", durationHours: 24, recoveryDays: 5, ignoresOrdersChancePercent: 10 }, { figurine: "Onyx Dog", rarity: "rare", summons: "Mastiff", durationHours: 6, recoveryDays: 7, blindsightFt: 60 }, { figurine: "Serpentine Owl", rarity: "rare", summons: "Giant Owl", durationHours: 8, recoveryDays: 2, telepathySamePlane: true }, { figurine: "Silver Raven", rarity: "uncommon", summons: "Raven", durationHours: 12, recoveryDays: 2, spell: "animal-messenger" }] } },
-    { id: "flame-tongue", name: "Flame Tongue", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: "Any Melee Weapon", activation: "bonus", commandWord: true, extraDamageFormula: "2d6", extraDamageType: "fire", light: { brightFt: 40, dimFt: 40 }, endsWhen: ["bonus action command", "drop weapon", "stow weapon", "sheathe weapon"] } },
-    { id: "folding-boat", name: "Folding Boat", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", boxDimensionsInches: { length: 12, width: 6, depth: 6 }, weightLb: 4, floats: true, commandWords: [{ command: "First", transformsInto: "Rowboat" }, { command: "Second", transformsInto: "Keelboat" }, { command: "Third", transformsInto: "wooden box", requiresNoCreaturesAboard: true }], destroyedIfVesselReducedToZeroHp: true } },
-    { id: "frost-brand", name: "Frost Brand", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "rapier", "scimitar", "shortsword"], extraDamageFormula: "1d6", extraDamageType: "cold", resistance: ["fire"], freezingTemperatureLight: { brightFt: 10, dimFt: 10 }, extinguishNonmagicalFlamesRangeFt: 30, extinguishRecovery: "1 hour" } },
-    { id: "gauntlets-of-ogre-power", name: "Gauntlets of Ogre Power", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { abilityScoreSet: { strength: 19 }, noEffectIfAbilityAtLeastScore: true } },
-    { id: "gem-of-brightness", name: "Gem of Brightness", magicItemCategory: "wondrous item", rarity: "uncommon", data: { charges: { current: 50, max: 50 }, action: "magic action", lightCommand: { brightFt: 30, dimFt: 30, chargeCost: 0 }, beamCommand: { chargeCost: 1, rangeFt: 60, save: { ability: "constitution", dc: 15 }, condition: "Blinded", duration: "1 minute" }, coneCommand: { chargeCost: 5, area: "30-foot Cone", saveAsBeam: true }, becomesNonmagicalValueGp: 50 } },
-    { id: "gem-of-seeing", name: "Gem of Seeing", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", sense: "Truesight", senseRangeFt: 120, duration: "10 minutes" } },
-    { id: "giant-slayer", name: "Giant Slayer", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 1, attackBonus: 1, damageBonus: 1, extraDamageAgainst: "Giant", extraDamageFormula: "2d6", extraDamageType: "weapon", save: { ability: "strength", dc: 15 }, condition: "Prone" } },
-    { id: "glamoured-studded-leather", name: "Glamoured Studded Leather", magicItemCategory: "armor", rarity: "rare", data: { appliesTo: "studded-leather-armor", armorEnhancementBonus: 1, armorClassBonus: 1, activation: "bonus", illusoryAppearance: true, retainsBulkAndWeight: true, duration: "until reused or doffed" } },
-    { id: "gloves-of-missile-snaring", name: "Gloves of Missile Snaring", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { reaction: "reduce ranged or thrown weapon damage", damageReductionFormula: "1d10+dexterity", requiresFreeHand: true, catchesMissileWhenReducedToZero: true } },
-    { id: "gloves-of-swimming-and-climbing", name: "Gloves of Swimming and Climbing", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { climbSpeedEqualsSpeed: true, swimSpeedEqualsSpeed: true, skillBonus: { skill: "athletics", bonus: 5, appliesTo: ["climb", "swim"] } } },
-    { id: "gloves-of-thievery", name: "Gloves of Thievery", magicItemCategory: "wondrous item", rarity: "uncommon", data: { imperceptibleWhileWorn: true, skillBonus: { skill: "sleight-of-hand", ability: "dexterity", bonus: 5 } } },
-    { id: "goggles-of-night", name: "Goggles of Night", magicItemCategory: "wondrous item", rarity: "uncommon", data: { darkvisionFt: 60, darkvisionRangeIncreaseFt: 60 } },
-    { id: "hammer-of-thunderbolts", name: "Hammer of Thunderbolts", magicItemCategory: "weapon", rarity: "legendary", requiresAttunement: true, data: { appliesTo: ["maul", "warhammer"], magicBonus: 1, attackBonus: 1, damageBonus: 1, charges: { current: 5, max: 5, recoveryFormula: "1d4+1", recovery: "dawn" }, thrownRange: "20/60", thunderclapAudibleRangeFt: 300, area: "30-foot Emanation from target", save: { ability: "constitution", dc: 17 }, condition: "Stunned", conditionDuration: "until the end of your next turn", returnsAfterRangedAttack: true, giantsBaneRequires: ["belt-of-giant-strength", "gauntlets-of-ogre-power"], giantCriticalSaveDc: 17, giantCriticalEffect: "dies", strengthScoreIncrease: 4, strengthScoreMaximum: 30 } },
-    { id: "handy-haversack", name: "Handy Haversack", magicItemCategory: "wondrous item", rarity: "rare", data: { extradimensionalStorage: true, weightLb: 5, centralPouch: { capacityLb: 500, capacityCubicFt: 64 }, sidePouches: { count: 2, capacityLb: 200, capacityCubicFt: 25 }, retrievalActions: ["utilize", "bonus"], itemAlwaysOnTop: true, ruptureDestroysContentsExceptArtifacts: true, airMinutesPerPouch: 10, extradimensionalNestingHazard: "one-way gate to Astral Plane", nestingHazardRadiusFt: 10 } },
-    { id: "hat-of-disguise", name: "Hat of Disguise", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { spell: "disguise-self", endsWhenRemoved: true } },
-    { id: "hat-of-many-spells", name: "Hat of Many Spells", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Wizard", data: { focusType: "wizard", specialSomaticComponent: true, unknownSpellCasting: true, unknownSpellMinimumLevel: 1, wizardSpellListOnly: true, materialComponentCostLimitGp: 1000, check: { ability: "intelligence", skill: "arcana", dcFormula: "10 + spell level" }, consumesSpellSlotBeforeCheck: true, recovery: "short or long rest", failureTable: "1d100", randomSpellTable: ["enlarge-reduce", "faerie-fire", "fireball", "gust-of-wind", "invisibility", "lightning-bolt", "phantasmal-force", "polymorph", "stinking-cloud"], failureConditions: ["Stunned", "Poisoned", "Petrified"], temporaryMagicItemRarityTable: "1d6" } },
-    { id: "headband-of-intellect", name: "Headband of Intellect", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { abilityScoreSet: { intelligence: 19 }, noEffectIfAbilityAtLeastScore: true } },
-    { id: "helm-of-brilliance", name: "Helm of Brilliance", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { gems: { diamonds: "1d10", rubies: "2d10", fireOpals: "3d10", opals: "4d10" }, losesMagicWhenGemsGone: true, undeadLightEmanationFt: 30, undeadStartTurnDamageFormula: "1d6", undeadStartTurnDamageType: "radiant", weaponFlameAction: "magic action", weaponFlameDamageFormula: "1d6", weaponFlameDamageType: "fire", resistance: ["fire"], spells: [{ id: "daylight", gem: "opal" }, { id: "fireball", gem: "fire opal", saveDc: 18 }, { id: "prismatic-spray", gem: "diamond", saveDc: 18 }, { id: "wall-of-fire", gem: "ruby", saveDc: 18 }], fireDamageCatastropheTrigger: "roll 1 on d20 after failing a spell save against fire damage", catastropheAreaFt: 60, catastropheSave: { ability: "dexterity", dc: 17 }, catastropheDamageType: "radiant" } },
-    { id: "helm-of-comprehending-languages", name: "Helm of Comprehending Languages", magicItemCategory: "wondrous item", rarity: "uncommon", data: { spell: "comprehend-languages" } },
-    { id: "helm-of-telepathy", name: "Helm of Telepathy", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { telepathyRangeFt: 30, spells: [{ id: "detect-thoughts", saveDc: 13, recovery: "next dawn" }, { id: "suggestion", saveDc: 13, recovery: "next dawn" }] } },
-    { id: "helm-of-teleportation", name: "Helm of Teleportation", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, spell: "teleport", chargeCost: 1 } },
-    { id: "holy-avenger", name: "Holy Avenger", magicItemCategory: "weapon", rarity: "legendary", requiresAttunement: true, attunementRequirement: "Paladin", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 3, attackBonus: 3, damageBonus: 3, extraDamageAgainst: ["Fiend", "Undead"], extraDamageFormula: "2d10", extraDamageType: "radiant", auraFt: 10, auraSavingThrowAdvantageAgainst: ["spells", "magical effects"], paladinLevel17AuraFt: 30 } },
-    { id: "horn-of-blasting", name: "Horn of Blasting", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", area: "30-foot Cone", audibleRangeFt: 600, damageFormula: "5d8", damageType: "thunder", save: { ability: "constitution", dc: 15, success: "half" }, condition: "Deafened", conditionDuration: "1 minute", glassCrystalDamageFormula: "10d8", explosionChancePercent: 20, explosionDamageFormula: "10d6", explosionDamageType: "force", destroyedOnExplosion: true } },
-    { id: "horn-of-valhalla", name: "Horn of Valhalla", magicItemCategory: "wondrous item", rarity: "rare", data: { sourceRarity: "varies", action: "magic action", summons: "Berserker spirits", summonRangeFt: 60, summonedDuration: "1 hour", immunity: ["Charmed", "Frightened"], recoveryDays: 7, variants: [{ horn: "Silver", rarity: "rare", spirits: 2, requirement: "none" }, { horn: "Brass", rarity: "rare", spirits: 3, requirement: "Proficiency with all Simple weapons" }, { horn: "Bronze", rarity: "very rare", spirits: 4, requirement: "Training with all Medium armor" }, { horn: "Iron", rarity: "legendary", spirits: 5, requirement: "Proficiency with all Martial weapons" }], spiritsAttackIfRequirementUnmet: true } },
-    { id: "horseshoes-of-a-zephyr", name: "Horseshoes of a Zephyr", magicItemCategory: "wondrous item", rarity: "very rare", data: { setCount: 4, action: "magic action", target: "horse or similar creature", floatHeightInches: 4, crossesNonsolidSurfaces: true, leavesNoTracks: true, ignoresDifficultTerrain: true, extendedTravelHoursPerDayWithoutExhaustion: 12 } },
-    { id: "horseshoes-of-speed", name: "Horseshoes of Speed", magicItemCategory: "wondrous item", rarity: "rare", data: { setCount: 4, action: "magic action", target: "horse or similar creature", speedBonusFt: 30 } },
-    { id: "immovable-rod", name: "Immovable Rod", magicItemCategory: "rod", rarity: "uncommon", data: { action: "utilize", fixedInPlace: true, capacityLb: 8000, deactivateAboveCapacity: true, moveCheck: { ability: "strength", skill: "athletics", dc: 30 }, moveDistanceOnSuccessFt: 10 } },
-    { id: "instant-fortress", name: "Instant Fortress", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { action: "magic action", commandWord: true, statuetteSizeInches: 1, towerDimensionsFt: { side: 20, height: 30 }, doorCommandAction: "bonus", immuneFromSpell: "knock", cannotBeTipped: true, structures: { ac: 20, hp: 100, immunity: ["bludgeoning", "piercing", "slashing"], immunityException: "siege equipment", resistance: ["all other damage"] }, repairSpell: "wish" } },
-    { id: "ioun-stone", name: "Ioun Stone", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { sourceRarity: "varies", action: "magic action", orbitDistanceFormulaFt: "1d3", maxOrbitingStones: 3, stowAction: "utilize", variants: [{ stone: "Absorption", rarity: "very rare", reaction: "cancel spell", maxSpellLevel: 4, absorbedSpellLevels: 20 }, { stone: "Agility", rarity: "very rare", abilityScoreIncrease: { dexterity: 2, max: 20 } }, { stone: "Awareness", rarity: "rare", initiativeAdvantage: true, perceptionAdvantage: true }, { stone: "Fortitude", rarity: "very rare", abilityScoreIncrease: { constitution: 2, max: 20 } }, { stone: "Greater Absorption", rarity: "legendary", reaction: "cancel spell", maxSpellLevel: 8, absorbedSpellLevels: 20 }, { stone: "Insight", rarity: "very rare", abilityScoreIncrease: { wisdom: 2, max: 20 } }, { stone: "Intellect", rarity: "very rare", abilityScoreIncrease: { intelligence: 2, max: 20 } }, { stone: "Leadership", rarity: "very rare", abilityScoreIncrease: { charisma: 2, max: 20 } }, { stone: "Mastery", rarity: "legendary", proficiencyBonusIncrease: 1 }, { stone: "Protection", rarity: "rare", armorClassBonus: 1 }, { stone: "Regeneration", rarity: "legendary", healingFormula: "15", healingIntervalHours: 1, requiresAtLeastOneHp: true }, { stone: "Reserve", rarity: "rare", storedSpellLevels: 4, foundSpellLevelsFormula: "1d4" }, { stone: "Strength", rarity: "very rare", abilityScoreIncrease: { strength: 2, max: 20 } }, { stone: "Sustenance", rarity: "rare", noFoodOrDrinkRequired: true }] } },
-    { id: "iron-bands", name: "Iron Bands", magicItemCategory: "wondrous item", rarity: "rare", data: { action: "magic action", weightLb: 1, diameterInches: 3, thrownRangeFt: 60, targetMaxSize: "Huge", attackBonusFormula: "dexterity modifier + proficiency bonus", condition: "Restrained", releaseAction: "bonus", escapeCheck: { ability: "strength", skill: "athletics", dc: 20 }, destroyedOnEscape: true, failedEscapeRetryDelayHours: 24, recovery: "next dawn" } },
-    { id: "iron-flask", name: "Iron Flask", magicItemCategory: "wondrous item", rarity: "legendary", data: { action: "magic action", targetRangeFt: 60, targetNativePlaneRequirement: "different plane of existence", save: { ability: "wisdom", dc: 17 }, repeatTargetSaveAdvantage: true, capacityCreatures: 1, trappedCreatureDoesNotAgeOrNeedSustenance: true, releaseAction: "magic action", commandDuration: "1 hour", spell: "identify", identifyRevealsOccupied: true } },
-    { id: "javelin-of-lightning", name: "Javelin of Lightning", magicItemCategory: "weapon", rarity: "uncommon", data: { appliesTo: "javelin", damageTypeOption: "lightning", lightningBoltRangeFt: 120, lightningBoltArea: "5-foot-wide Line", lightningBoltDamageFormula: "4d6", lightningBoltDamageType: "lightning", save: { ability: "dexterity", dc: 13, success: "half" }, returnsAfterLightningBolt: true, recovery: "next dawn" } },
-    { id: "lantern-of-revealing", name: "Lantern of Revealing", magicItemCategory: "wondrous item", rarity: "uncommon", data: { burnsOilPints: 1, burnDurationHours: 6, light: { brightFt: 30, dimFt: 30 }, revealsInvisibleInBrightLight: true, hoodAction: "utilize", hoodedLight: { dimFt: 5 } } },
-    { id: "luck-blade", name: "Luck Blade", magicItemCategory: "weapon", rarity: "legendary", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "rapier", "scimitar", "sickle", "shortsword"], magicBonus: 1, attackBonus: 1, damageBonus: 1, savingThrowBonus: 1, luckReroll: true, luckRecovery: "next dawn", charges: { maxFormula: "1d3" }, spell: "wish", chargeCost: 1, wishRecovery: "next dawn", losesWishWhenChargesEmpty: true } },
-    { id: "mace-of-disruption", name: "Mace of Disruption", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: "mace", extraDamageAgainst: ["Fiend", "Undead"], extraDamageFormula: "2d6", extraDamageType: "radiant", destroyThresholdHp: 25, save: { ability: "wisdom", dc: 15 }, conditionOnSuccessfulSave: "Frightened", light: { brightFt: 20, dimFt: 20 } } },
-    { id: "mace-of-smiting", name: "Mace of Smiting", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "mace", magicBonus: 1, attackBonus: 1, damageBonus: 1, constructAttackBonus: 3, constructDamageBonus: 3, criticalExtraDamage: 7, constructCriticalExtraDamage: 14, constructDestroyThresholdHp: 25 } },
-    { id: "mace-of-terror", name: "Mace of Terror", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: "mace", charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", chargeCost: 1, area: "30-foot Emanation", save: { ability: "wisdom", dc: 15 }, condition: "Frightened", conditionDuration: "1 minute", movementCompulsion: "move as far away as possible", preventsOpportunityAttacks: true, repeatSave: "end of each turn" } },
-    { id: "mantle-of-spell-resistance", name: "Mantle of Spell Resistance", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { savingThrowAdvantageAgainst: ["spells"] } },
-    { id: "manual-of-bodily-health", name: "Manual of Bodily Health", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { constitution: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "manual-of-gainful-exercise", name: "Manual of Gainful Exercise", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { strength: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "manual-of-golems", name: "Manual of Golems", magicItemCategory: "wondrous item", rarity: "very rare", data: { requiresSpellcaster: true, requiredLevel5SpellSlots: 2, misuseDamageFormula: "6d6", misuseDamageType: "psychic", consumedOnUse: true, createdCreatureControlled: true, variants: [{ golem: "clay", roll: "1-5", timeDays: 30, costGp: 65000 }, { golem: "flesh", roll: "6-17", timeDays: 60, costGp: 50000 }, { golem: "iron", roll: "18", timeDays: 120, costGp: 100000 }, { golem: "stone", roll: "19-20", timeDays: 90, costGp: 80000 }] } },
-    { id: "manual-of-quickness-of-action", name: "Manual of Quickness of Action", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { dexterity: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "marvelous-pigments", name: "Marvelous Pigments", magicItemCategory: "wondrous item", rarity: "very rare", data: { chargesFormula: "1d4 pots", includesBrush: true, weightLb: 1, actionDuration: "10 minutes", requiresConcentration: true, area: "20-foot Cube", createsRealObjects: true, maxObjectValueGp: 25, maxTotalValueGp: 500, energyDissipatesHarmlessly: true } },
-    { id: "medallion-of-thoughts", name: "Medallion of Thoughts", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { charges: { current: 5, max: 5, recoveryFormula: "1d4", recovery: "dawn" }, spell: "detect-thoughts", spellSaveDc: 13, chargeCost: 1 } },
-    { id: "mirror-of-life-trapping", name: "Mirror of Life Trapping", magicItemCategory: "wondrous item", rarity: "very rare", data: { weightLb: 50, objectStats: { ac: 11, hp: 10, immunity: ["poison", "psychic"], vulnerability: ["bludgeoning"] }, action: "magic action", activationRangeFt: 5, trapRangeFt: 30, save: { ability: "charisma", dc: 15 }, trapCapacity: 12, extradimensionalCells: true, constructsAutoSave: true, knownNatureSaveAdvantage: true, planarTravelEscapes: true, shatterFreesCreatures: true } },
-    { id: "mysterious-deck", name: "Mysterious Deck", magicItemCategory: "wondrous item", rarity: "legendary", data: { cardCounts: [13, 22], commonDeckChancePercent: 75, declareDrawCountBeforeDrawing: true, drawWindow: "1 hour between cards", remainingCardsTriggerIfAbandoned: true, oneUseCards: ["Fool", "Jester"], table: "Mysterious Deck", possibleCards: ["Balance", "Comet", "Donjon", "Euryale", "Fates", "Flames", "Fool", "Gem", "Jester", "Key", "Knight", "Moon", "Puzzle", "Rogue", "Ruin", "Sage", "Skull", "Star", "Sun", "Talons", "Throne", "Void"] } },
-    { id: "necklace-of-adaptation", name: "Necklace of Adaptation", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { breatheNormallyInAnyEnvironment: true, savingThrowAdvantageAgainst: ["poisoned"] } },
-    { id: "necklace-of-fireballs", name: "Necklace of Fireballs", magicItemCategory: "wondrous item", rarity: "rare", data: { chargesFormula: "1d6+3 beads", action: "magic action", thrownRangeFt: 60, spell: "fireball", spellLevel: 3, spellSaveDc: 15, baseDamageFormula: "8d6", additionalBeadDamageFormula: "1d6", maxDamageFormula: "12d6", consumableBeads: true } },
-    { id: "necklace-of-prayer-beads", name: "Necklace of Prayer Beads", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, attunementRequirement: "Cleric, Druid, or Paladin", data: { chargesFormula: "1d4+2 beads", removedBeadsLoseMagic: true, castFromBeadAction: "bonus", usesWearerSpellSaveDc: true, recovery: "next dawn", variants: [{ bead: "blessing", roll: "1-6", spell: "bless" }, { bead: "curing", roll: "7-12", spell: "cure-wounds", spellLevel: 2 }, { bead: "favor", roll: "13-16", spell: "greater-restoration" }, { bead: "smiting", roll: "17-18", spell: "shining-smite" }, { bead: "summons", roll: "19", spell: "guardian-of-faith" }, { bead: "wind walking", roll: "20", spell: "wind-walk" }] } },
-    { id: "nine-lives-stealer", name: "Nine Lives Stealer", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 2, attackBonus: 2, damageBonus: 2, charges: { maxFormula: "1d8+1" }, lifeStealing: true, trigger: "roll a 20 on the d20 for an attack roll against a creature with fewer than 100 Hit Points", save: { ability: "constitution", dc: 15 }, instantDeathOnFailedSave: true, automaticSaveCreatureTypes: ["Construct", "Undead"], losesPropertyWhenChargesEmpty: true } },
-    { id: "oathbow", name: "Oathbow", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: ["longbow", "shortbow"], commandLanguage: "elvish", swornEnemyLimit: 1, swornEnemyDuration: "until death or dawn 7 days later", attackAdvantageAgainstSwornEnemy: true, ignoresCover: ["half", "three-quarters"], ignoresLongRangeDisadvantage: true, extraDamageFormula: "3d6", extraDamageType: "piercing", disadvantageWithOtherWeaponsWhileSwornEnemyLives: true } },
-    { id: "oil-of-etherealness", name: "Oil of Etherealness", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, applicationTime: "10 minutes", coversCreatureSize: "Medium or smaller", additionalVialPerSizeAboveMedium: true, spell: "etherealness", duration: "1 hour" } },
-    { id: "oil-of-sharpness", name: "Oil of Sharpness", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, applicationTime: "1 minute", appliesTo: ["nonmagical Melee weapon that deals Slashing or Piercing damage", "20 pieces of nonmagical Slashing or Piercing ammunition"], temporaryMagicBonus: 3, attackBonus: 3, damageBonus: 3 } },
-    { id: "oil-of-slipperiness", name: "Oil of Slipperiness", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, applicationTime: "10 minutes", coversCreatureSize: "Medium or smaller", additionalVialPerSizeAboveMedium: true, spell: "freedom-of-movement", duration: "8 hours", alternateGroundArea: "10-foot square", alternateGroundAction: "magic action" } },
-    { id: "pearl-of-power", name: "Pearl of Power", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { action: "magic action", restoresSpellSlot: true, maxRestoredSlotLevel: 3, recovery: "next dawn" } },
-    { id: "periapt-of-health", name: "Periapt of Health", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { action: "magic action", healingFormula: "2d4+2", recovery: "next dawn", savingThrowAdvantageAgainst: ["poisoned"] } },
-    { id: "periapt-of-proof-against-poison", name: "Periapt of Proof against Poison", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { conditionImmunity: ["Poisoned"], damageImmunity: ["poison"] } },
-    { id: "periapt-of-wound-closure", name: "Periapt of Wound Closure", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { deathSavingThrowMinimum: 10, hitPointDieHealingMultiplier: 2 } },
-    { id: "philter-of-love", name: "Philter of Love", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", condition: "Charmed", duration: "1 hour", trigger: "next time you see a creature within 10 minutes after drinking" } },
-    { id: "pipes-of-haunting", name: "Pipes of Haunting", magicItemCategory: "wondrous item", rarity: "uncommon", data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", chargeCost: 1, area: "30-foot radius", save: { ability: "wisdom", dc: 15 }, condition: "Frightened", conditionDuration: "1 minute", repeatSave: "end of each turn", successfulSaveImmunityHours: 24 } },
-    { id: "pipes-of-the-sewers", name: "Pipes of the Sewers", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { ratDisposition: "Indifferent unless threatened or harmed", charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", commandAction: "bonus", chargeCostRange: [1, 3], summons: "swarm-of-rats", summonedCreaturePerCharge: 1, controlRangeFt: 30, save: { ability: "wisdom", dc: 15 }, swayedCondition: "Friendly", successfulSaveImmunityHours: 24 } },
-    { id: "plate-armor-of-etherealness", name: "Plate Armor of Etherealness", magicItemCategory: "armor", rarity: "legendary", requiresAttunement: true, data: { appliesTo: ["half plate armor", "plate armor"], action: "magic action", spell: "etherealness", commandWordToggle: true, endsWhenRemoved: true, recovery: "next dawn" } },
-    { id: "portable-hole", name: "Portable Hole", magicItemCategory: "wondrous item", rarity: "rare", data: { foldedSize: "handkerchief", unfoldedDiameterFt: 6, action: "magic action", extradimensionalStorage: true, depthFt: 10, createsPassage: false, closedEscapeCheck: { ability: "strength", skill: "athletics", dc: 10 }, airSupplyHours: 1, astralRiftWithItems: ["bag-of-holding", "handy-haversack"], astralRiftRadiusFt: 10 } },
-    { id: "potion-of-giant-strength", name: "Potion of Giant Strength", magicItemCategory: "potion", rarity: "uncommon", data: { sourceHeadingAlias: true, sourceRarity: "varies", consumable: true, action: "bonus", duration: "1 hour", variants: [{ giantType: "hill", strength: 21, rarity: "uncommon" }, { giantType: "frost or stone", strength: 23, rarity: "rare" }, { giantType: "fire", strength: 25, rarity: "rare" }, { giantType: "cloud", strength: 27, rarity: "very rare" }, { giantType: "storm", strength: 29, rarity: "legendary" }] } },
-    { id: "potions-of-healing", name: "Potions of Healing", magicItemCategory: "potion", rarity: "common", data: { sourceHeadingAlias: true, sourceRarity: "varies", consumable: true, action: "bonus", variants: [{ potion: "potion-of-healing", healingFormula: "2d4+2", rarity: "common" }, { potion: "potion-of-healing-greater", healingFormula: "4d4+4", rarity: "uncommon" }, { potion: "potion-of-healing-superior", healingFormula: "8d4+8", rarity: "rare" }, { potion: "potion-of-healing-supreme", healingFormula: "10d4+20", rarity: "very rare" }] } },
-    { id: "quarterstaff-of-the-acrobatweapon-quarterstaff-very-rare-requires-attunement", name: "Quarterstaff of the Acrobat", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "quarterstaff", magicBonus: 2, attackBonus: 2, damageBonus: 2, light: { dimFt: 10, color: "green" }, transformForms: ["6-inch rod", "10-foot pole", "quarterstaff"], skillAdvantage: ["dexterity-acrobatics"], reactionArmorClassBonus: 5, reactionRecovery: "short or long rest", thrownRange: { normalFt: 30, longFt: 120 }, returnsAfterRangedAttack: true } },
-    { id: "ring-of-animal-influence", name: "Ring of Animal Influence", magicItemCategory: "ring", rarity: "rare", data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, spellSaveDc: 13, spells: ["animal-friendship", "fear", "speak-with-animals"], spellRestrictions: { fear: "Beasts only" } } },
-    { id: "ring-of-djinni-summoning", name: "Ring of Djinni Summoning", magicItemCategory: "ring", rarity: "legendary", requiresAttunement: true, data: { action: "magic action", summons: "djinni", summonRangeFt: 120, requiresConcentration: true, duration: "1 hour", summonedDisposition: "Friendly", obeysCommands: true, recoveryHours: 24, becomesNonmagicalIfSummonDies: true } },
-    { id: "ring-of-elemental-command", name: "Ring of Elemental Command", magicItemCategory: "ring", rarity: "legendary", requiresAttunement: true, data: { linkedPlanes: ["air", "earth", "fire", "water"], attackAdvantageAgainst: ["Elemental"], incomingAttackDisadvantageFrom: ["Elemental"], compulsion: { action: "magic action", rangeFt: 60, save: { ability: "wisdom", dc: 18 }, condition: "Charmed", duration: "until start of your next turn" }, charges: { current: 5, max: 5, recoveryFormula: "1d4+1", recovery: "dawn" }, spellSaveDc: 18, planeProperties: { air: { language: "Auran", resistance: ["lightning"], flySpeedEqualsSpeed: true, hover: true, spells: [{ spell: "chain-lightning", charges: 3 }, { spell: "feather-fall", charges: 0 }, { spell: "gust-of-wind", charges: 2 }, { spell: "wind-wall", charges: 1 }] }, earth: { language: "Terran", resistance: ["acid"], ignoresDifficultTerrain: ["rubble", "rocks", "dirt"], earthGlide: true, spells: [{ spell: "earthquake", charges: 5 }, { spell: "stone-shape", charges: 2 }, { spell: "stoneskin", charges: 3 }, { spell: "wall-of-stone", charges: 3 }] }, fire: { language: "Ignan", damageImmunity: ["fire"], spells: [{ spell: "burning-hands", charges: 1 }, { spell: "fireball", charges: 2 }, { spell: "fire-storm", charges: 4 }, { spell: "wall-of-fire", charges: 3 }] }, water: { language: "Aquan", swimSpeedFt: 60, waterBreathing: true, spells: [{ spell: "create-or-destroy-water", charges: 1 }, { spell: "ice-storm", charges: 2 }, { spell: "tsunami", charges: 5 }, { spell: "wall-of-ice", charges: 3 }, { spell: "water-walk", charges: 2 }] } } } },
-    { id: "ring-of-evasion", name: "Ring of Evasion", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, reaction: "turn failed Dexterity saving throw into a success", chargeCost: 1 } },
-    { id: "ring-of-feather-falling", name: "Ring of Feather Falling", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { fallDescentFtPerRound: 60, preventsFallDamage: true } },
-    { id: "ring-of-jumping", name: "Ring of Jumping", magicItemCategory: "ring", rarity: "uncommon", requiresAttunement: true, data: { spell: "jump", targetRestriction: "self only" } },
-    { id: "ring-of-mind-shielding", name: "Ring of Mind Shielding", magicItemCategory: "ring", rarity: "uncommon", requiresAttunement: true, data: { thoughtReadingImmunity: true, lieDetectionImmunity: true, alignmentDetectionImmunity: true, creatureTypeDetectionImmunity: true, telepathyRequiresPermission: true, canBecomeImperceptible: true, soulStorageOnDeath: true, storedSoulCanCommunicateTelepathically: true } },
-    { id: "ring-of-shooting-stars", name: "Ring of Shooting Stars", magicItemCategory: "ring", rarity: "very rare", requiresAttunement: true, data: { atWillSpells: ["dancing-lights", "light"], charges: { current: 6, max: 6, recoveryFormula: "1d6", recovery: "dawn" }, spellSaveDc: 15, spells: [{ spell: "faerie-fire", charges: 1 }], lightningSpheres: { action: "magic action", chargeCost: 2, maxSpheres: 4, rangeFt: 120, requiresConcentration: true, duration: "1 minute", save: { ability: "dexterity", dc: 15, success: "half" }, damageBySphereCount: { 1: "4d12", 2: "5d4", 3: "2d6", 4: "2d4" } }, shootingStars: { action: "magic action", chargeCostRange: [1, 3], rangeFt: 60, area: "15-foot Cube", damageFormula: "5d4 per charge", damageType: "radiant", save: { ability: "dexterity", dc: 15, success: "half" } } } },
-    { id: "ring-of-spell-storing", name: "Ring of Spell Storing", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { maxStoredSpellLevels: 5, initialStoredSpellLevelsFormula: "1d6-1", acceptsSpellLevels: [1, 2, 3, 4, 5], storesOriginalCasterDcAttackAndAbility: true, expendsStoredSpellOnCast: true } },
-    { id: "ring-of-spell-turning", name: "Ring of Spell Turning", magicItemCategory: "ring", rarity: "legendary", requiresAttunement: true, data: { savingThrowAdvantageAgainst: ["spells"], noEffectOnSuccessfulSaveSpellLevelMax: 7, reactionReflectSingleTargetSpell: true, reflectedSpellUsesOriginalCasterSaveDc: true } },
-    { id: "ring-of-swimming", name: "Ring of Swimming", magicItemCategory: "ring", rarity: "uncommon", data: { swimSpeedFt: 40 } },
-    { id: "ring-of-telekinesis", name: "Ring of Telekinesis", magicItemCategory: "ring", rarity: "very rare", requiresAttunement: true, data: { spell: "telekinesis" } },
-    { id: "ring-of-the-ram", name: "Ring of the Ram", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", chargeCostRange: [1, 3], rangedSpellAttackBonus: 7, rangeFt: 60, damageFormulaPerCharge: "2d10", damageType: "force", pushFtPerCharge: 5, objectBreakingStrengthCheckBonusPerCharge: 5 } },
-    { id: "ring-of-three-wishes", name: "Ring of Three Wishes", magicItemCategory: "ring", rarity: "legendary", data: { charges: { current: 3, max: 3 }, spell: "wish", chargeCost: 1, becomesNonmagicalWhenChargesEmpty: true } },
-    { id: "ring-of-warmth", name: "Ring of Warmth", magicItemCategory: "ring", rarity: "uncommon", requiresAttunement: true, data: { damageReduction: { damageType: "cold", formula: "2d8" }, protectsAgainstExtremeColdFahrenheit: 0 } },
-    { id: "ring-of-water-walking", name: "Ring of Water Walking", magicItemCategory: "ring", rarity: "uncommon", data: { spell: "water-walk", targetRestriction: "self only" } },
-    { id: "ring-of-x-ray-vision", name: "Ring of X-ray Vision", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { action: "magic action", xRayVisionRangeFt: 30, duration: "1 minute", penetration: { stoneFt: 1, metalInches: 1, woodOrDirtFt: 3 }, blockedBy: ["lead", "thicker substances"], repeatedUseBeforeLongRestSave: { ability: "constitution", dc: 15 }, failedSaveExhaustionLevels: 1 } },
-    { id: "robe-of-eyes", name: "Robe of Eyes", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { skillAdvantage: ["wisdom-perception-sight"], senses: { darkvisionFt: 120, truesightFt: 120 }, lightSpellDrawback: { condition: "Blinded", duration: "1 minute", save: { ability: "constitution", dc: 11 } }, daylightSpellDrawback: { condition: "Blinded", duration: "1 minute", save: { ability: "constitution", dc: 15 } } } },
-    { id: "robe-of-scintillating-colors", name: "Robe of Scintillating Colors", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", chargeCost: 1, duration: "until end of your next turn", light: { brightFt: 30, dimFt: 30 }, incomingAttackDisadvantageFromVisibleCreatures: true, save: { ability: "wisdom", dc: 15 }, condition: "Stunned" } },
-    { id: "robe-of-stars", name: "Robe of Stars", magicItemCategory: "wondrous item", rarity: "very rare", requiresAttunement: true, data: { savingThrowBonus: 1, starCharges: { current: 6, max: 6, recoveryFormula: "1d6", recovery: "dusk" }, action: "magic action", spell: "magic-missile", spellLevel: 5, astralPlaneTravel: true, astralReturnAction: "magic action" } },
-    { id: "robe-of-the-archmagi", name: "Robe of the Archmagi", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, attunementRequirement: "Sorcerer, Warlock, or Wizard", data: { unarmoredBaseArmorClass: 15, unarmoredArmorClassAddsDexterityModifier: true, savingThrowAdvantageAgainst: ["spells", "magical effects"], spellSaveDcBonus: 2, spellAttackBonus: 2 } },
-    { id: "robe-of-useful-items", name: "Robe of Useful Items", magicItemCategory: "wondrous item", rarity: "uncommon", data: { action: "magic action", detachablePatches: true, basePatchPairs: ["bullseye-lantern", "dagger", "mirror", "pole", "rope", "sack"], extraPatchesFormula: "4d4", randomPatchTable: "1d100", becomesOrdinaryWhenEmpty: true } },
-    { id: "rod-of-absorption", name: "Rod of Absorption", magicItemCategory: "rod", rarity: "very rare", requiresAttunement: true, data: { reaction: "absorb single-target non-area spell targeting only you", maxLifetimeStoredSpellLevels: 50, initialStoredSpellLevelsFormula: "1d10", cancelsAbsorbedSpell: true, spellcasterCanConvertEnergyToSlots: true, maxCreatedSlotLevel: 5, becomesNonmagicalWhenExhausted: true } },
-    { id: "rod-of-alertness", name: "Rod of Alertness", magicItemCategory: "rod", rarity: "very rare", requiresAttunement: true, data: { skillAdvantage: ["wisdom-perception"], initiativeAdvantage: true, spells: ["detect-evil-and-good", "detect-magic", "detect-poison-and-disease", "see-invisibility"], protectiveAura: { action: "magic action", duration: "10 minutes", light: { brightFt: 60, dimFt: 60 }, armorClassBonus: 1, savingThrowBonus: 1, revealsInvisibleCreatures: true, recovery: "next dawn" } } },
-    { id: "rod-of-lordly-might", name: "Rod of Lordly Might", magicItemCategory: "rod", rarity: "legendary", requiresAttunement: true, data: { baseWeapon: "mace", magicBonus: 3, attackBonus: 3, damageBonus: 3, buttonAction: "bonus", buttonForms: ["flame blade longsword or shortsword", "battleaxe", "spear", "climbing pole up to 50 feet", "battering ram", "compass"], extraDamage: { damageFormula: "2d6", damageType: "fire", form: "flame blade" }, additionalProperties: ["drain life", "paralyze", "terrify"] } },
-    { id: "rod-of-resurrection", name: "Rod of Resurrection", magicItemCategory: "rod", rarity: "legendary", requiresAttunement: true, data: { charges: { current: 5, max: 5, recovery: "dawn", recoveryAmount: 1 }, spells: [{ spell: "heal", charges: 1 }, { spell: "resurrection", charges: 5 }], lastChargeD20DestroyOn: 1 } },
-    { id: "rod-of-rulership", name: "Rod of Rulership", magicItemCategory: "rod", rarity: "rare", requiresAttunement: true, data: { action: "magic action", rangeFt: 120, save: { ability: "wisdom", dc: 15 }, condition: "Charmed", duration: "8 hours", endsIfHarmedOrContraryCommand: true, recovery: "next dawn" } },
-    { id: "rod-of-security", name: "Rod of Security", magicItemCategory: "rod", rarity: "very rare", data: { action: "magic action", transportsToDemiplane: true, maxAdditionalCreatures: 199, providesFoodAndWater: true, preventsEnvironmentalHarm: true, noAging: true, hitDieHealingPerHour: 1, maxStayDaysDividedByCreatureCount: 200, recoveryDays: 10 } },
-    { id: "rope-of-climbing", name: "Rope of Climbing", magicItemCategory: "wondrous item", rarity: "uncommon", data: { lengthFt: 60, capacityLb: 3000, action: "magic action", animatedMovementFtPerTurn: 10, canFastenUnfastenKnotCoil: true, knottedLengthFt: 50, knotIntervalFt: 1, climbCheckAdvantageWhenKnotted: true, objectStats: { ac: 20, hp: 20, immunity: ["poison", "psychic"], regeneration: "1 HP per 5 minutes while above 0 HP" } } },
-    { id: "rope-of-entanglement", name: "Rope of Entanglement", magicItemCategory: "wondrous item", rarity: "rare", data: { lengthFt: 30, action: "magic action", rangeFt: 20, save: { ability: "dexterity", dc: 15 }, condition: "Restrained", releaseAction: "bonus", escapeCheckOptions: [{ ability: "strength", skill: "athletics", dc: 15 }, { ability: "dexterity", skill: "acrobatics", dc: 15 }], reactionToCoilAfterEscape: true, objectStats: { ac: 20, hp: 20, immunity: ["poison", "psychic"], regeneration: "1 HP per 5 minutes while above 0 HP" } } },
-    { id: "scarab-of-protection", name: "Scarab of Protection", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { armorClassBonus: 1, charges: { current: 12, max: 12 }, reaction: "turn failed save into success", chargeCost: 1, triggers: ["Necromancy spell", "harmful effect from an Undead"], savingThrowAdvantageAgainst: ["spells"], destroyedWhenChargesEmpty: true } },
-    { id: "scimitar-of-speed", name: "Scimitar of Speed", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "scimitar", magicBonus: 2, attackBonus: 2, damageBonus: 2, bonusActionAttack: true } },
-    { id: "sending-stones", name: "Sending Stones", magicItemCategory: "wondrous item", rarity: "uncommon", data: { pairedItem: true, spell: "sending", target: "bearer of paired stone", noCastIfNoBearer: true, pairRecovery: "next dawn", remainingStoneBecomesNonmagicalIfPairDestroyed: true } },
-    { id: "sentinel-shield", name: "Sentinel Shield", magicItemCategory: "armor", rarity: "uncommon", data: { appliesTo: "shield", initiativeAdvantage: true, skillAdvantage: ["wisdom-perception"], shieldSymbol: "eye" } },
-    { id: "shield-1-2-or-3", name: "Shield, +1, +2, or +3", magicItemCategory: "armor", rarity: "uncommon", data: { appliesTo: "shield", sourceHeadingAlias: true, sourceRarity: "varies", variants: [{ bonus: 1, rarity: "uncommon" }, { bonus: 2, rarity: "rare" }, { bonus: 3, rarity: "very rare" }], shieldEnhancementBonus: "varies" } },
-    { id: "shield-of-missile-attraction", name: "Shield of Missile Attraction", magicItemCategory: "armor", rarity: "rare", requiresAttunement: true, data: { appliesTo: "shield", resistance: ["ranged weapon attacks"], cursed: true, removeCurseEndsCurse: true, cursePersistsAfterRemovingShield: true, redirectRangedWeaponAttacksWithinFt: 10 } },
-    { id: "shield-of-the-cavalier", name: "Shield of the Cavalier", magicItemCategory: "armor", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "shield", armorBonus: 4, shieldEnhancementBonus: 2, forcefulBash: { attackActionReplacement: true, reachFt: 5, damageFormula: "2d6+2+STR", damageType: "force", pushFt: 10, canKnockProneIfSameSizeOrSmaller: true }, protectiveField: { reaction: true, rangeFt: 5, area: "5-foot Emanation", requiresConcentration: true, duration: "1 minute", blocksAttacksAndAreaEffects: true, recovery: "next dawn" } } },
-    { id: "slippers-of-spider-climbing", name: "Slippers of Spider Climbing", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { climbSpeedEqualsSpeed: true, handsFreeClimbing: true, canTraverseWallsAndCeilings: true, failsOnSlipperySurfaces: true } },
-    { id: "sovereign-glue", name: "Sovereign Glue", magicItemCategory: "wondrous item", rarity: "legendary", data: { chargesFormula: "1d6+1 ounces", coveragePerOunceSqFt: 1, action: "utilize", setTime: "1 minute", permanentBond: true, storageRequires: "oil-of-slipperiness-coated container", brokenOnlyBySpecificMagic: true } },
-    { id: "spellguard-shield", name: "Spellguard Shield", magicItemCategory: "armor", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "shield", savingThrowAdvantageAgainst: ["spells", "magical effects"], incomingSpellAttackDisadvantage: true } },
-    { id: "spell-scroll", name: "Spell Scroll", magicItemCategory: "scroll", rarity: "common", data: { sourceHeadingAlias: true, sourceRarity: "varies", consumable: true, crumblesAfterCast: true, requiresSpellOnClassList: true, higherLevelCastingCheckDcFormula: "10 + spell level", copyingToSpellbookCheck: { ability: "intelligence", skill: "arcana", dcFormula: "10 + spell level" }, variants: [{ scrollLevel: 0, rarity: "common", spellSaveDc: 13, spellAttackBonus: 5 }, { scrollLevel: 1, rarity: "common", spellSaveDc: 13, spellAttackBonus: 5 }, { scrollLevel: 2, rarity: "uncommon", spellSaveDc: 13, spellAttackBonus: 5 }, { scrollLevel: 3, rarity: "uncommon", spellSaveDc: 15, spellAttackBonus: 7 }, { scrollLevel: 4, rarity: "rare", spellSaveDc: 15, spellAttackBonus: 7 }, { scrollLevel: 5, rarity: "rare", spellSaveDc: 17, spellAttackBonus: 9 }, { scrollLevel: 6, rarity: "very rare", spellSaveDc: 17, spellAttackBonus: 9 }, { scrollLevel: 7, rarity: "very rare", spellSaveDc: 18, spellAttackBonus: 10 }, { scrollLevel: 8, rarity: "very rare", spellSaveDc: 18, spellAttackBonus: 10 }, { scrollLevel: 9, rarity: "legendary", spellSaveDc: 19, spellAttackBonus: 11 }] } },
-    { id: "sphere-of-annihilation", name: "Sphere of Annihilation", magicItemCategory: "wondrous item", rarity: "legendary", data: { diameterFt: 2, obliteratesMatter: true, artifactsUsuallyUnaffected: true, touchDamageFormula: "8d10", damageType: "force", controlCheck: { action: "magic action", rangeFt: 60, ability: "intelligence", skill: "arcana", dc: 25 }, failedControlMoveTowardControllerFt: 10, controlledMoveBonusAction: true, moveFtMultiplierByIntModifier: 5, minMoveFt: 5, save: { ability: "dexterity", dc: 19 }, obliteratesCreaturesReducedToZero: true } },
-    { id: "staff-of-charming", name: "Staff of Charming", magicItemCategory: "staff", rarity: "rare", requiresAttunement: true, attunementRequirement: "Bard, Cleric, Druid, Sorcerer, Warlock, or Wizard", data: { charges: { current: 10, max: 10, recoveryFormula: "1d8+2", recovery: "dawn" }, spells: [{ spell: "charm-person", charges: 1 }, { spell: "command", charges: 1 }, { spell: "comprehend-languages", charges: 1 }], usesWearerSpellSaveDc: true, reflectEnchantmentReaction: true, resistEnchantmentRecovery: "next dawn", lastChargeD20DestroyOn: 1 } },
-    { id: "staff-of-fire", name: "Staff of Fire", magicItemCategory: "staff", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Druid, Sorcerer, Warlock, or Wizard", data: { resistance: ["fire"], charges: { current: 10, max: 10, recoveryFormula: "1d6+4", recovery: "dawn" }, spells: [{ spell: "burning-hands", charges: 1 }, { spell: "fireball", charges: 3 }, { spell: "wall-of-fire", charges: 4 }], usesWearerSpellSaveDc: true, lastChargeD20DestroyOn: 1 } },
-    { id: "staff-of-frost", name: "Staff of Frost", magicItemCategory: "staff", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Druid, Sorcerer, Warlock, or Wizard", data: { resistance: ["cold"], charges: { current: 10, max: 10, recoveryFormula: "1d6+4", recovery: "dawn" }, spells: [{ spell: "cone-of-cold", charges: 5 }, { spell: "ice-storm", charges: 4 }, { spell: "fog-cloud", charges: 1 }, { spell: "wall-of-ice", charges: 4 }], usesWearerSpellSaveDc: true, lastChargeD20DestroyOn: 1 } },
-    { id: "staff-of-swarming-insects", name: "Staff of Swarming Insects", magicItemCategory: "staff", rarity: "rare", requiresAttunement: true, attunementRequirement: "Bard, Cleric, Druid, Sorcerer, Warlock, or Wizard", data: { charges: { current: 10, max: 10, recoveryFormula: "1d6+4", recovery: "dawn" }, insectCloud: { action: "magic action", chargeCost: 1, area: "30-foot Emanation", duration: "10 minutes", heavilyObscuredForOthers: true, dispersedByStrongWind: true }, spells: [{ spell: "giant-insect", charges: 4 }, { spell: "insect-plague", charges: 5 }], usesWearerSpellSaveDc: true, usesWearerSpellAttackModifier: true, lastChargeD20DestroyOn: 1 } },
-    { id: "staff-of-the-magi", name: "Staff of the Magi", magicItemCategory: "staff", rarity: "legendary", requiresAttunement: true, attunementRequirement: "Sorcerer, Warlock, or Wizard", data: { charges: { current: 50, max: 50, recoveryFormula: "4d6+2", recovery: "dawn" }, appliesTo: "quarterstaff", magicBonus: 2, attackBonus: 2, damageBonus: 2, spellAttackBonus: 2, savingThrowAdvantageAgainst: ["spells"], spellAbsorptionReaction: true, explodesIfAbsorptionExceedsMaxCharges: true, spells: [{ spell: "arcane-lock", charges: 0 }, { spell: "conjure-elemental", charges: 7 }, { spell: "detect-magic", charges: 0 }, { spell: "dispel-magic", charges: 3 }, { spell: "enlarge-reduce", charges: 0 }, { spell: "fireball", charges: 7, spellLevel: 7 }, { spell: "flaming-sphere", charges: 2 }, { spell: "ice-storm", charges: 4 }, { spell: "invisibility", charges: 2 }, { spell: "knock", charges: 2 }, { spell: "light", charges: 0 }, { spell: "lightning-bolt", charges: 7, spellLevel: 7 }, { spell: "mage-hand", charges: 0 }, { spell: "passwall", charges: 5 }, { spell: "plane-shift", charges: 7 }, { spell: "protection-from-evil-and-good", charges: 0 }, { spell: "telekinesis", charges: 5 }, { spell: "wall-of-fire", charges: 4 }, { spell: "web", charges: 2 }], retributiveStrike: true } },
-    { id: "staff-of-the-python", name: "Staff of the Python", magicItemCategory: "staff", rarity: "uncommon", requiresAttunement: true, data: { appliesTo: "quarterstaff", magicBonus: 2, attackBonus: 2, damageBonus: 2, spellAttackBonus: 2, action: "magic action", summonThrowRangeFt: 10, summons: "giant-constrictor-snake", commandRangeFt: 60, sharesInitiative: true, bonusActionRevert: true, propertyRecovery: "1 hour", destroyedIfSnakeReducedToZero: true } },
-    { id: "staff-of-the-woodlands", name: "Staff of the Woodlands", magicItemCategory: "staff", rarity: "rare", requiresAttunement: true, attunementRequirement: "Druid", data: { charges: { current: 6, max: 6, recoveryFormula: "1d6", recovery: "dawn" }, appliesTo: "quarterstaff", magicBonus: 2, attackBonus: 2, damageBonus: 2, spellAttackBonus: 2, spells: [{ spell: "animal-friendship", charges: 1 }, { spell: "awaken", charges: 5 }, { spell: "barkskin", charges: 2 }, { spell: "locate-animals-or-plants", charges: 2 }, { spell: "pass-without-trace", charges: 2 }, { spell: "speak-with-animals", charges: 1 }, { spell: "speak-with-plants", charges: 3 }, { spell: "wall-of-thorns", charges: 6 }], treeForm: { action: "magic action", chargeCost: 1, heightFt: 60, trunkDiameterFt: 5, branchRadiusFt: 20 }, lastChargeD20LosesPropertiesOn: 1 } },
-    { id: "staff-of-thunder-and-lightning", name: "Staff of Thunder and Lightning", magicItemCategory: "staff", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "quarterstaff", magicBonus: 2, attackBonus: 2, damageBonus: 2, propertyRecovery: "next dawn", lightningExtraDamageFormula: "2d6", lightningDamageType: "lightning", thunderSave: { ability: "constitution", dc: 17 }, thunderCondition: "Stunned", lightningStrike: { action: "magic action", area: "120-foot Line, 5 feet wide", damageFormula: "9d6", damageType: "lightning", save: { ability: "dexterity", dc: 17, success: "half" } }, thunderclap: { action: "magic action", area: "60-foot Emanation", audibleFt: 600, damageFormula: "2d6", damageType: "thunder", save: { ability: "constitution", dc: 17 } } } },
-    { id: "staff-of-withering", name: "Staff of Withering", magicItemCategory: "staff", rarity: "rare", requiresAttunement: true, data: { appliesTo: "quarterstaff", charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, chargeCost: 1, extraDamageFormula: "2d10", extraDamageType: "necrotic", save: { ability: "constitution", dc: 15 }, failedSaveDisadvantageOn: ["strength ability checks", "strength saving throws", "constitution ability checks", "constitution saving throws"], duration: "1 hour" } },
-    { id: "stone-of-controlling-earth-elementals", name: "Stone of Controlling Earth Elementals", magicItemCategory: "wondrous item", rarity: "rare", data: { weightLb: 5, action: "magic action", requiresTouchingGround: true, summons: "earth-elemental", summonRangeFt: 30, obeysCommands: true, sharesInitiative: true, duration: "1 hour", dismissAction: "bonus", recovery: "next dawn" } },
-    { id: "stone-of-good-luck-luckstone", name: "Stone of Good Luck (Luckstone)", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { abilityCheckBonus: 1, savingThrowBonus: 1 } },
-    { id: "sun-blade", name: "Sun Blade", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: "longsword", bladeActivation: "bonus", finesse: true, proficiencyAlsoFrom: ["longsword", "shortsword"], magicBonus: 2, attackBonus: 2, damageBonus: 2, damageTypeOverride: "radiant", extraDamageAgainst: ["Undead"], extraDamageFormula: "1d8", light: { brightFt: 15, dimFt: 15, sunlight: true, adjustableRangeFt: { min: 10, max: 30, step: 5 } } } },
-    { id: "sword-of-life-stealing", name: "Sword of Life Stealing", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "rapier", "scimitar", "shortsword"], trigger: "roll a 20 on the d20 for an attack roll", extraDamageFormula: "15", extraDamageType: "necrotic", excludedCreatureTypes: ["Construct", "Undead"], temporaryHitPointsEqualDamageTaken: true } },
-    { id: "sword-of-sharpness", name: "Sword of Sharpness", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "scimitar"], maximizeWeaponDamageDiceAgainstObjects: true, trigger: "roll a 20 on the d20 for an attack roll", criticalExtraDamage: 14, criticalExtraDamageType: "slashing", criticalCondition: "Exhaustion", criticalExhaustionLevels: 1 } },
-    { id: "sword-of-wounding", name: "Sword of Wounding", magicItemCategory: "weapon", rarity: "rare", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "rapier", "scimitar", "shortsword"], extraDamageFormula: "2d6", extraDamageType: "necrotic", save: { ability: "constitution", dc: 15 }, failedSavePreventsHealing: true, duration: "1 hour", repeatSave: "end of each turn" } },
-    { id: "talisman-of-pure-good", name: "Talisman of Pure Good", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, attunementRequirement: "Cleric or Paladin", data: { contactDamageAgainst: ["Fiend", "Undead"], contactDamageFormula: "8d6", contactDamageType: "radiant", holySymbol: true, spellAttackBonus: 2, charges: { current: 7, max: 7 }, action: "magic action", rangeFt: 120, save: { ability: "dexterity", dc: 20 }, saveDisadvantageFor: ["Fiend", "Undead"], failedSaveDestroysTarget: true, successfulSaveDamageFormula: "4d6", successfulSaveDamageType: "psychic", destroyedWhenChargesEmpty: true } },
-    { id: "talisman-of-the-sphere", name: "Talisman of the Sphere", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { controlsItem: "sphere-of-annihilation", controlCheckAdvantage: true, enhancedControlMoveFormula: "10 + 10 * INT modifier", enhancedMoveAction: "magic action" } },
-    { id: "talisman-of-ultimate-evil", name: "Talisman of Ultimate Evil", magicItemCategory: "wondrous item", rarity: "legendary", requiresAttunement: true, data: { contactDamageAgainst: ["non-Fiend", "non-Undead"], contactDamageFormula: "8d6", contactDamageType: "necrotic", holySymbol: true, spellAttackBonus: 2, charges: { current: 6, max: 6 }, action: "magic action", rangeFt: 120, save: { ability: "dexterity", dc: 20 }, saveDisadvantageFor: ["Celestial"], failedSaveDestroysTarget: true, successfulSaveDamageFormula: "4d6", successfulSaveDamageType: "psychic", destroyedWhenChargesEmpty: true } },
-    { id: "thunderous-greatclub", name: "Thunderous Greatclub", magicItemCategory: "weapon", rarity: "very rare", requiresAttunement: true, data: { appliesTo: "greatclub", abilityScoreSet: { strength: 20 }, extraDamageFormula: "1d8", extraDamageType: "thunder", objectExtraDamageFormula: "3d8", clapOfThunder: { action: "magic action", audibleFt: 300, area: "30-foot Cone", save: { ability: "strength", dc: 15 }, condition: "Prone", objectDamageFormula: "3d8", damageType: "thunder" }, earthquake: { action: "magic action", area: "50-foot-radius circle", structureDamage: 50, structureDamageType: "bludgeoning", save: { ability: "dexterity", dc: 20 }, condition: "Prone", concentrationSave: { ability: "constitution", dc: 20 }, fissure: { depthFt: 30, widthFt: 10 }, recovery: "next dawn" } } },
-    { id: "tome-of-clear-thought", name: "Tome of Clear Thought", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { intelligence: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "tome-of-leadership-and-influence", name: "Tome of Leadership and Influence", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { charisma: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "tome-of-understanding", name: "Tome of Understanding", magicItemCategory: "wondrous item", rarity: "very rare", data: { studyHours: 48, studyPeriodDays: 6, abilityScoreIncrease: { wisdom: 2, max: 30 }, losesMagicAfterUse: true, magicRecoveryYears: 100 } },
-    { id: "trident-of-fish-command", name: "Trident of Fish Command", magicItemCategory: "weapon", rarity: "uncommon", requiresAttunement: true, data: { appliesTo: "trident", charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, spell: "dominate-beast", spellSaveDc: 15, targetRestriction: "Beast with a Swim Speed", chargeCost: 1 } },
-    { id: "universal-solvent", name: "Universal Solvent", magicItemCategory: "wondrous item", rarity: "legendary", data: { chargesFormula: "1d6+1 ounces", action: "utilize", coveragePerOunceSqFt: 1, dissolvesAdhesive: true, dissolvesItems: ["sovereign-glue"] } },
-    { id: "vicious-weapon", name: "Vicious Weapon", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "Any Simple or Martial weapon", extraDamageFormula: "2d6", extraDamageType: "same as weapon" } },
-    { id: "vorpal-sword", name: "Vorpal Sword", magicItemCategory: "weapon", rarity: "legendary", requiresAttunement: true, data: { appliesTo: ["glaive", "greatsword", "longsword", "scimitar"], magicBonus: 3, attackBonus: 3, damageBonus: 3, ignoresSlashingResistance: true, trigger: "roll a 20 on the d20 for an attack roll", decapitatesIfPossible: true, criticalExtraDamageFormulaIfNoHead: "6d8", criticalExtraDamageType: "slashing" } },
-    { id: "wand-of-binding", name: "Wand of Binding", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spellSaveDc: 17, spells: [{ spell: "hold-monster", charges: 5 }, { spell: "hold-person", charges: 2 }], lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-enemy-detection", name: "Wand of Enemy Detection", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, action: "magic action", chargeCost: 1, duration: "1 minute", detectsNearestHostileDirectionWithinFt: 60, detectsInvisibleEtherealDisguisedHidden: true, endsIfNoLongerHeld: true, lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-fear", name: "Wand of Fear", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spellSaveDc: 15, spells: [{ spell: "command", charges: 1, restriction: "flee or grovel only" }, { spell: "fear", charges: 3, area: "60-foot Cone" }], lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-paralysis", name: "Wand of Paralysis", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, action: "magic action", chargeCost: 1, rangeFt: 60, save: { ability: "constitution", dc: 15 }, condition: "Paralyzed", conditionDuration: "1 minute", repeatSave: "end of each turn", lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-polymorph", name: "Wand of Polymorph", magicItemCategory: "wand", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spell: "polymorph", spellSaveDc: 15, chargeCost: 1, lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-secrets", name: "Wand of Secrets", magicItemCategory: "wand", rarity: "uncommon", data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, action: "magic action", chargeCost: 1, detectsNearestSecretDoorOrTrapWithinFt: 60 } },
-    { id: "wand-of-the-war-mage-1-2-or-3", name: "Wand of the War Mage, +1, +2, or +3", magicItemCategory: "wand", rarity: "uncommon", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { sourceHeadingAlias: true, sourceRarity: "varies", variants: [{ bonus: 1, rarity: "uncommon" }, { bonus: 2, rarity: "rare" }, { bonus: 3, rarity: "very rare" }], spellAttackBonus: "varies", ignoresCover: ["half"] } },
-    { id: "wand-of-web", name: "Wand of Web", magicItemCategory: "wand", rarity: "uncommon", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spell: "web", spellSaveDc: 13, chargeCost: 1, lastChargeD20DestroyOn: 1 } },
-    { id: "wand-of-wonder", name: "Wand of Wonder", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, action: "magic action", chargeCost: 1, rangeFt: 120, spellSaveDc: 13, effectTable: "1d100 Wand of Wonder Effects", randomEffect: true, lastChargeD20DestroyOn: 1 } },
-    { id: "weapon-1-2-or-3", name: "Weapon, +1, +2, or +3", magicItemCategory: "weapon", rarity: "uncommon", data: { appliesTo: "Any Simple or Martial weapon", sourceHeadingAlias: true, sourceRarity: "varies", variants: [{ bonus: 1, rarity: "uncommon" }, { bonus: 2, rarity: "rare" }, { bonus: 3, rarity: "very rare" }], attackBonus: "varies", damageBonus: "varies" } },
-    { id: "well-of-many-worlds", name: "Well of Many Worlds", magicItemCategory: "wondrous item", rarity: "legendary", data: { foldedSize: "handkerchief", unfoldedDiameterFt: 6, action: "magic action", portal: true, twoWayPortal: true, destinationChosenByGm: true, closeRangeFt: 5, recoveryFormulaHours: "1d8" } },
-    { id: "wind-fan", name: "Wind Fan", magicItemCategory: "wondrous item", rarity: "uncommon", data: { spell: "gust-of-wind", spellSaveDc: 13, cumulativeFailureChanceBeforeDawnPercent: 20, destroyedOnFailure: true } },
-    { id: "winged-boots", name: "Winged Boots", magicItemCategory: "wondrous item", rarity: "uncommon", requiresAttunement: true, data: { charges: { current: 4, max: 4, recoveryFormula: "1d4", recovery: "dawn" }, action: "magic action", chargeCost: 1, flySpeedFt: 30, duration: "1 hour", descentFtPerRoundAfterExpiration: 30 } },
-    { id: "wings-of-flying", name: "Wings of Flying", magicItemCategory: "wondrous item", rarity: "rare", requiresAttunement: true, data: { action: "magic action", flySpeedFt: 60, duration: "1 hour", endAction: "magic action", fallsWhenEffectEndsAloft: true, recoveryFormulaHours: "1d12" } },
-    { id: "potion-of-animal-friendship", name: "Potion of Animal Friendship", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", spell: "animal-friendship", spellLevel: 3, saveDc: 13 } },
-    { id: "potion-of-clairvoyance", name: "Potion of Clairvoyance", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", spell: "clairvoyance", concentration: false } },
-    { id: "potion-of-climbing", name: "Potion of Climbing", magicItemCategory: "potion", rarity: "common", data: { consumable: true, action: "bonus", climbSpeedEqualsSpeed: true, skillAdvantage: ["strength-athletics-climb"], duration: "1 hour" } },
-    { id: "potion-of-diminution", name: "Potion of Diminution", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", spell: "enlarge-reduce", spellEffect: "reduce", concentration: false, duration: "1d4 hours" } },
-    { id: "potion-of-flying", name: "Potion of Flying", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", flySpeedEqualsSpeed: true, canHover: true, duration: "1 hour" } },
-    { id: "potion-of-gaseous-form", name: "Potion of Gaseous Form", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", spell: "gaseous-form", concentration: false, duration: "1 hour", endAction: "bonus" } },
-    { id: "potion-of-giant-strength-hill", name: "Potion of Giant Strength (hill)", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", abilityScoreSet: { strength: 21 }, giantType: "hill", duration: "1 hour" } },
-    { id: "potion-of-giant-strength-frost-or-stone", name: "Potion of Giant Strength (frost or stone)", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", abilityScoreSet: { strength: 23 }, giantTypes: ["frost", "stone"], duration: "1 hour" } },
-    { id: "potion-of-giant-strength-fire", name: "Potion of Giant Strength (fire)", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", abilityScoreSet: { strength: 25 }, giantType: "fire", duration: "1 hour" } },
-    { id: "potion-of-giant-strength-cloud", name: "Potion of Giant Strength (cloud)", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", abilityScoreSet: { strength: 27 }, giantType: "cloud", duration: "1 hour" } },
-    { id: "potion-of-giant-strength-storm", name: "Potion of Giant Strength (storm)", magicItemCategory: "potion", rarity: "legendary", data: { consumable: true, action: "bonus", abilityScoreSet: { strength: 29 }, giantType: "storm", duration: "1 hour" } },
-    { id: "potion-of-growth", name: "Potion of Growth", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", spell: "enlarge-reduce", spellEffect: "enlarge", concentration: false, duration: "10 minutes" } },
-    { id: "potion-of-healing-greater", name: "Potion of Healing (greater)", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", healingFormula: "4d4+4" } },
-    { id: "potion-of-healing-superior", name: "Potion of Healing (superior)", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", healingFormula: "8d4+8" } },
-    { id: "potion-of-healing-supreme", name: "Potion of Healing (supreme)", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", healingFormula: "10d4+20" } },
-    { id: "potion-of-heroism", name: "Potion of Heroism", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", temporaryHitPoints: 10, spell: "bless", concentration: false, duration: "1 hour" } },
-    { id: "potion-of-invisibility", name: "Potion of Invisibility", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", condition: "Invisible", duration: "1 hour", endsWhen: ["make an attack roll", "deal damage", "cast a spell"] } },
-    { id: "potion-of-invulnerability", name: "Potion of Invulnerability", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", resistance: ["all"], duration: "1 minute" } },
-    { id: "potion-of-longevity", name: "Potion of Longevity", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", physicalAgeReductionFormula: "1d6+6", minimumAge: 13, cumulativeReverseChancePercent: 10 } },
-    { id: "potion-of-mind-reading", name: "Potion of Mind Reading", magicItemCategory: "potion", rarity: "rare", data: { consumable: true, action: "bonus", spell: "detect-thoughts", saveDc: 13, concentration: false, duration: "10 minutes" } },
-    { id: "potion-of-poison", name: "Potion of Poison", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", damageFormula: "4d6", damageType: "poison", save: { ability: "constitution", dc: 13 }, condition: "Poisoned", conditionDuration: "1 hour", appearsAsBeneficialPotion: true } },
-    { id: "potion-of-resistance", name: "Potion of Resistance", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", resistanceChoice: resistanceTypes, duration: "1 hour" } },
-    { id: "potion-of-speed", name: "Potion of Speed", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", spell: "haste", concentration: false, duration: "1 minute", noLethargyOnEnd: true } },
-    { id: "potion-of-vitality", name: "Potion of Vitality", magicItemCategory: "potion", rarity: "very rare", data: { consumable: true, action: "bonus", removesExhaustion: true, endsCondition: "Poisoned", maximizeHitDiceHealing: true, duration: "24 hours" } },
-    { id: "potion-of-water-breathing", name: "Potion of Water Breathing", magicItemCategory: "potion", rarity: "uncommon", data: { consumable: true, action: "bonus", waterBreathing: true, duration: "24 hours" } },
-    { id: "ring-of-free-action", name: "Ring of Free Action", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { ignoresDifficultTerrain: true, preventsSpeedReductionByMagic: true, conditionImmunity: ["paralyzed", "restrained"] } },
-    { id: "ring-of-invisibility", name: "Ring of Invisibility", magicItemCategory: "ring", rarity: "legendary", requiresAttunement: true, data: { activation: "magic action", condition: "Invisible", endsWhen: ["attacking", "casting a spell", "taking off the ring"] } },
-    { id: "ring-of-protection", name: "Ring of Protection", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { armorClassBonus: 1, savingThrowBonus: 1 } },
-    { id: "ring-of-regeneration", name: "Ring of Regeneration", magicItemCategory: "ring", rarity: "very rare", requiresAttunement: true, data: { healingFormula: "1d6", healingIntervalMinutes: 10, severedPartRegrowthDays: "1d6+1" } },
-    { id: "ring-of-resistance", name: "Ring of Resistance", magicItemCategory: "ring", rarity: "rare", requiresAttunement: true, data: { resistanceChoice: resistanceTypes } },
-    { id: "shield-plus-1", name: "Shield, +1", magicItemCategory: "armor", rarity: "uncommon", data: { equipmentCategory: "armor", armorBonus: 3, shieldEnhancementBonus: 1 } },
-    { id: "shield-plus-2", name: "Shield, +2", magicItemCategory: "armor", rarity: "rare", data: { equipmentCategory: "armor", armorBonus: 4, shieldEnhancementBonus: 2 } },
-    { id: "shield-plus-3", name: "Shield, +3", magicItemCategory: "armor", rarity: "very rare", data: { equipmentCategory: "armor", armorBonus: 5, shieldEnhancementBonus: 3 } },
-    { id: "spell-scroll-level-2", name: "Spell Scroll, Level 2", magicItemCategory: "scroll", rarity: "uncommon", data: { consumable: true, scrollLevel: 2, spellSaveDc: 13, spellAttackBonus: 5 } },
-    { id: "spell-scroll-level-3", name: "Spell Scroll, Level 3", magicItemCategory: "scroll", rarity: "uncommon", data: { consumable: true, scrollLevel: 3, spellSaveDc: 15, spellAttackBonus: 7 } },
-    { id: "spell-scroll-level-4", name: "Spell Scroll, Level 4", magicItemCategory: "scroll", rarity: "rare", data: { consumable: true, scrollLevel: 4, spellSaveDc: 15, spellAttackBonus: 7 } },
-    { id: "spell-scroll-level-5", name: "Spell Scroll, Level 5", magicItemCategory: "scroll", rarity: "rare", data: { consumable: true, scrollLevel: 5, spellSaveDc: 17, spellAttackBonus: 9 } },
-    { id: "spell-scroll-level-6", name: "Spell Scroll, Level 6", magicItemCategory: "scroll", rarity: "very rare", data: { consumable: true, scrollLevel: 6, spellSaveDc: 17, spellAttackBonus: 9 } },
-    { id: "spell-scroll-level-7", name: "Spell Scroll, Level 7", magicItemCategory: "scroll", rarity: "very rare", data: { consumable: true, scrollLevel: 7, spellSaveDc: 18, spellAttackBonus: 10 } },
-    { id: "spell-scroll-level-8", name: "Spell Scroll, Level 8", magicItemCategory: "scroll", rarity: "very rare", data: { consumable: true, scrollLevel: 8, spellSaveDc: 18, spellAttackBonus: 10 } },
-    { id: "spell-scroll-level-9", name: "Spell Scroll, Level 9", magicItemCategory: "scroll", rarity: "legendary", data: { consumable: true, scrollLevel: 9, spellSaveDc: 19, spellAttackBonus: 11 } },
-    { id: "staff-of-healing", name: "Staff of Healing", magicItemCategory: "staff", rarity: "rare", requiresAttunement: true, attunementRequirement: "Bard, Cleric, or Druid", data: { charges: { current: 10, max: 10, recoveryFormula: "1d6+4", recovery: "dawn" }, spells: [{ id: "cure-wounds", chargeCost: "1 per spell level, maximum 4" }, { id: "lesser-restoration", chargeCost: 2 }, { id: "mass-cure-wounds", chargeCost: 5 }] } },
-    { id: "staff-of-power", name: "Staff of Power", magicItemCategory: "staff", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Sorcerer, Warlock, or Wizard", data: { equipmentCategory: "weapon", weaponKind: "melee", damage: "1d6", versatileDamage: "1d8", ability: "strength", magicBonus: 2, attackBonus: 2, damageBonus: 2, armorClassBonus: 2, savingThrowBonus: 2, spellAttackBonus: 2, charges: { current: 20, max: 20, recoveryFormula: "2d8+4", recovery: "dawn" } } },
-    { id: "staff-of-striking", name: "Staff of Striking", magicItemCategory: "staff", rarity: "very rare", requiresAttunement: true, data: { equipmentCategory: "weapon", weaponKind: "melee", damage: "1d6", versatileDamage: "1d8", ability: "strength", magicBonus: 3, attackBonus: 3, damageBonus: 3, charges: { current: 10, max: 10, recoveryFormula: "1d6+4", recovery: "dawn" }, extraDamagePerChargeFormula: "1d6", maxChargesPerHit: 3, extraDamageType: "force" } },
-    { id: "wand-of-fireballs", name: "Wand of Fireballs", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spell: "fireball", spellLevel: 3, saveDc: 15, maxChargesPerCast: 3 } },
-    { id: "wand-of-lightning-bolts", name: "Wand of Lightning Bolts", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spell: "lightning-bolt", spellLevel: 3, saveDc: 15, maxChargesPerCast: 3 } },
-    { id: "wand-of-magic-detection", name: "Wand of Magic Detection", magicItemCategory: "wand", rarity: "uncommon", data: { charges: { current: 3, max: 3, recoveryFormula: "1d3", recovery: "dawn" }, spell: "detect-magic", chargeCost: 1 } },
-    { id: "wand-of-magic-missiles", name: "Wand of Magic Missiles", magicItemCategory: "wand", rarity: "uncommon", data: { charges: { current: 7, max: 7, recoveryFormula: "1d6+1", recovery: "dawn" }, spell: "magic-missile", spellLevel: 1, maxChargesPerCast: 3 } },
-    { id: "wand-of-the-war-mage-plus-1", name: "Wand of the War Mage, +1", magicItemCategory: "wand", rarity: "uncommon", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { spellAttackBonus: 1, ignoresCover: "half" } },
-    { id: "wand-of-the-war-mage-plus-2", name: "Wand of the War Mage, +2", magicItemCategory: "wand", rarity: "rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { spellAttackBonus: 2, ignoresCover: "half" } },
-    { id: "wand-of-the-war-mage-plus-3", name: "Wand of the War Mage, +3", magicItemCategory: "wand", rarity: "very rare", requiresAttunement: true, attunementRequirement: "Spellcaster", data: { spellAttackBonus: 3, ignoresCover: "half" } },
-    { id: "weapon-plus-1", name: "Weapon, +1", magicItemCategory: "weapon", rarity: "uncommon", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 1, attackBonus: 1, damageBonus: 1 } },
-    { id: "weapon-plus-2", name: "Weapon, +2", magicItemCategory: "weapon", rarity: "rare", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 2, attackBonus: 2, damageBonus: 2 } },
-    { id: "weapon-plus-3", name: "Weapon, +3", magicItemCategory: "weapon", rarity: "very rare", data: { appliesTo: "Any Simple or Martial weapon", magicBonus: 3, attackBonus: 3, damageBonus: 3 } },
-    { id: "weapon-of-warning", name: "Weapon of Warning", magicItemCategory: "weapon", rarity: "uncommon", requiresAttunement: true, data: { appliesTo: "Any Simple or Martial weapon", initiativeAdvantage: true, preventsSurprise: true, awakensAllies: true } }
-  ];
-  return magicItems.map(dnd5eSrdMagicItemEntry);
-}
-
-
 export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
+  const conditions = structuredClone(DND_5E_SRD_CONDITION_ENTRIES);
   return withCompendiumProvenance<GenericFantasyCompendiumEntry>([
     ...genericFantasyCompendium().map((entry) => {
-      const dndConditionOverride = DND_5E_SRD_CONDITION_ENTRIES.find((condition) => condition.id === entry.id);
+      const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
           ? { healingFormula: "1d4+@spellcasting", upcastFormula: "2d4" }
           : entry.id === "cure-wounds"
             ? { healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
             : entry.id === "fire-bolt"
-              ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING }
+              ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING) }
               : entry.id === "blessed"
                 ? { affectedRolls: ["attack", "save"], bonusFormula: "1d4" }
                 : entry.id === "shield"
@@ -4253,7 +3703,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
         data: { ...entry.data, ...dndDataOverrides, ...(dndConditionOverride?.data ?? {}), source: DND_5E_SRD_VERSION }
       };
     }),
-    ...DND_5E_SRD_CONDITION_ENTRIES.filter((entry) => entry.id !== "poisoned" && entry.id !== "restrained"),
+    ...conditions.filter((entry) => entry.id !== "poisoned" && entry.id !== "restrained"),
     {
       id: "magic-initiate",
       type: "condition",
@@ -4273,7 +3723,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Acid Splash",
       summary: "Sorcerer and Wizard evocation cantrip that bursts acid in a small area.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d6", damageType: "acid", classes: ["sorcerer", "wizard"], area: "5-foot-radius sphere", save: { ability: "dexterity" }, cantripScaling: DND_5E_SRD_CANTRIP_D6_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d6", damageType: "acid", classes: ["sorcerer", "wizard"], area: "5-foot-radius sphere", save: { ability: "dexterity" }, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D6_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "alarm",
@@ -6086,7 +5536,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Chill Touch",
       summary: "Necromancy cantrip that makes a melee spell attack, deals necrotic damage, and briefly prevents healing.",
-      data: { level: 0, school: "necromancy", action: "action", range: "touch", damageFormula: "1d10", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], spellAttack: true, attackRange: "melee", preventsHealing: "until the end of your next turn", cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "necromancy", action: "action", range: "touch", damageFormula: "1d10", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], spellAttack: true, attackRange: "melee", preventsHealing: "until the end of your next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "color-spray",
@@ -6303,7 +5753,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Poison Spray",
       summary: "Necromancy cantrip that makes a ranged spell attack and deals poison damage.",
-      data: { level: 0, school: "necromancy", action: "action", range: "30 ft", damageFormula: "1d12", damageType: "poison", classes: ["druid", "sorcerer", "warlock", "wizard"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D12_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "necromancy", action: "action", range: "30 ft", damageFormula: "1d12", damageType: "poison", classes: ["druid", "sorcerer", "warlock", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D12_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "ray-of-enfeeblement",
@@ -6408,14 +5858,14 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Sorcerous Burst",
       summary: "Sorcerer evocation cantrip that deals a selectable elemental damage type.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d8", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison", "psychic", "thunder"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D8_SCALING, explodingDie: { die: "d8", maxExtraDice: "@spellcasting" }, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d8", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison", "psychic", "thunder"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), explodingDie: { die: "d8", maxExtraDice: "@spellcasting" }, source: DND_5E_SRD_VERSION }
     },
     {
       id: "eldritch-blast",
       type: "spell",
       name: "Eldritch Blast",
       summary: "Warlock evocation cantrip that deals force damage at long range.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d10", damageType: "force", classes: ["warlock"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING, beamCountScaling: { level1: 1, level5: 2, level11: 3, level17: 4 }, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d10", damageType: "force", classes: ["warlock"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), beamCountScaling: { level1: 1, level5: 2, level11: 3, level17: 4 }, source: DND_5E_SRD_VERSION }
     },
     {
       id: "hex",
@@ -6478,7 +5928,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Starry Wisp",
       summary: "Bard and Druid evocation cantrip that deals radiant damage and briefly lights the target.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d8", damageType: "radiant", classes: ["bard", "druid"], spellAttack: true, light: "dim light until the end of the target's next turn", cantripScaling: DND_5E_SRD_CANTRIP_D8_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d8", damageType: "radiant", classes: ["bard", "druid"], spellAttack: true, light: "dim light until the end of the target's next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "guiding-bolt",
@@ -7014,8 +6464,22 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
   });
 }
 
+let builtInSrdIndex: ReturnType<typeof buildDnd5eSrdIndex> | undefined;
+function srdIndex() {
+  return builtInSrdIndex ??= buildDnd5eSrdIndex(dnd5eSrdCompendium());
+}
+
 export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
-  return dnd5eSrdCompendium().find((entry) => entry.id === entryId);
+  const entry = srdIndex().byId.get(entryId);
+  return entry && structuredClone(entry);
+}
+
+/** Levelled SRD spell choices, sorted for class advancement and safe to edit. */
+export function dnd5eSrdAdvancementSpells(className: string, maxSpellLevel: number) {
+  const spells = srdIndex().spellsByClass.get(className.toLowerCase()) ?? [];
+  return spells
+    .filter((spell) => spell.level <= maxSpellLevel)
+    .map((spell) => ({ ...spell, classes: [...spell.classes] }));
 }
 
 const DND_5E_SRD_BACKGROUNDS: Dnd5eSrdCharacterBackground[] = [
@@ -7425,9 +6889,9 @@ const DND_5E_SRD_WEAPON_IDS = [
 ];
 
 function dnd5eSrdWeaponMasteryOptions(): Dnd5eSrdWeaponMasteryOption[] {
-  const compendium = dnd5eSrdCompendium();
+  const compendium = srdIndex().byId;
   return DND_5E_SRD_WEAPON_IDS.flatMap((id) => {
-    const entry = compendium.find((candidate) => candidate.id === id);
+    const entry = compendium.get(id);
     const weaponCategory = stringValue(entry?.data.weaponCategory);
     const weaponKind = stringValue(entry?.data.weaponKind);
     const mastery = stringValue(entry?.data.mastery);
@@ -7568,7 +7032,7 @@ const DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES: Dnd5eSrdClassWeaponMasteryChoice[
 });
 
 function dnd5eSrdSpellChoiceOptions(): Dnd5eSrdSpellChoiceOption[] {
-  return dnd5eSrdCompendium()
+  return srdIndex().entries
     .filter((entry) => entry.type === "spell" && (entry.data.level === 0 || entry.data.level === 1) && normalizeStringArray(entry.data.classes).length > 0)
     .map((entry) => ({
       id: entry.id,
@@ -9338,7 +8802,7 @@ export function dnd5eSrdCharacterImport(input: CharacterImportInput): CharacterI
     className,
     level,
     ruleset: DND_5E_SRD_VERSION,
-    compendium: dnd5eSrdCompendium(),
+    compendium: srdIndex().entries,
     warnings
   });
   const items = dnd5eSrdMergeLevelOneSpellGrants([
@@ -9416,27 +8880,8 @@ export function genericFantasyEncounterThreats(): EncounterThreat[] {
 
 
 
-function dnd5eSrdMonsterThreat(id: string, name: string, role: string, summary: string): EncounterThreat {
-  const statBlock = DND_5E_SRD_MONSTER_STAT_BLOCKS[id];
-  if (!statBlock) throw new Error(`Unknown SRD monster stat block: ${id}`);
-  return {
-    id,
-    systemId: DND_5E_SRD_SYSTEM_ID,
-    name,
-    summary,
-    role,
-    budget: statBlock.xp,
-    challengeRating: statBlock.challengeRating,
-    data: { ...statBlock }
-  };
-}
-
-export function dnd5eSrdMonsterCatalog() {
-  return monsterCatalogEntries(dnd5eSrdEncounterThreats());
-}
-
 export function dnd5eSrdMonsterActorData(threatId: string): Record<string, unknown> | undefined {
-  const threat = dnd5eSrdEncounterThreats().find((item) => item.id === threatId);
+  const threat = dnd5eSrdEncounterThreat(threatId);
   if (!threat) return undefined;
   const statBlock = recordValue(threat.data);
   return {
@@ -9460,324 +8905,6 @@ export function dnd5eSrdMonsterActorData(threatId: string): Record<string, unkno
     toolProficiencies: [],
     conditions: []
   };
-}
-
-export function dnd5eSrdEncounterThreats(): EncounterThreat[] {
-  return [
-    dnd5eSrdMonsterThreat("aboleth", "Aboleth", "aberration", "CR 10 amphibious aberration with mucus disease, charm control, Psychic Drain, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("animated-armor", "Animated Armor", "construct", "CR 1 animated construct with False Appearance and Slam multiattack."),
-    dnd5eSrdMonsterThreat("flying-sword", "Flying Sword", "construct", "CR 1/4 animated construct with hovering Longsword pressure."),
-    dnd5eSrdMonsterThreat("rug-of-smothering", "Rug of Smothering", "construct", "CR 2 animated construct with Smother grapple and Damage Transfer pressure."),
-    dnd5eSrdMonsterThreat("allosaurus", "Allosaurus", "beast", "CR 2 Large dinosaur with Perception, Bite, and charge-based Claws prone pressure."),
-    dnd5eSrdMonsterThreat("ankylosaurus", "Ankylosaurus", "beast", "CR 3 Huge dinosaur with Tail multiattack and prone pressure."),
-    dnd5eSrdMonsterThreat("ape", "Ape", "beast", "CR 1/2 climbing beast with Athletics, Perception, Fist multiattack, and rechargeable Rock."),
-    dnd5eSrdMonsterThreat("archelon", "Archelon", "beast", "CR 4 amphibious swimming dinosaur with Stealth and repeated Bite attacks."),
-    dnd5eSrdMonsterThreat("ankheg", "Ankheg", "monstrosity", "CR 2 burrowing monstrosity with grappling Bite and rechargeable Acid Spray."),
-    dnd5eSrdMonsterThreat("assassin", "Assassin", "skirmisher", "CR 8 stealth humanoid with Assassinate, poisoned weapon attacks, and Smoke Bomb utility."),
-    dnd5eSrdMonsterThreat("awakened-shrub", "Awakened Shrub", "plant", "CR 0 awakened plant with Fire vulnerability, Piercing resistance, and Rake damage."),
-    dnd5eSrdMonsterThreat("awakened-tree", "Awakened Tree", "plant", "CR 2 awakened plant with Fire vulnerability, Bludgeoning/Piercing resistance, and reach Slam damage."),
-    dnd5eSrdMonsterThreat("axe-beak", "Axe Beak", "monstrosity", "CR 1/4 fast-running monstrosity with Beak slashing pressure."),
-    dnd5eSrdMonsterThreat("azer-sentinel", "Azer Sentinel", "elemental", "CR 2 elemental sentinel with Fire Aura, Illumination, and Burning Hammer fire damage."),
-    dnd5eSrdMonsterThreat("behir", "Behir", "monstrosity", "CR 11 Huge monstrosity with Lightning immunity, Constrict restraint, Lightning Breath, and Swallow acid pressure."),
-    dnd5eSrdMonsterThreat("baboon", "Baboon", "beast", "CR 0 climbing beast with Pack Tactics and Bite pressure."),
-    dnd5eSrdMonsterThreat("badger", "Badger", "beast", "CR 0 burrowing beast with Poison resistance, Darkvision, Perception, and Bite pressure."),
-    dnd5eSrdMonsterThreat("berserker", "Berserker", "humanoid", "CR 2 humanoid with Bloodied Frenzy and Greataxe pressure."),
-    dnd5eSrdMonsterThreat("bat", "Bat", "beast", "CR 0 flying beast with Blindsight and Bite pressure."),
-    dnd5eSrdMonsterThreat("blood-hawk", "Blood Hawk", "beast", "CR 1/8 flying beast with Pack Tactics, keen Perception, and Bloodied Beak pressure."),
-    dnd5eSrdMonsterThreat("black-pudding", "Black Pudding", "ooze", "CR 4 corrosive ooze with damage and condition immunities, Dissolving Pseudopod, and Split reaction metadata."),
-    dnd5eSrdMonsterThreat("blink-dog", "Blink Dog", "fey", "CR 1/4 fey scout with keen senses, Bite, and recharge Teleport."),
-    dnd5eSrdMonsterThreat("boar", "Boar", "beast", "CR 1/4 charging beast with Bloodied Fury and prone Gore pressure."),
-    dnd5eSrdMonsterThreat("bugbear-stalker", "Bugbear Stalker", "fey", "CR 3 goblinoid fey with Abduct, Javelin/Morningstar multiattack, and Quick Grapple."),
-    dnd5eSrdMonsterThreat("bugbear-warrior", "Bugbear Warrior", "fey", "CR 1 goblinoid fey with Abduct, Grab, and Light Hammer grapple pressure."),
-    dnd5eSrdMonsterThreat("bulette", "Bulette", "monstrosity", "CR 5 burrowing monstrosity with Bite multiattack, Deadly Leap, and Leap mobility metadata."),
-    dnd5eSrdMonsterThreat("camel", "Camel", "beast", "CR 1/8 fast Large beast mount with sturdy Constitution and Bite pressure."),
-    dnd5eSrdMonsterThreat("cat", "Cat", "beast", "CR 0 climbing beast scout with Darkvision, stealth, Jumper, and Scratch pressure."),
-    dnd5eSrdMonsterThreat("centaur-trooper", "Centaur Trooper", "fey", "CR 2 Large fey trooper with Pike/Longbow multiattack and Trampling Charge."),
-    dnd5eSrdMonsterThreat("chimera", "Chimera", "monstrosity", "CR 6 flying monstrosity with Ram prone pressure, Bite/Claw attacks, and Fire Breath."),
-    dnd5eSrdMonsterThreat("chuul", "Chuul", "aberration", "CR 4 amphibious aberration with Poison immunity, Sense Magic, Pincer grapple, and Paralyzing Tentacles."),
-    dnd5eSrdMonsterThreat("clay-golem", "Clay Golem", "construct", "CR 9 construct with Acid Absorption, Berserk, Magic Resistance, Acid Slam, and Hasten."),
-    dnd5eSrdMonsterThreat("cloaker", "Cloaker", "aberration", "CR 8 flying aberration with Attach, Tail, Moan fear, and Phantasms."),
-    dnd5eSrdMonsterThreat("cloud-giant", "Cloud Giant", "giant", "CR 9 Huge giant with Thunderous Mace, Thundercloud Incapacitated pressure, Spellcasting, and Misty Step."),
-    dnd5eSrdMonsterThreat("commoner", "Commoner", "humanoid", "CR 0 humanoid with Training and Club pressure."),
-    dnd5eSrdMonsterThreat("swarm-of-crawling-claws", "Swarm of Crawling Claws", "undead", "CR 3 undead swarm with broad condition immunities, Swarm movement, and Grasping Hands prone pressure."),
-    dnd5eSrdMonsterThreat("cultist", "Cultist", "humanoid", "CR 1/8 humanoid with Deception/Religion skills and Ritual Sickle necrotic pressure."),
-    dnd5eSrdMonsterThreat("cultist-fanatic", "Cultist Fanatic", "humanoid", "CR 2 humanoid caster with Pact Blade, Spellcasting, and Spiritual Weapon."),
-    dnd5eSrdMonsterThreat("constrictor-snake", "Constrictor Snake", "beast", "CR 1/4 swimming beast with Blindsight, Bite, and grappling Constrict pressure."),
-    dnd5eSrdMonsterThreat("crab", "Crab", "beast", "CR 0 amphibious beast with Blindsight, Stealth, and Claw pressure."),
-    dnd5eSrdMonsterThreat("crocodile", "Crocodile", "beast", "CR 1/2 swimming ambusher with Hold Breath and restraining Bite pressure."),
-    dnd5eSrdMonsterThreat("darkmantle", "Darkmantle", "aberration", "CR 1/2 flying aberration with Blindsight, attaching Crush, and Darkness Aura metadata."),
-    dnd5eSrdMonsterThreat("death-dog", "Death Dog", "monstrosity", "CR 1 two-headed monstrosity with condition immunities and maximum-HP-reducing poisoned Bite metadata."),
-    dnd5eSrdMonsterThreat("djinni", "Djinni", "elemental", "CR 11 genie with Lightning/Thunder immunity, Storm Blade/Bolt, Create Whirlwind, Spellcasting, and Wishes."),
-    dnd5eSrdMonsterThreat("doppelganger", "Doppelganger", "monstrosity", "CR 3 shapeshifting infiltrator with Slam, Read Thoughts, Unsettling Visage, and Shape-Shift metadata."),
-    dnd5eSrdMonsterThreat("dragon-turtle", "Dragon Turtle", "dragon", "CR 17 Gargantuan amphibious dragon with Fire resistance, Bite, Tail prone pressure, and Steam Breath."),
-    dnd5eSrdMonsterThreat("drider", "Drider", "monstrosity", "CR 6 climbing monstrosity with Spider Climb, Web Walker, Foreleg, Poison Burst, and Spider Queen magic."),
-    dnd5eSrdMonsterThreat("druid", "Druid", "humanoid", "CR 2 nature spellcaster with Vine Staff, Verdant Wisp, and Wisdom spellcasting metadata."),
-    dnd5eSrdMonsterThreat("dryad", "Dryad", "fey", "CR 1 fey with Magic Resistance, Vine Lash, Thorn Burst, Charm Monster spellcasting, and Tree Stride."),
-    dnd5eSrdMonsterThreat("efreeti", "Efreeti", "elemental", "CR 11 fire genie with Magic Resistance, Wishes, Heated Blade, Hurl Flame, and spellcasting metadata."),
-    dnd5eSrdMonsterThreat("ettercap", "Ettercap", "monstrosity", "CR 2 climbing monstrosity with Spider Climb, Web Walker, poisoned Bite, Claw, Web Strand restraint, and Reel bonus action."),
-    dnd5eSrdMonsterThreat("ettin", "Ettin", "giant", "CR 4 Large giant with dual-weapon multiattack, prone Battleaxe pressure, and Morningstar attack-disadvantage rider."),
-    dnd5eSrdMonsterThreat("flesh-golem", "Flesh Golem", "construct", "CR 5 construct with Fire aversion, Berserk, Lightning absorption, Magic Resistance, and two lightning Slam attacks."),
-    dnd5eSrdMonsterThreat("frost-giant", "Frost Giant", "giant", "CR 8 Huge giant with Cold immunity, Frost Axe, Great Bow speed reduction, and War Cry support."),
-    dnd5eSrdMonsterThreat("fire-giant", "Fire Giant", "giant", "CR 9 Huge giant with Fire immunity, Flame Sword, and Hammer Throw push pressure."),
-    dnd5eSrdMonsterThreat("shrieker-fungus", "Shrieker Fungus", "plant", "CR 0 plant sentinel with Blindsight and reactive Shriek alert metadata."),
-    dnd5eSrdMonsterThreat("violet-fungus", "Violet Fungus", "plant", "CR 1/4 plant with Blindsight, condition immunities, and Rotting Touch necrotic pressure."),
-    dnd5eSrdMonsterThreat("gargoyle", "Gargoyle", "elemental", "CR 2 flying elemental with Flyby, Poison immunity, and Claw multiattack."),
-    dnd5eSrdMonsterThreat("deer", "Deer", "beast", "CR 0 fast beast with Agile movement and Ram pressure."),
-    dnd5eSrdMonsterThreat("draft-horse", "Draft Horse", "beast", "CR 1/4 Large beast mount with Hooves pressure."),
-    dnd5eSrdMonsterThreat("eagle", "Eagle", "beast", "CR 0 flying beast scout with keen Perception and Talons pressure."),
-    dnd5eSrdMonsterThreat("elephant", "Elephant", "beast", "CR 4 Huge beast with Gore multiattack and Trample bonus-action pressure."),
-    dnd5eSrdMonsterThreat("elk", "Elk", "beast", "CR 1/4 fast Large beast with charging Ram prone pressure."),
-    dnd5eSrdMonsterThreat("flying-snake", "Flying Snake", "monstrosity", "CR 1/8 flying/swimming monstrosity with Flyby and poison Bite pressure."),
-    dnd5eSrdMonsterThreat("frog", "Frog", "beast", "CR 0 tiny amphibious beast scout with stealth, Standing Leap, and Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-badger", "Giant Badger", "beast", "CR 1/4 burrowing beast with Poison resistance, keen Perception, and Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-bat", "Giant Bat", "beast", "CR 1/4 flying Large beast with long-range Blindsight and Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-boar", "Giant Boar", "beast", "CR 2 charging Large beast with Bloodied Fury and prone Gore burst pressure."),
-    dnd5eSrdMonsterThreat("giant-centipede", "Giant Centipede", "beast", "CR 1/4 climbing beast with Blindsight and Poisoned Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-constrictor-snake", "Giant Constrictor Snake", "beast", "CR 2 Huge swimming constrictor with reach Bite and Grappled Constrict control."),
-    dnd5eSrdMonsterThreat("giant-crab", "Giant Crab", "beast", "CR 1/8 amphibious grappler with Blindsight and Claw control."),
-    dnd5eSrdMonsterThreat("giant-crocodile", "Giant Crocodile", "beast", "CR 5 Huge swimming ambusher with Bite restraint and Tail prone pressure."),
-    dnd5eSrdMonsterThreat("giant-elk", "Giant Elk", "celestial", "CR 2 Huge celestial charger with long-reach radiant Ram prone pressure."),
-    dnd5eSrdMonsterThreat("giant-fire-beetle", "Giant Fire Beetle", "beast", "CR 0 climbing beast with Blindsight, Illumination, and Fire Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-frog", "Giant Frog", "beast", "CR 1/4 amphibious ambusher with grapple Bite and Swallow control."),
-    dnd5eSrdMonsterThreat("giant-goat", "Giant Goat", "beast", "CR 1/2 climbing beast charger with darkvision and prone Ram pressure."),
-    dnd5eSrdMonsterThreat("giant-hyena", "Giant Hyena", "beast", "CR 1 Large pack predator with darkvision, Bite pressure, and Rampage bonus action."),
-    dnd5eSrdMonsterThreat("giant-lizard", "Giant Lizard", "beast", "CR 1/4 climbing beast with Spider Climb and Bite pressure."),
-    dnd5eSrdMonsterThreat("giant-octopus", "Giant Octopus", "beast", "CR 1 underwater grappler with restrained Tentacles and Ink Cloud reaction."),
-    dnd5eSrdMonsterThreat("giant-owl", "Giant Owl", "celestial", "CR 1/4 flying celestial scout with Flyby, high Perception, Talons, and utility spellcasting."),
-    dnd5eSrdMonsterThreat("giant-scorpion", "Giant Scorpion", "beast", "CR 3 Large beast with Claw grapples, Blindsight, and poison Sting pressure."),
-    dnd5eSrdMonsterThreat("giant-seahorse", "Giant Seahorse", "beast", "CR 1/2 aquatic beast with Water Breathing, Ram, and Bubble Dash mobility."),
-    dnd5eSrdMonsterThreat("giant-shark", "Giant Shark", "beast", "CR 5 Huge aquatic predator with Blindsight, Water Breathing, and two Bite attacks."),
-    dnd5eSrdMonsterThreat("giant-toad", "Giant Toad", "beast", "CR 1 amphibious beast with grapple Bite and Swallow restraint pressure."),
-    dnd5eSrdMonsterThreat("giant-venomous-snake", "Giant Venomous Snake", "beast", "CR 1/4 swimming snake with Blindsight, Perception, and poison Bite."),
-    dnd5eSrdMonsterThreat("giant-vulture", "Giant Vulture", "monstrosity", "CR 1 flying monstrosity with darkvision, Pack Tactics, Necrotic Resistance, and poisoned Gouge."),
-    dnd5eSrdMonsterThreat("giant-wasp", "Giant Wasp", "beast", "CR 1/2 flying beast with Flyby and poison Sting pressure."),
-    dnd5eSrdMonsterThreat("giant-weasel", "Giant Weasel", "beast", "CR 1/8 climbing scout beast with darkvision, Acrobatics, Perception, Stealth, and Bite."),
-    dnd5eSrdMonsterThreat("giant-wolf-spider", "Giant Wolf Spider", "beast", "CR 1/4 climbing spider with Blindsight, darkvision, Spider Climb, Stealth, and poison Bite."),
-    dnd5eSrdMonsterThreat("goat", "Goat", "beast", "CR 0 climbing beast with Perception and charging Ram pressure."),
-    dnd5eSrdMonsterThreat("hawk", "Hawk", "beast", "CR 0 flying beast with keen Perception and Talons pressure."),
-    dnd5eSrdMonsterThreat("jackal", "Jackal", "beast", "CR 0 darkvision beast with Perception, Stealth, and Bite pressure."),
-    dnd5eSrdMonsterThreat("killer-whale", "Killer Whale", "beast", "CR 3 Huge swimming beast with Blindsight, Hold Breath, Stealth, and heavy Bite pressure."),
-    dnd5eSrdMonsterThreat("lion", "Lion", "beast", "CR 1 Large pack predator with Rend multiattack and Roar fear control."),
-    dnd5eSrdMonsterThreat("lizard", "Lizard", "beast", "CR 0 climbing Tiny beast with Spider Climb and Bite pressure."),
-    dnd5eSrdMonsterThreat("ghost", "Ghost", "undead", "CR 4 incorporeal undead with broad resistances, Withering Touch, Etherealness, Horrific Visage, and Possession."),
-    dnd5eSrdMonsterThreat("gibbering-mouther", "Gibbering Mouther", "aberration", "CR 2 aberration with Aberrant Ground, Gibbering control, Bite, and Blinding Spittle."),
-    dnd5eSrdMonsterThreat("glabrezu", "Glabrezu", "fiend", "CR 9 demon with Legendary Resistance, Magic Resistance, Pincer grapples, Fists, and spellcasting."),
-    dnd5eSrdMonsterThreat("gladiator", "Gladiator", "humanoid", "CR 5 martial humanoid with three Spear attacks, Shield Bash prone pressure, and Parry."),
-    dnd5eSrdMonsterThreat("gnoll-warrior", "Gnoll Warrior", "fiend", "CR 1/2 fiendish warrior with darkvision and Spear or Longbow multiattack."),
-    dnd5eSrdMonsterThreat("gold-dragon-wyrmling", "Gold Dragon Wyrmling", "dragon", "Medium CR 3 amphibious metallic dragon with Fire immunity, Bite, and Fire Breath."),
-    dnd5eSrdMonsterThreat("young-gold-dragon", "Young Gold Dragon", "dragon", "Large CR 10 amphibious metallic dragon with Fire immunity, Rend multiattack, and Fire Breath."),
-    dnd5eSrdMonsterThreat("adult-gold-dragon", "Adult Gold Dragon", "dragon", "Huge CR 17 metallic dragon with Legendary Resistance, Fire Breath, Weakening Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-gold-dragon", "Ancient Gold Dragon", "dragon", "Gargantuan CR 24 metallic dragon with apex Fire Breath, Weakening Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("gorgon", "Gorgon", "construct", "CR 5 construct with high AC, Gore prone pressure, Petrifying Breath, and Trample."),
-    dnd5eSrdMonsterThreat("gray-ooze", "Gray Ooze", "ooze", "CR 1/2 corrosive ooze with Blindsight, Amorphous movement, resistances, immunities, and acid Pseudopod."),
-    dnd5eSrdMonsterThreat("green-hag", "Green Hag", "fey", "CR 3 amphibious Fey with Coven Magic, Mimicry, poison Claws, and utility spellcasting."),
-    dnd5eSrdMonsterThreat("grick", "Grick", "aberration", "CR 2 climbing aberration with Beak and grappling Tentacles."),
-    dnd5eSrdMonsterThreat("griffon", "Griffon", "monstrosity", "CR 2 flying monstrosity with high Perception and grappling Rend attacks."),
-    dnd5eSrdMonsterThreat("grimlock", "Grimlock", "aberration", "CR 1/4 climbing aberration with Blindsight, strong skills, and psychic Bone Cudgel damage."),
-    dnd5eSrdMonsterThreat("guardian-naga", "Guardian Naga", "celestial", "CR 10 celestial with restoration, poison and condition immunities, Bite, Poisonous Spittle, and spellcasting."),
-    dnd5eSrdMonsterThreat("half-dragon", "Half-Dragon", "dragon", "CR 5 dragon with chosen Draconic Origin resistance, Claws, Dragon's Breath, and Leap."),
-    dnd5eSrdMonsterThreat("harpy", "Harpy", "monstrosity", "CR 1 flying monstrosity with Claw and Luring Song charm control."),
-    dnd5eSrdMonsterThreat("hell-hound", "Hell Hound", "fiend", "CR 3 fiend with Pack Tactics, Fire immunity, Bite, and Fire Breath."),
-    dnd5eSrdMonsterThreat("hezrou", "Hezrou", "fiend", "CR 8 demon with Demonic Restoration, Magic Resistance, Stench, poison Rend, and Leap."),
-    dnd5eSrdMonsterThreat("hill-giant", "Hill Giant", "giant", "CR 5 Huge giant with Tree Club prone pressure and Trash Lob poison metadata."),
-    dnd5eSrdMonsterThreat("hippogriff", "Hippogriff", "monstrosity", "CR 1 flying monstrosity with Flyby and Rend multiattack."),
-    dnd5eSrdMonsterThreat("hippopotamus", "Hippopotamus", "beast", "CR 4 Large swimming beast with Hold Breath and heavy Bite multiattack."),
-    dnd5eSrdMonsterThreat("hobgoblin-warrior", "Hobgoblin Warrior", "fey", "CR 1/2 armored goblinoid with Pack Tactics, Longsword, and poisoned Longbow."),
-    dnd5eSrdMonsterThreat("homunculus", "Homunculus", "construct", "CR 0 Tiny construct familiar with Telepathic Bond and poison-sleep Bite metadata."),
-    dnd5eSrdMonsterThreat("hunter-shark", "Hunter Shark", "beast", "CR 2 aquatic predator with Blindsight, Water Breathing, and wounded-target Bite advantage."),
-    dnd5eSrdMonsterThreat("hyena", "Hyena", "beast", "CR 0 fast pack beast with Pack Tactics and Bite pressure."),
-    dnd5eSrdMonsterThreat("ice-mephit", "Ice Mephit", "elemental", "CR 1/2 elemental with Fire vulnerability, Cold immunity, Death Burst, Fog Cloud, and Frost Breath."),
-    dnd5eSrdMonsterThreat("magma-mephit", "Magma Mephit", "elemental", "CR 1/2 elemental with Cold vulnerability, Fire immunity, Death Burst, Claw, and Fire Breath."),
-    dnd5eSrdMonsterThreat("steam-mephit", "Steam Mephit", "elemental", "CR 1/4 elemental with Blurred Form, Death Burst, Claw, and slowing Steam Breath."),
-    dnd5eSrdMonsterThreat("merfolk-skirmisher", "Merfolk Skirmisher", "elemental", "CR 1/8 amphibious skirmisher with Ocean Spear cold damage and speed reduction metadata."),
-    dnd5eSrdMonsterThreat("merrow", "Merrow", "monstrosity", "CR 2 aquatic monstrosity with Amphibious, poisoned Bite, Claw, and Harpoon pull metadata."),
-    dnd5eSrdMonsterThreat("mimic", "Mimic", "monstrosity", "CR 2 ambush monstrosity with Adhesive, Shape-Shift, acid Bite, and Pseudopod grapple metadata."),
-    dnd5eSrdMonsterThreat("nalfeshnee", "Nalfeshnee", "fiend", "CR 13 demon with Demonic Restoration, Magic Resistance, Rend, Horror Nimbus, Teleport, and Pursuit metadata."),
-    dnd5eSrdMonsterThreat("night-hag", "Night Hag", "fiend", "CR 5 fiend with Magic Resistance, Soul Bag, Claw, Nightmare Haunting, Spellcasting, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("nightmare", "Nightmare", "fiend", "CR 3 fiendish mount with Fire immunity, Hooves fire damage, and Ethereal Stride."),
-    dnd5eSrdMonsterThreat("noble", "Noble", "humanoid", "CR 1/8 social humanoid with Rapier, Parry, and Deception/Insight/Persuasion expertise."),
-    dnd5eSrdMonsterThreat("ochre-jelly", "Ochre Jelly", "ooze", "CR 2 ooze with Amorphous, Spider Climb, Acid Pseudopod, and Split reaction metadata."),
-    dnd5eSrdMonsterThreat("oni", "Oni", "fiend", "CR 7 regenerating fiend with Claw necrotic damage, Nightmare Ray fear, Spellcasting, Shape-Shift, and Invisibility."),
-    dnd5eSrdMonsterThreat("otyugh", "Otyugh", "aberration", "CR 5 aberration with Bite disease/poison metadata, Tentacle grapples, and Tentacle Slam stun."),
-    dnd5eSrdMonsterThreat("pegasus", "Pegasus", "celestial", "CR 2 celestial mount with high-speed flight, Perception, and radiant Hooves."),
-    dnd5eSrdMonsterThreat("phase-spider", "Phase Spider", "monstrosity", "CR 3 ethereal monstrosity with Spider Climb, poisonous Bite paralysis metadata, and Ethereal Jaunt."),
-    dnd5eSrdMonsterThreat("pirate", "Pirate", "humanoid", "CR 1 humanoid with Dagger multiattack and Enthralling Panache charm metadata."),
-    dnd5eSrdMonsterThreat("pirate-captain", "Pirate Captain", "humanoid", "CR 6 humanoid leader with Rapier/Pistol multiattack, Captain's Charm, and Riposte."),
-    dnd5eSrdMonsterThreat("planetar", "Planetar", "celestial", "CR 16 angel with Radiant Sword, Holy Burst, Spellcasting, Divine Aid, and Exalted Restoration metadata."),
-    dnd5eSrdMonsterThreat("plesiosaurus", "Plesiosaurus", "beast", "CR 2 aquatic dinosaur with Hold Breath, swim speed, stealth, and long-reach Bite."),
-    dnd5eSrdMonsterThreat("priest", "Priest", "humanoid", "CR 2 cleric with Mace/Radiant Flame multiattack, Spellcasting, and Divine Aid support metadata."),
-    dnd5eSrdMonsterThreat("pseudodragon", "Pseudodragon", "dragon", "CR 1/4 tiny dragon familiar with Magic Resistance, Bite, and Sting poison/unconsciousness metadata."),
-    dnd5eSrdMonsterThreat("rat", "Rat", "beast", "CR 0 climbing beast with Darkvision, Agile movement, Perception, and Bite."),
-    dnd5eSrdMonsterThreat("raven", "Raven", "beast", "CR 0 flying beast with Mimicry, Perception, and Beak."),
-    dnd5eSrdMonsterThreat("swarm-of-bats", "Swarm of Bats", "beast", "CR 1/4 Large swarm with Blindsight, swarm immunities/resistances, and Bloodied Bites scaling."),
-    dnd5eSrdMonsterThreat("swarm-of-insects", "Swarm of Insects", "beast", "CR 1/2 swarm with Blindsight, Spider Climb, swarm immunities/resistances, and Bloodied poison Bites scaling."),
-    dnd5eSrdMonsterThreat("swarm-of-piranhas", "Swarm of Piranhas", "beast", "CR 1 aquatic swarm with Water Breathing, swarm immunities/resistances, and wounded-target Bites pressure."),
-    dnd5eSrdMonsterThreat("swarm-of-rats", "Swarm of Rats", "beast", "CR 1/4 climbing swarm with darkvision, swarm immunities/resistances, and Bloodied Bites scaling."),
-    dnd5eSrdMonsterThreat("swarm-of-ravens", "Swarm of Ravens", "beast", "CR 1/4 flying swarm with Perception, swarm immunities/resistances, and Bloodied Beaks scaling."),
-    dnd5eSrdMonsterThreat("swarm-of-venomous-snakes", "Swarm of Venomous Snakes", "beast", "CR 2 swimming swarm with Blindsight, swarm immunities/resistances, and venomous Bloodied Bites scaling."),
-    dnd5eSrdMonsterThreat("reef-shark", "Reef Shark", "beast", "CR 1/2 aquatic pack hunter with Blindsight, Pack Tactics, Water Breathing, and Bite."),
-    dnd5eSrdMonsterThreat("rhinoceros", "Rhinoceros", "beast", "CR 2 charger with Gore and Prone charge metadata."),
-    dnd5eSrdMonsterThreat("riding-horse", "Riding Horse", "beast", "CR 1/4 fast mount with Hooves pressure."),
-    dnd5eSrdMonsterThreat("roc", "Roc", "monstrosity", "CR 11 Gargantuan flying monstrosity with Beak, Talons grapple/restrain pressure, and Swoop."),
-    dnd5eSrdMonsterThreat("roper", "Roper", "aberration", "CR 5 aberration with Spider Climb, Tentacle grapple/poison pressure, Reel, and Bite."),
-    dnd5eSrdMonsterThreat("saber-toothed-tiger", "Saber-Toothed Tiger", "beast", "CR 2 Large predator with Running Leap, Rend multiattack, and Nimble Escape."),
-    dnd5eSrdMonsterThreat("scorpion", "Scorpion", "beast", "CR 0 tiny beast with Blindsight and poison Sting."),
-    dnd5eSrdMonsterThreat("seahorse", "Seahorse", "beast", "CR 0 underwater beast with Water Breathing, stealth, and Bubble Dash mobility."),
-    dnd5eSrdMonsterThreat("spider", "Spider", "beast", "CR 0 Tiny spider with darkvision, Spider Climb, Web Walker, Stealth, and poison Bite."),
-    dnd5eSrdMonsterThreat("tiger", "Tiger", "beast", "CR 1 Large stealth predator with Rend prone pressure and Nimble Escape."),
-    dnd5eSrdMonsterThreat("triceratops", "Triceratops", "beast", "CR 5 Huge dinosaur with Gore multiattack and charge-based prone pressure."),
-    dnd5eSrdMonsterThreat("tyrannosaurus-rex", "Tyrannosaurus Rex", "beast", "CR 8 Huge dinosaur with Bite grapple/restrain pressure and Tail prone pressure."),
-    dnd5eSrdMonsterThreat("venomous-snake", "Venomous Snake", "beast", "CR 1/8 Tiny swimming snake with Blindsight and poison Bite."),
-    dnd5eSrdMonsterThreat("vulture", "Vulture", "beast", "CR 0 flying scavenger with Pack Tactics, Perception, and Beak."),
-    dnd5eSrdMonsterThreat("warhorse", "Warhorse", "beast", "CR 1/2 fast mount with charge-based Hooves prone pressure."),
-    dnd5eSrdMonsterThreat("weasel", "Weasel", "beast", "CR 0 climbing scout beast with darkvision, Acrobatics, Perception, Stealth, and Bite."),
-    dnd5eSrdMonsterThreat("wight", "Wight", "undead", "CR 3 undead with Necrotic Sword/Bow, Life Drain max-HP reduction, and Sunlight Sensitivity."),
-    dnd5eSrdMonsterThreat("will-o-wisp", "Will-o'-Wisp", "undead", "CR 2 incorporeal undead light with Shock, Consume Life, Vanish, and broad resistances."),
-    dnd5eSrdMonsterThreat("winter-wolf", "Winter Wolf", "monstrosity", "CR 3 cold-immune pack predator with Bite prone pressure and Cold Breath."),
-    dnd5eSrdMonsterThreat("worg", "Worg", "fey", "CR 1/2 fey predator with darkvision, Perception, and Bite advantage setup."),
-    dnd5eSrdMonsterThreat("ogre-zombie", "Ogre Zombie", "undead", "CR 2 Large undead brute with Undead Fortitude and Slam."),
-    dnd5eSrdMonsterThreat("scout", "Scout", "humanoid", "CR 1/2 humanoid scout with Nature/Perception/Stealth/Survival skills, Shortsword, and Longbow."),
-    dnd5eSrdMonsterThreat("sea-hag", "Sea Hag", "fey", "CR 2 amphibious fey with Vile Appearance fear, Death Glare, Coven Magic, and Illusory Appearance."),
-    dnd5eSrdMonsterThreat("bandit", "Bandit", "skirmisher", "Low-CR humanoid threat for urban, roadside, and pirate encounters."),
-    dnd5eSrdMonsterThreat("guard", "Guard", "sentinel", "Low-CR armored humanoid sentry with spear and shield."),
-    dnd5eSrdMonsterThreat("giant-rat", "Giant Rat", "beast", "Low-CR pack-tactics beast for sewers, cellars, and swarm-adjacent encounters."),
-    dnd5eSrdMonsterThreat("goblin-warrior", "Goblin Warrior", "skirmisher", "Low-level goblinoid attacker with stealth and bonus-action escape pressure."),
-    { ...dnd5eSrdMonsterThreat("goblin-warrior", "Goblin Minion", "minion", "Backward-compatible goblin threat alias for existing encounter drafts."), id: "goblin-minion" },
-    dnd5eSrdMonsterThreat("skeleton", "Skeleton", "undead", "Low-CR undead archer or melee guard with Bludgeoning vulnerability."),
-    dnd5eSrdMonsterThreat("zombie", "Zombie", "undead", "Slow low-CR undead threat with Undead Fortitude."),
-    dnd5eSrdMonsterThreat("ghoul", "Ghoul", "undead", "CR 1 undead pack threat with Bite multiattack and paralyzing Claw pressure."),
-    dnd5eSrdMonsterThreat("ghast", "Ghast", "undead", "CR 2 undead with Necrotic resistance, Stench poison pressure, and paralyzing Claw attacks."),
-    dnd5eSrdMonsterThreat("specter", "Specter", "undead", "CR 1 incorporeal undead with resistances, hovering movement, and Life Drain HP-maximum pressure."),
-    dnd5eSrdMonsterThreat("sphinx-of-wonder", "Sphinx of Wonder", "celestial", "CR 1 tiny celestial with Magic Resistance, radiant Rend, and Burst of Ingenuity reaction support."),
-    dnd5eSrdMonsterThreat("sphinx-of-lore", "Sphinx of Lore", "celestial", "CR 11 legendary celestial with Claw multiattack, Mind-Rending Roar, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("sphinx-of-valor", "Sphinx of Valor", "celestial", "CR 17 legendary celestial with Claws, sequenced Roar control, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("wraith", "Wraith", "undead", "CR 5 incorporeal undead with Life Drain HP-maximum pressure and Create Specter escalation."),
-    dnd5eSrdMonsterThreat("air-elemental", "Air Elemental", "elemental", "CR 5 elemental with Air Form, Thunderous Slam, and Whirlwind save/prone control."),
-    dnd5eSrdMonsterThreat("earth-elemental", "Earth Elemental", "elemental", "CR 5 elemental with Earth Glide, Siege Monster, Slam, and Prone Rock Launch."),
-    dnd5eSrdMonsterThreat("fire-elemental", "Fire Elemental", "elemental", "CR 5 elemental with Fire Aura, Fire Form, Burn attacks, and Water Susceptibility."),
-    dnd5eSrdMonsterThreat("water-elemental", "Water Elemental", "elemental", "CR 5 elemental with Water Form, Slam prone pressure, and Whelm grapple control."),
-    dnd5eSrdMonsterThreat("basilisk", "Basilisk", "monstrosity", "CR 3 monstrosity with Poison Bite and rechargeable Petrifying Gaze restraint/petrification control."),
-    dnd5eSrdMonsterThreat("cockatrice", "Cockatrice", "monstrosity", "CR 1/2 flying monstrosity with Petrifying Bite and 24-hour petrification pressure."),
-    dnd5eSrdMonsterThreat("manticore", "Manticore", "monstrosity", "CR 3 flying monstrosity with three-attack Rend or Tail Spike pressure."),
-    dnd5eSrdMonsterThreat("minotaur-of-baphomet", "Minotaur of Baphomet", "monstrosity", "CR 3 Abyssal monstrosity with necrotic glaive and charging Gore prone pressure."),
-    dnd5eSrdMonsterThreat("rust-monster", "Rust Monster", "monstrosity", "CR 1/2 monstrosity with Bite damage and Antennae metal-corrosion pressure."),
-    dnd5eSrdMonsterThreat("sahuagin-warrior", "Sahuagin Warrior", "fiend", "CR 1/2 aquatic warrior with Blood Frenzy, Claw attacks, and Aquatic Charge repositioning."),
-    dnd5eSrdMonsterThreat("salamander", "Salamander", "elemental", "CR 5 fire elemental with Flame Spear, Fire Aura, and Constrict grapple/restrain pressure."),
-    dnd5eSrdMonsterThreat("satyr", "Satyr", "fey", "CR 1/2 fey with Magic Resistance, Hooves push pressure, and Mockery psychic saves."),
-    dnd5eSrdMonsterThreat("shadow", "Shadow", "undead", "CR 1/2 undead with Radiant vulnerability, Amorphous movement, Shadow Stealth, and Strength-draining Swipe."),
-    dnd5eSrdMonsterThreat("shambling-mound", "Shambling Mound", "plant", "CR 5 plant with Lightning Absorption, Charged Tendril pulls, and Engulf restraint pressure."),
-    dnd5eSrdMonsterThreat("shield-guardian", "Shield Guardian", "construct", "CR 7 construct bound defender with Fist force damage, Regeneration, Spell Storing, and Protection reactions."),
-    dnd5eSrdMonsterThreat("brass-dragon-wyrmling", "Brass Dragon Wyrmling", "dragon", "Medium CR 1 metallic dragon with Fire immunity, Rend, Fire Breath, and Sleep Breath metadata."),
-    dnd5eSrdMonsterThreat("young-brass-dragon", "Young Brass Dragon", "dragon", "Large CR 6 metallic dragon with burrow mobility, Fire Breath, and Sleep Breath metadata."),
-    dnd5eSrdMonsterThreat("adult-brass-dragon", "Adult Brass Dragon", "dragon", "Huge CR 13 metallic dragon with Legendary Resistance, Fire Breath, Sleep Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-brass-dragon", "Ancient Brass Dragon", "dragon", "Gargantuan CR 20 metallic dragon with apex Fire Breath, Sleep Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("bronze-dragon-wyrmling", "Bronze Dragon Wyrmling", "dragon", "Medium CR 2 amphibious metallic dragon with Lightning immunity, Rend, Lightning Breath, and Repulsion Breath metadata."),
-    dnd5eSrdMonsterThreat("young-bronze-dragon", "Young Bronze Dragon", "dragon", "Large CR 8 amphibious metallic dragon with swim mobility, Lightning Breath, and Repulsion Breath metadata."),
-    dnd5eSrdMonsterThreat("adult-bronze-dragon", "Adult Bronze Dragon", "dragon", "Huge CR 15 amphibious metallic dragon with Legendary Resistance, Lightning Breath, Repulsion Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-bronze-dragon", "Ancient Bronze Dragon", "dragon", "Gargantuan CR 22 amphibious metallic dragon with apex Lightning Breath, Repulsion Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("copper-dragon-wyrmling", "Copper Dragon Wyrmling", "dragon", "Medium CR 1 metallic dragon with climb mobility, Acid immunity, Acid Breath, and Slowing Breath metadata."),
-    dnd5eSrdMonsterThreat("young-copper-dragon", "Young Copper Dragon", "dragon", "Large CR 7 metallic dragon with Deception, climb mobility, Acid Breath, and Slowing Breath metadata."),
-    dnd5eSrdMonsterThreat("adult-copper-dragon", "Adult Copper Dragon", "dragon", "Huge CR 14 metallic dragon with Legendary Resistance, Acid Breath, Slowing Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-copper-dragon", "Ancient Copper Dragon", "dragon", "Gargantuan CR 21 metallic dragon with apex Acid Breath, Slowing Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("silver-dragon-wyrmling", "Silver Dragon Wyrmling", "dragon", "Medium CR 2 metallic dragon with Cold immunity, Rend, Cold Breath, and Paralyzing Breath metadata."),
-    dnd5eSrdMonsterThreat("young-silver-dragon", "Young Silver Dragon", "dragon", "Large CR 9 metallic dragon with Cold immunity, Rend multiattack, Cold Breath, and Paralyzing Breath metadata."),
-    dnd5eSrdMonsterThreat("adult-silver-dragon", "Adult Silver Dragon", "dragon", "Huge CR 16 metallic dragon with Legendary Resistance, Cold Breath, Paralyzing Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-silver-dragon", "Ancient Silver Dragon", "dragon", "Gargantuan CR 23 metallic dragon with apex Cold Breath, Paralyzing Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("solar", "Solar", "celestial", "CR 21 angel with Flying Sword, Slaying Bow, Spellcasting, Divine Aid, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("sprite", "Sprite", "fey", "CR 1/4 flying fey scout with Enchanting Bow, Heart Sight, and Invisibility utility."),
-    dnd5eSrdMonsterThreat("stone-giant", "Stone Giant", "giant", "CR 7 giant with Stone Club, Boulder prone pressure, and Deflect Missile reaction metadata."),
-    dnd5eSrdMonsterThreat("stone-golem", "Stone Golem", "construct", "CR 10 construct with Immutable Form, Magic Resistance, Slam/Force Bolt attacks, and rechargeable Slow."),
-    dnd5eSrdMonsterThreat("storm-giant", "Storm Giant", "giant", "CR 13 giant with Storm Sword, Thunderbolt Blinded/Deafened pressure, Lightning Storm, and spellcasting."),
-    dnd5eSrdMonsterThreat("succubus", "Succubus", "fiend", "CR 4 fiend with Fiendish Touch, Dominate Person Charm, Draining Kiss HP-maximum pressure, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("balor", "Balor", "fiend", "CR 19 demon with Fire Aura, Death Throes, Flame Whip pull/prone pressure, Lightning Blade reaction denial, and Teleport."),
-    dnd5eSrdMonsterThreat("dretch", "Dretch", "fiend", "CR 1/4 demon with demonic resistances, Rend, and Fetid Cloud poison action denial."),
-    dnd5eSrdMonsterThreat("quasit", "Quasit", "fiend", "CR 1 demon familiar with Magic Resistance, Rend poison, Invisibility, Scare, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("vrock", "Vrock", "fiend", "CR 6 demon with Demonic Restoration, Magic Resistance, Shred, Spores, and Stunning Screech."),
-    dnd5eSrdMonsterThreat("lemure", "Lemure", "fiend", "CR 0 devil with Hellish Restoration, devil immunities, and Vile Slime poison damage."),
-    dnd5eSrdMonsterThreat("imp", "Imp", "fiend", "CR 1 devil familiar with Magic Resistance, Sting poison damage, Invisibility, and Shape-Shift metadata."),
-    dnd5eSrdMonsterThreat("incubus", "Incubus", "fiend", "CR 4 fiend with Restless Touch curse pressure, Spellcasting, and Nightmare psychic control."),
-    dnd5eSrdMonsterThreat("invisible-stalker", "Invisible Stalker", "elemental", "CR 6 invisible elemental with Air Form, Wind Swipe, and Vortex grapple pressure."),
-    dnd5eSrdMonsterThreat("iron-golem", "Iron Golem", "construct", "CR 16 construct with Fire Absorption, Magic Resistance, Bladed Arm, Fiery Bolt, and Poison Breath."),
-    dnd5eSrdMonsterThreat("bearded-devil", "Bearded Devil", "fiend", "CR 3 devil with Magic Resistance, Beard poison healing denial, and Infernal Glaive wound metadata."),
-    dnd5eSrdMonsterThreat("barbed-devil", "Barbed Devil", "fiend", "CR 5 devil with Barbed Hide, Magic Resistance, Claws grapple pressure, Tail, and Hurl Flame."),
-    dnd5eSrdMonsterThreat("bone-devil", "Bone Devil", "fiend", "CR 9 devil with Magic Resistance, Diabolical Restoration, Claw, and Infernal Sting poison healing denial."),
-    dnd5eSrdMonsterThreat("chain-devil", "Chain Devil", "fiend", "CR 8 devil with Magic Resistance, Chain restraint pressure, Conjure Infernal Chain, and Unnerving Gaze."),
-    dnd5eSrdMonsterThreat("horned-devil", "Horned Devil", "fiend", "CR 11 devil with Magic Resistance, Searing Fork, Hurl Flame, and Infernal Tail wound metadata."),
-    dnd5eSrdMonsterThreat("ice-devil", "Ice Devil", "fiend", "CR 14 devil with Magic Resistance, Ice Spear slowing pressure, Tail, and Ice Wall control."),
-    dnd5eSrdMonsterThreat("erinyes", "Erinyes", "fiend", "CR 12 devil with Magic Resistance, Withering Sword, Entangling Rope restraint, and Parry reaction metadata."),
-    dnd5eSrdMonsterThreat("werebear", "Werebear", "lycanthrope", "CR 5 lycanthrope with Bite curse save metadata, Handaxe/Rend attacks, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("wereboar", "Wereboar", "lycanthrope", "CR 4 lycanthrope with Gore curse save metadata, Tusk prone charge pressure, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("wererat", "Wererat", "lycanthrope", "CR 2 lycanthrope with Bite curse save metadata, Scratch/Hand Crossbow attacks, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("weretiger", "Weretiger", "lycanthrope", "CR 4 lycanthrope with Bite curse save metadata, Prowl repositioning, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("werewolf", "Werewolf", "lycanthrope", "CR 3 lycanthrope with Pack Tactics, Bite curse save metadata, Longbow pressure, and Shape-Shift."),
-    dnd5eSrdMonsterThreat("xorn", "Xorn", "elemental", "CR 5 elemental with Earth Glide, Treasure Sense, Bite/Claw multiattack, and burrowing Charge repositioning."),
-    dnd5eSrdMonsterThreat("wolf", "Wolf", "beast", "Pack-tactics beast threat for wilderness encounters."),
-    dnd5eSrdMonsterThreat("black-bear", "Black Bear", "beast", "CR 1/2 climbing and swimming bear with repeated Rend attacks."),
-    dnd5eSrdMonsterThreat("dire-wolf", "Dire Wolf", "beast", "Large pack hunter with stronger bite and prone rider."),
-    dnd5eSrdMonsterThreat("brown-bear", "Brown Bear", "beast", "Large CR 1 beast with Bite and Claw multiattack."),
-    dnd5eSrdMonsterThreat("giant-spider", "Giant Spider", "beast", "Large web-walking predator with poison bite and restraining web."),
-    dnd5eSrdMonsterThreat("gelatinous-cube", "Gelatinous Cube", "ooze", "Large CR 2 transparent ooze with Pseudopod acid damage and Engulf restraint pressure."),
-    dnd5eSrdMonsterThreat("giant-eagle", "Giant Eagle", "celestial", "Large flying celestial threat with radiant Rend attacks."),
-    dnd5eSrdMonsterThreat("couatl", "Couatl", "celestial", "CR 4 celestial with Shielded Mind, Bite poison, Constrict restraint, Spellcasting, and Divine Aid support."),
-    dnd5eSrdMonsterThreat("deva", "Deva", "celestial", "CR 10 angel with Exalted Restoration, Magic Resistance, Holy Mace radiant damage, Spellcasting, and Divine Aid support."),
-    dnd5eSrdMonsterThreat("spy", "Spy", "infiltrator", "Stealthy humanoid with poisoned blade, hand crossbow, and Cunning Action."),
-    dnd5eSrdMonsterThreat("tough", "Tough", "brute", "Durable low-level humanoid threat that benefits from allies nearby."),
-    dnd5eSrdMonsterThreat("ogre", "Ogre", "giant", "Large CR 2 giant with heavy melee and javelin pressure."),
-    dnd5eSrdMonsterThreat("bandit-captain", "Bandit Captain", "leader", "CR 2 humanoid leader with Scimitar, Pistol, and Parry."),
-    dnd5eSrdMonsterThreat("goblin-boss", "Goblin Boss", "leader", "Command threat for low-level SRD encounters with multiattack and ally redirection."),
-    dnd5eSrdMonsterThreat("hobgoblin-captain", "Hobgoblin Captain", "captain", "Disciplined martial SRD threat for organized goblinoid forces."),
-    dnd5eSrdMonsterThreat("knight", "Knight", "knight", "Armored CR 3 martial threat with radiant weapon damage and Parry."),
-    dnd5eSrdMonsterThreat("kobold-warrior", "Kobold Warrior", "dragon", "Small CR 1/8 dragon skirmisher with Pack Tactics, Sunlight Sensitivity, and Dagger attacks."),
-    dnd5eSrdMonsterThreat("kraken", "Kraken", "monstrosity", "Gargantuan CR 23 titan with Tentacle grapples, Fling, Lightning Strike, Swallow, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("lamia", "Lamia", "fiend", "Large CR 4 fiend with Claw psychic damage, Corrupting Touch, Spellcasting, and Leap."),
-    dnd5eSrdMonsterThreat("mage", "Mage", "humanoid", "Medium or Small CR 6 wizard with Arcane Burst multiattack and Intelligence spellcasting."),
-    dnd5eSrdMonsterThreat("mammoth", "Mammoth", "beast", "Huge CR 6 beast with Gore multiattack, charge-prone pressure, and Trample bonus action."),
-    dnd5eSrdMonsterThreat("mastiff", "Mastiff", "beast", "Medium CR 1/8 beast with darkvision, keen Perception, and prone Bite pressure."),
-    dnd5eSrdMonsterThreat("mule", "Mule", "beast", "Medium CR 1/8 beast of burden with Hooves pressure."),
-    dnd5eSrdMonsterThreat("octopus", "Octopus", "beast", "Small CR 0 aquatic beast with Compression, Water Breathing, Tentacles, and Ink Cloud reaction metadata."),
-    dnd5eSrdMonsterThreat("owl", "Owl", "beast", "Tiny CR 0 flying beast scout with Flyby, darkvision, keen Perception, Stealth, and Talons."),
-    dnd5eSrdMonsterThreat("panther", "Panther", "beast", "Medium CR 1/4 climbing beast with Perception, Stealth, Rend, and Nimble Escape."),
-    dnd5eSrdMonsterThreat("piranha", "Piranha", "beast", "Tiny CR 0 aquatic beast with Water Breathing and wounded-target Bite pressure."),
-    dnd5eSrdMonsterThreat("polar-bear", "Polar Bear", "beast", "Large CR 2 swimming beast with Cold Resistance, Perception, Stealth, and repeated Rend attacks."),
-    dnd5eSrdMonsterThreat("pony", "Pony", "beast", "Medium CR 1/8 beast mount with Hooves pressure."),
-    dnd5eSrdMonsterThreat("pteranodon", "Pteranodon", "beast", "Medium CR 1/4 flying dinosaur with Flyby, Perception, and Bite pressure."),
-    dnd5eSrdMonsterThreat("warrior-veteran", "Warrior Veteran", "veteran", "Martial CR 3 humanoid with Greatsword, Heavy Crossbow, and Parry."),
-    dnd5eSrdMonsterThreat("owlbear", "Owlbear", "monstrosity", "Large CR 3 wilderness monster with two Rend attacks."),
-    dnd5eSrdMonsterThreat("mummy", "Mummy", "undead", "CR 3 undead with Rotting Fist curse pressure and Dreadful Glare fear control."),
-    dnd5eSrdMonsterThreat("guard-captain", "Guard Captain", "captain", "Armored CR 4 humanoid commander with Longsword and Javelin multiattack."),
-    dnd5eSrdMonsterThreat("red-dragon-wyrmling", "Red Dragon Wyrmling", "dragon", "Young chromatic dragon threat with Rend and Fire Breath."),
-    dnd5eSrdMonsterThreat("tough-boss", "Tough Boss", "boss", "Durable SRD boss threat for a resource-spending fight."),
-    dnd5eSrdMonsterThreat("troll", "Troll", "giant", "Regenerating CR 5 giant with multiattack and Acid/Fire counterplay."),
-    dnd5eSrdMonsterThreat("giant-ape", "Giant Ape", "beast", "Huge CR 7 beast with Fist multiattack, Boulder Toss, and Leap."),
-    dnd5eSrdMonsterThreat("remorhaz", "Remorhaz", "monstrosity", "Huge CR 11 monstrosity with Heat Aura, grappling Bite pressure, and Swallow damage."),
-    dnd5eSrdMonsterThreat("purple-worm", "Purple Worm", "monstrosity", "Gargantuan CR 15 monstrosity with Tunneler, Bite grapple pressure, Poison Stinger, and Swallow damage."),
-    dnd5eSrdMonsterThreat("mummy-lord", "Mummy Lord", "undead", "CR 15 legendary undead cleric with Rotting Fist, Channel Negative Energy, Dreadful Glare, and lair-ready resistance metadata."),
-    dnd5eSrdMonsterThreat("lich", "Lich", "undead", "CR 21 legendary undead wizard with Paralyzing Touch, spellcasting, Spirit Jar, Disrupt Life, and Deathly Teleport metadata."),
-    dnd5eSrdMonsterThreat("vampire-spawn", "Vampire Spawn", "undead", "CR 5 undead predator with Spider Climb, Claw grapple pressure, Bite drain metadata, and Deathless Agility."),
-    dnd5eSrdMonsterThreat("vampire", "Vampire", "undead", "CR 13 legendary undead predator with Grave Strike grapple pressure, Bite drain, Charm, Shape-Shift, and Misty Escape metadata."),
-    dnd5eSrdMonsterThreat("medusa", "Medusa", "monstrosity", "CR 6 monstrosity with Claw, Snake Hair, Poison Ray, and Petrifying Gaze condition metadata."),
-    dnd5eSrdMonsterThreat("hydra", "Hydra", "monstrosity", "Huge CR 8 monstrosity with Multiple Heads, Reactive Heads, Swim speed, and scaling Bite multiattack pressure."),
-    dnd5eSrdMonsterThreat("wyvern", "Wyvern", "dragon", "Large CR 6 flying dragon with Bite and poison Sting pressure."),
-    dnd5eSrdMonsterThreat("blue-dragon-wyrmling", "Blue Dragon Wyrmling", "dragon", "Medium CR 3 burrowing chromatic dragon with Lightning immunity, Rend, and Lightning Breath."),
-    dnd5eSrdMonsterThreat("young-blue-dragon", "Young Blue Dragon", "dragon", "Large CR 9 burrowing chromatic dragon with Rend and Lightning Breath."),
-    dnd5eSrdMonsterThreat("adult-blue-dragon", "Adult Blue Dragon", "dragon", "Huge CR 16 burrowing chromatic dragon with Legendary Resistance, Spellcasting, Lightning Breath, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-blue-dragon", "Ancient Blue Dragon", "dragon", "Gargantuan CR 23 burrowing chromatic dragon with Legendary Resistance, apex Lightning Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("green-dragon-wyrmling", "Green Dragon Wyrmling", "dragon", "Medium CR 2 amphibious chromatic dragon with Poison immunity, Rend, and Poison Breath."),
-    dnd5eSrdMonsterThreat("young-green-dragon", "Young Green Dragon", "dragon", "Large CR 8 amphibious chromatic dragon with Deception, swim mobility, Rend, and Poison Breath."),
-    dnd5eSrdMonsterThreat("adult-green-dragon", "Adult Green Dragon", "dragon", "Huge CR 15 amphibious chromatic dragon with Legendary Resistance, Spellcasting, Poison Breath, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-green-dragon", "Ancient Green Dragon", "dragon", "Gargantuan CR 22 amphibious chromatic dragon with Legendary Resistance, apex Poison Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("black-dragon-wyrmling", "Black Dragon Wyrmling", "dragon", "Medium CR 2 amphibious chromatic dragon with Acid immunity, Rend, and Acid Breath."),
-    dnd5eSrdMonsterThreat("young-black-dragon", "Young Black Dragon", "dragon", "Large CR 7 amphibious chromatic dragon with swim mobility, Rend, and Acid Breath."),
-    dnd5eSrdMonsterThreat("adult-black-dragon", "Adult Black Dragon", "dragon", "Huge CR 14 amphibious chromatic dragon with Legendary Resistance, Spellcasting, Acid Breath, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-black-dragon", "Ancient Black Dragon", "dragon", "Gargantuan CR 21 amphibious chromatic dragon with Legendary Resistance, apex Acid Breath, Spellcasting, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("white-dragon-wyrmling", "White Dragon Wyrmling", "dragon", "Medium CR 2 chromatic dragon with Ice Walk, Cold immunity, Rend, and Cold Breath."),
-    dnd5eSrdMonsterThreat("young-white-dragon", "Young White Dragon", "dragon", "Large CR 6 chromatic dragon with Ice Walk, burrow/swim mobility, Rend, and Cold Breath."),
-    dnd5eSrdMonsterThreat("adult-white-dragon", "Adult White Dragon", "dragon", "Huge CR 13 chromatic dragon with Legendary Resistance, Ice Walk, Cold Breath, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("ancient-white-dragon", "Ancient White Dragon", "dragon", "Gargantuan CR 20 chromatic dragon with Legendary Resistance, apex Cold Breath, and legendary action metadata."),
-    dnd5eSrdMonsterThreat("young-red-dragon", "Young Red Dragon", "dragon", "Large CR 10 chromatic dragon with high-XP encounter pressure and Fire Breath."),
-    dnd5eSrdMonsterThreat("adult-red-dragon", "Adult Red Dragon", "dragon", "Huge CR 17 chromatic dragon with Legendary Resistance, Spellcasting, and devastating Fire Breath."),
-    dnd5eSrdMonsterThreat("ancient-red-dragon", "Ancient Red Dragon", "dragon", "Gargantuan CR 24 chromatic dragon with Legendary Resistance, legendary actions, Spellcasting, and apex Fire Breath.")
-  ];
 }
 
 export function genericFantasyEncounterPlan(party: Actor[], selections: EncounterThreatSelection[]): EncounterPlan {
@@ -11101,7 +10228,7 @@ export function resolveDnd5eSrdConcentrationDamage(
   const cleanup = dnd5eSrdConcentrationCleanupDescriptor(actor.id, concentration, "broken");
   delete rules.concentration;
   if (Array.isArray(rules.activeEffects)) {
-    rules.activeEffects = rules.activeEffects.filter((effect) => recordValue(effect).concentration !== true);
+    rules.activeEffects = rules.activeEffects.filter((effect) => !ownsConcentrationEffect(actor.id, concentration, recordValue(effect)));
   }
   const nextData = dnd5eSrdDataWithRulesEngineState(data, rules);
   return {
@@ -11318,7 +10445,8 @@ function dnd5eSrdStartConcentration(
     ...(expiresAtRound ? { expiresAtRound } : {})
   };
   rules.concentration = concentration;
-  const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.filter((effect) => recordValue(effect).concentration !== true) : [];
+  const activeEffects = Array.isArray(rules.activeEffects)
+    ? rules.activeEffects.filter((effect) => !ownsConcentrationEffect(actor.id, previous, recordValue(effect))) : [];
   rules.activeEffects = [
     ...activeEffects,
     {
@@ -13229,7 +12357,7 @@ export function dnd5eSrdActorConditions(actor: Actor): AppliedCondition[] {
 }
 
 export function dnd5eSrdConditionImmunities(actor: Actor, items: Item[] = []): string[] {
-  const conditionIds = new Set(dnd5eSrdCompendium().filter((entry) => entry.type === "condition").map((entry) => entry.id));
+  const { conditionIds } = srdIndex();
   const collect = (data: Record<string, unknown>): string[] => uniqueStrings([
     ...normalizeStringArray(data.conditionImmunity),
     ...normalizeStringArray(data.conditionImmunities),

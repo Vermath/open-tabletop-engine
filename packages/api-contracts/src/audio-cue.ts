@@ -1,0 +1,102 @@
+import type { AudioTrackKind, SceneWeather } from "./domain-types.js";
+
+/** Original, locally generated instruments. Only stable identifiers cross the wire. */
+export const tableSounds = {
+  harp: { kind: "music", name: "Lantern harp" },
+  drums: { kind: "music", name: "Marching drums" },
+  choir: { kind: "music", name: "Distant choir" },
+  glass: { kind: "music", name: "Glass bells" },
+  fire: { kind: "ambient", name: "Crackling fire" },
+  rain: { kind: "ambient", name: "Steady rain" },
+  cave: { kind: "ambient", name: "Cave drops" },
+  wind: { kind: "ambient", name: "Mountain wind" },
+  bell: { kind: "sfx", name: "Bronze bell" },
+  thunder: { kind: "sfx", name: "Rolling thunder" },
+  horn: { kind: "sfx", name: "Signal horn" },
+  shimmer: { kind: "sfx", name: "Magic chime" },
+} as const satisfies Record<string, { kind: AudioTrackKind; name: string }>;
+
+export type TableSound = keyof typeof tableSounds;
+
+export function tableSoundUrl(sound: TableSound): string {
+  return "otte:sound/" + sound;
+}
+
+export function tableSoundFromUrl(url: string): TableSound | undefined {
+  if (!url.startsWith("otte:sound/")) return;
+  const key = url.slice("otte:sound/".length);
+  return Object.hasOwn(tableSounds, key) ? key as TableSound : undefined;
+}
+
+interface AudioRevision {
+  trackId: string;
+  expectedUpdatedAt: string;
+}
+
+/** Cues never contain URLs or future playlist entries. */
+export type AudioCueLayer = ({ sound: TableSound } | AudioRevision) & { volume: number };
+
+export interface AudioCueScene {
+  sceneId: string;
+  expectedUpdatedAt: string;
+  expectedActiveSceneId: string | null;
+  activate: boolean;
+  /** Omit to retain the current weather, null to clear. */
+  weather?: SceneWeather | null;
+}
+
+export interface AudioCueCommand {
+  /** A mix replaces all layers. A single play starts or restarts one layer. */
+  mode: "mix" | "play";
+  expectedPlaying: AudioRevision[];
+  layers: AudioCueLayer[];
+  scene?: AudioCueScene;
+}
+
+export interface AudioCueResult {
+  playing: number;
+  activated: boolean;
+  weatherChanged: boolean;
+}
+
+const id = { type: "string", minLength: 1, maxLength: 200 };
+const revision = { type: "string", format: "date-time" };
+const track = { trackId: id, expectedUpdatedAt: revision };
+const volume = { type: "number", minimum: 0, maximum: 1 };
+
+export const audioCueSchemas = {
+  AudioCueCommand: {
+    type: "object", additionalProperties: false, required: ["mode", "expectedPlaying", "layers"],
+    properties: {
+      mode: { type: "string", enum: ["mix", "play"] },
+      expectedPlaying: {
+        type: "array", description: "Exact set of currently playing track IDs and their revisions.",
+        items: { type: "object", additionalProperties: false, required: Object.keys(track), properties: track }
+      },
+      layers: {
+        type: "array", maxItems: 3,
+        description: "At most one source per kind. An empty mix stops playback. Play requires a single source.",
+        items: { oneOf: [
+          { type: "object", additionalProperties: false, required: ["sound", "volume"],
+            properties: { sound: { type: "string", enum: Object.keys(tableSounds) }, volume } },
+          { type: "object", additionalProperties: false, required: ["trackId", "expectedUpdatedAt", "volume"],
+            properties: { ...track, volume } }
+        ] }
+      },
+      scene: {
+        type: "object", additionalProperties: false, required: ["sceneId", "expectedUpdatedAt", "expectedActiveSceneId", "activate"],
+        properties: {
+          sceneId: id, expectedUpdatedAt: revision, expectedActiveSceneId: { anyOf: [id, { type: "null" }] },
+          activate: { type: "boolean" },
+          weather: { anyOf: [{ $ref: "#/components/schemas/SceneWeather" }, { type: "null" }] }
+        }
+      }
+    }
+  },
+  AudioCueResult: {
+    type: "object", additionalProperties: false, required: ["playing", "activated", "weatherChanged"],
+    properties: {
+      playing: { type: "integer", minimum: 0 }, activated: { type: "boolean" }, weatherChanged: { type: "boolean" }
+    }
+  }
+};

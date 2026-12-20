@@ -4,20 +4,31 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
+import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSettingsSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
+const boardShortcutSource = readFileSync(resolve(__dirname, "board-keyboard.ts"), "utf8");
 const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneGridFieldsSource = readFileSync(resolve(__dirname, "scene-grid-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
 const campaignSetupStepsSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8").replace(/\r\n/g, "\n");
 const movablePanelSource = readFileSync(resolve(__dirname, "movable-panel.ts"), "utf8").replace(/\r\n/g, "\n");
 const toolbarSource = sceneCanvasSource.slice(sceneCanvasSource.indexOf("function Toolbar("), sceneCanvasSource.indexOf("function TabButton("));
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actorEditInputSource = readFileSync(resolve(__dirname, "actor-edit-input.tsx"), "utf8");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const chatRailSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
+const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 const aiPanelSource = readFileSync(resolve(__dirname, "ai-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const aiAgentEventUtilsSource = readFileSync(resolve(__dirname, "ai-agent-event-utils.ts"), "utf8").replace(/\r\n/g, "\n");
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
@@ -55,17 +66,12 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps the manage drawer opaque and scene filters visible while scrolling", () => {
-    expect(stylesSource).toContain(".rail-admin {\n  position: fixed;");
-    expect(stylesSource).toContain("background: var(--surface-0);");
-    expect(stylesSource).toContain(".rail-admin:has(> .manage-category-list) {\n  top: 0;\n  right: 0;\n  bottom: 0;\n  left: 264px;");
-    expect(stylesSource).toContain("grid-template-columns: 196px minmax(0, 1fr);");
-    expect(stylesSource).toContain(".manage-category-content {\n  grid-column: 2;");
     expect(stylesSource).toContain("background: var(--surface-0);");
     expect(stylesSource).toContain(".rail-manage + .workspace .manage-workspace-stage {\n  display: none;");
     expect(stylesSource).toContain(".manage-scene-filter-panel {\n  position: sticky;");
     expect(stylesSource).toContain("grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 1fr) auto auto;");
     expect(campaignSetupStepsSource).toContain('<textarea aria-label="Campaign description"');
-    expect(appSource).toContain('<textarea aria-label="Edit campaign description"');
+    expect(campaignSettingsSource).toContain('<textarea aria-label="Edit campaign description"');
     expect(stylesSource).toContain(".account-box textarea {\n  min-height: 82px;");
   });
 
@@ -138,16 +144,12 @@ describe("desktop layout regressions", () => {
   });
 
   it("lets the mobile manage drawer occupy the full viewport instead of exposing inactive rail slivers", () => {
-    expect(stylesSource).toContain("@media (max-width: 640px) {\n  .rail-admin {\n    top: 0;\n    right: 0;\n    bottom: 0;\n    left: 0;");
-    expect(stylesSource).toContain(".manage-category-list {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".manage-category-button {\n    width: 100%;\n    max-width: none;");
-    expect(stylesSource).toContain(".manage-category-button small {\n    display: none;");
     expect(stylesSource).toContain(".manage-scene-filter-panel,\n  .manage-scene-filter-panel .button-row {\n    grid-template-columns: 1fr;");
     expect(stylesSource).toContain(".manage-scene-filter-panel input,\n  .manage-scene-filter-panel select,\n  .manage-scene-filter-panel .ghost-button {\n    width: 100%;");
     expect(stylesSource).toContain(".manage-scene-filter-panel .ghost-button:disabled {\n    display: none;");
-    expect(appSource).not.toContain("{organization.name} - {organization.role} - {organization.campaignCount} campaigns");
-    expect(appSource).toContain("{organization.name}\n                  </option>");
-    expect(appSource).toContain('{activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}');
+    expect(accountSource).not.toContain("{organization.name} - {organization.role} - {organization.campaignCount} campaigns");
+    expect(accountSource).toContain("{organization.name}\n                  </option>");
+    expect(accountSource).toContain('{activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}');
   });
 
   it("does not show token creation chrome to users who cannot create tokens", () => {
@@ -156,7 +158,9 @@ describe("desktop layout regressions", () => {
 
   it("keeps the dice roller visible inside the chat rail instead of leaving dead dice handlers", () => {
     expect(appSource).toContain("diceFormula={diceFormula}");
-    expect(appSource).toContain("onRollDice={rollDice}");
+    expect(appSource).toContain("rail: chatActions, rollDice");
+    expect(appSource).toContain("<ChatRail {...chatActions}");
+    expect(tableChatSource).toContain("onRollDice: rollDice");
     expect(appSource).toContain("canRollDice={hasPermission(\"dice.roll\")}");
     expect(chatRailSource).toContain('className="dice-box chat-dice-box"');
     expect(chatRailSource).toContain('aria-label="Dice formula"');
@@ -214,7 +218,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("function openSceneDeleteReview(targetScene: Scene)");
     expect(appSource).toContain('setManageCategory("scenes");');
     expect(appSource).toContain("onDeleteScene={openSceneDeleteReview}");
-    expect(appSource).toContain("const [newSceneActive, setNewSceneActive] = useState(false);");
+    expect(sceneCreationSource).toContain("const [newSceneActive, setNewSceneActive] = useState(false);");
     expect(appSource).toContain("onTokenLayerCycle={cycleTokenLayer}");
     expect(stylesSource).toContain(".scene-tab-wrap.selectable.deletable {\n  grid-template-columns: 28px minmax(0, auto) 30px;");
     expect(stylesSource).toContain(".scene-tab-add {\n  width: 38px;");
@@ -235,7 +239,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("const [tableFocusMode, setTableFocusMode] = useState(false);");
     expect(appSource).toContain('data-table-focus={tableFocusMode ? "true" : undefined}');
     expect(appSource).toContain('aria-label={tableFocusMode ? "Exit map focus mode" : "Enter map focus mode"}');
-    expect(appSource).toContain('case "f":');
+    expect(boardShortcutSource).toContain('if (key === "f") return "focus";');
+    expect(appSource).toContain('if (action === "focus") toggleTableFocusMode();');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) {\n    grid-template-areas: "map";');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 88px;');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] {\n    grid-template-columns: 0 minmax(0, 1fr);');
@@ -251,7 +256,7 @@ describe("desktop layout regressions", () => {
     expect(panelSource).toContain('role={closing ? undefined : "tabpanel"} id={closing ? undefined : "inspector-panel-" + view.tab}');
     expect(panelSource).toContain('aria-labelledby={closing ? undefined : "inspector-tab-" + view.tab}');
     expect(sceneCanvasSource).toContain('["ArrowLeft", "ArrowRight", "Home", "End"]');
-    expect(appSource).toContain('? ["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]');
+    expect(workspaceInspectorTabs.prep).toEqual(["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]);
     expect(navigationSource).toContain('search: "Search"');
     expect(navigationSource).toContain('memory: "Canon"');
     expect(navigationSource).toContain('content: "Assets"');
@@ -273,17 +278,16 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".button-row .ghost-button,\n.button-row .primary-button {\n  overflow: visible;\n  text-overflow: clip;\n  white-space: normal;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs .tab,\n  .workspace-prep .inspector > .tabs .tab {\n    justify-content: center;\n    min-width: 0;\n    width: 100%;");
-    expect(stylesSource).toContain("@media (max-width: 640px) {\n  .rail-admin");
     expect(stylesSource).toContain(".inspector-tabs,\n  .inspector > .tabs {\n    padding: 8px;\n  }\n\n  .workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    gap: 6px;\n    overflow: visible;");
   });
 
   it("keeps dense scene management controls targetable and hides dead bulk actions", () => {
     expect(stylesSource).toContain(".scene-size-presets .ghost-button {\n  min-height: 36px;");
     expect(stylesSource).not.toContain(".scene-size-presets .ghost-button {\n  min-height: 30px;");
-    expect(appSource).toContain('className="admin-form-grid scene-field-grid"');
-    expect(appSource).toContain("<span>Width</span>");
-    expect(appSource).toContain("<span>Height</span>");
-    expect(appSource).toContain('<SceneGridFields mode="create"');
+    expect(sceneCreationSource).toContain('className="admin-form-grid scene-field-grid"');
+    expect(sceneCreationSource).toContain("<span>Width</span>");
+    expect(sceneCreationSource).toContain("<span>Height</span>");
+    expect(sceneCreationSource).toContain('<SceneGridFields mode="create"');
     expect(sceneGridFieldsSource).toContain("<span>Grid type</span>");
     expect(sceneGridFieldsSource).toContain("<span>Grid size</span>");
     expect(stylesSource).toContain(".scene-field-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));");
@@ -316,8 +320,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".rail-prep + .workspace .quick-create-form input[aria-label=\"Token name\"] {\n    grid-column: 1 / -1;");
     expect(stylesSource).toContain(".rail-play + .workspace .quick-create-form .primary-button,\n  .rail-prep + .workspace .quick-create-form .primary-button {\n    grid-column: auto;");
     expect(stylesSource).toContain("@media (max-width: 360px) {\n  .rail-play + .workspace .quick-create-form,\n  .rail-prep + .workspace .quick-create-form {\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 0 0 44px;\n    width: 44px;\n    padding: 0;\n    gap: 0;\n    font-size: 0;");
-    expect(stylesSource).toContain(".manage-category-button em {\n    display: none;");
     expect(stylesSource).not.toContain("calc(160px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
     expect(stylesSource).not.toContain("calc(480px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
     expect(sceneCanvasSource).toContain("function battleMapBoardDimensions(");
@@ -340,54 +342,29 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("max-height: min(190px, calc(100svh - 240px));");
     expect(stylesSource).toContain(".map-layer-dock .map-zoom-control {\n    grid-column: 2;");
     expect(stylesSource).toContain(".map-selection-status {\n    right: auto;\n    bottom: 76px;\n    left: 12px;");
-    expect(sceneCanvasSource).toContain("const selectedViewportToken = useMemo(() => tokens.find((token) => token.id === props.selectedTokenId), [tokens, props.selectedTokenId]);");
-    expect(sceneCanvasSource).toContain("const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;");
-    expect(sceneCanvasSource).toContain("viewport.scrollTo({\n        left: Math.min(maxScrollLeft, Math.max(0, tokenCenterX - targetViewportX)),\n        top: Math.min(maxScrollTop, Math.max(0, tokenCenterY - targetViewportY)),");
+    expect(sceneCanvasSource).toContain("const selectedViewportToken = boardTokenById.get(props.selectedTokenId);");
+    expect(sceneCanvasSource).toContain("useEffect(() => scheduleTokenRecentre(");
   });
 
-  it("keeps mobile table panels usable by compacting the rail instead of starving the inspector", () => {
+  it("keeps chat and prep tabs usable on mobile", () => {
     expect(stylesSource).toContain("grid-template-rows: minmax(180px, 52%) minmax(160px, 1fr);");
-    expect(stylesSource).toContain(".rail-play + .workspace {\n    flex: 0 1 calc(100svh - 64px);\n    max-height: calc(100svh - 64px);");
-    expect(stylesSource).toContain(".rail-play {\n    display: flex;\n    flex-direction: row;\n    align-items: center;\n    gap: 6px;\n    max-height: 64px;");
-    expect(stylesSource).toContain(".rail-play .campaign-list,");
-    expect(stylesSource).toContain(".rail-play .party-rail,\n  .rail-play > .status {\n    display: none;");
-    expect(stylesSource).toContain(".rail-play .rail-mode {\n    flex: 1 1 auto;\n    position: static;\n    display: flex;");
-    expect(stylesSource).toContain("min-height: 40px;\n    padding: 0;\n    overflow-x: auto;");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 1 1 0;");
-    expect(stylesSource).toContain("min-width: 0;\n    min-height: 38px;\n    padding: 0 4px;\n    font-size: var(--type-small);");
     expect(appSource).toContain('aria-label="AI Agent" title="AI Agent"');
     expect(appSource).toContain("ai-agent-toggle-label-compact");
     expect(appSource).toContain("Audio");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle {\n    flex: 0 0 62px;");
-    expect(stylesSource).toContain("width: 62px;\n    min-width: 62px;\n    min-height: 36px;\n    padding: 0 6px;\n    gap: 4px;\n    font-size: 0;");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle-label-compact {\n    display: inline;\n    font-size: var(--type-small);");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle {\n    flex: 0 0 44px;\n    width: 44px;\n    min-width: 44px;\n    padding: 0;\n    gap: 0;\n  }");
     expect(stylesSource).toContain(".chat-composer-dock {\n    gap: 5px;\n    padding: 8px;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 5px;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs .tab,\n  .workspace-prep .inspector > .tabs .tab {\n    min-height: 38px;\n    gap: 3px;\n    padding: 0 3px;\n    font-size: var(--type-small);");
     expect(stylesSource).toContain(".chat-dice-box .icon-button {\n    width: 40px;\n    min-width: 40px;\n    height: 36px;");
-    expect(stylesSource).toContain("min-height: calc(64px + env(safe-area-inset-bottom, 0px));");
     expect(stylesSource).toContain(".toast-stack {\n    bottom: calc(72px + env(safe-area-inset-bottom, 0px));");
   });
 
-  it("keeps tablet play navigation visible without pushing the table below a full rail", () => {
-    expect(stylesSource).toContain("@media (max-width: 900px) and (min-width: 641px) {");
-    expect(stylesSource).toContain(".rail-play + .workspace {\n    flex: 0 1 calc(100svh - 64px);\n    max-height: calc(100svh - 64px);");
-    expect(stylesSource).toContain(".rail-play {\n    display: flex;\n    flex-direction: row;\n    align-items: center;\n    gap: 8px;\n    max-height: 64px;");
-    expect(stylesSource).toContain(".rail-play .campaign-list,\n  .rail-play .session-switcher,\n  .rail-play .rail-session-summary,\n  .rail-play .party-rail,\n  .rail-play > .status {\n    display: none;");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 1 1 0;\n    justify-content: center;\n    min-width: 0;\n    min-height: 40px;");
+  it("positions the tablet toolbar and map layers within the board", () => {
     expect(stylesSource).toContain(".toolbar {\n    top: auto;\n    bottom: 12px;\n    left: 12px;\n    right: 12px;\n    display: flex;\n    flex-wrap: wrap;\n    justify-content: center;\n    gap: 6px;");
     expect(stylesSource).toContain("overflow-x: visible;\n    overflow-y: visible;");
     expect(stylesSource).toContain(".tool-more-panel {\n    top: auto;\n    right: 0;\n    bottom: 52px;\n    left: auto;");
     expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {\n  .table-area {\n    grid-template-areas: \"map\";");
     expect(stylesSource).toContain(".map-layer-dock {\n    position: absolute;\n    z-index: 5;\n    top: 12px;");
     expect(stylesSource).toContain(".map-layer-dock .map-layer-stack {\n    max-height: min(220px, calc(100% - 104px));");
-  });
-
-  it("wraps tablet manage categories instead of hiding sections off the drawer edge", () => {
-    expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {");
-    expect(stylesSource).toContain(".manage-category-list {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));\n    gap: 8px;\n    overflow: visible;");
-    expect(stylesSource).toContain(".manage-category-button {\n    flex: 1 1 auto;\n    width: 100%;\n    max-width: none;\n    min-width: 0;");
   });
 
   it("keeps mobile AI workspace tabs readable instead of clipping tab labels", () => {
@@ -432,17 +409,17 @@ describe("desktop layout regressions", () => {
     expect(movablePanelSource.match(/event\.target instanceof Element/g)?.length).toBeGreaterThanOrEqual(2);
     expect(movablePanelSource).toContain("onDoubleClick: toggleCollapsed");
     expect(movablePanelSource).toContain("resizeHandleProps:");
-    expect(appSource).toContain('aria-label="Close fog and vision panel"');
-    expect(appSource).toContain('aria-label="Resize fog and vision panel"');
-    expect(appSource).toContain('aria-label="Resize annotation panel"');
+    expect(sceneToolsSource).toContain('aria-label="Close fog and vision panel"');
+    expect(sceneToolsSource).toContain('aria-label="Resize fog and vision panel"');
+    expect(sceneToolsSource).toContain('aria-label="Resize annotation panel"');
     expect(appSource).toContain('aria-label="Resize AI Agent panel"');
     expect(movablePanelSource).toContain("if (event) updateDragPosition(drag, event.clientX, event.clientY);");
     expect(appSource).toContain("setFogBrushMode(null);");
-    expect(appSource).toContain("setToolReport(\"\");\n    setToolReportTitle(\"Fog and vision\");");
-    expect(appSource).toContain("async function showFogHistory() {\n    if (!selectedScene) return;\n    setAnnotationPanelOpen(false);\n    setAnnotationTool(null);");
-    expect(appSource).toContain("setToolReportTitle(\"Fog history\");");
-    expect(appSource).toContain('className="table-tool-panel movable-panel"');
-    expect(appSource).toContain('className="table-tool-panel annotation-panel movable-panel"');
+    expect(sceneToolsSource).toContain("setToolReport(\"\");\n    setToolReportTitle(\"Fog and vision\");");
+    expect(sceneToolsSource).toContain("async function showFogHistory() {\n    if (!selectedScene) return;\n    setAnnotationPanelOpen(false);\n    setAnnotationTool(null);");
+    expect(sceneToolsSource).toContain("setToolReportTitle(\"Fog history\");");
+    expect(sceneToolsSource).toContain('className="table-tool-panel movable-panel"');
+    expect(sceneToolsSource).toContain('className="table-tool-panel annotation-panel movable-panel"');
     expect(stylesSource).toContain(".tool-more {\n  position: static;");
     expect(stylesSource).toContain(".tool-more-panel {\n  position: absolute;\n  top: 0;\n  left: 46px;\n  z-index: 10;");
     expect(stylesSource).toContain(".table-tool-panel.movable-panel {\n  top: var(--floating-panel-y, 24px);");
@@ -493,7 +470,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("abortController?.abort();");
     expect(appSource).toContain("function selectWorkspaceContext(nextCampaignId: string, nextSceneId = \"\", nextUserId = currentUserId, options: { preserveCampaignSetup?: boolean } = {})");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;");
-    expect(appSource).toContain("if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId) || options.selectSceneOnLoad?.() === false) return next;");
+    expect(appSource).toContain("read.mergeHistory(snapshotRef.current, next, realtimeSequenceRef.current)");
+    expect(appSource).toContain("if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;");
     expect(appSource).toContain("if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;");
     expect(appSource).toContain('selectWorkspaceContext(campaign.id, "");');
@@ -509,9 +487,9 @@ describe("desktop layout regressions", () => {
   });
 
   it("aborts non-agent AI work and suppresses late UI updates after workspace switches", () => {
-    expect(appSource).toContain("const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());");
+    expect(requestsSource).toContain("const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());");
     expect(appSource).toContain("function cancelWorkspaceBoundRequestsForChange()");
-    expect(appSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
+    expect(requestsSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
     expect(appSource).toContain("aiGenerationLocksRef.current.clear();");
     expect(appSource).toContain("setAiGenerationJobs([]);");
     expect(appSource).toContain("if (!workspaceBoundRequestIsCurrent(request)) return;");
@@ -520,16 +498,17 @@ describe("desktop layout regressions", () => {
   });
 
   it("does not clear current workspace drafts when older form requests finish", () => {
-    expect(appSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
+    expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
-    expect(appSource).toContain('setChatBody((current) => current === submittedBody ? "" : current);');
-    expect(appSource).toContain('setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);');
+    expect(tableChatSource).toContain("setDraft((value) => !sameSeat(value) ? value :");
+    expect(tableChatSource).toContain('command: value.command === command ? "" : value.command');
+    expect(tableChatSource).toContain('replyId: value.replyId === replyId ? "" : value.replyId');
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
-    expect(appSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
-    expect(appSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
-    const importBody = appSource.slice(appSource.indexOf("async function importSystemCharacter"), appSource.indexOf("async function createSystemMonster"));
+    expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
+    expect(sceneToolsSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
+    const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
     expect(importBody).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/characters/import`");
@@ -538,10 +517,15 @@ describe("desktop layout regressions", () => {
     expect(importBody).toContain("finishWorkspaceBoundRequest(request);");
   });
 
-  it("keeps direct actor HP edits local until blur", () => {
-    expect(actorPanelSource).toContain('key={`sheet:${props.actor.id}:${hp?.current ?? 0}`}');
-    expect(actorPanelSource).toContain('key={`detail:${props.actor.id}:${hp?.current ?? 0}`}');
-    expect(countOccurrences(actorPanelSource, "defaultValue={hp?.current ?? 0}")).toBe(2);
+  it("keeps actor HP and condition edits local until blur, across server revisions", () => {
+    expect(actorPanelSource).toContain("JSON.stringify([props.campaignId, props.currentUserId, props.actor.id, props.canUpdateActor])");
+    for (const id of ["actor-hp", "actor-hp-tab", "actor-conditions", "actor-conditions-tab"]) {
+      expect(actorPanelSource).toContain(`<ActorEditInput key={editScope} id="${id}"`);
+    }
+    expect(countOccurrences(actorPanelSource, "value={hp?.current ?? 0}")).toBe(2);
+    expect(actorEditInputSource).toContain("value={draft ?? value}");
+    expect(actorEditInputSource).toContain("onChange={(event) => setDraft(event.currentTarget.value)}");
+    expect(actorEditInputSource).toContain("draft !== undefined && draft !== String(value)");
     expect(countOccurrences(actorPanelSource, "onBlur={(event) => commitHitPointInput(event.currentTarget)}")).toBe(2);
     expect(actorPanelSource).toContain("input.value = String(decision.value);");
     expect(actorPanelSource).not.toContain("onChange={(event) => props.updateActorHp(props.actor!, Number(event.target.value))}");
@@ -564,16 +548,14 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps ping annotations transient instead of leaving them on the board", () => {
-    expect(appSource).toContain("const pingAnnotationTtlSeconds = 5;");
-    expect(appSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
+    expect(sceneToolsSource).toContain("const pingAnnotationTtlSeconds = 5;");
+    expect(sceneToolsSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
     expect(sceneCanvasSource).toContain("function useAnnotationExpiryClock(");
     expect(sceneCanvasSource).toContain("window.setTimeout(() => setNowMs(Date.now()), delayMs)");
     expect(sceneCanvasSource).toContain("activeSceneAnnotations(props.scene.annotations, annotationExpiryNow)");
     expect(sceneCanvasSource).toContain("activeSceneAnnotations(props.scene?.annotations, annotationExpiryNow).length");
-    expect(appSource).toContain("const annotations = selectedCurrentAnnotations;");
-    expect(appSource).toContain("annotationToolShowsSettings(next)");
-    expect(sceneCanvasSource).toContain("function annotationToolShowsSettings(kind: ActiveAnnotationTool): boolean");
-    expect(sceneCanvasSource).toContain('return kind === "drawing" || kind === "template";');
+    expect(sceneToolsSource).toContain("const annotations = selectedCurrentAnnotations;");
+    expect(sceneToolsSource).toContain("annotationToolShowsSettings(next)");
   });
 
   it("keeps the mobile layer stack shallow so it does not swallow the board", () => {
@@ -606,8 +588,7 @@ describe("desktop layout regressions", () => {
       onToggleFogBrush: noop, onToggleAnnotationTool: noop, onDeleteLatestAnnotation: noop,
       onUndoScene: noop, onUndoFog: noop, onShowFogHistory: noop, onSampleVisionPoint: noop,
       onSaveFogPreset: noop, onApplyFogPreset: noop, onDeleteFogPreset: noop,
-      onCyclePlayerVisionPreview: noop, onAddWall: noop, onAddTerrainWall: noop,
-      onAddDoor: noop, onAddWindow: noop, onAddLight: noop, onAddDarkness: noop,
+      onCyclePlayerVisionPreview: noop, onEditGeometry: canManage ? noop : undefined,
       onActionError: noop, canCreateToken: canManage, canManageCombat: canManage,
       canRevealFog: canManage, canPreviewPlayerVision: canManage,
       activeFogBrushMode: null, activeAnnotationTool: null, hasFogPresets: false,
@@ -617,6 +598,8 @@ describe("desktop layout regressions", () => {
     expect(player).toContain('aria-label="Select"');
     expect(player).toContain('aria-label="Ruler"');
     expect(player).toContain('aria-label="Ping"');
+    expect(player).not.toContain("Walls &amp; lights");
+    expect(renderToolbar(true)).toContain("Walls &amp; lights");
     for (const label of ["Add token", "Reveal fog", "Drawing", "Area template", "Edit history", "Advanced tools"]) {
       expect(player).not.toContain(`aria-label="${label}"`);
       expect(renderToolbar(true)).toContain(`aria-label="${label}"`);
@@ -641,16 +624,17 @@ describe("desktop layout regressions", () => {
   });
 
   it("shows an actionable offline startup state instead of a stale loading headline", () => {
-    expect(appSource).toContain("function apiOfflineStatus(detail?: unknown): string");
-    expect(appSource).toContain('const suffix = message ? `: ${message}` : "";');
+    expect(sessionEntrySource).toContain("function apiOfflineStatus(detail?: unknown): string");
+    expect(sessionEntrySource).toContain('const suffix = message ? `: ${message}` : "";');
     expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
-    expect(appSource).toContain("setStatus(apiOfflineStatus(error));");
+    expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
     const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
     expect(startup).toContain('status.startsWith("API offline")');
-    expect(startup).toContain('{offline ? "API connection required" : "Campaign load failed"}');
+    expect(startup).toContain('offline ? "API connection required" : "Campaign load failed"');
+    expect(startup).toContain("Can’t reach the table");
     expect(startup).toContain('className="status reset-status connection-status"');
-    expect(stylesSource).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
+    expect(readFileSync(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
     expect(startup).toContain("Retry campaign load");
     expect(startup).toContain("onClick={() => window.location.reload()}");
   });

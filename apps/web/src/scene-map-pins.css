@@ -14,6 +14,23 @@
   color: var(--accent-strong);
   cursor: pointer;
 }
+.scene-lore-pin[data-room-number] {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -100%);
+  font: 600 var(--type-small) var(--font-sans);
+  color: var(--paper);
+  background: var(--glass);
+  box-shadow: var(--shadow-1);
+}
+.scene-lore-pin[data-room-number]:is(:hover, :focus-visible) {
+  color: var(--accent-ink);
+  background: var(--accent-strong);
+}
 .scene-pin-tools { position: absolute; bottom: .75rem; left: .75rem; z-index: 7; }
 @media (max-width: 640px) {
   .scene-pin-tools { width: 44px; min-height: 44px; padding: 0; justify-content: center; }

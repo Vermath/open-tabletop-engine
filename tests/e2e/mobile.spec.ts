@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -120,10 +121,11 @@ for (const viewport of viewportCases) {
     });
 
     test(`demo GM can reach core tabletop rails on a ${viewport.label} viewport`, async ({ page }) => {
+      test.slow(); // Map, chat, prep, token movement, deletion and a second account.
       await page.goto("/");
 
       await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-      await page.getByRole("button", { name: "Demo GM" }).click();
+      await page.getByRole("button", { name: "Explore demo" }).click();
 
       const workspaceBox = await page.getByRole("main", { name: "OpenTabletop workspace" }).boundingBox();
       expect(workspaceBox).not.toBeNull();
@@ -226,7 +228,10 @@ for (const viewport of viewportCases) {
       await expect(page.getByRole("button", { name: `Token ${tokenName}`, exact: true })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Manage", exact: true }).click();
-      const sessionUser = page.getByLabel("Session user");
+      const manage = page.getByRole("region", { name: "Manage workspace panel" });
+      await manage.getByRole("navigation", { name: "Manage sections" }).getByRole("button", { name: /^Account\b/ }).click();
+      const sessionUser = manage.getByRole("combobox", { name: "Session user", exact: true });
+      await expect(sessionUser).toBeVisible();
       await expect(sessionUser).toHaveValue("usr_demo_gm");
       const [login] = await Promise.all([
         page.waitForResponse((response) => response.request().method() === "POST" &&
@@ -238,6 +243,7 @@ for (const viewport of viewportCases) {
       await page.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: "Close", exact: true }).click();
       await expect(page.locator(".topbar")).toContainText("The Ember Vault");
       await page.reload();
+      await expectEmberTable(page);
       await expect(page.locator(".topbar")).toContainText("The Ember Vault");
       await expect(page.getByRole("heading", { name: "No campaign" })).toHaveCount(0);
     });
@@ -249,7 +255,7 @@ test.describe("phone keyboard board movement", () => {
 
   test("moves a focused seeded token without a pointer", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM" }).click();
+    await page.getByRole("button", { name: "Explore demo" }).click();
     await page.locator(".toolbar").getByRole("button", { name: "Select", exact: true }).click();
 
     const token = page.locator(".scene-board > .token.active-layer").first();
@@ -272,9 +278,9 @@ test.describe("short phone viewport", () => {
 
   test("opens reachable campaign choices and switches campaigns on a short phone", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-    await expect(currentCampaign).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     const campaignName = `Phone switch ${randomUUID().slice(0, 8)}`;
     const headers = { "x-user-id": "usr_demo_gm" };
     const create = await page.request.post(`${apiBaseUrl}/api/v1/campaigns`, {
@@ -286,8 +292,7 @@ test.describe("short phone viewport", () => {
 
     try {
       await page.reload();
-      await expect(currentCampaign).toBeVisible();
-      await expect(currentCampaign).toHaveText("The Ember Vault");
+      await expectEmberTable(page);
       const switcher = page.locator("details.campaign-switcher");
       const summary = switcher.locator(":scope > summary");
       await expect(summary).toBeInViewport();
@@ -327,7 +332,7 @@ test.describe("short phone viewport", () => {
   });
   test("keeps the Prep inspector reachable above the mobile rail", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM" }).click();
+    await page.getByRole("button", { name: "Explore demo" }).click();
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     await openInspectorPanel(page, "Assets");
 

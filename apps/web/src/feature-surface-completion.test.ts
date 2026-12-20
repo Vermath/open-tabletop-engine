@@ -11,11 +11,16 @@ import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilt
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const advancementHookSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
+const sceneLibrarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8");
+const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const advancementSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"), "utf8");
 const restSource = readFileSync(resolve(__dirname, "hit-dice-rest-card.tsx"), "utf8");
 const archiveWizardSource = readFileSync(resolve(__dirname, "archive-wizards.tsx"), "utf8");
 const chatSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8");
+const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("world atlas surface", () => {
@@ -40,7 +45,7 @@ describe("world atlas surface", () => {
 
   it("wires first-class lore tabs and filters prep scenes only", () => {
     expect(appSource).toContain('"sessions", "worlds", "handouts", "journal", "memory"');
-    expect(appSource).toContain('workspaceMode !== "prep" || worldFilterMatchesScene');
+    expect(sceneLibrarySource).toContain('workspaceMode !== "prep" || worldFilterMatchesScene');
     expect(appSource).toContain("<WorldAtlasPanel");
     expect(appSource).toContain("<HandoutLibraryPanel");
     expect(appSource).toContain("<LazyCampaignMemoryPanel");
@@ -123,7 +128,8 @@ describe("saved encounter builder lifecycle", () => {
     expect(builderSource).toContain("Place & review combat");
     expect(builderSource).toContain("onLaunchThreats");
     expect(appSource).toContain("launchEncounterThreatTokens");
-    expect(appSource).toContain("setCombatSetupOpen(true)");
+    expect(appSource).toContain("openEncounterCombatSetup(encounterId)");
+    expect(combatSource).toContain("setCombatSetupOpen(true)");
     expect(appSource).toContain("/encounter-monster-placements");
     expect(appSource).toContain("encounterMonsterPlacementAttemptsRef");
   });
@@ -144,13 +150,13 @@ describe("player recovery and chat completion", () => {
     expect(selectNextShortRestHitDie(pools, "Fighter", true)).toEqual({ Fighter: 1 });
     expect(selectNextShortRestHitDie(pools, "Unknown", true)).toEqual({});
     expect(actorPanelSource).toContain("<HitDiceRestCard");
-    expect(appSource).toContain("...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})");
-    expect(appSource).toContain("{ signal: request.controller.signal, idempotencyKey }");
+    expect(advancementHookSource).toContain("...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})");
+    expect(advancementHookSource).toContain("{ signal: request.controller.signal, idempotencyKey }");
   });
 
   it("prepares and reviews the exact advancement before an idempotent commit", () => {
-    expect(appSource).toContain("prepare: true");
-    expect(appSource).toContain("preparedPreviewKey");
+    expect(advancementHookSource).toContain("prepare: true");
+    expect(advancementHookSource).toContain("preparedPreviewKey");
     expect(appSource).toContain("onPreviewActor={previewSelectedActorAdvancement}");
     expect(advancementSource).toContain("advancement-preview:${window.crypto.randomUUID()}");
     expect(advancementSource).toContain("advancement-commit:${window.crypto.randomUUID()}");
@@ -160,8 +166,8 @@ describe("player recovery and chat completion", () => {
 
   it("prepares and reviews exact server-rolled rests before an idempotent commit", () => {
     expect(appSource).toContain("onPreviewRestActor={previewSelectedActorRest}");
-    expect(appSource).toContain('operation: "rest"');
-    expect(appSource).toContain("...(preparedPreviewKey ? { preparedPreviewKey }");
+    expect(advancementHookSource).toContain('operation: "rest"');
+    expect(advancementHookSource).toContain("...(preparedPreviewKey ? { preparedPreviewKey }");
     expect(restSource).toContain("-rest-preview:${globalThis.crypto.randomUUID()}");
     expect(restSource).toContain("const preparedPreviewKey = restReview.preview.preparation.preparedPreviewKey ?? restReview.preview.preparation.idempotencyKey");
     expect(restSource).toContain("preparedPreviewKey,");
@@ -180,7 +186,8 @@ describe("player recovery and chat completion", () => {
     expect(chatSource).toContain("onModerateMessage");
     expect(chatSource).toContain("Select delete again to confirm.");
     expect(chatSource).toContain("Moderation status for message from");
-    expect(appSource).toContain("onReplyToMessage={(message) => setChatReplyToMessageId(message.id)}");
+    expect(appSource).toContain("<ChatRail {...chatActions}");
+    expect(tableChatSource).toContain("onReplyToMessage: (message) => updateComposer({ replyId: message.id })");
     expect(appSource).toContain('canModerate={hasPermission("chat.moderate")}');
     expect(chatSource).toContain("Send failed:");
     expect(chatSource).toContain("Saving formula...");
@@ -196,16 +203,16 @@ describe("portable scoped exports", () => {
   it("offers world and selected-collection exports with required scope parameters", () => {
     expect(archiveWizardSource).toContain('<option value="world">One world</option>');
     expect(archiveWizardSource).toContain('<option value="selected_collections">Selected record collections</option>');
-    expect(appSource).toContain('params.set("scopeId", archiveExportWorldId)');
-    expect(appSource).toContain('params.set("collections", archiveExportCollections.join(","))');
+    expect(archivesSource).toContain('params.set("scopeId", archiveExportWorldId)');
+    expect(archivesSource).toContain('params.set("collections", archiveExportCollections.join(","))');
     expect(archiveWizardSource).toContain('aria-label="Archive export collection selection"');
     expect(stylesSource).toContain(".archive-export-collections");
   });
 
   it("reuses one idempotency key and immutable options when retrying an archive import", () => {
-    expect(appSource).toContain("archive-import:${window.crypto.randomUUID()}");
-    expect(appSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
-    expect(appSource).toContain("setFailedArchiveImport({ file, message, attempt })");
-    expect(appSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
+    expect(archivesSource).toContain("archive-import:${window.crypto.randomUUID()}");
+    expect(archivesSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
+    expect(archivesSource).toContain("setFailedArchiveImport({ file, message, attempt })");
+    expect(archivesSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
   });
 });

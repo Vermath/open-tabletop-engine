@@ -19,6 +19,7 @@
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
     "storage:maintenance": "tsx src/sqlite-maintenance-cli.ts",
+    "starter:previews": "node --import tsx scripts/build-starter-previews.mjs",
     "storage:fixture:generate": "node scripts/generate-sqlite-v1-fixture.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
@@ -27,7 +28,7 @@
     "@aws-sdk/client-s3": "^3.1146.0",
     "@fastify/ajv-compiler": "4.0.6",
     "@fastify/cors": "^11.3.0",
-    "@fastify/websocket": "^11.3.1",
+    "@fastify/websocket": "^11.3.8",
     "@open-tabletop/ai-core": "workspace:*",
     "@open-tabletop/api-contracts": "workspace:*",
     "@open-tabletop/codex-app-server-provider": "workspace:*",

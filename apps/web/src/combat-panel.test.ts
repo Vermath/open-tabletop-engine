@@ -8,6 +8,8 @@ import { boundedCombatCounter, combatRosterPatch, combatTurnCombatant, CombatVit
 
 const source = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8").replace(/\r\n/g, "\n");
+const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
 const legendaryClientSource = readFileSync(resolve(__dirname, "legendary-action-client.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 
@@ -109,9 +111,9 @@ describe("combatant draft editing", () => {
     expect(source).toContain('onAdjust(props.actor, kind, amount, props.combat)');
     expect(source).toContain("Keep the selected token and initiative available for explicit retry.");
     expect(source).toContain("Preserve both drafts so correcting a conflict or retrying never loses input.");
-    expect(appSource).toContain("/combat-vitals`");
-    expect(appSource).toContain("applyActorToSnapshot(result.actor)");
-    expect(appSource).toContain("if (result.combat) applyCombatToSnapshot(result.combat)");
+    expect(sheetSource).toContain("/combat-vitals`");
+    expect(sheetSource).toContain("applyActorToSnapshot(result.actor)");
+    expect(sheetSource).toContain("if (result.combat) applyCombatToSnapshot(result.combat)");
     expect(appSource).toContain("onAddCombatant={addCombatantToActiveCombat}");
     expect(appSource).toContain("onRemoveCombatant={removeCombatantFromActiveCombat}");
     expect(stylesSource).toContain("@media (max-width: 640px)");
@@ -154,8 +156,8 @@ describe("combatant draft editing", () => {
     expect(legendaryClientSource).toContain("expectedActorUpdatedAt: latestActor.updatedAt");
     expect(legendaryClientSource).toContain("expectedCombatUpdatedAt: latestCombat.updatedAt");
     expect(legendaryClientSource).toContain("legendary-action:${latestPrompt.id}:${window.crypto.randomUUID()}");
-    expect(appSource).toContain("applyActorToSnapshot(result.actor)");
-    expect(appSource).toContain("applyCombatToSnapshot(result.combat)");
+    expect(combatSource).toContain("applyActorToSnapshot(result.actor)");
+    expect(combatSource).toContain("applyCombatToSnapshot(result.combat)");
   });
 });
 

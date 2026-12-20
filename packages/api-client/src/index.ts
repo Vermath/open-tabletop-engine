@@ -6,6 +6,12 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
+export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
+import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import type {
   Actor,
   ActorCalculationExplanation,
@@ -25,6 +31,10 @@ import type {
   CampaignSession,
   PartyRollRequest,
   PartyRollChoice,
+  TableRules,
+  TableRuleCommand,
+  TableTools,
+  TableToolsCommand,
   CharacterClaimOption,
   CharacterClaimResult,
   CharacterTransfer,
@@ -70,6 +80,7 @@ import type {
   Dnd5eSrdSpellPreparationPreviewResponse,
   Dnd5eSrdTypedDamageApplyRequest,
   Dnd5eSrdTypedDamageApplyResult,
+  Dnd5eSrdTypedDamageInput,
   DndControlledCreatureCommandRequest,
   DndControlledCreatureConcentrationEndRequest,
   DndControlledCreatureConfirmRequest,
@@ -90,8 +101,13 @@ import type {
   DndRulesMutationUndoRequest,
   DndRulesMutationUndoResult,
   DiceMacro,
+  DiceMacroReview,
   RollableTable,
   RollableTableInput,
+  RollableTableDraw,
+  CardDeck,
+  CardDeckActionRequest,
+  CardDeckInput,
   DiceRoll,
   DiceRollFairness,
   Encounter,
@@ -125,15 +141,31 @@ import type {
   RulesEffectScheduleEvent,
   RulesEffectScheduleTiming,
   Scene,
+  SceneCreationReceipt,
+  SceneLevelCommand,
+  SceneLevelResult,
+  SceneMemoryCommand,
   SceneAnnotation,
   SceneAnnotationKind,
   SceneDuplicationRequest,
   SceneDuplicationResult,
+  UniversalVttImportInput,
+  UniversalVttImportResult,
+  PageClipInput,
+  PageClipResult,
+  LibraryCatalog,
+  LibraryCopyDraft,
+  LibraryCopyPreview,
+  LibraryCopyRequest,
+  LibraryCopyReceipt,
   ScenePathMeasurement,
   SystemCapability,
   SystemManifestData,
   SystemManifestIdentity,
+  TableDisplayResponse,
   Token,
+  TokenLamp,
+  TokenLampControl,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -143,12 +175,19 @@ import type {
   VisionPointSample,
   VisionSnapshot,
   Wall,
+  DoorInteraction,
   World,
+  WorldCreationReceipt,
   WorldRecord,
   WorldRelation,
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
+export type { SceneCreationReceipt };
+export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
+export type { WorldCreationReceipt };
+export type { PageClipInput, PageClipResult };
+export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
 
 export interface OpenTabletopClientOptions {
@@ -434,6 +473,7 @@ export type CampaignCallResponse =
 
 export interface PlayerPreviewResponse {
   readOnly: true;
+  projection?: "activation";
   player: Pick<User, "id" | "displayName">;
   snapshot: PlayerPreviewSnapshot;
 }
@@ -473,6 +513,12 @@ export type TokenPatchInput = Partial<
   brightVisionRadius?: number | null;
   /** Null restores the runtime-derived dim radius. */
   dimVisionRadius?: number | null;
+  /** Null restores full-circle vision. */
+  visionCone?: Token["visionCone"] | null;
+  /** Configure or detach a carried light as a standalone token patch. */
+  lamp?: TokenLamp | null;
+  /** An authorized owner may switch or aim their existing light. */
+  lampControl?: TokenLampControl;
 };
 
 export interface CampaignSnapshotMember extends CampaignMember {
@@ -661,6 +707,8 @@ export interface CampaignSnapshot {
   members: CampaignSnapshotMember[];
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
+  tableTools?: TableTools;
   campaignSessions: CampaignSession[];
   worlds: World[];
   worldRecords: WorldRecord[];
@@ -682,6 +730,7 @@ export interface CampaignSnapshot {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: CardDeck[];
   encounters: Encounter[];
   combats: Combat[];
   proposals: Proposal[];
@@ -1595,6 +1644,7 @@ export interface SystemMonsterCreateResult {
 
 export interface SystemCharacterImportInput {
   ownerUserId?: string;
+  reviewHash?: string;
   [key: string]: unknown;
 }
 
@@ -2190,36 +2240,6 @@ export interface Dnd5eSrdAttunementResult {
   sheet?: Record<string, unknown>;
 }
 
-export type Dnd5eSrdConcentrationEndInput =
-  | { prepare: true; reason?: string }
-  | {
-      preparedPreviewKey: string;
-      expectedActorUpdatedAt: Record<string, string>;
-      expectedCombatUpdatedAt: Record<string, string>;
-      reason?: string;
-    };
-
-export interface Dnd5eSrdConcentrationEndResult {
-  actor: Actor;
-  concentrationEnded: true;
-  status?: "ready";
-  review?: Record<string, unknown>;
-  preparation?: {
-    preparedPreviewKey: string;
-    actorId: string;
-    request: { reason: string };
-    revisions: {
-      actorUpdatedAt: Record<string, string>;
-      combatUpdatedAt: Record<string, string>;
-    };
-    resolutionHash: string;
-  };
-  updatedActors?: Actor[];
-  updatedCombats?: Combat[];
-  rulesMutationId?: string;
-  undo?: DndRulesMutationUndoDescriptor;
-}
-
 type Dnd5eSrdAdvancementPreviewInput = {
   operation: "advancement";
   optionId?: string;
@@ -2243,22 +2263,7 @@ type Dnd5eSrdRestRulesPreviewInput = {
   arcaneRecovery?: Record<string, number>;
 };
 
-export interface Dnd5eSrdTypedDamageRulesPreviewInput {
-  operation: "typed-damage";
-  amount?: number;
-  formula?: string;
-  damageType: string | string[];
-  /** Marks the reviewed damage as a critical hit for the 0-HP Death Save rule. */
-  criticalHit?: boolean;
-  /** Additional targets; the actor in the route is always included. */
-  targetActorIds?: string[];
-  /** Optional per-target reviewed amounts, used for save-for-half and similar all-or-none batches. */
-  targetDamages?: Array<{
-    actorId: string;
-    amount: number;
-    damageType?: string | string[];
-  }>;
-}
+export type Dnd5eSrdTypedDamageRulesPreviewInput = Dnd5eSrdTypedDamageInput;
 
 export type Dnd5eSrdUnpreparedRulesPreviewInput =
   | (Dnd5eSrdAdvancementPreviewInput & { prepare?: false })
@@ -3082,6 +3087,22 @@ export class OpenTabletopClient {
     return this.get(routes.partyRollChoices(campaignId));
   }
 
+  async tableRules(campaignId: string): Promise<TableRules> {
+    return this.get(routes.tableRules(campaignId));
+  }
+
+  async updateTableRules(campaignId: string, command: TableRuleCommand, idempotencyKey: string): Promise<TableRules> {
+    return this.post(routes.tableRules(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async tableTools(campaignId: string): Promise<TableTools> {
+    return this.get(routes.tableTools(campaignId));
+  }
+
+  async updateTableTools(campaignId: string, command: TableToolsCommand, idempotencyKey: string): Promise<TableTools> {
+    return this.post(routes.tableTools(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
   async requestPartyRoll(campaignId: string, input: { rollId: string; actorIds: string[] }, idempotencyKey: string): Promise<{ id: string }> {
     return this.post(routes.partyRollRequests(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
@@ -3241,10 +3262,34 @@ export class OpenTabletopClient {
     campaignId: string,
     input: Partial<Scene> & { expectedUpdatedAt: string },
     idempotencyKey: string,
-  ): Promise<Scene> {
+  ): Promise<SceneCreationReceipt> {
     return this.post(routes.scenes(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  async importUniversalVtt(
+    campaignId: string,
+    input: UniversalVttImportInput,
+    idempotencyKey: string,
+  ): Promise<UniversalVttImportResult> {
+    return this.post(routes.importUniversalVtt(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async createPageClip(campaignId: string, input: PageClipInput, idempotencyKey: string): Promise<PageClipResult> {
+    return this.post(routes.pageClips(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async libraryCatalog(campaignId: string, sourceCampaignId?: string): Promise<LibraryCatalog> {
+    return this.get(routes.libraryCopy(campaignId) + (sourceCampaignId ? "?" + new URLSearchParams({ sourceCampaignId }) : ""));
+  }
+
+  async previewLibraryCopy(campaignId: string, draft: LibraryCopyDraft): Promise<LibraryCopyPreview> {
+    return this.post(routes.libraryCopyPreview(campaignId), draft);
+  }
+
+  async copyLibraryItems(campaignId: string, input: LibraryCopyRequest, idempotencyKey: string): Promise<LibraryCopyReceipt> {
+    return this.post(routes.libraryCopy(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async duplicateScenes(
@@ -3291,9 +3336,10 @@ export class OpenTabletopClient {
     );
   }
 
-  /** Read-only player table projection; the server enforces the caller's GM authority. */
-  async scenePlayerPreview(sceneId: string, userId: string): Promise<PlayerPreviewResponse> {
-    return this.get(`${routes.scenePlayerPreview(sceneId)}?userId=${encodeURIComponent(userId)}`);
+  /** Activation previews return board data only and leave the live scene unchanged. */
+  async scenePlayerPreview(sceneId: string, userId: string, options: { projection?: "activation" } = {}): Promise<PlayerPreviewResponse> {
+    const query = options.projection === "activation" ? "&projection=activation" : "";
+    return this.get(`${routes.scenePlayerPreview(sceneId)}?userId=${encodeURIComponent(userId)}${query}`);
   }
   async sampleSceneVision(
     sceneId: string,
@@ -3314,7 +3360,7 @@ export class OpenTabletopClient {
   async createDifficultTerrain(
     sceneId: string,
     input: Pick<DifficultTerrainRegion, "points"> &
-      Partial<Pick<DifficultTerrainRegion, "label" | "color">> & {
+      Partial<Pick<DifficultTerrainRegion, "label" | "color" | "surface">> & {
         expectedUpdatedAt: string;
       },
     idempotencyKey: string,
@@ -3328,7 +3374,7 @@ export class OpenTabletopClient {
     sceneId: string,
     regionId: string,
     input: Partial<
-      Pick<DifficultTerrainRegion, "label" | "points" | "color">
+      Pick<DifficultTerrainRegion, "label" | "points" | "color" | "surface">
     > & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Scene> {
@@ -3389,9 +3435,13 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins"> & {
+    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "backgroundAssetId"> & {
       worldId?: string | null;
+      weather?: Scene["weather"] | null;
+      backgroundAssetId?: string | null;
       mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
+      foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };
+      mapMemory?: SceneMemoryCommand;
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
@@ -3477,6 +3527,10 @@ export class OpenTabletopClient {
 
   async campaignCall(campaignId: string): Promise<CampaignCallResponse> {
     return this.get(routes.campaignCall(campaignId));
+  }
+
+  async campaignTableDisplay(campaignId: string): Promise<TableDisplayResponse> {
+    return this.get(routes.campaignTableDisplay(campaignId));
   }
 
   async fogPresets(campaignId: string): Promise<FogPreset[]> {
@@ -3579,6 +3633,10 @@ export class OpenTabletopClient {
     return this.get(routes.sceneEdits(sceneId));
   }
 
+  async updateSceneLevels(sceneId: string, input: SceneLevelCommand, idempotencyKey: string): Promise<SceneLevelResult> {
+    return this.post(routes.sceneLevels(sceneId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
   async undoScene(
     sceneId: string,
     expectedUpdatedAt: string,
@@ -3604,7 +3662,7 @@ export class OpenTabletopClient {
   async updateWall(
     sceneId: string,
     wallId: string,
-    input: Partial<Wall> & { expectedUpdatedAt: string },
+    input: (Partial<Wall> | { interaction: DoorInteraction }) & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.patch(routes.sceneWall(sceneId, wallId), input, {
@@ -4036,6 +4094,7 @@ export class OpenTabletopClient {
   async sendChat(
     input: {
       campaignId: string;
+      expectedUserId?: string;
       body: string;
       type?: ChatMessage["type"];
       visibility?: ChatMessage["visibility"];
@@ -4112,10 +4171,12 @@ export class OpenTabletopClient {
   async roll(
     input: {
       campaignId: string;
+      expectedUserId?: string;
       formula: string;
       visibility?: DiceRoll["visibility"];
       label?: string;
       clientSeed?: string;
+      macro?: DiceMacroReview;
     },
     idempotencyKey: string,
   ): Promise<DiceRoll> {
@@ -4146,6 +4207,22 @@ export class OpenTabletopClient {
     return this.get(`${routes.campaignSnapshot(campaignId)}${query}`);
   }
 
+  async cardDecks(campaignId: string): Promise<CardDeck[]> {
+    return this.get(routes.cardDecks(campaignId));
+  }
+
+  async createCardDeck(campaignId: string, input: CardDeckInput, idempotencyKey: string): Promise<CardDeck> {
+    return this.post(routes.cardDecks(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async actOnCardDeck(campaignId: string, deckId: string, input: CardDeckActionRequest, idempotencyKey: string): Promise<CardDeck> {
+    return this.post(routes.cardDeckActions(campaignId, deckId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteCardDeck(campaignId: string, deckId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ id: string }> {
+    return this.delete(`${routes.cardDeck(campaignId, deckId)}?${new URLSearchParams({ expectedUpdatedAt })}`, undefined, { "Idempotency-Key": idempotencyKey });
+  }
+
   async rollableTables(campaignId: string): Promise<RollableTable[]> {
     return this.get(routes.rollableTables(campaignId));
   }
@@ -4162,8 +4239,8 @@ export class OpenTabletopClient {
     return this.delete(`${routes.rollableTable(campaignId, tableId)}?${new URLSearchParams({ expectedUpdatedAt })}`, undefined, { "Idempotency-Key": idempotencyKey });
   }
 
-  async drawRollableTable(campaignId: string, tableId: string, visibility: RollableTable["visibility"], idempotencyKey: string): Promise<ChatMessage> {
-    return this.post(routes.drawRollableTable(campaignId, tableId), { visibility }, { "Idempotency-Key": idempotencyKey });
+  async drawRollableTable(campaignId: string, tableId: string, draw: RollableTable["visibility"] | RollableTableDraw, idempotencyKey: string): Promise<ChatMessage> {
+    return this.post(routes.drawRollableTable(campaignId, tableId), typeof draw === "string" ? { visibility: draw } : draw, { "Idempotency-Key": idempotencyKey });
   }
 
   async diceMacros(campaignId: string): Promise<DiceMacro[]> {
@@ -4210,6 +4287,16 @@ export class OpenTabletopClient {
 
   async audioTracks(campaignId: string): Promise<AudioTrack[]> {
     return this.get(routes.campaignAudio(campaignId));
+  }
+
+  async applyAudioCue(
+    campaignId: string,
+    input: AudioCueCommand,
+    idempotencyKey: string,
+  ): Promise<AudioCueResult> {
+    return this.post(routes.audioCue(campaignId), input, {
+      "Idempotency-Key": idempotencyKey,
+    });
   }
 
   async createAudioTrack(
@@ -5012,6 +5099,18 @@ export class OpenTabletopClient {
     return this.post(routes.encounterMonsterPlacements(sceneId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  async previewSystemCharacterImport(
+    campaignId: string, systemId: string, input: CharacterImportDraft,
+  ): Promise<CharacterImportPreview> {
+    return this.post(routes.systemCharacterImportPreview(campaignId, systemId), input);
+  }
+
+  async exportSystemCharacter(
+    campaignId: string, systemId: string, actorId: string,
+  ): Promise<CharacterExport> {
+    return this.get(routes.systemCharacterExport(campaignId, systemId, actorId));
   }
 
   async importSystemCharacter(
@@ -6051,7 +6150,7 @@ export class OpenTabletopClient {
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
-  ): Promise<World> {
+  ): Promise<WorldCreationReceipt> {
     return this.post(routes.worlds(campaignId), input, {
       "Idempotency-Key": idempotencyKey,
     });

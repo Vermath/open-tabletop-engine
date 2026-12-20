@@ -24,6 +24,13 @@ describe.skipIf(!hasShell)("web nginx configuration renderer", () => {
     });
   });
 
+  it.each(["direct", "relay"])("allows opt-in %s media only at the app origin", (mode) => {
+    const { values } = render({ OTTE_TABLE_CALLS: mode });
+    expect(values.OTTE_WEB_PERMISSIONS_POLICY).toBe("camera=(self), geolocation=(), microphone=(self), display-capture=(self)");
+    expect(values.OTTE_CALL_FRAME_DIRECTIVE).toBe("");
+    expect(render({ OTTE_TABLE_CALLS: "unknown" })).toEqual(render({}));
+  });
+
   it("allows only the configured call provider's origin", () => {
     const rendered = render({ OTTE_CALL_EMBED_URL: "https://meet.example.org:8443/otte-{room}?lang=en#config.prejoinPageEnabled=true" });
     expect(rendered.status).toBe(0);

@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+import { test } from "./active-scene-fixture.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectEmberTable, sceneTab, tableApi, tableSeat } from "./table-seats.js";
+
+const live = "/#/c/camp_demo/live/";
+
+test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await tableSeat(page, "gm", "/?private=never-copy" + live.slice(1) + activeTestScene.id);
+  const board = page.locator(".scene-board");
+  const origin = new URL(page.url()).origin;
+  const link = origin + live + activeTestScene.id;
+  await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
+  await expect(page).toHaveURL(link);
+  await page.getByRole("button", { name: "Copy scene link" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  await sceneTab(page, "Vault Entry").click();
+  await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
+  await expect(page).toHaveURL(origin + live + "scn_vault_entry");
+  await page.goBack();
+  await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
+  await expect(page).toHaveURL(link);
+  await page.goForward();
+  await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
+  await page.reload();
+  await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
+});
+
+test("character and journal links restore the inspector and support manual copy on a LAN", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await tableSeat(page, "gm");
+  const origin = new URL(page.url()).origin;
+  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true }).click();
+  await expect(page).toHaveURL(/\/actor\/act_valen$/);
+  await page.getByRole("button", { name: "Copy character link", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy character link" });
+  await expect(dialog.getByRole("textbox")).toHaveValue(origin + live + "actor/act_valen");
+  await page.keyboard.press("Escape");
+  await selectInspectorPanel(page, "Journal");
+  const entry = page.getByRole("article", { name: "Journal entry Session Hook" });
+  const title = entry.getByRole("link", { name: "Session Hook" });
+  await expect(title).toHaveAttribute("href", live + "journal/jnl_hook");
+  await title.click();
+  await expect(page).toHaveURL(/\/journal\/jnl_hook$/);
+  await expect(entry).toBeFocused();
+  await entry.getByRole("button", { name: "Copy journal link for Session Hook" }).click();
+  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(origin + live + "journal/jnl_hook");
+  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/journal$/);
+  await page.goBack();
+  await expect(page.locator(".actor-identity-copy h2")).toHaveText("Valen Ash");
+  await expect(page).toHaveURL(/\/actor\/act_valen$/);
+  await page.goto(live + "journal/jnl_hook");
+  await expect(entry).toBeFocused();
+  await page.reload();
+  await expect(entry).toBeFocused();
+});
+
+test("a private journal, draft scene or inaccessible workspace never opens for a player", async ({ page, activeTestScene }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/")) requests.push(request.url()); });
+  await tableSeat(page, "player", live + "journal/jnl_hook");
+  await expect(page.locator(".toast").filter({ hasText: "This link is unavailable" })).toBeVisible();
+  await expect(page.getByText(/both braziers/)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/jnl_hook/);
+  expect(requests.some((url) => url.includes("jnl_hook"))).toBe(false);
+  const board = page.locator(".scene-board");
+  for (const path of [live + "scn_vault_entry", "/#/c/camp_demo/prep/" + activeTestScene.id, "/#/c/camp_hidden/live"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(new RegExp("/live/" + activeTestScene.id));
+    await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
+  }
+  expect(requests.some((url) => url.includes("camp_hidden"))).toBe(false);
+  await page.goto(live + "actor/act_valen");
+  await expect(page.locator(".actor-identity-copy h2")).toHaveText("Valen Ash");
+});
+
+test("Back preserves an unsaved scene and still works after Discard", async ({ page }) => {
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  const manager = page.getByRole("region", { name: "Manage workspace panel" });
+  await manager.locator(".manage-category-button", { hasText: "Scenes" }).click();
+  const editName = page.getByRole("textbox", { name: "Edit scene name" });
+  await editName.fill("My unfinished scene");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/manage\//);
+  await expect(editName).toHaveValue("My unfinished scene");
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/live\//);
+  await expect(page.locator(".scene-board")).toBeVisible();
+});
+
+test("Back from a second campaign restores the original authorized scene", async ({ page, request }) => {
+  const gm = { "x-user-id": "usr_demo_gm" };
+  const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
+  const name = "Link test " + randomUUID().slice(0, 8);
+  const created = await request.post(tableApi + "/campaigns", { headers: headers(), data: { name } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { id } = await created.json();
+  const api = tableApi + "/campaigns/" + id;
+  try {
+    await tableSeat(page, "gm");
+    await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
+    await page.locator("details.campaign-switcher > summary").click();
+    await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp("#/c/" + id + "/live"));
+    await page.goBack();
+    await expectEmberTable(page);
+    await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
+  } finally {
+    const current = await (await request.get(api, { headers: gm })).json();
+    const removed = await request.delete(api, { headers: headers(), params: { expectedUpdatedAt: current.updatedAt } });
+    expect(removed.ok(), await removed.text()).toBe(true);
+  }
+});

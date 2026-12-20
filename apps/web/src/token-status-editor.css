@@ -1,0 +1,80 @@
+.token-status-editor,
+.token-status-editor section,
+.token-status-editor :is(.aura-row, .aura-draft, .aura-size) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.token-status-editor {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  padding: 10px;
+  font-size: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.token-status-editor .marker-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.token-status-editor .marker-line > :is(strong, input:not([type="color"]), .aura-size) { flex: 1 1 0; min-width: 0; }
+.token-status-editor .marker-line > :is(svg, button) { flex: none; }
+.token-status-editor :is(.marker-chips, .aura-colors) { flex-wrap: wrap; }
+.token-status-editor .marker-chips .condition-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 30px;
+  padding-inline: 8px;
+}
+
+.token-status-editor :is(small, .aura-row span) { color: var(--muted); font-size: var(--type-small); line-height: 1.45; }
+.token-status-editor .token-aura-editor { border-top: 1px solid var(--line); padding-top: 8px; }
+.token-status-editor :is(.aura-draft, .aura-row) {
+  background: var(--surface-1);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+
+.token-status-editor .aura-size > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
+}
+
+.token-status-editor .aura-size input { min-width: 0; flex: 1; font-variant-numeric: tabular-nums; }
+.token-status-editor .aura-size .marker-line { gap: 2px; }
+.token-status-editor .aura-size .marker-line button { flex: 1 1 0; min-width: 0; padding-inline: 2px; }
+.token-status-editor .aura-size [aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.token-status-editor .aura-colors button { position: relative; }
+.token-status-editor .aura-colors button > :last-child:not(:first-child) { position: absolute; }
+.token-status-editor .aura-colors input[type="color"] { width: 36px; height: 36px; padding: 3px; cursor: pointer; }
+.token-status-editor :is(.marker-paste, .aura-occupants) summary { padding-block: 4px; color: var(--accent-strong); cursor: pointer; }
+.token-status-editor .marker-paste label { display: grid; gap: 4px; margin-top: 8px; }
+.token-status-editor .marker-paste input { min-width: 0; width: 100%; }
+.token-status-editor [role="alert"] { color: var(--red); margin: 0; }
+.token-status-editor [aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--paper);
+}
+.token-status-editor :is(button, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+@media (pointer: coarse) {
+  .token-status-editor :is(input, button, summary), .token-status-editor .marker-chips .condition-chip { min-height: 44px; }
+  .token-status-editor :is(.icon-button, .aura-colors input[type="color"]) { min-width: 44px; min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .token-status-editor [aria-pressed="true"] { outline: 2px solid Highlight; }
+  .token-status-editor :is(.aura-swatch circle, .aura-preview rect) { stroke: CanvasText; }
+  .token-status-editor .aura-preview circle { fill: CanvasText; }
+}

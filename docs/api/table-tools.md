@@ -1,0 +1,83 @@
+# Table tools
+
+Open **Table tools** in the Live Table header. The button shows unanswered questions, countdowns or the latest progress clock. A pause request takes priority. Use the arrow keys, Home or End to move between tabs and Escape to return to the table.
+
+## At the table
+
+- **Ready** lets the GM ask whether to keep playing. Each player can choose Ready or Wait and change that answer until the GM closes the check. Everyone sees the roster and named replies. Dismissing the check clears them.
+- **Polls** accepts a question and two to six choices. Named voting shows who picked each option. With **Conceal votes** selected, everyone sees the number of ballots, and only the voter sees their current choice. The GM closes the poll to reveal totals. Saving the results keeps the five most recent questions, options and totals for the table. The GM can clear that history.
+- **Timer** runs one shared countdown from one second through 24 hours. A GM can pause, resume, restart or clear it. Refreshing the browser or restarting the server preserves the deadline.
+- **Clocks** tracks a goal or danger in 2–12 segments. GMs can add up to 24 clocks, change names and colors, advance or undo progress, and remove clocks. All players see the same progress.
+- **Dates** shows times shared from the Session Desk in each member’s local time zone. Members can revise availability, RSVP and download a confirmed event for their calendar.
+- **Rules** lets authorized GMs [link triggers to reminders, narration, sounds and progress clocks](./table-rules.md). The GM can review each decision, allow a previewed rule to run automatically or pause all rules.
+- **Request pause** is available on every tab, including for observers. The signal shows no name and freezes a running countdown. Check in with the group before using **End pause**. The GM can resume the timer separately. The signal leaves the map, chat and other controls available.
+
+## Finding a session time
+
+1. In **Prep → Sessions**, save a planned session and choose **Plan with the table**. Give it a public name. The default uses the session number so private prep details stay in the desk.
+2. Set the planning time zone and duration. Add a date to start with the same local time one week later, including across daylight saving changes. Edit any option independently. If the clocks go back, select the first or second occurrence of a repeated hour. A skipped time must be changed.
+3. Share two to six options with **Ask availability**, or leave one time and choose **Open RSVPs**. Members answer in **Live Table → Table tools → Dates**. Each person sees their own reply and totals. Authorized session planners also see names.
+4. In **Review availability**, compare turnout and choose a time. The desk ranks future dates by yes votes, then by maybe votes, and highlights equal choices together. **Confirm date** saves the selected instant in the session, clears the availability replies and opens a fresh RSVP request.
+5. The confirmed date offers **Save calendar file (.ics)**. The download works offline while the date is open. It contains a stable event ID, the public name and UTC start and end times. It sends no invitations. If the GM withdraws the date, previously downloaded calendar copies remain on each device.
+
+**Withdraw shared dates** clears options and replies while keeping the GM’s saved plan. To reschedule, withdraw first, then share new times. Starting or deleting the session also retires its shared dates. During play, the live session banner takes over until the GM completes it.
+
+Before play, use [Check table](./session-check.md) to preview the starting map through each player’s eyes and review pieces, lighting and art. After play, use [Session highlights](./session-highlights.md) to review the timeline, write a recap and replay it from the journal.
+
+## Privacy and storage
+
+The server checks the current campaign membership on each action. A concealed poll sends neither voter identities nor individual choices to other seats, including GMs. Each voter can recover and revise their own choice after reconnecting. A poll-specific account digest keeps the same voter from casting a second ballot after leaving and rejoining. Removing a player leaves their concealed vote in the tally. Closing a concealed poll removes the individual ballots from live state.
+
+Pause events omit sender metadata, even while a named roll call is active. The API stores the time of the signal and retry digests without a requester ID. Timing, presence and small-group totals can still let people infer who acted. Hosting operators can access server data, and infrastructure logs or backups may retain earlier information. Avoid sensitive details in shared questions and labels.
+
+Live activities and saved results survive a restart on a persistent store. Campaign archives and duplicates carry progress clocks (`tableClocks`) and the confirmed `scheduledFor` time on a saved campaign session. They omit date polls, attendance replies and other live activity. The installation-local `tableTools` collection stays empty in exports. Importing a nonempty live collection is rejected. Restoring a different session date or status retires its live replies. To move just the clocks, select **Progress clocks** in the archive wizard.
+
+## API and events
+
+`GET /api/v1/campaigns/{campaignId}/table-tools` returns the same seat-specific `TableTools` object as `snapshot.tableTools`. A successful `POST` to that path returns the caller’s current view. The typed client exposes `tableTools(campaignId)` and `updateTableTools(campaignId, command, idempotencyKey)`. See [REST authentication](./rest.md) for session requirements.
+
+Reading requires `campaign.read`. A human member with that permission may request a pause or reply to dates. Only a player with `chat.write` can submit a ready response or vote. Managing dates requires an owner, GM or assistant GM seat with `campaign.update`. Managing other activities requires one of those seats with `combat.manage`.
+
+Use a fresh random `Idempotency-Key` of 8–160 characters for each action. Reuse that key and command to retry a lost response. The campaign retains digests for the latest 128 requests. A replay returns the latest view with `Idempotency-Replayed: true`. Reusing a key for a different action or sending a stale revision gives HTTP 409. Reload the current view before deciding whether to submit a new action.
+
+Every command includes `action`. For all commands except `pause.request`, set `expectedUpdatedAt` to the exact value from the indicated source.
+
+| Action | Additional fields | Revision source |
+| --- | --- | --- |
+| `pause.request` | None | Omit |
+| `pause.resolve` | None | `pauseRequestedAt` |
+| `ready.start`, `poll.clearHistory` | None | Tools `updatedAt` |
+| `ready.answer` | Check `id`, `answer` of `ready` or `wait` | Own response `updatedAt`, initially `null` |
+| `ready.close`, `ready.dismiss` | Check `id` | Check `updatedAt` |
+| `poll.start` | `question` up to 160 characters, `choices` up to 80 characters each, boolean `concealed` | Tools `updatedAt` |
+| `poll.vote` | Poll `id`, zero-based `choice` | `poll.myVote.updatedAt`, initially `null` |
+| `poll.close`, `poll.dismiss` | Poll `id` | Poll `updatedAt` |
+| `timer.start` | `label` up to 60 characters, integer `seconds` | Tools `updatedAt` |
+| `timer.pause`, `timer.resume`, `timer.restart`, `timer.clear` | Timer `id` | Timer `updatedAt` |
+| `clock.add` | `label` up to 60 characters, `segments`, `color` of `gold`, `jade`, `ember` or `sky` | Tools `updatedAt` |
+| `clock.edit` | Clock `id`, `label`, `color` | Clock `updatedAt` |
+| `clock.set` | Clock `id`, integer `filled` from zero through `segments` | Clock `updatedAt` |
+| `clock.remove` | Clock `id` | Clock `updatedAt` |
+| `schedule.publish` | `sessionId`, `label` up to 60 characters, IANA `timeZone`, `durationMinutes` from 15 to 1440, and 1–6 distinct future `times` with explicit offsets | Planned session `updatedAt` |
+| `schedule.reply` | Schedule `id`, one `yes`, `maybe` or `no` in `answers` for each time | `myReply.updatedAt`, initially `null` |
+| `schedule.confirm` | Schedule `id`, zero-based `choice`, `sessionId` and `expectedSessionUpdatedAt` from the saved plan | Schedule `updatedAt` |
+| `schedule.withdraw` | Schedule `id` | Schedule `updatedAt` |
+
+The campaign can have up to 12 shared sessions. Times use minute precision and are returned as UTC instants in the supplied order. A schedule with one time accepts RSVPs. Each entry in `counts` corresponds to the same index in `times`. Only planners receive the private `sessionId` and named `replies`. Confirming a poll creates a new schedule ID so late availability replies cannot silently become RSVPs.
+
+For example, a GM can start a concealed poll with the typed client.
+
+```ts
+const tools = await client.tableTools(campaignId);
+await client.updateTableTools(campaignId, {
+  action: "poll.start",
+  expectedUpdatedAt: tools.updatedAt,
+  question: "Which route should we take?",
+  choices: ["Windward trail", "The drowned pass", "Smugglers’ tunnel"],
+  concealed: true,
+}, crypto.randomUUID());
+```
+
+The WebSocket event `tableTools.updated` normally carries a complete view for the receiving seat. A pause request or resolution carries only `campaignId`, `updatedAt`, `serverNow`, `pauseRequestedAt` and `timer`. Merge those fields into the current view. Discard older revisions and fetch a fresh snapshot if the event sequence has a gap.
+
+For an active timer, subtract `serverNow` from `timer.endsAt` and count down locally from receipt, clamping at zero. A paused timer has `remainingMs` instead. No per-second messages are needed. Starting, resuming and restarting are unavailable during a table pause.

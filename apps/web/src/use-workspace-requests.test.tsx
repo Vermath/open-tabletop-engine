@@ -1,0 +1,78 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api.js";
+import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { staleDraftPreservedMessage } from "./shared-mutation.js";
+import { useWorkspaceRequests, type RefreshWorkspace, type WorkspaceRequests } from "./use-workspace-requests.js";
+
+function requestFixture() {
+  const snapshotRef = { current: createBlankCanvasDemoSnapshot() };
+  const campaign = snapshotRef.current.campaigns[0]!;
+  const selection = { current: { campaignId: campaign.id, userId: "gm", sceneId: "scene" } };
+  const refresh = vi.fn<RefreshWorkspace>(async () => snapshotRef.current);
+  let requests!: WorkspaceRequests;
+  function Probe() {
+    requests = useWorkspaceRequests(selection, snapshotRef, refresh);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  return { requests, selection, snapshotRef, campaign, refresh };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("workspace requests", () => {
+  it("reads identity and campaign revision at dispatch and aborts only outstanding work", () => {
+    const { requests, selection, snapshotRef, campaign } = requestFixture();
+    const first = requests.beginWorkspaceBoundRequest();
+    requests.finishWorkspaceBoundRequest(first);
+    selection.current.userId = "player";
+    snapshotRef.current.campaigns = [{ ...campaign, updatedAt: "2026-08-01T00:00:00Z" }];
+    const second = requests.beginWorkspaceBoundRequest();
+    expect(second.userId).toBe("player");
+    expect(second.campaignUpdatedAt).toBe("2026-08-01T00:00:00Z");
+    expect(requests.workspaceBoundRequestIsCurrent(first)).toBe(false);
+    expect(requests.workspaceBoundRequestIsCurrent(second)).toBe(true);
+
+    requests.abortWorkspaceRequests();
+    expect(first.controller.signal.aborted).toBe(false);
+    expect(second.controller.signal.aborted).toBe(true);
+    expect(requests.workspaceBoundRequestIsCurrent(second)).toBe(false);
+  });
+
+  it("ignores responses crossing an account switch even when the transport cannot abort", async () => {
+    const { requests, selection } = requestFixture();
+    const apply = vi.fn();
+    const completion = requests.runWorkspaceBoundAction(async () => "private result", apply);
+    selection.current.userId = "player";
+    await completion;
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the current scene for a stale write and preserves unrelated failures", async () => {
+    const { requests, selection, campaign, refresh } = requestFixture();
+    const conflict = new ApiError("stale", 409, { code: "stale_write" }, "");
+    const apply = vi.fn();
+    const completion = requests.runWorkspaceBoundAction(async () => { throw conflict; }, apply);
+    selection.current.sceneId = "next";
+    await expect(completion).rejects.toThrow(staleDraftPreservedMessage);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaign.id, "next", { syncStatus: false });
+    expect(apply).not.toHaveBeenCalled();
+
+    const denied = new ApiError("forbidden", 403, {}, "");
+    await expect(requests.runSharedMutation(async () => { throw denied; })).rejects.toBe(denied);
+    await expect(requests.runSharedMutation(async () => { throw conflict; }, "other")).rejects.toBe(conflict);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("cannot clear a newer append attempt when an older one finishes", () => {
+    const { requests } = requestFixture();
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const first = requests.beginAppendMutation("invite", { email: "one@example.test" });
+    const second = requests.beginAppendMutation("invite", { email: "two@example.test" });
+    requests.completeAppendMutation("invite", first);
+    expect(requests.beginAppendMutation("invite", { email: "two@example.test" })).toBe(second);
+    requests.completeAppendMutation("invite", second);
+    expect(requests.beginAppendMutation("invite", { email: "two@example.test" }).idempotencyKey).not.toBe(second.idempotencyKey);
+  });
+});
