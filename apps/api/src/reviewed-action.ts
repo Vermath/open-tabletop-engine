@@ -16,11 +16,15 @@ export function rollReviewedAction(
   plan: RulesActionResolutionResult,
   review?: VerifiedActorRoll,
   strike?: StrikeDamage,
+  reacting = false,
 ) {
   const proof: FairActionRollResult[] = [];
   const rolledResults: FairActionRollResult[] = [];
   function take(rolls: Step[], privateRoll = false): FairActionRollResult[] | undefined {
-    const stored = review?.rolledResults.slice(proof.length, proof.length + rolls.length);
+    // A defense can prevent a knockout and create a new, private concentration
+    // check. No attack, damage or previously reviewed save may be rerolled.
+    const newSave = reacting && privateRoll && review?.rolledResults.length === proof.length;
+    const stored = newSave ? undefined : review?.rolledResults.slice(proof.length, proof.length + rolls.length);
     if (stored && !sameReviewedRolls(stored, rolls)) return;
     const results = stored ?? rolls.map((resolutionRoll) => ({ resolutionRoll, ...rollFormulaWithFairness(resolutionRoll.formula) }));
     proof.push(...results);
@@ -51,6 +55,6 @@ export function rollReviewedAction(
     if ("error" in result) return result;
     resolution = result.resolution;
   }
-  if (review && proof.length !== review.rolledResults.length) return changed;
+  if (!reacting && review && proof.length !== review.rolledResults.length) return changed;
   return { resolution, rolledResults, proof };
 }

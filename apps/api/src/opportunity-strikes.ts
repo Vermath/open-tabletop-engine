@@ -1,4 +1,4 @@
-import { weaponCover, weaponDistance, weaponRanges, type Actor, type Item, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
+import { monsterAttackRanges, weaponCover, weaponDistance, weaponRanges, type Actor, type Item, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
 import {
   DND_5E_SRD_DAMAGE_TYPE_IDS, dnd5eInventoryMetadata, dnd5eSrdOpportunityAttackAvailable,
   dnd5eSrdUnarmedOpportunity, type QuickRoll,
@@ -46,14 +46,14 @@ export function meleeStrikes(store: StateStore, actor: Actor, items: Item[]): St
   }
   const block = isRecord(actor.data.monster) ? actor.data.monster.statBlock : undefined;
   if (isRecord(block) && Array.isArray(block.actions)) {
+    const attacks = new Map<string, QuickRoll>();
+    for (const roll of rolls.values()) if (roll?.metadata?.attackType === "monster") attacks.set(roll.label, roll);
     for (const action of block.actions) {
-      if (!isRecord(action) || action.kind !== "action" || action.recharge || typeof action.name !== "string" ||
-          typeof action.range !== "string") continue;
-      const feet = /^reach\s+(\d+)\s*ft\b/i.exec(action.range);
-      if (!feet || Number(feet[1]) <= 0 || Number(feet[1]) > 60) continue;
-      const roll = [...rolls.values()].find(row => row?.metadata?.attackType === "monster" && row.label === action.name + " Attack");
-      if (!roll) continue;
-      add(roll.id.slice(0, -"-attack".length), action.name, Number(feet[1]), action.damageType,
+      if (!isRecord(action) || action.kind !== "action" || action.recharge || typeof action.name !== "string") continue;
+      const reach = monsterAttackRanges(action.range).find(mode => mode.mode === "melee")?.maximum;
+      const roll = attacks.get(action.name + " Attack");
+      if (!roll || !reach || reach > 60) continue;
+      add(roll.id.slice(0, -"-attack".length), action.name, reach, action.damageType,
         Boolean(action.condition || action.effects || action.save || action.summary));
     }
   } else {

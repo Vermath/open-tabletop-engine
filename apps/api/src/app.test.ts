@@ -216,6 +216,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/combats/{combatId}/initiative")) return { tools: ["read_combat", "roll_dice"] };
   if (path.includes("/combats/{combatId}/rewards")) return { excluded: "human_reward_approval" };
   if (path.includes("/combats/{combatId}/environment-mechanics")) return { excluded: "human_confirmed_environment_mechanics" };
+  if (path.endsWith("/actions/{actionId}/defense")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/effects/")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/legendary-actions/")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/combatants") || path === "/api/v1/combats/{combatId}") return method === "DELETE" ? { excluded: "direct_combat_end" } : { tools: ["read_combat", "create_proposal"] };
@@ -12408,6 +12409,9 @@ describe("api", () => {
           expectedItemUpdatedAt: {}
         }
       },
+      { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/actions/cact_auth_matrix_reject/defense",
+        headers: { "idempotency-key": "auth-matrix-combat-action-defense" },
+        payload: { choice: "pass", expectedUpdatedAt: authMatrixCombat.updatedAt, expectedUserId: "usr_demo_gm" } },
       { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/actions/cact_auth_matrix_reject/reject", payload: { reason: "missing auth" } },
       { method: "DELETE", url: "/api/v1/combats/cmb_auth_matrix" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/proposals" },
@@ -13184,6 +13188,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/opportunity-attacks", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
       ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
+      ["POST /api/v1/combats/{combatId}/actions/{actionId}/defense", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-rest", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-plans", 409],

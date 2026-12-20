@@ -64,20 +64,23 @@ async function duel(feet = 10) {
   });
   const preview = (weaponTargeting: unknown, user = gm, extra = {}) =>
     post({ ...request, preview: true, weaponTargeting, ...extra }, user);
-  const prepare = (user = gm, input = aim, key = "prepare-weapon") =>
-    post({ ...request, prepare: true, consumeResources: true, strike: true, weaponTargeting: input }, user, key);
+  const prepare = (user = gm, input = aim, key = "prepare-weapon", rollId = request.rollId) =>
+    post({ ...request, rollId, prepare: true, consumeResources: true, strike: true, weaponTargeting: input }, user, key);
   const commit = (user = gm, preparedPreviewKey = "prepare-weapon") =>
     post({ preparedPreviewKey, expectedUpdatedAt: request.expectedUpdatedAt }, user, "commit-" + preparedPreviewKey);
   const confirm = (a: CombatAction) => post({
     expectedUpdatedAt: a.expectedCombatUpdatedAt, expectedActorUpdatedAt: a.expectedActorUpdatedAt,
     expectedItemUpdatedAt: a.expectedItemUpdatedAt,
   }, gm, "confirm-weapon", "/api/v1/combats/" + combat.id + "/actions/" + a.id + "/confirm");
+  const defend = (a: CombatAction) => post({
+    expectedUpdatedAt: a.expectedCombatUpdatedAt, expectedUserId: gm, choice: "dodge",
+  }, gm, "dodge-weapon", "/api/v1/combats/" + combat.id + "/actions/" + a.id + "/defense");
   const cover = (level: "none" | "half" | "three_quarters" | "total") => {
     store.state.scenes[0]!.coverOverrides = [createTimestamped("cover", {
       sourceTokenId: source.id, targetTokenId: target.id, sceneId: scene.id, createdByUserId: gm, level, note: "private note",
     })];
   };
-  return { store, aim, preview, prepare, commit, confirm, cover };
+  return { store, aim, preview, prepare, commit, confirm, defend, cover };
 }
 
 describe("optional map checks on D&D weapon attacks", () => {
@@ -103,8 +106,55 @@ describe("optional map checks on D&D weapon attacks", () => {
     expect((await t.preview(t.aim, gm)).json().quickRoll.formula).toBe("2d20kl1+4");
     guard.hidden = false;
     expect((await t.preview(t.aim, player)).json().quickRoll.formula).toBe("2d20kl1+4");
+    const combat = t.store.state.combats[0]!;
+    const defeated = { ...combat.combatants[1]!, id: "defeated", tokenId: guard.id, defeated: true };
+    combat.combatants.push(defeated);
+    expect((await t.preview(t.aim, player)).json().quickRoll.formula).toBe("1d20+4");
+    defeated.defeated = false;
     t.store.state.actors[1]!.data.conditions = ["incapacitated"];
     expect((await t.preview(t.aim)).json().quickRoll.formula).toBe("1d20+4");
+  });
+
+  it("measures the selected monster action from its stat block and rejects ambiguous or restricted profiles", async () => {
+    const t = await duel(10);
+    const creature = t.store.state.actors[0]!;
+    const attack = { name: "Quills", kind: "action", attackBonus: 6, range: "reach 10 ft. or range 20/60 ft.",
+      damageFormula: "1d6+2", damageType: "piercing" };
+    const actions = [attack];
+    creature.type = "monster";
+    creature.data.monster = { statBlock: { name: "Quill beast", actions } };
+    const cast = (mode: string) => t.preview({ ...t.aim, mode }, gm, { rollId: "monster-quills-attack" });
+    const melee = await cast("melee");
+    expect(melee.statusCode, melee.body.slice(0, 180)).toBe(200);
+    expect(melee.json().quickRoll.formula).toBe("1d20+6");
+    expect(melee.json().resolution.warnings).toContain("10 ft · 10 ft reach · no cover");
+    expect((await cast("thrown")).statusCode).toBe(400);
+    t.store.state.tokens[1]!.x += 150;
+    expect((await cast("melee")).statusCode).toBe(400);
+    expect((await cast("ranged")).json().quickRoll.formula).toBe("2d20kl1+6");
+    actions.push({ ...attack, range: "120 ft." });
+    expect((await cast("ranged")).statusCode).toBe(400);
+    actions.pop();
+    attack.range = "120 ft.; animal form only";
+    expect((await cast("ranged")).statusCode).toBe(400);
+  });
+
+  it("pairs a simple ranged monster attack with its own damage on the far side of normal range", async () => {
+    const t = await duel(35);
+    const creature = t.store.state.actors[0]!;
+    t.store.state.items = [];
+    creature.type = "monster";
+    creature.data.monster = { statBlock: { name: "Quill beast", actions: [
+      { name: "Spines", kind: "action", attackBonus: 6, range: "20/60 ft.", damageFormula: "1d6+2", damageType: "piercing" },
+    ] } };
+    const dice = chooseNatural(16);
+    const review = await t.prepare(gm, { ...t.aim, mode: "ranged" }, "quill", "monster-spines-attack");
+    expect(review.statusCode, review.body.slice(0, 240)).toBe(200);
+    expect(review.json().rolls).toMatchObject([{ formula: "2d20kl1+6" }, { formula: "1d6+2" }]);
+    const applied = await t.commit(gm, "quill");
+    expect(applied.statusCode, applied.body.slice(0, 240)).toBe(200);
+    expect(t.store.state.actors[1]!.data.hp).toMatchObject({ current: 18 - review.json().rolls[1].total });
+    expect(dice).toHaveBeenCalledTimes(2);
   });
 
   it("enforces blocking geometry and directional rulings, reserving overrides for the GM", async () => {
@@ -165,6 +215,59 @@ describe("optional map checks on D&D weapon attacks", () => {
     expect((await t.commit(gm, "uncovered")).body).toBe(applied.body);
     expect(generated).toHaveBeenCalledTimes(3);
     expect(t.store.state.rolls).toHaveLength(2);
+  });
+
+  it("carries a measured hit within five feet through to critical damage on a Paralyzed target", async () => {
+    const t = await duel(5);
+    t.store.state.actors[1]!.data.conditions = ["paralyzed"];
+    chooseNatural(11);
+    const prepared = await t.prepare(gm, { ...t.aim, mode: "melee" });
+    expect(prepared.statusCode, prepared.body.slice(0, 240)).toBe(200);
+    expect(prepared.json().resolution.action.metadata.criticalOutcomes).toMatchObject([
+      { naturalD20: 11, criticalMinimum: 20, outcome: "critical-hit", finalCritical: true },
+    ]);
+    expect(prepared.json().rolls[1].formula).toBe("2d6+2");
+    const committed = await t.commit();
+    expect(committed.statusCode, committed.body.slice(0, 240)).toBe(200);
+    expect(t.store.state.actors[1]!.data.hp).toMatchObject({ current: 18 - prepared.json().rolls[1].total });
+  });
+
+  it("retains a GM range exception when a hit pauses for defense and later confirmation", async () => {
+    const t = await duel(10);
+    chooseNatural(15);
+    const defender = t.store.state.actors[1]!;
+    Object.assign(defender.data, { class: "Rogue", level: 5, classes: [{ className: "Rogue", level: 5 }] });
+    const beyondReach = { ...t.aim, mode: "melee", ruling: "advantage" };
+    const attack = await t.prepare(gm, beyondReach);
+    expect(attack.statusCode, attack.body.slice(0, 220)).toBe(200);
+    const pending = await t.commit();
+    expect(pending.statusCode, pending.body.slice(0, 220)).toBe(200);
+    const combat = t.store.state.combats[0]!;
+    const action = combat.actions![0]!;
+    expect(action.defense?.uncannyDodge).toBe(true);
+    const defense = await t.defend(action);
+    expect(defense.statusCode, defense.body.slice(0, 220)).toBe(200);
+    expect(defender.data.hp).toMatchObject({ current: 18 });
+    const confirmed = await t.confirm(combat.actions![0]!);
+    expect(confirmed.statusCode, confirmed.body.slice(0, 220)).toBe(200);
+    expect(t.store.state.actors[1]!.data.hp).toMatchObject({ current: 18 - Math.floor(attack.json().rolls[1].total / 2) });
+  });
+
+  it.each([true, false])("uses the defender's own Blindsight for Uncanny Dodge within range (%s)", async inReach => {
+    const t = await duel(10);
+    chooseNatural(15);
+    Object.assign(t.store.state.actors[1]!.data, {
+      class: "Rogue", level: 5, classes: [{ className: "Rogue", level: 5 }], conditions: ["blinded"],
+    });
+    Object.assign(t.store.state.tokens[1]!, {
+      visionEnabled: true, visionRadius: 500, senses: [{ type: "blindsight", range: inReach ? 150 : 50 }],
+    });
+    const attack = await t.prepare();
+    expect(attack.statusCode, attack.body.slice(0, 180)).toBe(200);
+    const result = await t.commit();
+    expect(result.statusCode, result.body.slice(0, 180)).toBe(200);
+    if (inReach) expect(result.json().combatAction?.defense?.uncannyDodge).toBe(true);
+    else expect(result.json().combatAction).toBeUndefined();
   });
 
   it("rejects movement after preparation and before GM approval without spending the turn", async () => {

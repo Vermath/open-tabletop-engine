@@ -124,6 +124,43 @@ function nextRevision(value: string): string {
 }
 
 describe("Weapon Mastery prepared-action API", () => {
+  it("requires a different Light weapon and keeps the Bonus Action and Nick on one allowance", async () => {
+    const store = new MemoryStateStore();
+    const { source, target, weapons } = fixtures(store, ["sap", "nick"]);
+    const app = await buildApp({ store });
+    const current = () => store.state.actors.find((row) => row.id === source.id)!;
+    const prepare = (key: string, weapon: string, choices: Record<string, unknown>) => app.inject({
+      method: "POST", url: route(source), headers: { ...gm, "idempotency-key": "light:" + key },
+      payload: {
+        rollId: `item-${weapons.get(weapon)!.id}-attack`, targetActorId: target.id,
+        expectedUpdatedAt: current().updatedAt, prepare: true, commit: false, ...choices
+      }
+    });
+    const extra = { lightExtraAttack: true };
+    try {
+      const opening = await prepare("open", "sap", {});
+      expect(opening.statusCode, opening.body).toBe(200);
+      expect((await commit(app, source, "light:open", opening.json())).statusCode).toBe(200);
+      const same = await prepare("same", "sap", extra);
+      expect(same.statusCode).toBe(409);
+      expect(same.json().message).toContain("different Light weapon");
+      const bonus = await prepare("extra", "nick", extra);
+      expect(bonus.statusCode, bonus.body).toBe(200);
+      expect(bonus.json().resolution.action).toMatchObject({ kind: "bonusAction", ledger: { actionsUsed: 1, lightExtraAttack: "bonus" } });
+      const before = current().updatedAt;
+      const saved = await commit(app, source, "light:extra", bonus.json());
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(current().updatedAt).not.toBe(before);
+      const replay = await commit(app, source, "light:extra", bonus.json());
+      expect(replay.json()).toEqual(saved.json());
+      const again = await prepare("again", "nick", { weaponMastery: { use: true, nickExtraAttack: true } });
+      expect(again.statusCode).toBe(409);
+      expect(again.json().message).toContain("already used");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("persists, replays, sources, grants, and consumes Vex through ordinary attacks", async () => {
     const store = new MemoryStateStore();
     const { source, target, weapons, combat } = fixtures(store, ["vex", "sap"]);

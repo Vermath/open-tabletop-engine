@@ -24,12 +24,13 @@ afterEach(async () => {
 
 // Roll true fair dice with a known test seed so both a 1 and 20 are
 // reproducible independently of runtime scheduling or request retries.
-function chooseNatural(natural: number) {
+function chooseNatural(natural: number, damageTotal?: number) {
   const original = dice.rollFormulaWithFairness;
   vi.spyOn(dice, "rollFormulaWithFairness").mockImplementation(formula => {
     for (let seed = 0; seed < 10000; seed++) {
       const result = original(formula, { serverSeed: "opportunity-" + seed });
-      if (!formula.includes("d20") || dnd5eSrdNaturalD20FromRollTerms(result.rolled.terms) === natural) return result;
+      if (formula.includes("d20") ? dnd5eSrdNaturalD20FromRollTerms(result.rolled.terms) === natural
+        : damageTotal === undefined || result.rolled.total === damageTotal) return result;
     }
     throw new Error("No matching test roll");
   });
@@ -111,6 +112,19 @@ const attack = (row: OpportunityAttack, weapon = "Glaive") => ({
 const apply = (row: OpportunityAttack) => ({ ...version(row), action: "apply" });
 
 describe("optional opportunity attacks before movement", () => {
+  it("shows and applies Great Weapon Fighting on a critical Glaive strike without altering its fair roll", async () => {
+    chooseNatural(20, 5); // 2d10+2 with faces 1 and 2, in either order.
+    const t = await crossing(({ foe }) => { foe.data.features = ["Great Weapon Fighting"]; });
+    await t.success(gm, attack(await t.request()));
+    const rolled = await t.pending();
+    expect(rolled.review?.result).toMatchObject({
+      outcome: "critical-hit", damageFormula: "2d10+2", raw: 5, greatWeaponBonus: 3, damage: 8, hpAfter: 22,
+    });
+    await t.success(gm, apply(rolled));
+    expect(t.store.state.actors[0]!.data.hp).toMatchObject({ current: 22 });
+    expect(t.store.state.rolls.find((row) => row.label === "Opportunity damage")?.total).toBe(5);
+  });
+
   it("uses Shield from this combat for both the displayed AC and the resulting miss", async () => {
     chooseNatural(10); // 14 would hit AC 11 but not a shielded AC 16.
     const t = await crossing();
@@ -263,13 +277,14 @@ describe("opportunity permissions, geometry and recovery", () => {
     expect(ready.review?.options).toEqual([expect.objectContaining({ name: "Keeper", weapon: "Unarmed Strike" })]);
   });
 
-  it("uses a stat block's actual reach, skips ranged and recharge actions and spends nothing on Disengage", async () => {
+  it("uses a stat block's actual reach, skips ranged, restricted and recharge actions and spends nothing on Disengage", async () => {
     const t = await crossing(({ foe, weapon }) => {
       weapon.data.equipped = false;
       foe.type = "monster";
-      const action = { name: "Coil", kind: "action", range: "reach 10 ft.", attackBonus: 6, damageFormula: "2d6+3",
+      const action = { name: "Coil", kind: "action", range: "reach 10 ft. or range 20/60 ft.", attackBonus: 6, damageFormula: "2d6+3",
         damageType: "piercing", condition: "Grappled" };
       foe.data.monster = { statBlock: { actions: [action, { ...action, name: "Spit", range: "30 ft." },
+        { ...action, name: "Claw", range: "reach 10 ft.; animal form only" },
         { ...action, name: "Burst", recharge: "5-6" }] } };
     });
     const request = await t.request(gm);

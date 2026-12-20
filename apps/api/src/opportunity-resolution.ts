@@ -2,7 +2,7 @@ import type { OpportunityMode, OpportunityResult } from "@open-tabletop/api-cont
 import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredOpportunityAttack } from "@open-tabletop/core";
 import {
   combineDnd5eSrdD20RollMode, dnd5eSrdTargetArmorClass, dnd5eSrdCriticalDamageFormula,
-  dnd5eSrdNaturalD20FromRollTerms, resolveDnd5eSrdAction,
+  dnd5eGreatWeaponBonus, dnd5eSrdNaturalD20FromRollTerms, resolveDnd5eSrdAction,
 } from "@open-tabletop/system-sdk";
 import { resolveDamageBatch } from "./dnd-damage-batch.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
@@ -79,12 +79,17 @@ export function resolveOpportunity(
     // Damage belongs to this reaction, never to the actor's next normal
     // attack. The off-turn hit does not arm or consume a turn continuation.
     result.damageFormula = criticalHit ? dnd5eSrdCriticalDamageFormula(strike.damage) : strike.damage;
-    result.raw = Math.max(0, roll(result.damageFormula, "Opportunity damage").total);
-    if (!Number.isSafeInteger(result.raw) || result.raw > 9999) throw new OpportunityError("Review this weapon's damage formula.");
+    const rolled = roll(result.damageFormula, "Opportunity damage");
+    const weapon = items.find((item) => strike.attack.id === "item-" + item.id + "-attack");
+    const bonus = weapon && dnd5eGreatWeaponBonus(actor, weapon, "item-" + weapon.id + "-damage", rolled.terms);
+    result.raw = Math.max(0, rolled.total);
+    const amount = Math.max(0, rolled.total + (bonus ?? 0));
+    if (amount > result.raw) result.greatWeaponBonus = amount - result.raw;
+    if (!Number.isSafeInteger(amount) || amount > 9999) throw new OpportunityError("Review this weapon's damage formula.");
     const state = { ...store.state, actors: store.state.actors.map(a => changed.get(a.id) ?? a) };
     const damage = resolveDamageBatch({
       state, campaignId, combat, now,
-      hits: [{ actorId: target.id, components: [{ amount: result.raw, damageType: strike.damageType }], criticalHit }],
+      hits: [{ actorId: target.id, components: [{ amount, damageType: strike.damageType }], criticalHit }],
       rollSave: (_, save) => roll(save.formula, "Opportunity concentration").total,
     });
     tracker = damage.combat;

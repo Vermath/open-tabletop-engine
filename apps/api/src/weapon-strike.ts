@@ -1,6 +1,7 @@
+import { dndStrikeDamage } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Actor, Item } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_DAMAGE_TYPE_IDS, DND_5E_SRD_SYSTEM_ID,
+  DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdConcentrationCheck, resolveDnd5eSrdAction,
   type Dnd5eSrdActionResolutionInput, type Dnd5eSrdCalculationOverrideContext,
   type QuickRoll, type RulesActionResolutionResult,
@@ -27,16 +28,9 @@ export function planWeaponStrike(
   if (options?.continuationId || options?.effectChoice || options?.saveOutcomes && Object.keys(options.saveOutcomes).length) {
     return { error: "A strike determines its own hit, damage and concentration save." };
   }
-  const weapon = items?.find((item) => item.type === "item" && roll.id === `item-${item.id}-attack`);
-  if (!weapon || roll.metadata?.attackType !== "weapon" || weapon.data.equipped !== true) {
-    return { error: "Select the attack of an equipped weapon for this strike." };
-  }
-  const damage = quickRolls.find((candidate) => candidate.id === `item-${weapon.id}-damage`);
-  if (!damage || !DND_5E_SRD_DAMAGE_TYPE_IDS.some((type) => type === weapon.data.damageType) ||
-      damage.metadata?.damageTypeOptions || damage.metadata?.damageBreakdown || damage.metadata?.damageTypes) {
-    return { error: "Choose a weapon with one damage type or roll its damage separately." };
-  }
-  return { roll: damage, calculationContext };
+  const pair = dndStrikeDamage(actor.id, roll, items ?? [], quickRolls);
+  if (!pair) return { error: "Choose an equipped weapon or monster attack with one damage type and no additional choices." };
+  return { roll: pair.damage, calculationContext };
 }
 
 function actorAfter(actor: Actor, resolution: Resolution) {
@@ -84,7 +78,7 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
   const resolve = (rolled?: FairActionRollResult["rolled"], save?: "success" | "failure") => resolveDnd5eSrdAction({
     actor, items, combat: input.combat, now: input.now,
     roll: { ...strike.roll, formula },
-    targets: [{ actor: target, items: choice.items, rollTotal: rolled?.total, rollTerms: rolled?.terms }],
+    targets: [{ actor: target, items: choice.items, rollTotal: rolled?.total, rollTerms: rolled?.terms, strikeReduction: choice.strikeReduction }],
     options: {
       commit: true, consumeResources: false, applyEffect: true, continuationId,
       ...(save && { saveOutcomes: { [target.id + ":concentration"]: save } }),
