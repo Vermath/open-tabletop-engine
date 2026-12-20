@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveWithRegeneratedIds } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -83,7 +84,7 @@ async function harness() {
   const listen = async (userId: string) => {
     await app.ready();
     const socket = new Socket();
-    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, { socket });
+    const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + userId, wsUpgradeContext(socket));
     const events: EngineEvent[] = [];
     ws.on("message", (raw: unknown) => events.push(JSON.parse(String(raw))));
     return { events, close: () => { ws.terminate(); socket.destroy(); } };

@@ -2,6 +2,7 @@ import { Socket } from "node:net";
 import { seedState, type LiveTableSignal } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -26,7 +27,7 @@ describe("live table signals", () => {
   });
   async function seat(userId: string) {
     const socket = new Socket();
-    const client = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId + "&sceneId=" + sceneId, { socket });
+    const client = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId + "&sceneId=" + sceneId, wsUpgradeContext(socket));
     close.push(() => { client.terminate(); socket.destroy(); });
     const received: LiveTableSignal[] = [];
     const rejected: string[] = [];
