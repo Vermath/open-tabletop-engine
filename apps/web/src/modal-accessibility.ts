@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 const modalFocusableSelector = [
   "a[href]",
@@ -41,7 +41,8 @@ export function useModalAccessibility<T extends HTMLElement>(onClose: () => void
   const closeOnEscape = options.closeOnEscape ?? true;
   const initialFocusRef = options.initialFocusRef;
 
-  useEffect(() => {
+  // An async review can appear between frames. Handle Escape and focus before its first paint.
+  useLayoutEffect(() => {
     if (!enabled) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -79,7 +80,12 @@ export function useModalAccessibility<T extends HTMLElement>(onClose: () => void
     document.addEventListener("keydown", handleKeyDown, true);
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
-      if (restoreTarget?.isConnected) restoreTarget.focus();
+      // A nested dialog can unmount just before React re-enables its parent.
+      if (restoreTarget?.closest("[inert]")) {
+        queueMicrotask(() => {
+          if (restoreTarget.isConnected && document.activeElement === document.body) restoreTarget.focus();
+        });
+      } else if (restoreTarget?.isConnected) restoreTarget.focus();
     };
   }, [closeOnEscape, enabled, initialFocusRef]);
 

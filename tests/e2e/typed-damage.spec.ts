@@ -157,10 +157,26 @@ test("a concentrating caster records a success, reviews a failure separately and
     const sheet = await openDamage(page, activeTestScene.name, token);
     const glance = inspector(page).getByRole("region", { name: "Actor at a glance" });
     const modal = page.getByRole("dialog", { name: "End concentration for Aria?" });
-    await button(glance, "Review ending concentration").click();
+    const trigger = button(glance, "Review ending concentration");
+    // This review opens after a host read. Check the very first committed render.
+    const firstFocus = await page.evaluateHandle(() => {
+      let focused = false;
+      const observer = new MutationObserver(() => {
+        const title = document.getElementById("consequence-review-title");
+        if (!title) return;
+        observer.disconnect();
+        focused = document.activeElement === title;
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+      return () => focused;
+    });
+    await trigger.focus();
+    await trigger.press("Enter");
     await expect(modal).toContainText("Dancing Lights Effect");
+    expect(await firstFocus.evaluate((read) => read())).toBe(true);
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
+    await expect(trigger).toBeFocused();
     await sheet.getByLabel("Typed damage input").selectOption("components");
     await button(sheet, "Review typed damage").click();
     await expect(sheet).toContainText("DC 10 Constitution save");
