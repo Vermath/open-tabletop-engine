@@ -63,7 +63,6 @@ test("a player author can send the GM a record without adding it to the player's
     ]));
     await page.reload();
     await expectCurrentCampaign(page, name);
-    await selectInspectorPanel(page, "Journal");
     await expect(journal).toContainText(shared);
     await expect(journal).not.toContainText(clue);
   } finally {
