@@ -1,4 +1,4 @@
-import type { Scene } from "@open-tabletop/core";
+import type { Campaign, Scene, SceneCreationReceipt } from "@open-tabletop/core";
 
 export interface SceneFollowState {
   sceneSwitch: { readonly current: { sceneId: string } | undefined };
@@ -61,6 +61,24 @@ export function applyAuthoritativeScene(scenes: Scene[], scene: Scene): Scene[] 
       ? { ...candidate, active: false }
       : candidate
   );
+}
+
+/** A create can finish before its background read, or after a newer one.
+ * Publish the campaign revision and new scene together without putting
+ * receipt metadata on the map or replaying a past activation. */
+export function applySceneResponse<T extends { campaigns: Campaign[]; scenes: Scene[] }>(current: T, receipt: SceneCreationReceipt): T {
+  if (!("campaignUpdatedAt" in receipt)) {
+    return { ...current, scenes: applyAuthoritativeScene(current.scenes, receipt) };
+  }
+  const { campaignUpdatedAt, ...scene } = receipt;
+  const campaign = current.campaigns.find(item => item.id === scene.campaignId);
+  if (!campaign || (campaignUpdatedAt && campaign.updatedAt > campaignUpdatedAt)) return current;
+  const campaigns = campaignUpdatedAt && campaign.updatedAt < campaignUpdatedAt
+    ? current.campaigns.map(item => item === campaign ? { ...campaign, updatedAt: campaignUpdatedAt } : item)
+    : current.campaigns;
+  const scenes = current.scenes.some(item => item.id === scene.id)
+    ? current.scenes : applyAuthoritativeScene(current.scenes, scene);
+  return scenes === current.scenes && campaigns === current.campaigns ? current : { ...current, campaigns, scenes };
 }
 
 /**

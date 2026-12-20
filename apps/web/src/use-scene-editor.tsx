@@ -242,7 +242,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
       async (result) => {
         const scene = result.scenes[0];
         if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
-        if (!library.selectCreatedScene(scene)) return;
+        if (!library.selectCreatedScene({ ...scene, campaignUpdatedAt: result.campaign?.updatedAt })) return;
         setSceneDuplicateName(`${scene.name} Copy`);
         setStatus(`${scene.name} duplicated with its scene graph`);
         await refresh(campaignId, scene.id, { syncStatus: false });

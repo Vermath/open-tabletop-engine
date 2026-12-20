@@ -1,5 +1,5 @@
 import { browserUuid } from "./browser-uuid.js";
-import type { MapAsset, PermissionName, Scene, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
+import type { MapAsset, PermissionName, Scene, SceneCreationReceipt, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiPatch, apiPost } from "./api.js";
@@ -24,7 +24,7 @@ interface SceneLibraryOptions {
   hasPermission(permission: PermissionName): boolean;
   setStatus(message: string): void;
   setSceneId(id: string): void;
-  selectCreatedScene(scene: Scene): boolean;
+  selectCreatedScene(scene: SceneCreationReceipt): boolean;
 }
 
 type SceneFilterOptions = {
@@ -191,7 +191,7 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
       (signal) => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: false }, { signal, idempotencyKey: `${request.operationId}:commit` }),
       async (result) => {
         const nextScene = result.scenes.at(-1);
-        if (nextScene && !selectCreatedScene(nextScene)) return;
+        if (nextScene && !selectCreatedScene({ ...nextScene, campaignUpdatedAt: result.campaign?.updatedAt })) return;
         resetSceneFilters();
         setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
         setSceneDuplicationReview(undefined);

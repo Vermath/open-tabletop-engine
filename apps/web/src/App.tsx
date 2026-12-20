@@ -38,7 +38,7 @@ import { compendiumPlacementActions, type PlacementAttempts } from "./compendium
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision, hasSceneVision, workspaceScene } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -52,7 +52,7 @@ import { useBoardImages } from "./board-image-import.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene, tokenSceneReceipt } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applySceneResponse, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene, tokenSceneReceipt } from "./active-scene-state.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -850,13 +850,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   // Apply the mutation response immediately. Realtime reconciles derived vision in the background.
-  function applySceneToSnapshot(scene: Scene) {
+  function applySceneToSnapshot(scene: SceneCreationReceipt) {
     if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      scenes: applyAuthoritativeScene(current.scenes, scene)
-    }));
+    setSnapshot(current => applySceneResponse(current, scene));
   }
 
   function applyTokenScene(scene: Scene) {
@@ -1610,11 +1607,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
   });
 
-  function selectCreatedScene(scene: Scene) {
+  function selectCreatedScene(scene: SceneCreationReceipt) {
     if (!workspaceRequestIsCurrent(scene.campaignId, currentUserId)) return false;
     // The URL follows the rendered scene. Selecting an unknown id first would
     // bookmark the previously active scene until the next snapshot arrives.
-    if (!snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
+    if (scene.campaignUpdatedAt || !snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
     if (realtimeSelectionRef.current.sceneId !== sceneId || sceneSwitchRef.current || sceneDraftDirtyRef.current) return false;
     realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: scene.id };
     setSceneId(scene.id);
