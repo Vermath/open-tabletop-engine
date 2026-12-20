@@ -4,7 +4,7 @@ import type { Campaign } from "../../packages/core/src/index.js";
 import { test } from "./active-scene-fixture.js";
 import { expectImmediateEscape, selectInspectorPanel } from "./inspector-navigation.js";
 import { routeOnce } from "./route-once.js";
-import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
 
@@ -116,14 +116,19 @@ test("Back preserves an unsaved scene and still works after Discard", async ({ p
   await expect(page.locator(".scene-board")).toBeVisible();
 });
 
-async function dismissCampaignList(page: Page) {
+async function dismissCampaignList(page: Page, whileOpen?: () => Promise<void>) {
   const switcher = page.locator("details.campaign-switcher > summary");
   const campaigns = page.getByRole("navigation", { name: "Campaigns" });
   await switcher.press("Enter");
   await expect(campaigns).toBeVisible();
   expect(await campaigns.evaluate((menu) => menu.scrollWidth <= menu.clientWidth + 1)).toBe(true);
   await page.keyboard.press("Tab");
-  await expect(campaigns.getByRole("button").first()).toBeFocused();
+  const first = campaigns.getByRole("button").first();
+  await expect(first).toBeFocused();
+  if (whileOpen) {
+    await whileOpen();
+    await expect(first).toBeFocused();
+  }
   await page.keyboard.press("Escape");
   await expect(campaigns).toBeHidden();
   await expect(switcher).toBeFocused();
@@ -187,6 +192,8 @@ test("a slow, failed switch cannot mix two campaigns and Back restores the origi
 test("a GM keeps Prep across two owned campaigns and returns to Live as a player", async ({ page }) => {
   await prepareTableSeat(page, "player");
   const campaigns: Campaign[] = [];
+  let release!: () => void;
+  const readiness = new Promise<void>((resolve) => { release = resolve; });
   const headers = () => ({ "idempotency-key": randomUUID() });
   async function createOwnedCampaign(label: string) {
     const created = await page.request.post(tableApi + "/campaigns", {
@@ -212,10 +219,22 @@ test("a GM keeps Prep across two owned campaigns and returns to Live as a player
     await prep.click();
     await agent.click();
     await expect(agent).toHaveAttribute("aria-expanded", "true");
+    const prompt = page.getByLabel("AI Agent prompt", { exact: true });
+    await expect(prompt).toBeFocused();
+    // Keep the floating panel loading while the GM opens the campaign list.
+    await routeOnce(page, tableRoute(tableApi + "/campaigns/" + second.id + "/ai/policy"), async (route) => {
+      await readiness;
+      await route.continue();
+    });
     await switchTo(second.name);
     await expect(prep).toHaveAttribute("aria-pressed", "true");
     await expect(agent).toHaveAttribute("aria-expanded", "true");
-    await dismissCampaignList(page);
+    await expect(prompt).toBeDisabled();
+    await dismissCampaignList(page, async () => {
+      release();
+      await expect(prompt).toBeEnabled();
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    });
     await expect(agent).toHaveAttribute("aria-expanded", "true");
     await switchTo("The Ember Vault");
     await expect(page).toHaveURL(/#\/c\/camp_demo\/live\//);
@@ -234,6 +253,7 @@ test("a GM keeps Prep across two owned campaigns and returns to Live as a player
     await dismissCampaignList(page);
     await expect(manage).toHaveAttribute("aria-pressed", "true");
   } finally {
+    release();
     for (const campaign of campaigns) {
       await expect(await page.request.delete(tableApi + "/campaigns/" + campaign.id, {
         headers: headers(), params: { expectedUpdatedAt: campaign.updatedAt },

@@ -361,6 +361,15 @@ test("advanced panels expose labelled controls and keyboard focus states", async
   await expect(aiAgent).toBeHidden();
   await expect(aiAgentToggle).toBeFocused();
 
+  // Palette cleanup restores its opener before the destination takes focus.
+  await page.getByRole("button", { name: "Prep", exact: true }).press("Control+k");
+  const search = page.getByRole("combobox", { name: "Command palette search" });
+  await search.fill("Open AI Agent");
+  await search.press("Enter");
+  await expect(aiPrompt).toBeFocused();
+  await aiPrompt.press("Escape");
+  await expect(aiAgent).toBeHidden();
+
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await openInspectorPanel(page, "SDK");
   const pluginSearch = page.getByRole("textbox", { name: "Plugin marketplace search" });

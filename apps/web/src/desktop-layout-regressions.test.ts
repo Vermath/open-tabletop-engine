@@ -688,10 +688,10 @@ describe("desktop layout regressions", () => {
   });
 
   it("lets the floating AI agent dismiss with Escape before it blocks navigation", () => {
-    expect(appSource).toContain('if (!aiAgentOpen) return;\n    const focusFrame = window.requestAnimationFrame(() => aiAgentPromptRef.current?.focus());');
+    expect(appSource).toContain('if (!aiAgentOpen) return;\n    const closeOnEscape = (event: KeyboardEvent) => {');
     expect(appSource).toContain('event.stopImmediatePropagation();\n      closeAiAgent();');
     expect(appSource).toContain('window.requestAnimationFrame(() => aiAgentToggleRef.current?.focus());');
     expect(appSource).toContain('document.addEventListener("keydown", closeOnEscape);');
-    expect(appSource).toContain('window.cancelAnimationFrame(focusFrame);\n      document.removeEventListener("keydown", closeOnEscape);');
+    expect(appSource).toContain('return () => document.removeEventListener("keydown", closeOnEscape);');
   });
 });

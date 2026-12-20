@@ -155,7 +155,7 @@ import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivit
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
-import { useFocusAfterRender } from "./use-focus-after-render.js";
+import { useFocusAfterRender, useInitialControlFocus } from "./use-focus-after-render.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { TableDisplayControls } from "./table-display-controls.js";
 import { saveForegroundTile } from "./scene-foreground-client.js";
@@ -383,7 +383,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
-  const aiAgentPromptRef = useRef<HTMLTextAreaElement | null>(null);
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
   const blankCanvasAssetUrlsRef = useRef<Set<string>>(new Set());
   const aiAgentBusyRef = useRef(false);
@@ -1297,7 +1296,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   useEffect(() => {
     if (!aiAgentOpen) return;
-    const focusFrame = window.requestAnimationFrame(() => aiAgentPromptRef.current?.focus());
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -1305,10 +1303,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       closeAiAgent();
     };
     document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => document.removeEventListener("keydown", closeOnEscape);
   }, [aiAgentOpen]);
 
   useEffect(() => {
@@ -4094,7 +4089,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         <AiAgentPanel
           campaignId={campaignId}
           localDemo={blankCanvasDemoOpen}
-          promptRef={aiAgentPromptRef}
           messages={aiAgentMessages}
           prompt={aiAgentPrompt}
           status={aiAgentStatus}
@@ -4206,7 +4200,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 function AiAgentPanel(props: {
   campaignId?: string;
   localDemo: boolean;
-  promptRef: { current: HTMLTextAreaElement | null };
   messages: AiAgentMessage[];
   prompt: string;
   status: string;
@@ -4239,19 +4232,9 @@ function AiAgentPanel(props: {
   const codexAuthUrl = props.codexAuth?.authUrl ?? props.codexAuth?.verificationUrl;
   const agentPanel = useMovablePanel(initialAiAgentPanelPosition, initialAiAgentPanelSize, { minWidth: 340, minHeight: 420 });
   const feedRef = useRef<HTMLElement | null>(null);
-  const initialPromptFocusCompleteRef = useRef(false);
+  const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);
   const [referenceDragActive, setReferenceDragActive] = useState(false);
   const hasStreamingAssistant = props.messages.some((message) => message.role === "assistant" && message.streaming);
-  useEffect(() => {
-    if (readinessPresentation.composerDisabled || initialPromptFocusCompleteRef.current) return;
-    const focusFrame = window.requestAnimationFrame(() => {
-      const prompt = props.promptRef.current;
-      if (!prompt || prompt.disabled) return;
-      prompt.focus();
-      initialPromptFocusCompleteRef.current = true;
-    });
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [props.promptRef, readinessPresentation.composerDisabled]);
   useEffect(() => {
     const feed = feedRef.current;
     if (!feed) return;
@@ -4458,7 +4441,7 @@ function AiAgentPanel(props: {
           </div>
         )}
         {props.referenceUploadStatus && <span className="ai-agent-composer-status">{props.referenceUploadStatus}</span>}
-        <textarea ref={props.promptRef} aria-label="AI Agent prompt" value={props.prompt} placeholder={readiness.providerBackedActionsAvailable ? "Ask the agent..." : readiness.label} onChange={(event) => props.onPromptChange(event.target.value)} onKeyDown={handleAiAgentPromptKeyDown} disabled={readinessPresentation.composerDisabled} />
+        <textarea ref={promptRef} aria-label="AI Agent prompt" value={props.prompt} placeholder={readiness.providerBackedActionsAvailable ? "Ask the agent..." : readiness.label} onChange={(event) => props.onPromptChange(event.target.value)} onKeyDown={handleAiAgentPromptKeyDown} disabled={readinessPresentation.composerDisabled} />
         <div className="ai-agent-composer-actions">
           <label className="icon-button ai-agent-attach-button" title="Attach image reference">
             <input
