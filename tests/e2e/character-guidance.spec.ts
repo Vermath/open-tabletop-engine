@@ -196,3 +196,120 @@ test("a 320px GM can compare score methods, restore a recorded roll and create o
     await campaign.remove();
   }
 });
+
+type ScoreReceipt = { id: string; terms: { results: number[] }[]; replay?: string };
+
+async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload" | "keep previous") {
+  test.setTimeout(80_000);
+  const table = "Tarn " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, table, "dnd-5e-srd");
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, table);
+    const open = page.getByRole("button", { name: "Open character creator", exact: true });
+    const panel = creator(page);
+    const button = (name: string) => panel.getByRole("button", { name, exact: true });
+    await open.click();
+    await button("Quick build").click();
+    await panel.locator(".creator-steps").getByRole("button", { name: /Background$/ }).click();
+    await button("Rolled").click();
+
+    let previous: ScoreReceipt | undefined;
+    if (interruption === "keep previous") {
+      const receipt = page.waitForResponse(res => res.request().method() === "POST" && res.url().endsWith("/dice/roll"));
+      await button("Roll six scores").click();
+      previous = await (await receipt).json();
+      await expect(button("Roll again")).toBeEnabled();
+    }
+
+    // The server already recorded the dice in Chat. Only the creator's reply is delayed.
+    const keys: (string | undefined)[] = [];
+    const receipts: ScoreReceipt[] = [];
+    await page.route("**/api/v1/dice/roll", async route => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      const first = keys.push(request.headers()["idempotency-key"]) === 1;
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      const { id, terms } = await response.json();
+      receipts.push({ id, terms, replay: response.headers()["idempotency-replayed"] });
+      if (first) {
+        await hold;
+        // Reload already cancelled the old document's request.
+        if (interruption !== "close") return route.abort("aborted").catch(() => {});
+      }
+      await route.fulfill({ response });
+    });
+    await button(previous ? "Roll again" : "Roll six scores").click();
+    await expect.poll(() => receipts.length).toBe(1);
+    const original = receipts[0]!;
+    expect(keys[0]).toBeTruthy();
+    expect(original.replay).toBeUndefined();
+    const waiting = panel.getByRole("status").filter({ hasText: "Waiting for ability scores" });
+    await expect(waiting).toBeVisible();
+    if (interruption === "close") {
+      await expect(button("Close character creator")).toBeDisabled();
+      await expect(button("Discard draft")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(waiting).toBeVisible();
+      await page.locator(".creator-backdrop").click({ position: { x: 8, y: 8 } });
+      await expect(waiting).toBeVisible();
+      release();
+      await expect(panel).toContainText("Kept scores");
+      await button("Close character creator").click();
+      await page.getByRole("button", { name: "Keep draft and close", exact: true }).click();
+      await expect(panel).toBeHidden();
+    } else {
+      await page.reload({ waitUntil: "commit" });
+      release();
+      await expectCurrentCampaign(page, table);
+    }
+
+    await open.click();
+    await page.getByRole("button", { name: "Resume saved draft", exact: true }).click();
+    if (interruption === "reload") {
+      const retry = button("Retry score roll");
+      await expect(retry).toBeEnabled();
+      expect(keys).toHaveLength(1);
+      await retry.click();
+      await expect(panel).toContainText("Kept scores");
+      expect(receipts[1]).toMatchObject({ id: original.id, terms: original.terms, replay: "true" });
+    } else if (previous) {
+      expect(previous.id).not.toBe(original.id);
+      await expect(button("Next")).toBeDisabled();
+      await button("Keep previous scores").click();
+      await expect(button("Retry score roll")).toHaveCount(0);
+    }
+    await expect(button("Roll again")).toBeVisible();
+    await button("Next").click();
+    await expect(preview(panel)).toBeVisible();
+    const created = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/characters"));
+    await button("Create character").click();
+    const response = await created;
+    expect(response.ok()).toBe(true);
+    expect(keys).toEqual(interruption === "reload" ? [keys[0], keys[0]] : [keys[0]]);
+    const chosen = previous ?? original;
+    expect((await response.json()).actor.data.origin).toMatchObject({
+      abilityScoreMethod: "rolled", scoreRoll: { rollId: chosen.id, dice: chosen.terms.map(term => term.results) },
+    });
+    await expect(panel).toBeHidden();
+  } finally {
+    release();
+    await campaign.remove();
+  }
+}
+
+test("a delayed ability roll survives close attempts and reopening the kept character draft", async ({ page }) => {
+  await checkPendingScoreRoll(page, "close");
+});
+
+test("a reload during ability rolling waits for an explicit retry and replays the original dice", async ({ page }) => {
+  await checkPendingScoreRoll(page, "reload");
+});
+
+test("the creator can keep earlier scores after an interrupted reroll without rolling again", async ({ page }) => {
+  await checkPendingScoreRoll(page, "keep previous");
+});

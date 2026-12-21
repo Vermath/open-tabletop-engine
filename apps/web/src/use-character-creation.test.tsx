@@ -6,6 +6,7 @@ import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import type { CharacterImportDialog } from "./character-import-dialog.js";
 import type { CharacterCreatorDialog } from "./character-creator-dialog.js";
 import { characterDraftStore } from "./character-draft-store.js";
+import { newCreationKey } from "./creation-receipt.js";
 import type { DraftStorage } from "./local-draft-storage.js";
 import { planDraft, planEditor, sendCharacterPlan } from "./character-plan.js";
 import { abilityRollFormula } from "@open-tabletop/api-contracts/character-scores";
@@ -210,20 +211,44 @@ it("only posts a requested roll and reuses a private, seat-bound request until t
   expect(post).not.toHaveBeenCalled();
   const receipt = { campaignId, userId, id: "roll", visibility: "whisper", formula: abilityRollFormula, terms: dice.map((results) => ({ results })) };
   const draw = creator.onRollScores!;
+  const key = newCreationKey();
   post.mockRejectedValueOnce(new Error("No connection")).mockResolvedValue(receipt);
-  await expect(draw()).rejects.toThrow("No connection");
-  await expect(draw()).resolves.toEqual({ rollId: "roll", dice });
+  await expect(draw(key)).rejects.toThrow("No connection");
+  await expect(draw(key)).resolves.toEqual({ rollId: "roll", dice });
   const first = post.mock.calls[0]!;
   expect(first[0]).toBe("/api/v1/dice/roll");
   expect(first[1]).toMatchObject({ campaignId, expectedSeat: { id, role, createdAt }, expectedUserId: userId, visibility: "whisper", formula: abilityRollFormula });
-  expect(first[2]?.idempotencyKey).toBeTruthy();
+  expect(first[2]?.idempotencyKey).toBe(key);
+  expect(first[1]).not.toHaveProperty("pendingRollKey");
   expect(post.mock.calls[1]![2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
-  const pending = draw();
+  const pending = draw(newCreationKey());
   seat.campaignId = "elsewhere";
   await expect(pending).rejects.toThrow("Check the roll");
   expect(post.mock.calls[2]![2]?.idempotencyKey).not.toBe(first[2]?.idempotencyKey);
-  await expect(draw()).rejects.toThrow("seat changed");
+  await expect(draw(newCreationKey())).rejects.toThrow("seat changed");
   expect(post).toHaveBeenCalledTimes(3);
+});
+
+it("bounds the wait for an ability roll without starting a second request", async () => {
+  const { post, create, render } = table();
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  await create.openCharacterCreator();
+  renderToStaticMarkup(render().renderCharacterDialogs());
+  const key = newCreationKey();
+  vi.useFakeTimers();
+  try {
+    post.mockImplementationOnce((_path, _body, options) => new Promise((_resolve, reject) => {
+      const signal = options!.signal!;
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }));
+    const check = expect(creator.onRollScores!(key)).rejects.toThrow("Retry the score roll");
+    await vi.advanceTimersByTimeAsync(30_000);
+    await check;
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]?.[2]?.idempotencyKey).toBe(key);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("offers no dice action to a seat without dice.roll, and cancels superseded calculation requests", async () => {

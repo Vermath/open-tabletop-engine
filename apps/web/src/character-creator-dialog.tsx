@@ -241,6 +241,7 @@ export function storedCharacterCreatorDraft(value: unknown): StoredCharacterCrea
   if (draft.planSendUnconfirmed !== undefined && (draft.planSendUnconfirmed !== true || draft.pending !== undefined)) return undefined;
   if (draft.pending !== undefined && (!isRecord(draft.pending) || !validCreationKey(draft.pending.idempotencyKey)
     || typeof draft.pending.systemId !== "string" || !draft.pending.systemId || Object.keys(draft.pending).length !== 2)) return undefined;
+  if (Object.hasOwn(draft.input, "pendingRollKey")) return undefined;
   if (draft.input.creationMode !== undefined && draft.input.creationMode !== "level-one-srd") return undefined;
   if (!validDraftScores(draft.input, draft.scoreChoices, !!draft.pending)) return undefined;
   for (const field of characterCreatorStringFields) {
@@ -558,7 +559,7 @@ interface CharacterCreatorDialogProps {
   onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">,
     sourcePlanId?: string, onAccepted?: () => boolean): Promise<void>;
   onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
-  onRollScores?(): Promise<CharacterScoreRoll>;
+  onRollScores?(idempotencyKey: string): Promise<CharacterScoreRoll>;
 }
 
 type CharacterCreatorStoredDraftState =
@@ -867,7 +868,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const magicInitiateHelpId = useId();
 
   function requestClose(): void {
-    if (creating) return;
+    if (creating || rolling) return;
     if (unconfirmed) {
       if (draftSaveStatus === "saved") props.onClose();
       return;
@@ -1104,7 +1105,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   if (missingOwner) validationIssues.push({ step: "Finish", message: "Choose a current member to play this character." });
   const draftFingerprint = JSON.stringify(draftSnapshot);
   const { onPreview } = props;
-  const activeScoreError = characterScoreIssue(draftSnapshot.input);
+  const scorePending = scoreMethod === "rolled" && scoreChoices.pendingRollKey;
+  const activeScoreError = scorePending
+    ? { message: rolling ? "The host is recording your dice." : "Retry the score roll or choose another score method." }
+    : characterScoreIssue(draftSnapshot.input);
+  if (scorePending && scoreChoices.rolled && activeScoreError) validationIssues.push({ step: "Background", message: activeScoreError.message });
   const previewOpen = stepName === "Finish" || (stepName === "Background" && showPreview);
   const incomplete = validationIssues.some((issue) => issue.step !== "Finish");
   // An explicitly requested early look can use the same recommendations
@@ -1260,13 +1265,19 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   async function rollScores() {
     if (!props.onRollScores || rolling) return;
+    // Save before the POST. A lost reply or reload can then recover the same
+    // private roll without sending the key in a character or shared plan.
+    const key = scoreChoices.pendingRollKey ?? newCreationKey();
+    const pending = { ...scoreChoices, pendingRollKey: key };
+    if (!reviewing) setDraftSaveStatus(store.change({ ...draftSnapshot, scoreChoices: pending }));
+    setScoreChoices(pending);
+    setDraftTouched(true);
     setRolling(true);
     setRollError("");
     try {
-      const scoreRoll = await props.onRollScores();
+      const scoreRoll = await props.onRollScores(key);
       const abilityScores = suggestScores(templateId, scoreRoll.dice.map(rolledScore));
-      setScoreChoices((current) => ({ ...current, rolled: { scoreRoll, abilityScores } }));
-      setDraftTouched(true);
+      setScoreChoices(current => ({ ...current, pendingRollKey: undefined, rolled: { scoreRoll, abilityScores } }));
     } catch (reason) {
       setRollError(errorMessage(reason));
     } finally {
@@ -1317,15 +1328,16 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             <p>{stepName === "Class" && origins ? "Level 1 · D&D SRD 5.2.1" : buildSummary || template?.name || "Choose a class to begin"}</p>
             {reviewing ? <small>Edits stay here until approval.</small>
               : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? "Edits stay private until you send." : "Only this browser keeps your draft."}</small>}
-            {!creating && draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
+            {rolling && <small role="status">Waiting for ability scores…</small>}
+            {!creating && !rolling && draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
             {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
             {(creating || draftTouched) && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.{creating && " Keep this tab open until the table confirms."}</small>}
           </div>
           <div className="inline-actions" inert={creating || undefined}>
-            {draftTouched && !reviewing && <button className="ghost-button" type="button" onClick={requestClose} aria-label="Discard draft" title="Discard draft">
+            {draftTouched && !reviewing && <button className="ghost-button" type="button" disabled={rolling} onClick={requestClose} aria-label="Discard draft" title="Discard draft">
               <Trash2 aria-hidden="true" size={16} /><span>Discard draft</span>
             </button>}
-            <button className="icon-button" type="button" aria-label="Close character creator" onClick={requestClose}><X size={16} /></button>
+            <button className="icon-button" type="button" aria-label="Close character creator" disabled={rolling} onClick={requestClose}><X size={16} /></button>
           </div>
         </header>
         <nav className="creator-steps" aria-label="Creator steps" inert={creating || undefined}>
@@ -1566,6 +1578,10 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   onMethod={(method) => { setScoreMethod(method); setDraftTouched(true); setRollError(""); }}
                   onChange={(choices) => { setScoreChoices(choices); setDraftTouched(true); }}
                   onRoll={props.onRollScores && (() => void rollScores())} rolling={rolling} rollError={rollError}
+                  onKeepPrevious={() => {
+                    setScoreChoices(current => ({ ...current, pendingRollKey: undefined }));
+                    setRollError("");
+                  }}
                 />
                 <strong className="creator-note">Background increases · {background?.name}</strong>
                 <div className="segmented-control" role="group" aria-label="Ability score spread">

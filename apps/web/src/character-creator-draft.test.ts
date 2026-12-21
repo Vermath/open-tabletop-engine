@@ -6,12 +6,15 @@ import { describe, expect, it } from "vitest";
 import type { CampaignMemberInfo, CharacterTemplateInfo } from "./api.js";
 import {
   CharacterCreatorDialog,
+  characterPreviewInput,
   recoverableCharacterCreatorDraft,
   storedCharacterCreatorDraft,
   type StoredCharacterCreatorDraft
 } from "./character-creator-dialog.js";
 import { characterDraftKey, characterDraftStore } from "./character-draft-store.js";
+import { planChoices, portablePlan } from "./character-plan.js";
 import { initialScoreChoices, manualScore, selectedScores, swapCreatorScore } from "./character-score-state.js";
+import { newCreationKey, validCreationKey } from "./creation-receipt.js";
 import { localDraftKey, readLocalDraft } from "./local-draft-storage.js";
 
 const member: CampaignMemberInfo = {
@@ -84,6 +87,42 @@ describe("character creator draft recovery", () => {
     expect(storedCharacterCreatorDraft(draft)).toMatchObject({ scoreChoices });
     dice[1]![0] = 6;
     expect(storedCharacterCreatorDraft(draft)).toBeUndefined();
+  });
+
+  it.each(["first roll", "reroll"])("recovers the pending %s key only in this seat's local score choices", (attempt) => {
+    const storage = memoryStorage();
+    const pendingRollKey = newCreationKey();
+    expect(validCreationKey(pendingRollKey)).toBe(true);
+    const previous = attempt === "reroll" ? {
+      scoreRoll: { rollId: "roll-before-retry", dice: [[6,5,4,2], [5,5,4,1], [5,4,4,3], [4,4,4,3], [4,3,3,2], [3,3,2,1]] },
+      abilityScores: { strength: 14, dexterity: 15, constitution: 13, intelligence: 12, wisdom: 10, charisma: 8 },
+    } : undefined;
+    const input = { ...validDraft.input, abilityScoreMethod: "rolled" as const, ...previous };
+    const scoreChoices = { ...initialScoreChoices(input), pendingRollKey };
+    expect(characterDraftStore(member, storage).change({ ...validDraft, input, scoreChoices })).toBe("saved");
+    const stored = readLocalDraft(characterDraftKey(member)!, storage);
+    const restored = storedCharacterCreatorDraft(stored)!;
+    expect(restored.input).toEqual(input);
+    const choices = initialScoreChoices(restored.input, restored.scoreChoices);
+    expect(choices.pendingRollKey).toBe(pendingRollKey);
+    expect(choices.rolled).toEqual(previous);
+    expect(selectedScores("rolled", choices)).toEqual(previous?.abilityScores);
+    expect(characterPreviewInput(fighterTemplate, restored.input)).not.toHaveProperty("pendingRollKey");
+    const shared = planChoices(restored.templateId, restored.input);
+    if (previous) {
+      expect(shared).toMatchObject(previous);
+      expect(JSON.stringify(shared)).not.toContain(pendingRollKey);
+      expect(portablePlan(shared!)).not.toContain(pendingRollKey);
+    } else expect(shared).toBeUndefined();
+  });
+
+  it("rejects malformed local roll keys and keys misplaced in character input", () => {
+    const scoreChoices = initialScoreChoices();
+    for (const pendingRollKey of [{}, null, "", "create:invalid", 5]) {
+      expect(storedCharacterCreatorDraft({ ...validDraft, scoreChoices: { ...scoreChoices, pendingRollKey } })).toBeUndefined();
+    }
+    const input = { ...validDraft.input, pendingRollKey: newCreationKey() };
+    expect(storedCharacterCreatorDraft({ ...validDraft, input })).toBeUndefined();
   });
 
   it.each([

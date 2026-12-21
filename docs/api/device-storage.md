@@ -65,6 +65,8 @@ If the host copied or deleted a campaign but could not load the next screen, cho
 
 ### Check a creation after a lost connection
 
+If you refresh the page before a private ability roll returns, choose **Resume saved draft** and **Retry score roll** on Background. Only the browser draft stores the retry key. The original dice stay in private Chat.
+
 If you lose the reply after creating a character, return to the creator, choose **Resume saved draft**, then **Check original submission**. The host checks for the same character, including any changes since the first save. A check cannot add another character or grant extra gear.
 
 A new [card deck](card-decks.md) or [rollable table](rollable-tables.md) has the same protection. **Retry save** checks the current collection. If the original no longer exists or never arrived, look through the party or collection before choosing **Edit as new**. This gives the draft a fresh submission the next time you create it. When browser storage is unavailable, keep the editor open to check the result.
