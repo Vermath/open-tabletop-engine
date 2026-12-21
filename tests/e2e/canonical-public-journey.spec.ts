@@ -122,9 +122,10 @@ async function createPlayerBard(page: Page, input: { characterName: string; play
   await dialog.getByRole("button", { name: /Next/ }).click();
 
   await dialog.getByRole("radio").filter({ hasText: "Soldier" }).click();
-  // Soldier cannot raise Charisma. Assigning 14 gives this Bard two uses
-  // of Inspiration and lets us verify both expenditure and full recovery.
-  await dialog.getByLabel("Charisma standard array score").selectOption("14");
+  // Assign Charisma 15 for two Inspiration uses and keep Dexterity 14
+  // or higher so Dagger damage always changes the GM's target sheet.
+  await dialog.getByLabel("Charisma standard array score").selectOption("15");
+  await dialog.getByLabel("Dexterity standard array score").selectOption("14");
   await checkCreatorChoice(dialog, "Dancing Lights");
   await checkCreatorChoice(dialog, "Vicious Mockery");
   await checkCreatorChoice(dialog, "Healing Word");
@@ -581,8 +582,10 @@ async function exercisePlayerCombatAction(playerPage: Page, gmPage: Page, charac
   }
   expect(continuationArmed, "a committed weapon hit should arm the matching damage continuation").toBe(true);
 
-  await applyEffect.check();
   const damage = actionSheet.locator("article").filter({ hasText: /(?:Dagger|Rapier|Shortsword) Damage/ }).first();
+  const damageName = await damage.locator("strong").first().innerText();
+  await actorPanel.getByLabel("Choose an action", { exact: true }).selectOption({ label: damageName });
+  await applyEffect.check();
   await expect(damage).toContainText("effect supported");
   await damage.getByRole("button", { name: "Preview" }).click();
   await expect(resolutionPreview.locator(".operator-row", { hasText: "Previewed action" })).toContainText("Damage");
