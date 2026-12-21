@@ -18,6 +18,8 @@ Give the character a name. On **Finish**, choose **Send to GM**. Until you send 
 
 **Player** — In **Actors → Actions**, choose the equipped weapon’s attack and select the monster under **Target actor**. Choose **Check range and cover** to use the map. Turn on **On-hit damage** to roll damage only if the attack hits. Review the target, roll and cost before committing.
 
+If the Fighter has the Soldier background, try **Savage Attacker**. On a hit, compare the two weapon damage totals before defenses. Check that the monster’s HP stays unchanged until the GM approves.
+
 **GM** — Open **Combat** to review a pending hit against the monster. If a defender has a reaction, let the owner choose it or pass. The GM can rule on their behalf. **Confirm** applies the changes together. **Reject** leaves the sheets unchanged. If the tracker or equipment changed after review, reject the stale request and start again.
 
 On the monster’s turn, try a Brown Bear’s **Multiattack**. After a Bite, check the remaining choice and select a target for Claw. Follow the stat block for extra effects such as knocking a target Prone. See [weapon targeting and defense](../api/weapon-targeting.md) and [the GM combat guide](../api/dnd-gm-combat.md).

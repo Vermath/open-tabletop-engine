@@ -2,7 +2,7 @@ import type { Actor, Combat, Dnd5eSrdSpellPreparationMutationResult, Item } from
 import { Boxes, Check, Eraser, KeyRound, Plus, WandSparkles } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { itemDisplayLabel, itemEquippedLabel, itemPreparedLabel } from "./actor-sheet-data.js";
+import { isDndInventoryWeapon, isItemEquipped, itemDisplayLabel, itemEquippedLabel, itemPreparedLabel } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
@@ -57,7 +57,7 @@ export function filterActorLoadoutItems(items: Item[], search: string, filter: A
     const isMagic = item.type === "spell" || item.type === "talent" || item.type === "ritual";
     const matchesFilter =
       filter === "all" ||
-      (filter === "equipped" && data.equipped !== false && !isMagic && item.type !== "clue") ||
+      (filter === "equipped" && !isMagic && item.type !== "clue" && isItemEquipped(item)) ||
       (filter === "consumable" && (data.quantity !== undefined || data.consumable === true || dnd5eGearUses(item))) ||
       (filter === "magic" && isMagic);
     if (!matchesFilter) return false;
@@ -152,7 +152,7 @@ function LoadoutItems({
   const inventory = actorItems.filter((item) => item.type !== "spell" && item.type !== "talent" && item.type !== "clue" && item.type !== "ritual");
   const magic = actorItems.filter((item) => item.type === "spell" || item.type === "talent" || item.type === "ritual");
   const filteredActorItems = filterActorLoadoutItems(actorItems, search, filter);
-  const readyableGear = inventory.filter((item) => recordValue(item.data).equipped === false &&
+  const readyableGear = inventory.filter((item) => recordValue(item.data).equipped === false && !isDndInventoryWeapon(item) &&
     (!commerce || (dnd5eInventoryItem(item) && dnd5eInventoryMetadata(item).quantity > 0)));
   const preparableMagic = magic.filter((item) => {
     const data = recordValue(item.data);
@@ -333,6 +333,7 @@ function LoadoutItems({
             className="ghost-button"
             type="button"
             disabled={!canUpdateActor || mutationPending || readyableGear.length === 0}
+            title={actor.systemId === "dnd-5e-srd" ? "Equip weapons individually using their Equipped checkboxes." : undefined}
             onClick={() => void runOperation("Ready carried gear", () => Promise.all(readyableGear.map((item) => updateItemData(item, { equipped: true }))).then(() => undefined))}
           >
             <Check size={14} /> Ready carried gear
@@ -372,6 +373,7 @@ function LoadoutItems({
           const physicalItem = Boolean(commerce && dnd5eInventoryItem(item));
           const isGearLike = commerce ? physicalItem : !isSpellLike && item.type !== "clue";
           const amount = dnd5eInventoryMetadata(item).quantity;
+          const emptyGear = !amount && (physicalItem || isDndInventoryWeapon(item));
           const depth = layout.depth.get(item.id) ?? 0;
           const target = Boolean(dragging && gear && gearDrop(layout, dragging, item));
           const requiresAttunement = actor.systemId === "dnd-5e-srd" && (data.requiresAttunement === true || (typeof data.attunementRequirement === "string" && data.attunementRequirement.trim().length > 0));
@@ -426,8 +428,8 @@ function LoadoutItems({
                     <input
                       aria-label={`${item.name} equipped`}
                       type="checkbox"
-                      checked={data.equipped !== false && (!physicalItem || amount > 0)}
-                      disabled={!canUpdateActor || mutationPending || (physicalItem && !amount)}
+                      checked={isItemEquipped(item) && !emptyGear}
+                      disabled={!canUpdateActor || mutationPending || emptyGear}
                       onChange={(event) => {
                         const checked = event.currentTarget.checked;
                         void runOperation(`${checked ? "Equip" : "Stow"} ${item.name}`, () => updateItemData(item, { equipped: checked }));

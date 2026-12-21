@@ -6,6 +6,8 @@ Pick a class and choose **Quick build** for a playable character with standard s
 
 For your own build, choose **Next**. On **Origin** or **Background**, **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
 
+If the build includes weapons, one starts equipped. **Quick build** pairs a Ranger’s Longbow or a Rogue’s Shortbow with its mastery when available. **Fill choices** keeps the masteries you already picked. Open **Actors → Loadout** after creation to switch weapons or check ammunition before [your first attack](weapon-targeting.md).
+
 ## Share a plan with the GM
 
 1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.

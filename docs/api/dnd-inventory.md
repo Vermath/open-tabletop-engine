@@ -13,6 +13,12 @@ The host rejects cycles, more than five levels of nesting, mismatched ammunition
 
 Carrying capacity uses Strength, size, supported traits such as Powerful Build and active equipped Strength-setting gear, or a manual character override. Fifty coins weigh one pound. The sheet shows the higher push, drag and lift limit when available. Pushing or dragging more than carrying capacity reduces speed to 5 feet. Apply that movement limit manually.
 
+## Ready a weapon
+
+Guided characters normally start with one weapon equipped and any spares carried. If the class package has no weapons, the creator checks the background equipment. Coin-only packages may leave you without a weapon.
+
+Check **Equipped** on each weapon you want ready. **Ready carried gear** leaves weapons alone. When the same weapon appears twice, the action list distinguishes the equipped and carried copies. For older sheets, a weapon with no recorded choice appears carried until you equip it. Opening the sheet leaves saved equipment unchanged. [On-hit damage and Savage Attacker](weapon-targeting.md) require an equipped weapon.
+
 ## Attunement and charges
 
 **Equipped** and **Attune** are separate. Use **Attune** or **Unattune** after the required short rest. The host checks remaining slots, known prerequisites and repeated copies of the same catalog entry. Unknown prerequisites and exceptions require a GM ruling. Breaking a cursed bond requires an explicit documented ruling. The GM handles other ways a bond can end, including losing a prerequisite or spending too long away from an item.
