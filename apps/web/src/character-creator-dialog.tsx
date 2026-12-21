@@ -170,7 +170,10 @@ export interface StoredCharacterCreatorDraft {
   input: CharacterCreateInput;
   scoreChoices?: ScoreChoices;
   pending?: { systemId: string; idempotencyKey: string };
+  planSendUnconfirmed?: true;
 }
+
+const unconfirmedPlanNotice = "Your GM may already have this plan. Check Party or your shared plan before sending again.";
 
 const characterCreatorStringFields = [
   "name",
@@ -235,6 +238,7 @@ export function storedCharacterCreatorDraft(value: unknown): StoredCharacterCrea
   if (!isRecord(value)) return undefined;
   const draft = value as Partial<StoredCharacterCreatorDraft>;
   if (typeof draft.templateId !== "string" || draft.templateId.length === 0 || !Number.isInteger(draft.stepIndex) || (draft.stepIndex ?? -1) < 0 || (draft.stepIndex ?? 4) > 3 || !isRecord(draft.input)) return undefined;
+  if (draft.planSendUnconfirmed !== undefined && (draft.planSendUnconfirmed !== true || draft.pending !== undefined)) return undefined;
   if (draft.pending !== undefined && (!isRecord(draft.pending) || !validCreationKey(draft.pending.idempotencyKey)
     || typeof draft.pending.systemId !== "string" || !draft.pending.systemId || Object.keys(draft.pending).length !== 2)) return undefined;
   if (draft.input.creationMode !== undefined && draft.input.creationMode !== "level-one-srd") return undefined;
@@ -583,7 +587,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     if (stored.status === "missing") return { status: "missing" };
     if (stored.status !== "ready") return { status: stored.status };
     const draft = storedCharacterCreatorDraft(stored.value);
-    if (access && draft?.pending) return { status: "invalid" };
+    if ((access && draft?.pending) || (!access && draft?.planSendUnconfirmed)) return { status: "invalid" };
     return draft ? { status: "ready", draft } : { status: "invalid" };
   });
   const storedDraft = storedDraftState.status === "ready" ? storedDraftState.draft : undefined;
@@ -613,6 +617,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
               <h2 id="character-draft-recovery-title">Recover character draft?</h2>
               <p id="character-draft-recovery-description">
                 {recoverableDraft?.pending ? "This character may already be in the party. Resume to check the original submission."
+                  : recoverableDraft?.planSendUnconfirmed ? unconfirmedPlanNotice
                   : needsCatalog ? originRecoveryNotice
                   : recoverableDraft ? "A saved character is waiting in this browser. Resume it or discard it and start over."
                   : storedDraftState.status === "invalid" ? "This saved character did not pass safety validation. It remains stored unchanged until you explicitly discard it."
@@ -848,6 +853,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const closePromptOpen = Boolean(closeStep);
   const [creating, setCreating] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(storedDraft?.pending ? storedDraft : undefined);
+  const [planSendUnconfirmed, setPlanSendUnconfirmed] = useState(planning && !!storedDraft?.planSendUnconfirmed);
   const [error, setError] = useState("");
   const originLanguageHelpId = useId();
   const classLanguageHelpId = useId();
@@ -1089,6 +1095,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     templateId,
     stepIndex,
     input: creationInput(),
+    ...(planSendUnconfirmed && { planSendUnconfirmed: true as const }),
     ...(origins ? { scoreChoices } : {})
   };
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
@@ -1179,18 +1186,29 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     if (!template || creating || (!unconfirmed && validationIssues.length > 0)) return;
     if (editor && planning) {
       if (!exportable || editor.stale) return;
-      const saved = store.change(draftSnapshot);
+      // A GM may approve the plan before a disconnected player receives the reply.
+      const saved = store.change({ ...draftSnapshot, planSendUnconfirmed: true });
+      setDraftSaveStatus(saved);
       if (saved === "conflict") {
-        setDraftSaveStatus("conflict");
         setError("Another tab changed your draft. Download this plan or reopen to review its copy.");
         return;
       }
       setCreating(true);
       setError("");
+      let accepted = false;
       try {
-        await sendCharacterPlan(editor, exportable, () => saved === "saved" && store.clearSubmitted());
+        await sendCharacterPlan(editor, exportable, () => {
+          accepted = true;
+          return saved === "saved" && store.clearSubmitted();
+        });
         props.onClose();
       } catch (reason) {
+        if (accepted) return; // The table changed during refresh. Do not restore the submitted draft.
+        if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408) {
+          setDraftSaveStatus(store.change(draftSnapshot));
+        } else {
+          setPlanSendUnconfirmed(true);
+        }
         setCreating(false);
         setError(errorMessage(reason));
       }
@@ -1237,7 +1255,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       setError(first.message);
       return;
     }
-    props.onReview({ templateId, stepIndex: steps.length - 1, input: next, scoreChoices: initialScoreChoices(next, scoreChoices) }, draftSnapshot);
+    props.onReview({ ...draftSnapshot, stepIndex: steps.length - 1, input: next, scoreChoices: initialScoreChoices(next, scoreChoices) }, draftSnapshot);
   }
 
   async function rollScores() {
@@ -1785,6 +1803,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 <strong>Played by {owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? "an unavailable player"}</strong>
                 <p>{planning ? "Only you and this table’s GMs can read a shared plan. A GM can edit it before approval."
                   : "Approval creates a new character for this player. You can edit these choices first."}</p>
+                {planSendUnconfirmed && !creating && <p role="alert">{unconfirmedPlanNotice}</p>}
                 {planning && editor.original && <p>Sending replaces your previous plan, {editor.original.choices.name}.</p>}
                 {editor.original?.feedback && <p className="creator-feedback">GM · {editor.original.feedback}</p>}
               </div> : <label>
