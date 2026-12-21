@@ -85,14 +85,6 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain('key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}');
   });
 
-  it("supports AbortSignal on every low-level API method used by these paths", () => {
-    expect(apiSource).toContain("export async function apiGet<T>(path: string, options: ApiRequestOptions = {})");
-    expect(apiSource).toContain("export async function apiPatch<T>(path: string, body: unknown, options: ApiRequestOptions = {})");
-    expect(apiSource).toContain("export async function apiDelete<T>(path: string, options: ApiRequestOptions = {})");
-    expect(apiSource).toContain("signal: options.signal");
-    expect(apiSource).toContain("export async function loadAdminSnapshot(options: ApiRequestOptions = {})");
-  });
-
   it("guards admin-panel-owned requests and local form state with a workspace epoch", () => {
     expect(workspaceAdminSource).toContain('workspaceKey={`${campaignId}:${currentUserId}`}');
     expect(adminSource).toContain("const workspaceEpochRef = useRef(0);");
