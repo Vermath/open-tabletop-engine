@@ -152,7 +152,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   }
 
   async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
-    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string) {
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string, onAccepted?: () => boolean) {
     const request = currentWorkspaceRequestIdentity();
     if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     if (plannerKey && (!gm || !sourcePlanId || plannerKey !== planKey)) throw new Error("Reopen character plans to review this choice.");
@@ -164,8 +164,12 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         (attempt.replayOnly && !replayed)) {
       throw new Error("Could not confirm this character. Check the party before trying again.");
     }
+    // Even when quota prevented saving the larger pending record, retire the
+    // bound draft as soon as the host confirms creation, before the next read.
+    const cleared = onAccepted?.();
     if (!workspaceIdentityIsCurrent(request)) return;
-    const successStatus = `${created.actor.name} joined the party`;
+    const successStatus = `${created.actor.name} joined the party` +
+      (cleared === false ? ". Check the party before using any remaining browser draft" : "");
     try {
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       if (!workspaceIdentityIsCurrent(request)) return;

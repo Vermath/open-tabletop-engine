@@ -551,7 +551,8 @@ interface CharacterCreatorDialogProps {
   members: Snapshot["members"];
   currentUserId: string;
   onClose(): void;
-  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string): Promise<void>;
+  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">,
+    sourcePlanId?: string, onAccepted?: () => boolean): Promise<void>;
   onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
   onRollScores?(): Promise<CharacterScoreRoll>;
 }
@@ -1187,7 +1188,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       setCreating(true);
       setError("");
       try {
-        await sendCharacterPlan(editor, exportable, () => saved === "saved" && store.discard());
+        await sendCharacterPlan(editor, exportable, () => saved === "saved" && store.clearSubmitted());
         props.onClose();
       } catch (reason) {
         setCreating(false);
@@ -1210,8 +1211,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setCreating(true);
     setError("");
     try {
-      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed }, sourcePlanId);
-      store.change();
+      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed },
+        sourcePlanId, store.clearSubmitted);
     } catch (submitError) {
       if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || (reviewing && submitError.status === 409))) {
         setDraftSaveStatus(store.change(draftSnapshot));
@@ -1298,9 +1299,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             <p>{stepName === "Class" && origins ? "Level 1 · D&D SRD 5.2.1" : buildSummary || template?.name || "Choose a class to begin"}</p>
             {reviewing ? <small>Edits stay here until approval.</small>
               : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? "Edits stay private until you send." : "Only this browser keeps your draft."}</small>}
-            {draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
+            {!creating && draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
             {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
-            {draftTouched && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.</small>}
+            {(creating || draftTouched) && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.{creating && " Keep this tab open until the table confirms."}</small>}
           </div>
           <div className="inline-actions" inert={creating || undefined}>
             {draftTouched && !reviewing && <button className="ghost-button" type="button" onClick={requestClose} aria-label="Discard draft" title="Discard draft">

@@ -35,6 +35,8 @@ export function characterDraftStore(member?: CampaignMemberInfo, storage?: Draft
       device.change();
       return false;
     },
+    // Submissions use the current seat key, even after resuming a legacy draft.
+    clearSubmitted: () => device.change() === "idle",
     change: device.change,
   };
 }

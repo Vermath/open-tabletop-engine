@@ -152,7 +152,7 @@ describe("character creator draft recovery", () => {
     expect(move.resume(validDraft)).toBe(true);
     expect(readLocalDraft(current, storage)).toEqual(validDraft);
     expect(storage.getItem(old)).toBeNull();
-    expect(move.change()).toBe("idle");
+    expect(move.clearSubmitted()).toBe(true);
     expect(characterDraftStore(member, storage).initial.status).toBe("missing");
   });
 
