@@ -63,6 +63,24 @@ export function inventoryLayout(items: readonly Item[]) {
 
 type Layout = ReturnType<typeof inventoryLayout>;
 
+/** Only the current owner's matching revisions can stay interactive during a read.
+ * A linked weapon checks both its own revision and the ammunition it will spend. */
+export function gearReadyDuringRefresh(actor: Actor, sheetItems: readonly Item[], layout: Layout) {
+  const revisions = new Map<string, string>();
+  for (const item of sheetItems) {
+    if (item.campaignId === actor.campaignId && item.actorId === actor.id) revisions.set(item.id, item.updatedAt);
+  }
+  const matches = (item?: Item) => item && item.campaignId === actor.campaignId && item.actorId === actor.id &&
+    revisions.get(item.id) === item.updatedAt;
+  const ready = new Set<string>();
+  for (const item of layout.ordered) {
+    if (!matches(item)) continue;
+    const ammoId = dnd5eInventoryMetadata(item).ammunitionSourceItemId;
+    if (!ammoId || matches(layout.byId.get(ammoId))) ready.add(item.id);
+  }
+  return ready;
+}
+
 export function canPack(layout: Layout, item: Item, container: Item) {
   if (!gearContainer(container) || !dnd5eInventoryMetadata(container).quantity || !item.actorId ||
       item.actorId !== container.actorId || item.campaignId !== container.campaignId) return false;

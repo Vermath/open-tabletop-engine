@@ -3,7 +3,6 @@ import type { Actor, Item, Scene } from "../../packages/core/src/types.js";
 import { placeSceneToken } from "./active-scene-fixture.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { expectCurrentCampaign } from "./table-seats.js";
-import { routeOnce } from "./route-once.js";
 
 const article = (page: Page, name: string) => page.getByRole("article", { name: name + " loadout item", exact: true });
 const ready = (page: Page) => expect(page.getByRole("button", { name: "Refresh inventory" })).toBeEnabled();
@@ -12,7 +11,8 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
   test.slow();
   const table = "Quiver " + crypto.randomUUID().slice(0, 8);
   const campaign = await temporaryChat(gm, table);
-  const player = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // WebKit can bypass Playwright's request hold when the installed app worker handles a read.
+  const player = await browser.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
   try {
     await campaign.invitePlayer(player);
     const post = async (url: string, data: object) => {
@@ -63,6 +63,28 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
         delayed.push(() => client.send(message));
       });
     });
+    let held: Promise<void> | undefined;
+    let heldReads = 0;
+    await player.route("**/dnd/inventory?*", async (route) => {
+      if (held) {
+        heldReads++;
+        await held;
+      }
+      await route.continue();
+    });
+    async function duringRefresh(action: () => Promise<void>) {
+      const before = heldReads;
+      let resume!: () => void;
+      held = new Promise<void>((resolve) => { resume = resolve; });
+      try {
+        await action();
+        expect(heldReads).toBeGreaterThan(before);
+      } finally {
+        held = undefined;
+        resume();
+      }
+    }
+
     await player.goto(campaign.live);
     await expectCurrentCampaign(player, table);
     await expect(player.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
@@ -86,30 +108,32 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
     const gauntlets = article(player, "Gauntlets of Ogre Power");
     const attune = gauntlets.getByRole("button", { name: "Attune", exact: true });
     await expect(attune).toBeEnabled();
+    await ready(player);
 
-    // A slow read should not disable a matching item while the player taps it.
+    const shot = weapon.getByRole("button", { name: "Record manual shot" });
     const refresh = player.getByRole("button", { name: "Refresh inventory" });
-    let resume!: () => void;
-    const held = new Promise<void>((resolve) => { resume = resolve; });
-    await routeOnce(player, "**/dnd/inventory?*", async (route) => {
-      await held;
-      await route.continue();
-    });
-    try {
-      await refresh.click();
+    // The gauntlets match both views. The sheet still has the pre-split arrows.
+    await duringRefresh(async () => {
+      await refresh.press("Enter");
       await expect(refresh).toBeDisabled();
+      await expect(shot).toBeDisabled();
       await expect(attune).toBeEnabled();
       await attune.click();
-    } finally {
-      resume();
-    }
+    });
     await expect(gauntlets.getByRole("button", { name: "Unattune", exact: true })).toBeVisible();
     await expect(gm.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("1 / 3 active");
     await expect(player.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("/ 285 lb");
-    for (const send of delayed) send();
-    delayed = undefined;
     await ready(player);
-    await weapon.getByRole("button", { name: "Record manual shot" }).click();
+    const updates = delayed;
+    // Once the split reaches the sheet, even a slow follow-up read should
+    // leave a shot available with the exact weapon and ammunition revisions.
+    await duringRefresh(async () => {
+      for (const send of updates) send();
+      delayed = undefined;
+      await expect(refresh).toBeDisabled();
+      await expect(shot).toBeEnabled();
+      await shot.click();
+    });
     await expect(weapon).toContainText("19 shots from Arrows");
     await expect(article(gm, "Shortbow")).toContainText("19 shots from Arrows");
 

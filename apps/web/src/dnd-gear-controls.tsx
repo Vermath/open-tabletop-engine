@@ -257,7 +257,7 @@ export function GearControls(props: GearProps) {
             gear.patch(item, { ammunitionRecovery: "forfeit" }, "Shot count cleared without recovery")}>Clear without recovery</button>
         </div>
       </div>}
-      {open && <fieldset disabled={disabled} className="gear-details">
+      {open && <fieldset disabled={disabled || gear.loading} className="gear-details">
         <legend>Manage {item.name}</legend>
         <GearDetails key={item.updatedAt} {...props} />
       </fieldset>}

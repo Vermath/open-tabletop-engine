@@ -7,7 +7,7 @@ import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
 import { DeferredPanel, LazyDndInventoryCommercePanel } from "./deferred-panels.js";
-import { gearDrop, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
+import { gearDrop, gearReadyDuringRefresh, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
 import { GearControls, GearSummary } from "./dnd-gear-controls.js";
 import { ConsumableControls, type DoseControls } from "./consumable-controls.js";
 import { DndSpellPreparationPanel, type SpellPreparationOptions } from "./dnd-spell-preparation-panel.js";
@@ -136,14 +136,6 @@ function LoadoutItems({
   const writePending = usingDose || operation?.kind === "pending" || Boolean(gear?.writing);
   const mutationPending = writePending || Boolean(gear?.loading);
 
-  function canChangeAttunement(item: Item) {
-    if (!canUpdateActor || writePending || !actorInSync || (commerce && !gear)) return false;
-    // A refresh for another stack can arrive between pointer down and click.
-    // Keep the button active only if both views agree on this item's revision.
-    return !gear?.loading || sheetItems.some((entry) => entry.campaignId === actor.campaignId &&
-      entry.actorId === actor.id && entry.id === item.id && entry.updatedAt === item.updatedAt);
-  }
-
   const doseControls = consumables && { ...consumables, use: async (...args: Parameters<DoseControls["use"]>) => {
     if (mutationPending) return;
     setUsingDose(true);
@@ -162,6 +154,10 @@ function LoadoutItems({
 
   const layout = useMemo(() => inventoryLayout(items.filter((item) =>
     item.actorId === actor.id && item.campaignId === actor.campaignId)), [items, actor.id, actor.campaignId]);
+  // A refresh for another stack can arrive between pointer down and click.
+  const matchingGear = useMemo(() => gear?.loading ? gearReadyDuringRefresh(actor, sheetItems, layout) : undefined,
+    [gear?.loading, actor, sheetItems, layout]);
+  const canUseGear = canUpdateActor && !writePending && actorInSync && (!commerce || Boolean(gear));
   const actorItems = layout.ordered;
   const unassignedItems = items.filter((item) => looseInventoryItem(item, actor));
   const recipients = actors.filter((target) => target.id !== actor.id && target.campaignId === actor.campaignId &&
@@ -390,6 +386,7 @@ function LoadoutItems({
           const data = recordValue(item.data);
           const isSpellLike = item.type === "spell" || item.type === "ritual" || item.type === "talent";
           const physicalItem = Boolean(commerce && dnd5eInventoryItem(item));
+          const gearDisabled = !canUseGear || (matchingGear !== undefined && !matchingGear.has(item.id));
           const isGearLike = commerce ? physicalItem : !isSpellLike && item.type !== "clue";
           const amount = dnd5eInventoryMetadata(item).quantity;
           const emptyGear = !amount && (physicalItem || isDndInventoryWeapon(item));
@@ -532,7 +529,7 @@ function LoadoutItems({
                     <button
                       className="ghost-button"
                       type="button"
-                      disabled={!canChangeAttunement(item) || (!isAttuned && amount < 1) ||
+                      disabled={gearDisabled || (!isAttuned && amount < 1) ||
                         (Boolean(restriction || (isAttuned && isCursedAttunement)) && (!canManageActorRules || !curseBreakReason.trim()))}
                       onClick={() => void runOperation(
                         `${isAttuned ? isCursedAttunement ? "Break curse and unattune" : "Unattune" : "Attune"} ${item.name}`,
@@ -571,7 +568,7 @@ function LoadoutItems({
                 disabled={!canUpdateActor || mutationPending || !actorInSync}
                 active={!requiresAttunement || (isAttuned && !inactive)} />}
               {gear && physicalItem && <GearControls
-                item={item} layout={layout} gear={gear} disabled={!canUpdateActor || mutationPending}
+                item={item} layout={layout} gear={gear} disabled={gearDisabled}
                 attuned={isAttuned} canSpend={!requiresAttunement || (isAttuned && !inactive)} recipients={recipients}
                 give={(recipient, count) => void runOperation(`Give ${item.name} to ${recipient.name}`, () => assignItemToActor(item, recipient, count))}
               />}
