@@ -14,7 +14,7 @@ export interface CampaignRuleToggleDefinition {
 }
 
 export const campaignRuleToggleDefinitions: CampaignRuleToggleDefinition[] = [
-  { key: "initiative.surprise", label: "Surprise initiative", description: "Surprised NPCs roll initiative with disadvantage when the combat setup marks them Surprised.", support: "automated" },
+  { key: "initiative.surprise", label: "Surprise initiative", description: "Marking a combatant Surprised adds disadvantage to server-rolled D&D initiative. Entered totals stay unchanged.", support: "automated" },
   { key: "combat.flanking", label: "Flanking grants Advantage", description: "Records the table's flanking ruling for players and DMs; attacks remain DM-reviewed.", support: "table_ruling" },
   { key: "rest.gritty", label: "Gritty recovery pacing", description: "Records an alternate rest cadence without silently changing recovery automation.", support: "table_ruling" },
   { key: "advancement.milestone", label: "Milestone advancement", description: "Marks this campaign as milestone-led while preserving XP records and DM control.", support: "table_ruling" },

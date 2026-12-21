@@ -1,8 +1,12 @@
 import type { Actor, Token } from "@open-tabletop/core";
+import { canReadActorSheet } from "./actor-rails.js";
+import type { CampaignMemberInfo } from "./api.js";
 
 export interface CombatSetupSelection {
   tokenIds: string[];
   manualInitiatives: Record<string, number>;
+  /** Pin each opt-in roll to the reviewed character and audience. */
+  characterRolls?: Record<string, { actorId: string; hidden: boolean }>;
   surprisedTokenIds: string[];
   surpriseEnabled: boolean;
   rollNpcInitiative: boolean;
@@ -22,6 +26,17 @@ export function isNpcInitiativeActor(actor: Actor | undefined): boolean {
   return actor?.type === "npc" || actor?.type === "monster";
 }
 
+export function canRollCharacterInitiative(actor: Actor | undefined, seat?: CampaignMemberInfo): actor is Actor & { type: "character"; systemId: "dnd-5e-srd" } {
+  return actor?.type === "character" && actor.systemId === "dnd-5e-srd" && !!seat?.active &&
+    actor.campaignId === seat.campaignId && ["owner", "gm", "assistant_gm"].includes(seat.role) &&
+    seat.permissions.includes("combat.manage") && seat.permissions.includes("dice.roll") &&
+    canReadActorSheet(actor, seat.userId, seat.permissions);
+}
+
+export function hiddenInitiative(token: Token): boolean {
+  return token.hidden || token.layer === "gm";
+}
+
 export function initialCombatSetupTokenIds(tokens: Token[], selectedTokenIds: string[]): string[] {
   const selected = new Set(selectedTokenIds);
   return tokens.filter((token) => selected.has(token.id)).map((token) => token.id);
@@ -35,6 +50,8 @@ export function validateCombatSetup(input: {
   surprisedTokenIds?: string[];
   surpriseEnabled?: boolean;
   rollNpcInitiative: boolean;
+  rollCharacterInitiative?: boolean;
+  seat?: CampaignMemberInfo;
   manualTurnOrder?: boolean;
 }): CombatSetupValidation {
   const selected = new Set(input.selectedTokenIds);
@@ -47,10 +64,15 @@ export function validateCombatSetup(input: {
 
   const actors = new Map(input.actors.map((actor) => [actor.id, actor]));
   const manualInitiatives: Record<string, number> = {};
+  const characterRolls: NonNullable<CombatSetupSelection["characterRolls"]> = {};
   for (const token of participants) {
     const actor = token.actorId ? actors.get(token.actorId) : undefined;
     if (input.rollNpcInitiative && isNpcInitiativeActor(actor)) continue;
     const draft = input.initiativeDrafts[token.id]?.trim() ?? "";
+    if (!draft && input.rollCharacterInitiative && canRollCharacterInitiative(actor, input.seat)) {
+      characterRolls[token.id] = { actorId: actor.id, hidden: hiddenInitiative(token) };
+      continue;
+    }
     const initiative = Number(draft);
     if (!draft || !Number.isFinite(initiative)) {
       return { error: `Enter initiative for ${token.name}.` };
@@ -62,6 +84,7 @@ export function validateCombatSetup(input: {
     submission: {
       tokenIds: participants.map((token) => token.id),
       manualInitiatives,
+      ...(Object.keys(characterRolls).length ? { characterRolls } : {}),
       surprisedTokenIds: input.surpriseEnabled === false ? [] : (input.surprisedTokenIds ?? []).filter((tokenId) => selected.has(tokenId) && tokensById.has(tokenId)),
       surpriseEnabled: input.surpriseEnabled !== false,
       rollNpcInitiative: input.rollNpcInitiative,

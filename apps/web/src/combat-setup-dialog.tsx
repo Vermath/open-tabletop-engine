@@ -2,13 +2,15 @@ import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Token } from "@open-tabletop/core";
 import { ChevronDown, ChevronUp, Dices, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { initialCombatSetupTokenIds, isNpcInitiativeActor, moveCombatSetupToken, validateCombatSetup, type CombatSetupSubmission } from "./combat-setup.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { canRollCharacterInitiative, hiddenInitiative, initialCombatSetupTokenIds, isNpcInitiativeActor, moveCombatSetupToken, validateCombatSetup, type CombatSetupSubmission } from "./combat-setup.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 
 export function CombatSetupDialog(props: {
   sceneName: string;
   tokens: Token[];
   actors: Actor[];
+  seat?: CampaignMemberInfo;
   initialSelectedTokenIds: string[];
   surpriseEnabled: boolean;
   onConfirm(input: CombatSetupSubmission): Promise<void>;
@@ -18,6 +20,7 @@ export function CombatSetupDialog(props: {
   const [initiativeDrafts, setInitiativeDrafts] = useState<Record<string, string>>({});
   const [surprisedTokenIds, setSurprisedTokenIds] = useState<Set<string>>(() => new Set());
   const [rollNpcInitiative, setRollNpcInitiative] = useState(true);
+  const [rollCharactersFor, setRollCharactersFor] = useState<string>();
   const [manualTurnOrder, setManualTurnOrder] = useState(false);
   const [idempotencyKey] = useState(() => `combat-start:${browserUuid()}`);
   const [submitting, setSubmitting] = useState(false);
@@ -26,7 +29,15 @@ export function CombatSetupDialog(props: {
     if (!submitting) props.onClose();
   });
   const actorById = useMemo(() => new Map(props.actors.map((actor) => [actor.id, actor])), [props.actors]);
-  const validation = validateCombatSetup({ tokens: props.tokens, actors: props.actors, selectedTokenIds, initiativeDrafts, surprisedTokenIds: [...surprisedTokenIds], surpriseEnabled: props.surpriseEnabled, rollNpcInitiative, manualTurnOrder });
+  // Changing the character behind a token or revealing it requires a new opt-in.
+  const characters = props.tokens.filter((token) => token.actorId && canRollCharacterInitiative(actorById.get(token.actorId), props.seat));
+  const characterScope = characters.length ? JSON.stringify(characters.map((token) => [token.id, token.actorId, hiddenInitiative(token)])) : "";
+  const rollCharacterInitiative = characterScope === rollCharactersFor;
+  const validation = validateCombatSetup({
+    tokens: props.tokens, actors: props.actors, seat: props.seat, selectedTokenIds, initiativeDrafts,
+    surprisedTokenIds: [...surprisedTokenIds], surpriseEnabled: props.surpriseEnabled,
+    rollNpcInitiative, rollCharacterInitiative, manualTurnOrder
+  });
   const selectedSet = new Set(selectedTokenIds);
   const tokenById = new Map(props.tokens.map((token) => [token.id, token]));
   const orderedTokens = [
@@ -54,6 +65,12 @@ export function CombatSetupDialog(props: {
   };
 
   const submit = async () => {
+    // Browsers expose an incomplete number (for example "-") as an empty value.
+    const invalid = dialogRef.current?.querySelector<HTMLInputElement>(".combat-setup-initiative input:invalid");
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
     if (!validation.submission || submitting) {
       setSubmitError(validation.error ?? "Review the combatants before starting combat.");
       return;
@@ -69,7 +86,7 @@ export function CombatSetupDialog(props: {
   };
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+    <div className="modal-backdrop combat-setup-backdrop" role="presentation" onMouseDown={(event) => {
       if (!submitting && event.target === event.currentTarget) props.onClose();
     }}>
       <div ref={dialogRef} className="modal-dialog combat-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="combat-setup-title" tabIndex={-1}>
@@ -92,21 +109,37 @@ export function CombatSetupDialog(props: {
           </div>
         </div>
 
-        <label className="inline-check combat-setup-roll-option">
-          <input type="checkbox" checked={rollNpcInitiative} disabled={submitting} onChange={(event) => {
-            setSubmitError("");
-            setRollNpcInitiative(event.target.checked);
-          }} />
-          <span><Dices size={15} /> Server-roll initiative for linked NPCs and monsters</span>
-        </label>
-
-        <label className="inline-check combat-setup-roll-option">
-          <input type="checkbox" checked={manualTurnOrder} disabled={submitting} onChange={(event) => {
-            setSubmitError("");
-            setManualTurnOrder(event.target.checked);
-          }} />
-          <span>Use the reviewed order instead of automatic initiative sorting</span>
-        </label>
+        <div className="combat-setup-options">
+          <label className="inline-check combat-setup-roll-option">
+            <input type="checkbox" checked={rollNpcInitiative} disabled={submitting} onChange={(event) => {
+              setSubmitError("");
+              setRollNpcInitiative(event.target.checked);
+            }} />
+            <span><Dices size={15} /> Server-roll initiative for linked NPCs and monsters</span>
+          </label>
+          {characterScope && <>
+            <label className="inline-check combat-setup-roll-option">
+              <input type="checkbox" checked={rollCharacterInitiative} disabled={submitting}
+                aria-describedby="combat-character-help" onChange={(event) => {
+                  setSubmitError("");
+                  setRollCharactersFor(event.target.checked ? characterScope : undefined);
+                }} />
+              <span><Dices size={15} /> Roll for characters without totals</span>
+            </label>
+            <p className="combat-setup-rule-note" id="combat-character-help">
+              D&amp;D sheet rolls go to chat. Entered totals stay unchanged.
+              {" "}Hidden tokens and linked floors keep rolls GM-only.
+              {props.surpriseEnabled && " Surprise adds disadvantage."}
+            </p>
+          </>}
+          <label className="inline-check combat-setup-manual-order">
+            <input type="checkbox" checked={manualTurnOrder} disabled={submitting} onChange={(event) => {
+              setSubmitError("");
+              setManualTurnOrder(event.target.checked);
+            }} />
+            <span>Use the reviewed order instead of automatic initiative sorting</span>
+          </label>
+        </div>
 
         <div className="combat-setup-list" role="list" aria-label="Scene combatants">
           {props.tokens.length === 0 ? (
@@ -116,6 +149,7 @@ export function CombatSetupDialog(props: {
             const selectedIndex = selectedTokenIds.indexOf(token.id);
             const actor = token.actorId ? actorById.get(token.actorId) : undefined;
             const serverRoll = selected && rollNpcInitiative && isNpcInitiativeActor(actor);
+            const optionalTotal = rollCharacterInitiative && canRollCharacterInitiative(actor, props.seat);
             const checkboxId = `combat-setup-${token.id}`;
             return (
               <div className={`combat-setup-participant ${selected ? "selected" : ""}`} role="listitem" key={token.id}>
@@ -124,7 +158,7 @@ export function CombatSetupDialog(props: {
                   <span className="party-avatar">{token.name.slice(0, 2).toUpperCase()}</span>
                   <span>
                     <strong>{token.name}</strong>
-                    <small>{actor ? actor.type : "Unlinked token"}{token.hidden ? " · Hidden from players" : ""}</small>
+                    <small>{actor ? actor.type : "Unlinked token"}{hiddenInitiative(token) ? " · Hidden from players" : ""}</small>
                   </span>
                 </label>
                 {selected && (serverRoll ? (
@@ -135,10 +169,12 @@ export function CombatSetupDialog(props: {
                     <input
                       aria-label={`${token.name} initiative`}
                       type="number"
+                      step="any"
+                      required={!optionalTotal}
                       inputMode="numeric"
                       value={initiativeDrafts[token.id] ?? ""}
                       disabled={submitting}
-                      placeholder="Required"
+                      placeholder={optionalTotal ? "Roll" : "Required"}
                       onChange={(event) => {
                         setSubmitError("");
                         setInitiativeDrafts((current) => ({ ...current, [token.id]: event.target.value }));

@@ -4196,6 +4196,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         <DeferredPanel label="combat setup">
           <LazyCombatSetupDialog
             key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
+            seat={deviceSeat}
             sceneName={selectedScene.name}
             tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
             actors={snapshot.actors}
