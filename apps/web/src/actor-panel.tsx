@@ -1744,7 +1744,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {resourceControls.map((resource) => (
         <div className="sheet-row" key={resource.key}>
           <label htmlFor={`actor-resource-${resource.key}`}>{resource.label}</label>
-          <input id={`actor-resource-${resource.key}`} aria-label={`${resource.label} resource current`} type="number" defaultValue={resource.current} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { resources: actorResourceUpdate(props.actor!, resource.key, Number(event.currentTarget.value)) })} />
+          <ActorEditInput key={editScope + ":" + resource.current} id={`actor-resource-${resource.key}`}
+            aria-label={`${resource.label} resource current`} type="number" min={0} value={resource.current} disabled={!props.canUpdateActor}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            onBlur={({ currentTarget }) => {
+              if (!currentTarget.validity.valid || !Number.isFinite(currentTarget.valueAsNumber)) return;
+              props.updateActorData(props.actor!, { resources: actorResourceUpdate(props.actor!, resource.key, currentTarget.valueAsNumber) });
+            }} />
         </div>
       ))}
       </>}
