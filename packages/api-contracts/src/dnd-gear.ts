@@ -239,6 +239,12 @@ export function dnd5eDefenseStyleBonus(data: Record<string, unknown>, armor: Rec
   return ["light", "medium", "heavy"].includes(String(armor.armorType).toLowerCase()) && dnd5eHasFightingStyle(data, "defense") ? 1 : 0;
 }
 
+/** Keep the ready weapon and suggested mastery aligned for these class kits. */
+export function dndPreferredStartingWeapon(templateId: string): string | undefined {
+  if (templateId === "ranger") return "longbow";
+  if (templateId === "rogue") return "shortbow";
+}
+
 interface StrikeRoll {
   id: string;
   formula?: string;

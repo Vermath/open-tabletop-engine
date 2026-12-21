@@ -92,7 +92,7 @@ import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechani
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
 import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
-import { dnd5ePotionEffect, dnd5eTimedPotionId } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5ePotionEffect, dnd5eTimedPotionId, dndPreferredStartingWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
@@ -5170,7 +5170,7 @@ function dnd5eSrdResolveStartingSelections(
   // Class grants come first, with a background fallback for a coin package.
   const catalog = srdIndex().byId;
   const weapons = items.filter(item => catalog.get(item.entryId)?.data.category === "weapon");
-  const preferred = template.id === "ranger" ? "longbow" : template.id === "rogue" ? "shortbow" : undefined;
+  const preferred = dndPreferredStartingWeapon(template.id);
   const available = weapons.filter(item => (item.data?.equipped ?? catalog.get(item.entryId)?.data.equipped) !== false);
   const ready = available.find(item => item.data?.equipped ?? catalog.get(item.entryId)?.data.equipped)
     ?? available.find(item => item.entryId === preferred && recordValue(item.data?.startingEquipment).kind === "class")
