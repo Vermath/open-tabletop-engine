@@ -10,6 +10,8 @@ Open **Actors → Spellbook** on a private D&D character sheet. The header shows
 
 New SRD copies of **Healing Word** heal 2d4 plus the casting modifier at level 1. **Cure Wounds** uses 2d8. Add the same dice again for each higher slot level. Existing sheets keep their saved formulas, so check the preview on older characters.
 
+For a Life Domain Cleric, **Disciple of Life** adds 2 plus the slot level to a spell that restores HP. A free use of **Magic Initiate** keeps its own casting ability and costs no slot, so it gets no bonus. Temporary HP also receive no bonus.
+
 A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
 
 ## When two sources grant the same spell

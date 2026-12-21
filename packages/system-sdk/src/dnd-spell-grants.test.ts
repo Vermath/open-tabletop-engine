@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   dnd5eSrdActionFormula, dnd5eSrdActionRolls, dnd5eSrdClassSpellGrantData, dnd5eSrdCompendiumEntry, dnd5eSrdCurrentSpellGrant,
   dnd5eSrdAdvancementSpells, dnd5eSrdMulticlassTraining, dnd5eSrdSpellcastingClassProfile,
-  dnd5eSrdWeaponMasteryEligibleWeaponIds, previewDnd5eSrdRules, type Dnd5eSrdSpellAdvancementPlan
+  dnd5eSrdWeaponMasteryEligibleWeaponIds, previewDnd5eSrdRules, useDnd5eSrdAction, type Dnd5eSrdSpellAdvancementPlan
 } from "./index.js";
 
 const timestamp = "2026-07-17T00:00:00.000Z";
@@ -107,6 +107,59 @@ describe("class spell grant provenance", () => {
     for (const [rollId, expected] of [["spell-Bard-healing", "2d4+4"], ["spell-Cleric-healing", "2d4+1"]] as const) {
       expect(rolls.find((roll) => roll.id === rollId)?.formula).toBe(expected);
       expect(dnd5eSrdActionFormula(actor, items, rollId, { spellSlotLevel: 2 })).toBe(expected + "+2d4");
+    }
+  });
+
+  it("applies Disciple of Life to paid Healing Word casts but not a free Magic Initiate use", () => {
+    const actor: Actor = { ...multiclassActor, data: {
+      class: "Cleric", level: 3, subclass: "life-domain", attributes: { wisdom: 16, charisma: 14 },
+      spellSlots: { level1: { current: 4, max: 4 }, level2: { current: 2, max: 2 } },
+      resources: { backgroundMagicInitiate: { current: 1, max: 1, recovery: "long" } }
+    } };
+    const healing = dnd5eSrdCompendiumEntry("healing-word")!;
+    const grant = dnd5eSrdClassSpellGrantData({ compendiumEntryId: healing.id, className: "Cleric", selectedAtLevel: 1, prepared: true });
+    const cleric = { ...spell("cleric", grant), name: healing.name, data: { ...healing.data, ...grant } };
+    const initiate = { ...cleric, id: "initiate", data: {
+      ...healing.data, compendiumId: healing.id, prepared: true, alwaysPrepared: true, originFeatSpell: true,
+      spellcastingAbility: "charisma", freeCastResource: "backgroundMagicInitiate"
+    } };
+    const items = [cleric, initiate];
+    const id = "spell-initiate-healing";
+    const free = { useFreeResource: true };
+    expect(dnd5eSrdActionRolls(actor, items).find((roll) => roll.id === id)?.formula).toBe("2d4+2+3");
+    expect(dnd5eSrdActionFormula(actor, items, id, free)).toBe("2d4+2");
+    const use = useDnd5eSrdAction(actor, items, id, free);
+    expect(use.consumed).toMatchObject([{ type: "resource", key: "backgroundMagicInitiate", remaining: 0 }]);
+    expect(use.data.spellSlots).toEqual(actor.data.spellSlots);
+    const spent = { ...actor, data: use.data };
+    expect(dnd5eSrdActionFormula(spent, items, id, { spellSlotLevel: 1 })).toBe("2d4+2+3");
+    expect(dnd5eSrdActionFormula(spent, items, id, { spellSlotLevel: 2 })).toBe("2d4+2+2d4+4");
+    expect(useDnd5eSrdAction(spent, items, id, { spellSlotLevel: 2 }).consumed).toMatchObject([{ type: "spellSlot", key: "level2", remaining: 1 }]);
+    expect(dnd5eSrdActionFormula(spent, items, "spell-cleric-healing", { spellSlotLevel: 2 })).toBe("2d4+3+2d4+4");
+    const pact = { ...actor, data: { ...actor.data, level: 6,
+      classes: [{ className: "Cleric", level: 3 }, { className: "Warlock", level: 3 }],
+      pactSlots: { level2: { current: 2, max: 2 } }
+    } };
+    expect(dnd5eSrdActionFormula(pact, items, id, { usePactSlot: true })).toBe("2d4+2+2d4+4");
+    expect(useDnd5eSrdAction(pact, items, id, { usePactSlot: true }).consumed).toMatchObject([{ type: "pactSlot", key: "level2", remaining: 1 }]);
+    expect(dnd5eSrdActionFormula(pact, items, id, free)).toBe("2d4+2");
+  });
+
+  it("keeps Disciple of Life off at-will casts, rituals, gear and temporary Hit Points", () => {
+    const actor: Actor = { ...multiclassActor, data: { class: "Cleric", level: 3, subclass: "life-domain", attributes: { wisdom: 16 } } };
+    const healing = dnd5eSrdCompendiumEntry("healing-word")!;
+    const grant = dnd5eSrdClassSpellGrantData({ compendiumEntryId: healing.id, className: "Cleric", selectedAtLevel: 1, prepared: true });
+    const base = { ...spell("custom", grant), name: healing.name, data: { ...healing.data, ...grant } };
+    const ritual = { ...base, data: { ...base.data, ritual: true } };
+    expect(dnd5eSrdActionFormula(actor, [ritual], "spell-custom-healing", { ritualCast: true })).toBe("2d4+3");
+    const atWill = { ...base, data: { ...base.data, atWill: true } };
+    const gear = { ...base, id: "gear", type: "item", data: { healingFormula: "2d6", level: 1 } };
+    const temp = { ...base, id: "temp", data: dnd5eSrdCompendiumEntry("false-life")!.data };
+    const items = [atWill, gear, temp];
+    const rolls = dnd5eSrdActionRolls(actor, items);
+    for (const [id, expected] of [["spell-custom-healing", "2d4+3"], ["item-gear-healing", "2d6"], ["spell-temp-healing", "2d4+4"]] as const) {
+      expect(rolls.find((roll) => roll.id === id)?.formula).toBe(expected);
+      expect(dnd5eSrdActionFormula(actor, items, id)).toBe(expected);
     }
   });
 

@@ -1218,7 +1218,7 @@ function genericFantasyItemActionRolls(actor: Actor, item: Item): QuickRoll[] {
     rolls.push({
       id: `${prefix}-${item.id}-healing`,
       label: `${item.name} Healing`,
-      formula: genericFantasyHealingFormula(actor, data),
+      formula: genericFantasyHealingFormula(actor, item),
       metadata
     });
   }
@@ -7522,7 +7522,7 @@ export function genericFantasyActionFormula(actor: Actor, items: Item[] = [], ro
     return genericFantasyDamageFormula(actor, data, options.spellSlotLevel, "secondaryDamageFormula", "secondaryUpcastFormula");
   }
   if (rollId === `${prefix}-${item.id}-healing` && stringValue(data.healingFormula)) {
-    return genericFantasyHealingFormula(actor, data, options.spellSlotLevel);
+    return genericFantasyHealingFormula(actor, item, options);
   }
   return genericFantasyActionRolls(actor, items).find((roll) => roll.id === rollId)?.formula;
 }
@@ -11769,13 +11769,19 @@ function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor, data:
     });
 }
 
-function genericFantasyHealingFormula(actor: Actor, data: Record<string, unknown>, spellSlotLevel?: number): string {
+function genericFantasyHealingFormula(actor: Actor, item: Item, options: SystemActionUseOptions = {}): string {
+  const data = recordValue(item.data);
   const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data.healingFormula) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
-  const slotLevel = spellActionSlotLevel(spellLevel, spellSlotLevel);
+  // A free cast still has a spell level for its dice. Disciple of Life
+  // requires a spell slot and actual HP restoration (SRD 5.2.1, p. 40).
+  const dndSpell = actor.systemId === DND_5E_SRD_SYSTEM_ID && item.type === "spell";
+  const slotless = dndSpell &&
+    (options.useFreeResource || options.ritualCast || booleanValue(data.atWill) || booleanValue(data.noSpellSlotRequired));
+  const slotLevel = slotless ? spellLevel : spellActionSlotLevel(spellLevel, options.spellSlotLevel);
   const upcastFormula = stringValue(data.upcastFormula);
   let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? baseFormula : appendFormulaTerm(baseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID && spellLevel > 0 && dnd5eSrdHasLifeDisciple(actor)) {
+  if (dndSpell && spellLevel > 0 && !slotless && data.healing !== "temporaryHitPoints" && dnd5eSrdHasLifeDisciple(actor)) {
     formula = appendFormulaTerm(formula, dnd5eSrdLifeSlotBonusFormula(slotLevel));
   }
   if (actor.systemId === DND_5E_SRD_SYSTEM_ID && dnd5eSrdHasLifeSupremeHealing(actor)) {
