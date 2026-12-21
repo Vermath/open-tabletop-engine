@@ -72,6 +72,35 @@ it("cancels a revoked whisper during renderer warmup and preserves the other rol
   expect(playCue).toHaveBeenCalledTimes(1);
 });
 
+it.each(["ready", "fallback"] as const)("waits for a new browser task before updating the %s dice overlay", async mode => {
+  const roll = whisper("settled");
+  const renderer = vi.mocked(stage.castPhysicsDiceWhenReady);
+  if (mode === "ready") renderer.mockResolvedValueOnce(true);
+  else renderer.mockRejectedValueOnce(new Error("Optional renderer unavailable"));
+  const fresh = [roll];
+  render(fresh);
+  // Resolve the renderer promise without advancing the browser task queue.
+  await Promise.resolve();
+  expect(render(fresh).activeDiceCasts).toEqual([]);
+  expect([...render(fresh).concealedRollIds]).toEqual([roll.id]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render(fresh).activeDiceCasts.map(cast => cast.rollId)).toEqual([roll.id]);
+  await vi.runAllTimersAsync();
+  expect(playCue).toHaveBeenCalledTimes(1);
+  expect(render(fresh).concealedRollIds.size).toBe(0);
+});
+
+it("does not show a roll revoked between renderer completion and the scheduled reveal", async () => {
+  vi.mocked(stage.castPhysicsDiceWhenReady).mockResolvedValueOnce(true);
+  render([whisper("revoked")]);
+  await Promise.resolve();
+  render([]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render([]).activeDiceCasts).toEqual([]);
+  await vi.runAllTimersAsync();
+  expect(playCue).not.toHaveBeenCalled();
+});
+
 it("cancels the pending reveal and cue when the rolling dice lose their chat link", async () => {
   render([whisper("removed")]);
   await vi.advanceTimersByTimeAsync(0);
