@@ -59,6 +59,34 @@ function combine(attack: Resolution, damage: Resolution): Resolution {
   };
 }
 
+/** A normal hit and a Graze miss both use the damage actually applied to
+ * calculate the save. The caller can reapply its own stage with the verdict. */
+function withConcentration(
+  target: Actor, items: Item[] | undefined, damage: Resolution, roll: Roll,
+  resolve: (outcome: "success" | "failure") => Resolution,
+): Resolution | undefined {
+  const applied = damage.effects.find((effect) => effect.type === "damage" && effect.targetActorId === target.id);
+  if (!applied) return damage;
+  const save = damage.pendingSaves.find((row) => row.actorId === target.id && row.ability === "constitution" && row.dc !== undefined);
+  if (save && typeof save.dc === "number") {
+    const check = dnd5eSrdConcentrationCheck(target, applied.amount, items);
+    const automatic = check.metadata?.automaticFailure === true;
+    const result = automatic ? undefined : roll({
+      rollId: check.id, label: check.label, targetActorId: target.id, formula: check.formula, baseFormula: check.formula,
+      advantageSources: [], disadvantageSources: [],
+    }, true);
+    if (!result && !automatic) return;
+    const passed = Boolean(result && result.rolled.total >= save.dc);
+    damage = resolve(passed ? "success" : "failure");
+    const message = `Concentration ${passed ? "held" : "ended"} (${result ? result.rolled.total : "automatic failure"} against DC ${save.dc})`;
+    damage.auditEvents.push({
+      code: "strike.concentration", actorId: target.id, rollId: check.id, message,
+      data: { passed, dc: save.dc, automatic, ...(result && { formula: check.formula, total: result.rolled.total, terms: result.rolled.terms, fairness: result.fairness }) },
+    });
+  }
+  return damage;
+}
+
 /** Damage consumes the SDK's real hit ticket. No critical flag, AC, damage
  * formula, resource amount or save outcome is supplied by the caller. */
 export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack: Resolution, strike: StrikeDamage, roll: Roll): { resolution: Resolution } | { error: string } | undefined {
@@ -67,7 +95,14 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
     .find((row) => row.targetActorId === choice.actor.id);
   if (!outcome || outcome.outcome === "unresolved") return { error: "The attack could not be resolved. Roll the attack separately." };
   attack.action.metadata.strike = true;
-  if (outcome.outcome === "miss") return { resolution: attack };
+  if (outcome.outcome === "miss") {
+    const resolution = withConcentration(choice.actor, choice.items, attack, roll, (verdict) => resolveDnd5eSrdAction({
+      ...input, options: { ...input.options, saveOutcomes: { [choice.actor.id + ":concentration"]: verdict } },
+    }));
+    if (!resolution) return;
+    resolution.action.metadata.strike = true;
+    return { resolution };
+  }
   const continuationId = attack.action.metadata.continuationId;
   if (typeof continuationId !== "string") return { error: "A confirmed weapon hit is needed to roll damage." };
 
@@ -90,26 +125,11 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
   }
   const hit = roll(plan.rolls[0]!);
   if (!hit) return;
-  let damage = resolve(hit.rolled);
+  const damage = resolve(hit.rolled);
   const applied = damage.effects.find((effect) => effect.type === "damage" && effect.targetActorId === target.id);
   if (damage.blocked || !applied) return { error: damage.blocked?.reason ?? "Unable to resolve damage for this target." };
-  const save = damage.pendingSaves.find((row) => row.actorId === target.id && row.ability === "constitution" && row.dc !== undefined);
-  if (save && typeof save.dc === "number") {
-    const check = dnd5eSrdConcentrationCheck(target, applied.amount, choice.items);
-    const automatic = check.metadata?.automaticFailure === true;
-    const result = automatic ? undefined : roll({
-      rollId: check.id, label: check.label, targetActorId: target.id, formula: check.formula, baseFormula: check.formula,
-      advantageSources: [], disadvantageSources: [],
-    }, true);
-    if (!result && !automatic) return;
-    const passed = Boolean(result && result.rolled.total >= save.dc);
-    damage = resolve(hit.rolled, passed ? "success" : "failure");
-    const message = `Concentration ${passed ? "held" : "ended"} (${result ? result.rolled.total : "automatic failure"} against DC ${save.dc})`;
-    damage.auditEvents.push({
-      code: "strike.concentration", actorId: target.id, rollId: check.id, message,
-      data: { passed, dc: save.dc, automatic, ...(result && { formula: check.formula, total: result.rolled.total, terms: result.rolled.terms, fairness: result.fairness }) },
-    });
-  }
-  if (damage.blocked || damage.pendingSaves.length) return { error: "Review the weapon damage and saves separately." };
-  return { resolution: combine(attack, damage) };
+  const final = withConcentration(target, choice.items, damage, roll, (verdict) => resolve(hit.rolled, verdict));
+  if (!final) return;
+  if (final.blocked || final.pendingSaves.length) return { error: "Review the weapon damage and saves separately." };
+  return { resolution: combine(attack, final) };
 }

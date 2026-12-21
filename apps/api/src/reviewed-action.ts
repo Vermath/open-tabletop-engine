@@ -21,10 +21,14 @@ export function rollReviewedAction(
   const proof: FairActionRollResult[] = [];
   const rolledResults: FairActionRollResult[] = [];
   function take(rolls: Step[], privateRoll = false): FairActionRollResult[] | undefined {
-    // A defense can prevent a knockout and create a new, private concentration
-    // check. No attack, damage or previously reviewed save may be rerolled.
-    const newSave = reacting && privateRoll && review?.rolledResults.length === proof.length;
-    const stored = newSave ? undefined : review?.rolledResults.slice(proof.length, proof.length + rolls.length);
+    // Shield can replace a hit with Graze, skipping the original damage die.
+    // Preserve the same private save by identity even if its position shifted.
+    // If the original hit was a knockout, a new save may now be necessary.
+    let stored = review?.rolledResults.slice(proof.length, proof.length + rolls.length);
+    if (reacting && privateRoll && review) {
+      const privateResults = review.rolledResults.filter(({ resolutionRoll }) => resolutionRoll.rollId === rolls[0]?.rollId);
+      stored = privateResults.length ? privateResults : undefined;
+    }
     if (stored && !sameReviewedRolls(stored, rolls)) return;
     const results = stored ?? rolls.map((resolutionRoll) => ({ resolutionRoll, ...rollFormulaWithFairness(resolutionRoll.formula) }));
     proof.push(...results);
@@ -36,7 +40,7 @@ export function rollReviewedAction(
   const byTarget = new Map(initial.map((result) => [result.resolutionRoll.targetActorId, result.rolled]));
   const self = byTarget.get(undefined);
   const selfRollResult = self && { total: self.total, naturalD20: dnd5eSrdNaturalD20FromRollTerms(self.terms) };
-  let resolution = resolveDnd5eSrdAction({
+  const rolledInput = {
     ...input,
     targets: input.targets?.map((target) => {
       const roll = byTarget.get(target.actor.id);
@@ -48,9 +52,10 @@ export function rollReviewedAction(
       };
     }),
     options: selfRollResult ? { ...input.options, selfRollResult } : input.options,
-  });
+  };
+  let resolution = resolveDnd5eSrdAction(rolledInput);
   if (strike && !resolution.blocked) {
-    const result = resolveWeaponStrike(input, resolution, strike, (step, privateRoll) => take([step], privateRoll)?.[0]);
+    const result = resolveWeaponStrike(rolledInput, resolution, strike, (step, privateRoll) => take([step], privateRoll)?.[0]);
     if (!result) return changed;
     if ("error" in result) return result;
     resolution = result.resolution;

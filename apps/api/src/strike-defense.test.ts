@@ -45,7 +45,58 @@ function damage(action: CombatAction) {
   return action.effects?.find(effect => effect.type === "damage")?.amount ?? 0;
 }
 
+function graze(t: Duel, hp: number) {
+  shield(t);
+  t.actor("foe").ownerUserId = player;
+  Object.assign(t.actor("foe").data, {
+    hp: { current: hp, max: 30 },
+    rulesEngine: { concentration: { rollId: "hidden", sourceActorId: "foe", targetActorIds: [], startedAt: t.actor("foe").updatedAt } },
+  });
+  t.actor("hero").data.weaponMasteries = [{ weaponId: "sword", mastery: "graze", className: "Fighter", source: "SRD 5.2.1" }];
+  t.store.state.items.find(row => row.id === "sword")!.data.mastery = "graze";
+}
+
 describe("reactions to reviewed strikes", () => {
+  it.each([30, 5])("applies Shield before Graze, including one private concentration save with %i HP", async (hp) => {
+    const t = await duel(7, 2);
+    graze(t, hp);
+    const { current, pending, answer } = await incoming(t, { weaponMastery: { use: true } });
+    expect(pending.criticalOutcomes?.[0]?.outcome).toBe("hit");
+    expect(t.generated).toHaveBeenCalledTimes(hp === 30 ? 3 : 2);
+    const defended = await answer(cast);
+    expect(defended.statusCode, defended.body.slice(0, 300)).toBe(200);
+    expect(current().criticalOutcomes?.[0]?.outcome).toBe("miss");
+    expect(current().rolls).toEqual(pending.rolls.slice(0, 1));
+    expect(damage(current())).toBe(4);
+    expect((await answer(cast)).json()).toEqual(defended.json());
+    expect(t.actor("foe").data.hp).toMatchObject({ current: hp });
+    expect((await t.confirm(current())).statusCode).toBe(200);
+    expect(t.generated).toHaveBeenCalledTimes(3);
+    expect(t.actor("foe").data).toMatchObject({ hp: { current: hp - 4 }, spellSlots: { level1: { current: 1 } } });
+    expect(t.actor("foe").data.rulesEngine).not.toHaveProperty("concentration");
+    expect(dnd5eSrdShieldActive(t.actor("foe"), t.store.state.combats[0])).toBe(true);
+    expect(t.store.state.rolls.filter(row => row.actorId === "hero")).toHaveLength(1);
+  });
+
+  it("can review and commit Graze on an original miss without exposing or rerolling the save", async () => {
+    const t = await duel(1, 17);
+    graze(t, 30);
+    t.actor("foe").ownerUserId = gm;
+    const options = { weaponMastery: { use: true } };
+    const ready = await t.review(player, options);
+    expect(ready.statusCode, ready.body.slice(0, 220)).toBe(200);
+    expect(ready.json().rolls).toHaveLength(1);
+    expect(ready.body).not.toMatch(/strike\.concentration|Concentration (?:held|ended)/);
+    expect(ready.json().resolution.rolls).toHaveLength(1);
+    const pending = await t.apply(player);
+    expect(pending.statusCode, pending.body.slice(0, 190)).toBe(200);
+    const action = t.store.state.combats[0]!.actions![0]!;
+    expect(action.defense).toBeUndefined();
+    expect((await t.confirm(action)).statusCode).toBe(200);
+    expect(t.generated).toHaveBeenCalledTimes(2);
+    expect(t.actor("foe").data.hp).toMatchObject({ current: 26 });
+    expect(t.actor("foe").data.rulesEngine).toHaveProperty("concentration");
+  });
   it("lets a defender turn a hit into a miss, holds the slot until approval, and undoes both sides together", async () => {
     const t = await duel(7);
     shield(t);
