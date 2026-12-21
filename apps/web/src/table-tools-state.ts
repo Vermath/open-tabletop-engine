@@ -2,7 +2,7 @@ import type { TableClock, TableSchedule, TableTimer, TableTools, TableToolsUpdat
 import type { Snapshot } from "./api.js";
 
 export type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-export type TableToolsTab = "ready" | "poll" | "timer" | "clocks" | "dates" | "rules";
+export type TableToolsTab = "ready" | "poll" | "timer" | "clocks" | "dates" | "rest" | "rules";
 export type ReceivedTableTools = TableTools & { receivedAt: number };
 
 function record(value: unknown): value is Record<string, unknown> {

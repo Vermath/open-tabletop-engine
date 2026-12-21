@@ -70,7 +70,7 @@ describe("Weapon Mastery combat controls", () => {
     expect(actorPanelSource).toContain("weaponMastery: previewWeaponMasteryUse");
     expect(actorActionsSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
     expect(actorActionsSource).toMatch(/\.\.\.actionRequest,\s*prepare: true,\s*commit: false/);
-    expect(actorActionsSource).toContain("applyEffect: Boolean(options.applyEffect || options.weaponMastery?.use)");
+    expect(actorActionsSource).toContain("applyEffect: Boolean(options.applyEffect || options.strike || options.weaponMastery?.use)");
     expect(actorActionsSource).toContain("preparedPreviewKey: prepared.preparation.preparedPreviewKey");
   });
 });

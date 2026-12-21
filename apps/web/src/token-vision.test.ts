@@ -88,6 +88,6 @@ describe("token vision editing", () => {
     expect(boardLayersSource).toContain('className="darkness-layer"');
     expect(sceneCanvasSource).toContain("<BoardDarknessLayer");
     expect(sceneCanvasSource).toContain("Player vision: {props.visionPreviewLabel}");
-    expect(appSource).toContain("playerPreview.open && <PlayerPreviewPanel preview={playerPreview}");
+    expect(appSource).toContain('playerPreview.open && <DeferredPanel label="player preview"><PlayerPreviewPanel preview={playerPreview}');
   });
 });

@@ -25,6 +25,23 @@ When a combat attack grants a follow-up, choose the matching committed attack if
 
 For **Lay On Hands**, enter the number of healing points to use. Check the recipient before applying the effect. **Divine Smite**, **Hunter’s Mark** and **Wild Companion** offer their own resource alternatives when available.
 
+For **Second Wind**, select yourself, enable **Resources** and **Effect mode**, and check the healing in the preview. Starting or ending **Rage** uses a reviewed action. The sheet already counts Rage damage for Strength-based weapon and Unarmed Strike damage. End Rage before casting spells, including Divine Smite.
+
+On your combat turn, these follow-ups use the hit you select.
+
+- **Sneak Attack** requires a Finesse or Ranged weapon. If an ally within 5 feet of this target isn’t Incapacitated, confirm that on the attack before rolling. Advantage qualifies automatically. Disadvantage prevents Sneak Attack. After a qualifying hit, select **Preview Sneak Attack** to add the weapon’s damage type to one target, once this turn.
+- **Divine Smite** follows a Melee weapon or Unarmed Strike hit. Select the follow-up and spend a Bonus Action with a slot, Pact Magic or your available free casting. A Fiend or Undead target with a recorded creature type adds 1d8. The preview doubles the hit’s damage dice on a critical hit.
+
+## Attack again in combat
+
+Open **Actions** on a combatant’s sheet. The turn display shows remaining Actions, the Bonus Action and the Reaction. It shows committed changes. **After this action** previews what would remain after the selected roll.
+
+1. Choose a target and a weapon attack. Enable **Consume action resources** to use linked ammunition, even on a miss.
+2. If an attack remains, use the same weapon again or change weapons or targets. A weapon with **Loading** can fire only once per Attack action. Each hit has its own damage follow-up. When two hits match, select the one you mean so its critical result carries through.
+3. To spend **Action Surge**, enable resource consumption and clear **Apply action effect**. The extra Action can start another full Attack action. It cannot grant a second Magic action.
+
+You can cast at most one spell using a slot on a turn, including a Pact Magic slot. A cantrip or an available free casting can still fit if you have the right action. Reactions refresh when your next turn starts. If a change needs GM confirmation, wait for approval before relying on the result.
+
 ## Review or use
 
 - **Continue to final review** shows the exact prepared results for a consequential action. Cancel leaves resources and HP unchanged. Confirming uses the reviewed results.

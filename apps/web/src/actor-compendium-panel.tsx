@@ -1,3 +1,4 @@
+import { dnd5eAmmunitionBundle } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Actor } from "@open-tabletop/core";
 import { Boxes, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -91,6 +92,7 @@ export function ActorCompendiumPanel(props: ActorCompendiumProps) {
         </div>}
         {visible.items.map((entry) => {
           const purchasable = isPurchasableCompendiumEntry(props.actor, entry);
+          const bundle = purchasable ? dnd5eAmmunitionBundle(entry.data) : 1;
           const draft = Object.hasOwn(quantities, entry.id) ? quantities[entry.id] : "1";
           const quantity = Number(draft);
           const valid = Number.isInteger(quantity) && quantity >= 1 && quantity <= 99;
@@ -113,7 +115,7 @@ export function ActorCompendiumPanel(props: ActorCompendiumProps) {
                 </button>
                 {purchasable && <>
                   <label>
-                    <span>Qty</span>
+                    <span>{bundle > 1 ? "Packs" : "Qty"}</span>
                     <input aria-label={entry.name + " purchase quantity"} type="number" inputMode="numeric" min={1} max={99} step={1}
                       value={draft} aria-invalid={!valid} disabled={!props.canEdit} onChange={(event) => {
                         const value = event.currentTarget.value;
@@ -127,7 +129,9 @@ export function ActorCompendiumPanel(props: ActorCompendiumProps) {
                 </>}
               </div>
               {entry.data.costGp !== undefined && <p className="actor-catalog-cost">
-                {formatGp(cost)} each{purchasable && (valid ? " · " + formatGp(cost * quantity) + " total" : " · Choose a quantity from 1 to 99")}
+                {formatGp(cost)}{bundle > 1 ? " per pack of " + bundle : " each"}
+                {bundle > 1 && valid && " · " + formatNumber(bundle * quantity) + " shots"}
+                {purchasable && (valid ? " · " + formatGp(cost * quantity) + " total" : " · Choose a quantity from 1 to 99")}
               </p>}
             </article>
           );

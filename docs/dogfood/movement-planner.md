@@ -1,6 +1,6 @@
 # Plan a move
 
-See how far a character can get before moving their piece. The preview is private to your seat. Other players see the final position after you confirm.
+See how far a character can get before moving their piece. The preview stays private to your seat until you ask the GM to review a route. Other players see the final position after you confirm.
 
 ## Move without dragging
 
@@ -41,7 +41,9 @@ Review any visible reactions for each piece and choose **Confirm group move**. I
 
 ## Avoid opportunity reactions
 
-During combat, a red exclamation mark on a planned route shows the first step that takes a piece out of a visible opponent's reach. The review names each opponent and the step. Check with your GM before ticking the review box. The planner never spends a reaction.
+During combat, a red exclamation mark on a planned route shows the first step that takes a piece out of a visible opponent's reach. The review names each opponent and the step. Check with your GM before ticking the review box. Ticking the box never spends a reaction.
+
+For a single D&D combatant on its turn, **Pause for reactions** lets the GM [check the route and resolve an attack](../api/opportunity-attacks.md) before anyone moves. While paused, **Close planner** or Escape keeps the pending request and any saved draft. Use **Reactions** to return or **Withdraw request** if the GM is away. After review, confirm the move separately. Undoing a move leaves the reaction in place.
 
 Choose **Avoid reactions** to look for the cheapest route that skips those exits. For example, a scout's straight 25-foot run past a guard might become a 29.14-foot detour. It's still possible to approach the guard, stay nearby or finish next to them. If there's no affordable route, try a different destination, use Dash if allowed or turn avoidance off and review the original risks. In a group, every piece must have an affordable route.
 

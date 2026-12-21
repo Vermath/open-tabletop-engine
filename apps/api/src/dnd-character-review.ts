@@ -79,6 +79,35 @@ export function dndCharacterReviewValidation(actor: Actor, items: Item[]): DndCh
  * approval; build, level, maximum, or item-definition changes do.
  */
 export function dndCharacterReviewFingerprint(actor: Actor, items: Item[]): string {
+  const owned = items.filter((item) => item.actorId === actor.id).sort((a, b) => a.id.localeCompare(b.id));
+  const fingerprint = buildFingerprint(actor, owned, "current");
+  const previous = readDndCharacterReview(actor)?.fingerprint;
+  if (!previous || previous === fingerprint) return fingerprint;
+  // Honor only an exact match to a full previous format. Neither historical
+  // format omitted the actor's stored preparation lists.
+  if (isRecord(actor.data.spellcasting) && buildFingerprint(actor, owned, "with-preparation") === previous) return previous;
+  if ((actor.data.attunedItemIds || owned.some((item) => item.data.dnd5eInventory)) &&
+      buildFingerprint(actor, owned, "legacy-inventory") === previous) return previous;
+  return fingerprint;
+}
+
+function buildFingerprint(actor: Actor, items: Item[], format: "current" | "with-preparation" | "legacy-inventory"): string {
+  const legacy = format === "legacy-inventory";
+  const data = { ...actor.data };
+  if (!legacy) delete data.attunedItemIds;
+  if (format === "current" && isRecord(data.spellcasting)) {
+    // The same owned spell can be prepared or put away. Retain book
+    // membership, capacities, creation choices, and every item definition.
+    const casting = { ...data.spellcasting };
+    const ids = (value: unknown) => Array.isArray(value) && value.every((id) => typeof id === "string");
+    if (ids(casting.preparedSpells)) delete casting.preparedSpells;
+    if (isRecord(casting.preparedSpellsByClass) && Object.values(casting.preparedSpellsByClass).every(ids)) delete casting.preparedSpellsByClass;
+    const last = casting.lastPreparation;
+    if (isRecord(last) && (last.timing === "long-rest" || last.timing === "class-level") &&
+        typeof last.appliedAt === "string" && typeof last.appliedByUserId === "string" && Object.keys(last).length === 3) delete casting.lastPreparation;
+    if (Object.keys(casting).length) data.spellcasting = casting;
+    else delete data.spellcasting;
+  }
   const payload = {
     actor: {
       id: actor.id,
@@ -87,14 +116,39 @@ export function dndCharacterReviewFingerprint(actor: Actor, items: Item[]): stri
       type: actor.type,
       name: actor.name,
       imageAssetId: actor.imageAssetId,
-      data: stableBuildValue(actor.data),
+      data: stableBuildValue(data),
     },
-    items: items
-      .filter((item) => item.actorId === actor.id)
-      .map((item) => ({ id: item.id, systemId: item.systemId, type: item.type, name: item.name, data: stableBuildValue(item.data) }))
-      .sort((left, right) => left.id.localeCompare(right.id)),
+    items: items.map((item) => ({
+      id: item.id, systemId: item.systemId, type: item.type, name: item.name,
+      data: stableBuildValue(itemDefinition(item.data, legacy)),
+    })),
   };
   return `sha256:${createHash("sha256").update(stableJson(payload)).digest("hex")}`;
+}
+
+function itemDefinition(data: Item["data"], legacy: boolean) {
+  if (!isRecord(data.dnd5eInventory)) return data;
+  const definition = { ...data };
+  const inventory = { ...data.dnd5eInventory };
+  delete inventory.ammunitionSpent;
+  // The original numbered uses become the maximum when the first use is spent.
+  if (typeof data.uses === "number" && typeof inventory.useLimit === "number") {
+    definition.uses = inventory.useLimit;
+    delete inventory.useLimit;
+  }
+  if (!legacy) {
+    delete inventory.parentItemId;
+    delete inventory.ammunitionSourceItemId;
+    delete inventory.quantity;
+    if (inventory.version === 1) delete inventory.version;
+    if (inventory.weightLb === (data.weightLb ?? 0)) delete inventory.weightLb;
+    if (isRecord(inventory.container) && inventory.container.capacityLb === data.capacityLb &&
+        Boolean(inventory.container.extradimensional) === Boolean(data.extradimensionalStorage) &&
+        Object.keys(inventory.container).every((key) => key === "capacityLb" || key === "extradimensional")) delete inventory.container;
+  }
+  if (Object.keys(inventory).length) definition.dnd5eInventory = inventory;
+  else delete definition.dnd5eInventory;
+  return definition;
 }
 
 export function dndCharacterReviewEntry(actor: Actor, items: Item[]): DndCharacterReviewEntry {

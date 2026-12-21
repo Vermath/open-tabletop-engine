@@ -3,7 +3,7 @@ import {
   type Actor, type MovementGroupMode, type Scene, type Token, type VisionPoint, type VisionSnapshot,
 } from "@open-tabletop/core";
 import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
 import { scenePointFromClient } from "./board-geometry.js";
@@ -14,6 +14,7 @@ import { useMovementDraft, type DraftInputs } from "./movement-draft.js";
 import { useRouteFeedback } from "./movement-feedback.js";
 import { AddFollower, followerProblem, PartyChoices, reactionSteps, reviewedChanges, type PartyControl, type ReviewedPath } from "./movement-party.js";
 import { MovementRangePaint } from "./movement-range-paint.js";
+import { OpportunityTable } from "./opportunities/launcher.js";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
 import { errorMessage } from "./sheet-format.js";
 import "./movement-planner.css";
@@ -81,7 +82,10 @@ export default function MovementPlanner(props: PlannerProps) {
   const members = useMemo(() => props.order.flatMap((id) => props.eligible.find((piece) => piece.id === id) ?? []),
     [props.order, props.eligible]);
   const draft = useMovementDraft(props, members, setMode);
-  const cancel = () => { if (draft.discard()) props.onClose(); };
+  const pending = useContext(OpportunityTable)?.waitingTokenId;
+  // Closing the planner must remain possible even if the GM or the host
+  // goes offline. A pending review keeps its separate local route draft.
+  const cancel = () => { if (pending && pending === props.order[0] || draft.discard()) props.onClose(); };
   const exitWarning = useId();
   const draftWarning = draft.warning && <>
     {draft.warning}
@@ -125,7 +129,10 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
   const [hover, setHover] = useState<VisionPoint>();
   const [touch] = useState(() => Boolean(globalThis.matchMedia?.("(any-pointer: coarse)").matches));
   const [reviewed, setReviewed] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [moving, setBusy] = useState(false);
+  const reactions = useContext(OpportunityTable);
+  const waiting = reactions?.waitingTokenId === token.id;
+  const busy = moving || waiting;
   const [error, setError] = useState("");
   const revision = useMemo(() => JSON.stringify([scene.updatedAt, Boolean(combatActive), ...members.map((member) => member.updatedAt),
     opponents.map(({ id, x, y, width, height, disposition }) => [id, x, y, width, height, disposition])]),
@@ -154,6 +161,9 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
   const reviewKey = JSON.stringify([mode, ...paths.map((path) => [path.token.id, path.points, path.reactions.map((piece) => [piece.id, piece.updatedAt])])]);
   const confirmed = !risks.length || reviewed === reviewKey;
   const canMove = paths.length === members.length && confirmed && !busy && !changed;
+  const mover = token.actorId && actors.get(token.actorId);
+  const mayPause = !changed && !group && !!active && scene.gridType !== "gridless" && mover &&
+    mover.systemId === "dnd-5e-srd" && reactions?.turnTokenId === token.id && (!reactions.player || mover.ownerUserId === reactions.userId);
   const unit = scene.gridType === "gridless" ? "px" : "ft";
   const allowance = Number.isFinite(field.allowance) ? field.allowance : 0;
   const cost = (route ?? field.prefix).cost;
@@ -192,12 +202,23 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
     overlay.current?.focus({ preventScroll: true });
   }
 
+  const changes = () => reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via, ...(avoidReactions && { avoidReactions }) });
+
+  function reviewReactions() {
+    if (!reactions) return;
+    if (waiting || reactions.waitingTokenId) return reactions.open();
+    if (!mayPause || !reactions.combatUpdatedAt) return;
+    const change = changes()[0]!;
+    reactions.open({ sceneId: scene.id, expectedCombatUpdatedAt: reactions.combatUpdatedAt,
+      move: { ...change.review!, changes: [{ tokenId: token.id, expectedUpdatedAt: token.updatedAt, ...change.position }] } });
+  }
+
   async function commit() {
     if (!active || !canMove) return;
     setBusy(true);
     setError("");
     try {
-      const undo = await onPersist(reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via, ...(avoidReactions && { avoidReactions }) }));
+      const undo = await onPersist(changes());
       const cost = group ? paths.map((path) => path.cost).join(" / ") + " " + unit : active.cost + " " + unit;
       onCommitted({ cost, undo: undo || undefined, paths });
     } catch (reason) {
@@ -213,7 +234,7 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
 
   function keyboard(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
-    if (event.key === "Escape" && !busy) { event.preventDefault(); onClose(); return; }
+    if (event.key === "Escape" && !moving) { event.preventDefault(); onClose(); return; }
     if (event.key === "Tab") {
       event.preventDefault();
       const controls = [overlay.current!, ...panel.current!.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled")];
@@ -282,18 +303,20 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
         </span>}
       </div>
     </>, board)}
-    <p id={id + "-help"} className="sr-only">Pick a destination with arrows. Page Up and Page Down use the other hex directions. Space adds a waypoint. Enter confirms a selected move. Escape cancels.</p>
+    <p id={id + "-help"} className="sr-only">{waiting ? "Escape closes the planner without withdrawing the request." :
+      "Pick a destination with arrows. Page Up and Page Down use the other hex directions. Space adds a waypoint. Enter confirms a selected move. Escape cancels."}</p>
     <header>
       <Footprints size={18} aria-hidden="true" />
       <strong title={token.name}>{token.name}</strong>
       <output aria-live={selected ? "polite" : "off"}>{cost} / {allowance} {unit} · {left} left</output>
-      <button type="button" className="icon-button small" aria-label="Cancel move" title="Cancel move (Esc)" disabled={busy} onClick={onClose}><X size={16} /></button>
+      <button type="button" className="icon-button small" aria-label={waiting ? "Close planner" : "Cancel move"}
+        title={waiting ? "Leave the request open (Esc)" : "Cancel move (Esc)"} disabled={moving} onClick={onClose}><X size={16} /></button>
     </header>
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
-    {!busy && draftWarning}
-    {!changed && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
+    {!moving && draftWarning}
+    {!changed && !waiting && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
     {group && <PartyChoices eligible={eligible} members={members} followers={followers} order={order} setOrder={setOrder}
       unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); edit({ mode: next }); setReviewed(""); setError(""); }} />}
     {(touch || smallCells) && <div className="movement-steps" role="group" aria-label="Adjust destination">
@@ -321,7 +344,12 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
       {canAvoid && <button type="button" className="ghost-button small" aria-pressed={avoidReactions}
         title="Find a route without stepping out of visible opponents’ reach. Each piece must stay within budget."
         disabled={busy} onClick={() => { edit({ avoid: !avoid }); setReviewed(""); setError(""); }}>Avoid reactions</button>}
-      {changed ? <button type="button" className="primary-button small" disabled={busy} onClick={reset}>Start again</button> :
+      {waiting || mayPause ? <button type="button" className={waiting ? "primary-button small" : "ghost-button small"}
+        disabled={moving} aria-haspopup="dialog" onClick={reviewReactions}>
+        {waiting ? "Open reaction review" : "Pause for reactions"}
+      </button> : null}
+      {waiting ? <span role="status">Paused · open the review to withdraw</span>
+      : changed ? <button type="button" className="primary-button small" disabled={busy} onClick={reset}>Start again</button> :
         <button type="button" className="primary-button small" disabled={!canMove} onClick={() => void commit()}>
           {busy ? "Moving…" : group ? "Confirm group move" : "Confirm move"} <ArrowRight size={16} />
         </button>}

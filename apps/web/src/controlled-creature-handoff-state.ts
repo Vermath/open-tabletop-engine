@@ -104,6 +104,7 @@ function isRestorableHandoff(value: unknown): value is DndControlledCreatureActi
   const prefill = value.prefill;
   const origin = prefill.originatingAction;
   return strings(action.actorId, action.rollId, action.label, action.preparedPreviewKey, action.resolutionHash)
+    && optionalStrings(action.payment)
     && controlledCreatureKinds.has(prefill.kind as string)
     && source(prefill.source)
     && prefill.source.actorId === action.actorId
@@ -115,6 +116,10 @@ function isRestorableHandoff(value: unknown): value is DndControlledCreatureActi
     && origin.label === action.label
     && origin.preparedPreviewKey === action.preparedPreviewKey
     && origin.resolutionHash === action.resolutionHash
+    && (value.forms === undefined || (Array.isArray(value.forms) && value.forms.length > 0 && value.forms.every((form) =>
+      record(form) && strings(form.id, form.name, form.summary) && Array.isArray(form.types) && form.types.length > 0 &&
+      form.types.every((type: unknown) => typeof type === "string") && record(form.data) && record(form.data.monster) &&
+      record(form.data.monster.statBlock) && record(form.data.hp) && finite(form.data.hp.current) && finite(form.data.hp.max))))
     && optionalActor(prefill.actor)
     && optionalToken(prefill.token)
     && optionalDuration(prefill.duration)

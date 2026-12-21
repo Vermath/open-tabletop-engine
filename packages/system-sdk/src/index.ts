@@ -1,4 +1,4 @@
-import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
+import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, DiceRollTerm, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import {
@@ -14,6 +14,7 @@ import {
 } from "./dnd-check-proficiencies.js";
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
+import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
 import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
@@ -27,26 +28,49 @@ import {
   type Dnd5eSrdDamageResolution,
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
-import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
-import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdPreparationClasses, dnd5eSrdRitualSource, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
+import { applySmiteBonus, classActionProblem, classSpellActions, divineSmiteEffect } from "./dnd-class-actions.js";
+import { dnd5eSrdCastingProblem, dnd5eSrdPactLevel, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
-import { applyDnd5eSrdStandardActionUse, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
-import { dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
+import { hasFightingStyle } from "./dnd-fighting-styles.js";
+import { applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { sneakAttackWeaponDamageType, dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
-import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, type Dnd5eSrdD20Automation } from "./dnd-roll-mode.js";
+import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, dnd5eSrdWeaponRollMode, type Dnd5eSrdD20Automation, type Dnd5eSrdWeaponTargeting } from "./dnd-roll-mode.js";
 import { DND_5E_SRD_ARMOR_CLASS_INTENT_KEY, DND_5E_SRD_ARMOR_CLASS_REVIEW_KEY, classifyDnd5eSrdStoredArmorClass, dnd5eSrdArmorClassOverrideIntent, dnd5eSrdArmorClassReview, dnd5eSrdArmorClassSheetData } from "./dnd-armor-class-intent.js";
-import { dnd5eSrdActiveRageEffect, dnd5eSrdIsRageWeapon, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
+import { dnd5eSrdActiveRageEffect, dnd5eSrdRageActionBlock, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
 import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryPreflight, dnd5eSrdWeaponMasteryRollModeSources, dnd5eSrdWeaponMasterySpeedPenalty, resolveDnd5eSrdWeaponMastery, type Dnd5eSrdWeaponMasteryResolution, type Dnd5eSrdWeaponMasteryUse } from "./dnd-weapon-mastery.js";
-import { createDnd5eSrdDerivedStats } from "./dnd-derived-stats.js";
+import { createDnd5eSrdDerivedStats, dnd5eSrdStealthArmor } from "./dnd-derived-stats.js";
 import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
+import { characterScoreIssue, pointBuyCost, type CharacterScores, type CharacterPreviewDetails } from "@open-tabletop/api-contracts/character-scores";
 import { dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
+import { classAbilityBoost, entryTraining, subclassHitPoints } from "./dnd-level-effects.js";
+import { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
+export { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
+import {
+  unmetClassRequirements, progressionBoost, type AdvancementTraining, type AdvancementTrainingSelection,
+  type AdvancementCantrips, type CharacterProgression, type ProgressionClass, type ProgressionFeat, type ProgressionMilestone
+} from "@open-tabletop/api-contracts/character-progression";
+import {
+  channelUsesByClass, defaultDnd5eSrdClassResources, dnd5eSrdClassResourcePlan,
+  dnd5eSrdFavoredEnemyMax, dnd5eSrdLayOnHandsMax, dnd5eSrdMonkFocusMax,
+  dnd5eSrdSorceryPointsMax, dnd5eSrdWildShapeMax, paladinChannelKey
+} from "./dnd-progression-resources.js";
 import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.js";
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
+import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
+import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
+export * from "./dnd-shield.js";
+export { dnd5eSrdResolvedAttacks };
+import { activeRuleModifiers, dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
+export { DND_5E_SRD_DAMAGE_TYPE_IDS };
+export * from "./game-rules.js";
 import { validateDeclarativeSystemManifest } from "./declarative-system.js";
 export * from "./declarative-system.js";
 export * from "./dnd-calculation-explanations.js";
@@ -56,9 +80,23 @@ export { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, dnd5eSrdXpThresholds, dnd5eSr
 export * from "./dnd-validation-preview.js";
 export * from "./dnd-effect-lifecycle.js";
 export * from "./dnd-custom-content.js";
+import { dndHomebrewFeatureRolls } from "./dnd-homebrew.js";
+import { dndHomebrewCastingAbility } from "./dnd-homebrew-equipment.js";
+export * from "./dnd-homebrew-equipment.js";
+export * from "./dnd-homebrew.js";
 export * from "./dnd-monster-variants.js";
 export * from "./dnd-inventory-commerce.js";
+import { companionDescriptor } from "./dnd-companion-forms.js";
+import { dndControlledCreatureActionHandoff as buildCreatureHandoff, type DndControlledCreatureActionHandoffInput } from "./dnd-controlled-creatures.js";
 export * from "./dnd-controlled-creatures.js";
+
+export function dndControlledCreatureActionHandoff(input: DndControlledCreatureActionHandoffInput) {
+  return buildCreatureHandoff(input, (ability) => {
+    const saveDc = dnd5eSrdSpellSaveDc(input.actor, ability);
+    const gear = dnd5eSrdEquippedItemNumericBonus(input.actor, input.items, "spellAttackBonus");
+    return { saveDc, attackBonus: saveDc - 8 + gear.total, proficiencyBonus: dnd5eSrdProficiencyBonus(input.actor) };
+  });
+}
 export * from "./dnd-advanced-mechanics.js";
 export * from "./dnd-spell-preparation.js";
 export * from "./dnd-rules-completion.js";
@@ -79,6 +117,7 @@ export * from "./dnd-standard-array.js";
 export * from "./dnd-combat-vitals.js";
 export * from "./dnd-spell-grants.js";
 export * from "./dnd-legendary-actions.js";
+export * from "./dnd-legendary-strikes.js";
 export * from "./dnd-exploration-math.js";
 export * from "./dnd-resolution-types.js";
 export { migrateDnd5eSrdLegacyLegendaryActions } from "./dnd-monster-stat-blocks.js";
@@ -88,7 +127,7 @@ export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterSt
 
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
 const { DND_5E_SRD_RAGE_EXTEND_ROLL_ID, DND_5E_SRD_RAGE_END_ROLL_ID } = dndRollIds;
-const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D6_SCALING, DND_5E_SRD_CANTRIP_D8_SCALING, DND_5E_SRD_CANTRIP_D10_SCALING, DND_5E_SRD_CANTRIP_D12_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, dnd5eSrdAbilityScoreImprovementLevels, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL, DND_5E_SRD_DAMAGE_TYPE_IDS } = dndStaticContent;
+const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D10_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, dnd5eSrdAbilityScoreImprovementLevels, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL } = dndStaticContent;
 
 const {
   dnd5eSrdEquippedItemNumericBonus,
@@ -316,11 +355,9 @@ export interface Dnd5eSrdCharacterOrigins {
   spellcastingAbilities: string[];
 }
 
-export interface Dnd5eSrdCharacterOriginOptions {
+export interface Dnd5eSrdCharacterOriginOptions extends Omit<CharacterScores, "standardArrayAssignment"> {
   backgroundId?: string;
   speciesId?: string;
-  /** Omitted only for legacy/template-default creation. */
-  abilityScoreMethod?: "standard-array";
   /** Optional complete SRD standard-array assignment, before background increases. */
   standardArrayAssignment?: unknown;
   abilityScoreIncreases?: unknown;
@@ -375,6 +412,7 @@ export interface Dnd5eSrdCharacterOriginPreview {
   proposedData?: Record<string, unknown>;
   proposedItems?: CharacterTemplateItem[];
   derived?: {
+    details: CharacterPreviewDetails;
     abilityScores: Record<Dnd5eSrdAbility, number>;
     abilityModifiers: Record<Dnd5eSrdAbility, number>;
     savingThrows: Record<Dnd5eSrdAbility, number>;
@@ -421,7 +459,7 @@ export interface AdvancementOption {
   nextValue: number;
 }
 
-export interface Dnd5eSrdAdvancementChoices {
+export interface Dnd5eSrdAdvancementChoices extends AdvancementTrainingSelection {
   /** Optional rolled Hit Point Die result. Omit to use the class's fixed value. */
   hitPointRoll?: number;
   /** Required when the advanced class first reaches its subclass level. */
@@ -443,6 +481,8 @@ export type Dnd5eSrdHitDieSize = "d6" | "d8" | "d10" | "d12";
 
 export interface SystemRestOptions {
   arcaneRecovery?: Record<string, number>;
+  /** Party rests require a personal opt-in. Existing individual rests retain their default. */
+  sorcerousRestoration?: boolean;
   /** Explicit, ordered Hit Point Dice selected during a D&D Short Rest. */
   hitDice?: Dnd5eSrdHitDieSpend[];
 }
@@ -497,8 +537,11 @@ export type RulesD20Mode = "normal" | "advantage" | "disadvantage";
 export interface RulesResolutionTargetInput {
   actor: Actor;
   items?: Item[];
+  weaponTargeting?: Dnd5eSrdWeaponTargeting;
   saveOutcome?: RulesSaveOutcome;
   rollTotal?: number;
+  /** Server-rolled faces, before any Fighting Style adjustment. */
+  rollTerms?: readonly DiceRollTerm[];
   naturalD20?: number;
   damageTaken?: number;
 }
@@ -517,6 +560,7 @@ export interface RulesResolverOptions extends SystemActionUseOptions {
   saveOutcomes?: Record<string, RulesSaveOutcome>;
   reactionUse?: boolean;
   sneakAttackEligible?: boolean;
+  lightExtraAttack?: boolean;
   rechargeCheck?: number;
   /** Server-rolled outcome of the source actor's own targetless roll (commit path); drives the Death Saving Throw transition. */
   selfRollResult?: { total: number; naturalD20?: number };
@@ -681,6 +725,8 @@ export interface Dnd5eSrdAttunementState {
 }
 
 export interface Dnd5eSrdAttunementChangeOptions {
+  /** Pass the actor's items to reject a second copy of an attuned catalog item. */
+  items?: readonly Item[];
   /** Required to intentionally exceed the normal active-attunement limit. */
   overrideReason?: string;
   /** Records that Remove Curse or an equivalent table ruling broke a cursed attunement. */
@@ -822,6 +868,7 @@ export interface GenericFantasySheet {
   conditions: AppliedCondition[];
   inventory: Item[];
   spells: Item[];
+  spellClasses?: Dnd5eSrdSpellClass[];
 }
 
 export interface StellarFrontiersSheet extends GenericFantasySheet {
@@ -1169,7 +1216,7 @@ export function genericFantasyQuickRolls(actor: Actor, items: Item[] = []): Quic
 export function dnd5eSrdQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
   const abilities = dnd5eSrdAbilityKeys();
   const saves = savingThrowInputs(actor, items);
-  const skills = skillCheckInputs(actor);
+  const skills = skillCheckInputs(actor, items);
   return [
     ...abilities.map((ability) => dnd5eSrdAbilityCheck(actor, ability)),
     ...abilities.map((ability) => savingThrowDetails(actor, ability, saves).roll),
@@ -1181,10 +1228,12 @@ export function dnd5eSrdQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[
 }
 
 function additionalActionRolls(actor: Actor, items: Item[]): QuickRoll[] {
+  if (actor.data.familiarCannotAttack === true) return [];
   return [
     ...dnd5eSrdToolProficiencies(actor, "toolProficiencies").map((toolId) => dnd5eSrdToolCheck(actor, toolId)),
     ...dnd5eSrdClassFeatureRolls(actor),
     ...dnd5eSrdSpeciesTraitRolls(actor),
+    ...dndHomebrewFeatureRolls(actor),
     ...dnd5eSrdMonsterActionRolls(actor),
     ...dnd5eSrdActionRolls(actor, items)
   ];
@@ -1385,7 +1434,7 @@ export function dnd5eSrdClassFeatureRolls(actor: Actor): QuickRoll[] {
       id: DND_5E_SRD_FAITHFUL_STEED_ROLL_ID,
       label: "Faithful Steed",
       formula: "0",
-      metadata: { resource: "faithfulSteed", action: "Magic", spell: "Find Steed", freeCasting: true, recovery: "long", slotLevel: 2, controlledCreature: { kind: "persistent_companion", duration: { mode: "persistent" }, concentration: false, initiative: { mode: "shared" }, command: { required: false, action: "none" }, actor: { name: "Otherworldly Steed", type: "celestial", hp: { base: 5, perSlotAbove: 10, baseSlotLevel: 0 } } } }
+      metadata: { resource: "faithfulSteed", action: "Magic", spell: "Find Steed", freeCasting: true, recovery: "long", slotLevel: 2, controlledCreature: { profile: "faithful-steed", kind: "persistent_companion", duration: { mode: "persistent" }, concentration: false, initiative: { mode: "shared" }, command: { required: false, action: "none" }, actor: { name: "Otherworldly Steed", type: "celestial", hp: { base: 5, perSlotAbove: 10, baseSlotLevel: 0 } } } }
     });
   }
   if (dnd5eSrdHasDevotionSacredWeapon(actor)) {
@@ -1717,7 +1766,7 @@ export function dnd5eSrdClassFeatureRolls(actor: Actor): QuickRoll[] {
       id: DND_5E_SRD_WILD_COMPANION_ROLL_ID,
       label: "Wild Companion",
       formula: "0",
-      metadata: { spell: "Find Familiar", action: "Magic", cost: ["spell slot", "Wild Shape"], resource: "wildShape", familiarType: "Fey", duration: "until Long Rest", materialComponents: false, controlledCreature: { kind: "summon", duration: { mode: "until_dismissed" }, concentration: false, initiative: { mode: "independent" }, command: { required: false, action: "none" }, actor: { name: "Familiar", type: "fey", hp: { current: 1, max: 1 } } } }
+      metadata: { spell: "Find Familiar", action: "Magic", cost: ["spell slot", "Wild Shape"], resource: "wildShape", familiarType: "Fey", duration: "until Long Rest", materialComponents: false, controlledCreature: { profile: "wild-companion", kind: "summon", duration: { mode: "until_dismissed" }, concentration: false, initiative: { mode: "independent" }, command: { required: false, action: "none" }, actor: { name: "Familiar", type: "fey", hp: { current: 1, max: 1 } } } }
     });
   }
   if (dnd5eSrdHasWildResurgence(actor)) {
@@ -1769,7 +1818,7 @@ export function dnd5eSrdClassFeatureRolls(actor: Actor): QuickRoll[] {
     });
   }
   if (dnd5eSrdHasClericChannelDivinity(actor)) {
-    const saveDc = dnd5eSrdSpellSaveDc(actor);
+    const saveDc = dnd5eSrdSpellSaveDc(actor, "wisdom");
     const searUndead = dnd5eSrdHasSearUndead(actor) ? { formula: dnd5eSrdSearUndeadFormula(actor), damageType: "Radiant" } : undefined;
     rolls.push(
       {
@@ -2073,6 +2122,7 @@ function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
     proficiencyBonus: dnd5eSrdProficiencyBonus(actor),
     martialArtsDie: dnd5eSrdHasMartialArts(actor) ? dnd5eSrdMartialArtsDie(actor) : undefined,
     rage: dnd5eSrdActiveRageEffect(actor),
+    sneakAttack: dnd5eSrdHasSneakAttack(actor),
     criticalMinimum: dnd5eSrdChampionCriticalMinimumD20(actor),
     conditionRoll: dnd5eSrdD20Automation(actor, "attack-roll"),
     weaponProficiencies: () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items))
@@ -2085,7 +2135,7 @@ export function dnd5eSrdActionRolls(actor: Actor, items: Item[] = []): QuickRoll
   return dnd5eSrdItemActionRolls(actor, dnd5eSrdActionAvailableItems(actor, items));
 }
 
-function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = actionItems): QuickRoll[] {
+function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = actionItems, omitPositiveModifier = false): QuickRoll[] {
   if (!sources.length) return [];
   const context = dnd5eSrdActionContext(actor, actionItems);
   let spellAttackBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus> | undefined;
@@ -2098,27 +2148,37 @@ function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = ac
     const spell = item.type === "spell";
     const weapon = !spell && dnd5eSrdIsWeaponData(data);
     const monkWeapon = Boolean(weapon && context.martialArtsDie && dnd5eSrdIsMonkWeapon(data));
+    const ability = weapon ? dnd5eSrdWeaponAttackAbility(actor, data, monkWeapon) : undefined;
     if (spell && booleanValue(data.spellAttack)) {
       spellAttackBonus ??= dnd5eSrdEquippedItemNumericBonus(actor, actionItems, "spellAttackBonus");
       attacks.push(dnd5eSrdSpellAttackRoll(actor, item, data, context, spellAttackBonus));
-    } else if (weapon && stringValue(data.damage)) {
-      attacks.push(dnd5eSrdWeaponAttackRoll(actor, item, data, context, monkWeapon));
+    } else if (ability && stringValue(data.damage)) {
+      attacks.push(dnd5eSrdWeaponAttackRoll(actor, item, data, context, monkWeapon, ability));
     }
-    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdWizardRitualSpellAvailable(actor, item)))) {
+    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdRitualSource(actor, item)))) {
       effects.push(dnd5eSrdEffectRoll(actor, item, data));
     }
 
-    const rageDamageBonus = context.rage && dnd5eSrdIsRageWeapon(item) ? context.rage.damageBonus : 0;
+    const rageDamageBonus = context.rage && ability === "strength" ? context.rage.damageBonus : 0;
     // Each roll and its metadata are fresh. Enrich them before exposing the list.
     for (const roll of genericFantasyItemActionRolls(actor, item)) {
       applyDnd5eSrdActionMetadata(actor, item, roll);
-      if (monkWeapon && context.martialArtsDie) {
-        roll.formula = dnd5eSrdMonkWeaponDamageFormula(actor, item, roll.id, context.martialArtsDie);
-        (roll.metadata ??= {}).martialArts = { die: context.martialArtsDie, dexterousAttacks: true };
-      }
       const metadata = roll.metadata;
       const role = metadata?.continuation?.role;
       if (!spell && metadata?.effectKind === "damage" && (role === "primary" || role === "versatile")) {
+        // Use the same ability as the attack. The Light exception applies to
+        // the ability alone, never to an item's bonus or an active Rage.
+        if (ability && (monkWeapon || ability !== data.ability || omitPositiveModifier)) {
+          const damage = stringValue(role === "versatile" ? data.versatileDamage : data.damage);
+          if (damage && stringValue(data.ability)) {
+            const die = monkWeapon ? dnd5eSrdLargerDamageDie(damage, "1" + context.martialArtsDie) : damage;
+            const modifier = genericFantasyAttributeModifier(actor, ability);
+            const bonus = (omitPositiveModifier ? Math.min(modifier, 0) : modifier) + numericValue(data.damageBonus, 0);
+            roll.formula = omitPositiveModifier && !bonus ? die : appendFormulaBonus(die, bonus);
+            metadata.ability = ability;
+            if (monkWeapon) metadata.martialArts = { die: context.martialArtsDie, dexterousAttacks: true };
+          }
+        }
         if (rageDamageBonus > 0) {
           roll.formula = appendFormulaBonus(roll.formula, rageDamageBonus);
           metadata.rageDamageBonus = rageDamageBonus;
@@ -2186,6 +2246,9 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
     const action = stringValue(data.action);
     if (action) metadata.action = action;
   }
+  if (isDamage && !isSecondaryDamage && item.type === "spell" && data.compendiumId === "divine-smite") {
+    Object.assign(metadata, divineSmiteEffect());
+  }
   if ((isDamage || isHealing) && hasResolutionMetadata) {
     const range = stringValue(data.range);
     const area = stringValue(data.area);
@@ -2204,6 +2267,7 @@ function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
   for (const candidate of items) {
     if (!itemBelongsToActor(actor, candidate) || candidate.campaignId !== actor.campaignId || candidate.systemId !== actor.systemId) continue;
     const item = dnd5eSrdCurrentSpellGrant(actor, candidate);
+    if (dnd5eInventoryItem(item) && dnd5eInventoryMetadata(item).quantity === 0) continue;
     if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) continue;
     const data = recordValue(item.data);
     if (item.type === "spell" && data.prepared === false && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) continue;
@@ -2224,9 +2288,8 @@ function dnd5eSrdAttackConditionMetadata(roll: Dnd5eSrdD20Automation) {
   return metadata;
 }
 
-function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, monkWeapon: boolean): QuickRoll {
+function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, monkWeapon: boolean, ability: string): QuickRoll {
   const { conditionRoll, attacksPerAction, criticalMinimum } = context;
-  const ability = dnd5eSrdWeaponAttackAbility(actor, data, monkWeapon);
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
   const proficiencyMultiplier = dnd5eSrdWeaponProficiencyMultiplier(actor, context.weaponProficiencies, data);
   const proficiencyBonus = context.proficiencyBonus * proficiencyMultiplier;
@@ -2245,6 +2308,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   const weaponCategory = stringValue(data.weaponCategory);
   const range = stringValue(data.range);
   const mastery = stringValue(data.mastery);
+  if (context.sneakAttack && sneakAttackWeaponDamageType(item)) metadata.sneakAttackWeapon = true;
   if (weaponKind) metadata.weaponKind = weaponKind;
   if (weaponCategory) metadata.weaponCategory = weaponCategory;
   if (range) metadata.range = range;
@@ -2269,7 +2333,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
 
 function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, equippedBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus>): QuickRoll {
   const className = stringValue(actor.data.class) || "Fighter";
-  const ability = stringValue(data.spellcastingAbility) || dnd5eSrdPrimaryAbility(className);
+  const ability = stringValue(data.spellcastingAbility) || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className);
   const { conditionRoll, proficiencyBonus } = context;
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
   const directBonus = numericValue(data.spellAttackBonus, 0);
@@ -2308,7 +2372,7 @@ function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, 
 function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
   if (stringValue(data.damageFormula) || stringValue(data.healingFormula)) return false;
   return Boolean(
-    Object.keys(recordValue(data.controlledCreature)).length > 0 ||
+    Object.keys(recordValue(data.controlledCreature)).length > 0 || companionDescriptor(data) ||
     booleanValue(data.concentration) ||
     stringValue(data.bonusFormula) ||
     stringValue(data.penaltyFormula) ||
@@ -2379,7 +2443,7 @@ function dnd5eSrdEffectFormula(data: Record<string, unknown>): string {
 
 function dnd5eSrdEffectMetadata(actor: Actor, data: Record<string, unknown>, defaultSaveDcToSpellSaveDc: boolean): Record<string, unknown> {
   const metadata: Record<string, unknown> = { effectType: dnd5eSrdEffectType(data) };
-  const controlledCreature = recordValue(data.controlledCreature);
+  const controlledCreature = recordValue(data.controlledCreature ?? companionDescriptor(data));
   if (Object.keys(controlledCreature).length > 0) metadata.controlledCreature = cloneJsonRecord(controlledCreature);
   const spellLevel = numericValue(data.level, Number.NaN);
   const action = stringValue(data.action);
@@ -2634,6 +2698,7 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
     const damageFormula = stringValue(action.damageFormula);
     if (damageFormula) {
       const metadata = dnd5eSrdMonsterActionDamageMetadata(action, attackBound);
+      if (actor.data.dnd5eCompanion && action.damageType) metadata.damageType = action.damageType;
       const activation = stringValue(metadata.activation)?.toLowerCase();
       rolls.push({
         id: `monster-${id}-damage`,
@@ -2722,11 +2787,17 @@ function dnd5eSrdD20SourceLabel(sourceId: string): string {
   return dnd5eSrdCompendiumEntry(sourceId)?.name ?? titleCaseWords(sourceId);
 }
 
-function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = []): Dnd5eSrdD20Automation {
+function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = [], equipmentDisadvantageSources?: string[]): Dnd5eSrdD20Automation {
   const conditions = normalizeConditionRecords(actor.data.conditions);
   const effects = dnd5eSrdConditionEffects(conditions);
   const conditionAdvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "advantage");
   const conditionDisadvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "disadvantage");
+  const rollKind = context === "attack-roll" ? "attack" : context === "saving-throw" ? "save" : "check";
+  for (const modifier of activeRuleModifiers(actor.data)) {
+    if ("roll" in modifier && modifier.roll === rollKind) {
+      (modifier.kind === "advantage" ? conditionAdvantageSources : conditionDisadvantageSources).push("table-rule");
+    }
+  }
   const automaticFailureSources =
     context === "saving-throw" && ability
       ? effects.filter((effect) => normalizeStringArray(effect.data.savingThrowsFail).includes(ability)).map((effect) => effect.sourceId)
@@ -2738,6 +2809,7 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
     conditionAdvantageSources: conditionAdvantageSources.map(dnd5eSrdD20SourceLabel),
     conditionDisadvantageSources: conditionDisadvantageSources.map(dnd5eSrdD20SourceLabel),
     featureAdvantageSources,
+    equipmentDisadvantageSources,
     automaticFailureSources,
     exhaustionLevel
   });
@@ -2860,14 +2932,22 @@ function savingThrowDetails(actor: Actor, ability: string, inputs: ReturnType<ty
   return { roll, automation: conditionRoll, abilityBonus, saveProficiency, statBlockBonus };
 }
 
-export function dnd5eSrdSkillCheck(actor: Actor, skillId: string): QuickRoll {
-  return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor)).roll;
+export function dnd5eSrdSkillCheck(actor: Actor, skillId: string, items: Item[] = []): QuickRoll {
+  return skillCheckDetails(actor, dnd5eSrdSkillDefinition(skillId), skillCheckInputs(actor, items)).roll;
 }
 
-function skillCheckInputs(actor: Actor) {
+export function dnd5eSrdPerception(actor: Actor) {
+  const { roll, numericModifier, automation } = skillCheckDetails(actor, dnd5eSrdSkillDefinition("perception"), skillCheckInputs(actor));
+  const base = 10 + numericModifier;
+  const adjustment = automation.d20Mode === "normal" ? 0 : automation.d20Mode === "advantage" ? 5 : -5;
+  return { roll, base, adjustment, passive: base + adjustment };
+}
+
+function skillCheckInputs(actor: Actor, items: Item[] = []) {
   const proficiency = dnd5eSrdProficiencyBonus(actor);
   return {
     proficiency,
+    stealthArmor: dnd5eSrdStealthArmor(actor, items),
     trained: dnd5eSrdSkillProficienciesForClass(stringValue(actor.data.class), actor.data.skillProficiencies),
     expertise: dnd5eSrdSkillProficienciesFromExplicit(actor.data.skillExpertise),
     jackOfAllTrades: dnd5eSrdHasJackOfAllTrades(actor) ? Math.floor(proficiency / 2) : 0
@@ -2881,7 +2961,9 @@ function skillCheckDetails(actor: Actor, skill: Dnd5eSrdSkill, inputs: ReturnTyp
   const statBlockBonus = dnd5eSrdExactMonsterSkillBonus(actor, skill.id);
   const jackOfAllTradesBonus = statBlockBonus === undefined && proficiencyMultiplier === 0 ? inputs.jackOfAllTrades : 0;
   const baseBonus = statBlockBonus ?? abilityBonus + proficiencyContribution + jackOfAllTradesBonus;
-  const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability, skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : []);
+  const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability,
+    skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : [],
+    skill.id === "stealth" && inputs.stealthArmor ? ["Equipped armor"] : undefined);
   const skillRoll = skill.id === "athletics" && dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
   const metadata = skillRoll.metadata || jackOfAllTradesBonus > 0 || statBlockBonus !== undefined
     ? { ...skillRoll.metadata, ...(jackOfAllTradesBonus > 0 ? { feature: "Jack of All Trades", bonus: jackOfAllTradesBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
@@ -2951,6 +3033,27 @@ export function dnd5eSrdConcentrationCheck(actor: Actor, damageTaken?: number, i
   };
 }
 
+/** The sheet's Unarmed Strike is the damage step. An opportunity also
+ * needs a d20 against AC before that damage can be applied. */
+export function dnd5eSrdUnarmedOpportunity(actor: Actor, items: Item[]) {
+  const martialArts = dnd5eSrdHasMartialArts(actor) && !items.some(({ data }) =>
+    data.equipped && (data.armorCategory || data.equipmentCategory === "armor" || data.shield ||
+      (dnd5eSrdIsWeaponData(data) && !dnd5eSrdIsMonkWeapon(data))));
+  const strength = genericFantasyAttributeModifier(actor, "strength");
+  const dexterity = genericFantasyAttributeModifier(actor, "dexterity");
+  const ability = martialArts && dexterity > strength ? "dexterity" : "strength";
+  const modifier = ability === "dexterity" ? dexterity : strength;
+  const d20 = dnd5eSrdD20Automation(actor, "attack-roll");
+  const attack: QuickRoll = {
+    id: "unarmed-opportunity-attack", label: "Unarmed Strike",
+    formula: d20.d20 + formatSignedNumber(modifier + dnd5eSrdProficiencyBonus(actor) + d20.modifier),
+    metadata: { ...d20.metadata, attackType: "unarmed", ability, effectKind: "attack", action: "reaction" },
+  };
+  const rage = ability === "strength" ? dnd5eSrdRageDamageBonusForRoll(actor, [], DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) : 0;
+  const damage = martialArts ? appendFormulaBonus("1" + dnd5eSrdMartialArtsDie(actor), modifier + rage) : dnd5eSrdUnarmedStrike(actor).formula;
+  return { attack, damage };
+}
+
 export function dnd5eSrdUnarmedStrike(actor: Actor): QuickRoll {
   const strengthModifier = genericFantasyAttributeModifier(actor, "strength");
   const dc = 8 + strengthModifier + dnd5eSrdProficiencyBonus(actor);
@@ -2973,7 +3076,7 @@ export function dnd5eSrdUnarmedStrike(actor: Actor): QuickRoll {
 }
 
 export function dnd5eSrdCoreCombatRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  return [dnd5eSrdDeathSavingThrow(actor), dnd5eSrdConcentrationCheck(actor, undefined, items), dnd5eSrdUnarmedStrike(actor)];
+  return [dnd5eSrdDeathSavingThrow(actor), dnd5eSrdConcentrationCheck(actor, undefined, items), ...(actor.data.familiarCannotAttack === true ? [] : [dnd5eSrdUnarmedStrike(actor)])];
 }
 
 export interface Dnd5eSrdHitDicePool {
@@ -3051,7 +3154,7 @@ function dnd5eSrdStoredHitDicePools(actor: Actor, classes: Dnd5eSrdClassLevel[])
   });
   if (stored.length === 0) return undefined;
   const pools = classes.map((entry) => {
-    const current = Math.max(0, Math.min(entry.level, numericValue(stored.find((pool) => pool.className === entry.className)?.current, entry.level)));
+    const current = Math.max(0, Math.min(entry.level, numericValue(stored.find((pool) => pool.className.toLowerCase() === entry.className.toLowerCase())?.current, entry.level)));
     return { className: entry.className, size: dnd5eSrdClassHitDieSize(entry.className, actor), current, max: entry.level };
   });
   const aggregate = recordValue(actor.data.hitDice);
@@ -3105,11 +3208,14 @@ function dnd5eSrdCustomCatalogEntries(actor: Actor, key: "dnd5eCustomClasses" | 
 }
 
 function dnd5eSrdCustomClassProfile(actor: Actor, selection: string): Dnd5eSrdClassAdvancementProfile | undefined {
+  if (!Array.isArray(actor.data.dnd5eCustomClasses)) return;
   const normalized = selection.trim().toLowerCase();
+  if (dnd5eSrdStandardClassNames.some((name) => name.toLowerCase() === normalized)) return;
   for (const entry of dnd5eSrdCustomCatalogEntries(actor, "dnd5eCustomClasses", "class")) {
     const id = stringValue(entry.id);
     const name = stringValue(entry.name);
     if (!id || !name || (id.toLowerCase() !== normalized && name.toLowerCase() !== normalized)) continue;
+    if (dnd5eSrdStandardClassNames.some((standard) => standard.toLowerCase() === name.toLowerCase())) continue;
     const data = recordValue(entry.data);
     const hitDie = stringValue(data.hitDie);
     if (hitDie !== "d6" && hitDie !== "d8" && hitDie !== "d10" && hitDie !== "d12") continue;
@@ -3157,7 +3263,7 @@ export function dnd5eSrdClassAdvancementProfile(actor: Actor, className: string)
       name: standard,
       custom: false,
       hitDie: dnd5eSrdHitDieSize(standard),
-      featLevels: [4, 8, 12, 16, 19, ...(standard === "Fighter" ? [6, 14] : []), ...(standard === "Rogue" ? [10] : [])].sort((left, right) => left - right),
+      featLevels: dnd5eSrdXpThresholds.map((_, index) => index + 1).filter((level) => dnd5eSrdFeatGrantAtClassLevel(standard, level)),
       subclassSelectionLevel: 3,
       spellcastingProgression: dnd5eSrdFullCasterClasses.includes(standard) ? "full" : dnd5eSrdHalfCasterClasses.includes(standard) ? "half" : standard === "Warlock" ? "pact" : "none",
       features: [],
@@ -3167,6 +3273,21 @@ export function dnd5eSrdClassAdvancementProfile(actor: Actor, className: string)
     };
   }
   return dnd5eSrdCustomClassProfile(actor, className);
+}
+
+/** The same class set is used for progression forecasts and actionable choices. */
+export function dnd5eSrdClassProfilesForActor(actor: Actor): Dnd5eSrdClassAdvancementProfile[] {
+  const profiles = dnd5eSrdStandardClassNames.map((name) => dnd5eSrdClassAdvancementProfile(actor, name)!);
+  const occupied = new Set(profiles.map((profile) => profile.id));
+  for (const entry of dnd5eSrdCustomCatalogEntries(actor, "dnd5eCustomClasses", "class")) {
+    const name = stringValue(entry.name);
+    const profile = name && dnd5eSrdCustomClassProfile(actor, name);
+    if (!profile || occupied.has(profile.name.toLowerCase()) || occupied.has(profile.id.toLowerCase())) continue;
+    occupied.add(profile.name.toLowerCase());
+    occupied.add(profile.id.toLowerCase());
+    profiles.push(profile);
+  }
+  return profiles;
 }
 
 /** Standard and actor-attached user-authored subclass options for one class. */
@@ -3199,7 +3320,17 @@ export function dnd5eSrdSubclassOptionsForActor(actor: Actor, className: string)
       features: [...grouped.entries()].sort(([left], [right]) => left - right).map(([level, names]) => ({ level, names }))
     }];
   });
-  return [...standard, ...custom].sort((left, right) => left.name.localeCompare(right.name));
+  // Keep a pinned campaign option from shadowing a standard id or name,
+  // including in profiles that predate the catalog validation.
+  const names = new Set<string>();
+  return [...standard, ...custom].filter((option) => {
+    const id = option.id.toLowerCase();
+    const name = option.name.toLowerCase();
+    if (names.has(id) || names.has(name)) return false;
+    names.add(id);
+    names.add(name);
+    return true;
+  }).sort((left, right) => left.name.localeCompare(right.name));
 }
 
 function dnd5eSrdSubclassOptionForActor(actor: Actor, className: string, selection: string): Dnd5eSrdSubclassOption | undefined {
@@ -3220,36 +3351,32 @@ export function dnd5eSrdClassHitDieSize(className: string, actor?: Actor): Dnd5e
 }
 
 export function dnd5eSrdMeetsMulticlassPrerequisite(actor: Actor, className: string): { eligible: boolean; requirement: string; missing: string[] } {
-  const standardName = Object.keys(dnd5eSrdMulticlassPrerequisites).find((name) => name.toLowerCase() === className.toLowerCase());
-  const standard = standardName ? dnd5eSrdMulticlassPrerequisites[standardName] : undefined;
-  const custom = standard ? undefined : dnd5eSrdCustomClassProfile(actor, className);
-  const customChecks = custom?.multiclassPrerequisites ?? [];
-  if (!standard && (!custom || customChecks.length === 0)) return { eligible: false, requirement: custom ? "Authored multiclass prerequisites" : "Unknown class", missing: [className] };
-  const prerequisite = standard ?? (custom?.multiclassPrerequisiteMode === "any" ? { any: customChecks } : { all: customChecks });
-  const attributes = recordValue(actor.data.attributes);
-  const scoreOf = (ability: string) => numericValue(attributes[ability], 10);
-  const describe = (checks: Array<{ ability: string; minimum: number }>, joiner: string) => checks.map((check) => `${titleCaseWords(check.ability)} ${check.minimum}`).join(joiner);
-  if (prerequisite.any) {
-    const eligible = prerequisite.any.some((check) => scoreOf(check.ability) >= check.minimum);
-    return {
-      eligible,
-      requirement: describe(prerequisite.any, " or "),
-      missing: eligible ? [] : prerequisite.any.map((check) => titleCaseWords(check.ability))
-    };
+  const profile = dnd5eSrdClassAdvancementProfile(actor, className);
+  if (!profile?.multiclassPrerequisites.length) {
+    return { eligible: false, requirement: profile ? "Authored multiclass prerequisites" : "Unknown class", missing: [className] };
   }
-  const checks = prerequisite.all ?? [];
-  const missing = checks.filter((check) => scoreOf(check.ability) < check.minimum).map((check) => titleCaseWords(check.ability));
-  return { eligible: missing.length === 0, requirement: describe(checks, " and "), missing };
+  const attributes = recordValue(actor.data.attributes);
+  const checks = profile.multiclassPrerequisites;
+  const scores = Object.fromEntries(checks.map(({ ability }) => [ability, numericValue(attributes[ability], 10)]));
+  const missing = unmetClassRequirements(profile, scores).map(({ ability }) => titleCaseWords(ability));
+  const joiner = profile.multiclassPrerequisiteMode === "any" ? " or " : " and ";
+  const requirement = checks.map(({ ability, minimum }) => `${titleCaseWords(ability)} ${minimum}`).join(joiner);
+  return { eligible: missing.length === 0, requirement, missing };
 }
 
 export function dnd5eSrdCanMulticlassInto(actor: Actor, targetClassName: string): { eligible: boolean; reasons: string[] } {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (classes.reduce((total, entry) => total + entry.level, 0) >= 20) return { eligible: false, reasons: ["Cannot advance beyond total level 20"] };
+  const targetName = dnd5eSrdClassAdvancementProfile(actor, targetClassName)?.name;
+  // Prerequisites apply when entering a new class, never to another level in a class already held.
+  if (targetName && classes.some((entry) => entry.className.toLowerCase() === targetName.toLowerCase())) return { eligible: true, reasons: [] };
   const reasons: string[] = [];
-  for (const entry of dnd5eSrdActorClassLevels(actor)) {
+  for (const entry of classes) {
     const current = dnd5eSrdMeetsMulticlassPrerequisite(actor, entry.className);
     if (!current.eligible) reasons.push(`Current class ${entry.className} requires ${current.requirement}`);
   }
   const target = dnd5eSrdMeetsMulticlassPrerequisite(actor, targetClassName);
-  if (!target.eligible) reasons.push(`${targetClassName} requires ${target.requirement}`);
+  if (!target.eligible) reasons.push(`${targetName ?? targetClassName} requires ${target.requirement}`);
   return { eligible: reasons.length === 0, reasons };
 }
 
@@ -3290,7 +3417,7 @@ export function dnd5eSrdMulticlassSpellcasting(actor: Actor): {
     slots: dnd5eSrdMulticlassSpellSlots(classes, actor),
     warlockLevels,
     pactSlots: warlockLevels > 0
-      ? normalizeExactResourcePools(actor.data.pactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevels), { raiseMaxToDefault: true })
+      ? normalizeExactResourcePools(classes.length === 1 ? actor.data.spellSlots : actor.data.pactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevels), { raiseMaxToDefault: true })
       : {}
   };
 }
@@ -3338,44 +3465,72 @@ export function dnd5eSrdGeneralFeats(): Dnd5eSrdFeat[] {
     { id: "fighting-style-thrown-weapon-fighting", name: "Fighting Style: Thrown Weapon Fighting", category: "fighting-style", summary: "+2 damage with thrown weapon attacks.", data: { thrownDamageBonus: 2 } },
     { id: "fighting-style-two-weapon-fighting", name: "Fighting Style: Two-Weapon Fighting", category: "fighting-style", summary: "Add your ability modifier to the damage of the extra attack of two-weapon fighting.", data: { offhandDamageAddsAbilityModifier: true } },
     { id: "fighting-style-unarmed-fighting", name: "Fighting Style: Unarmed Fighting", category: "fighting-style", summary: "Unarmed strikes deal 1d6 (1d8 with both hands free); 1d4 damage to grappled creatures at the start of your turn.", data: { unarmedDamageFormula: "1d6", bothHandsFreeFormula: "1d8", grappleDamageFormula: "1d4" } },
-    { id: "boon-of-combat-prowess", name: "Boon of Combat Prowess", category: "epic-boon", summary: "+1 to an ability score (max 30); once per turn, turn a missed melee attack into a hit.", data: { abilityIncrease: 1, maximumScore: 30, missToHitPerTurn: 1 } },
+    { id: "boon-of-combat-prowess", name: "Boon of Combat Prowess", category: "epic-boon", summary: "+1 to an ability score (max 30). Turn a missed attack into a hit once, then regain this benefit at the start of your next turn.", data: { abilityIncrease: 1, maximumScore: 30, missToHitPerTurn: 1 } },
     { id: "boon-of-dimensional-travel", name: "Boon of Dimensional Travel", category: "epic-boon", summary: "+1 to an ability score (max 30); teleport 30 feet after the Attack or Magic action.", data: { abilityIncrease: 1, maximumScore: 30, teleportFt: 30 } },
     { id: "boon-of-energy-resistance", name: "Boon of Energy Resistance", category: "epic-boon", summary: "+1 to an ability score (max 30); resistance to two damage types of your choice.", data: { abilityIncrease: 1, maximumScore: 30, resistanceChoices: 2 } },
     { id: "boon-of-fate", name: "Boon of Fate", category: "epic-boon", summary: "+1 to an ability score (max 30); add or subtract 2d4 from a nearby d20 test after seeing the roll.", data: { abilityIncrease: 1, maximumScore: 30, fateFormula: "2d4", rangeFt: 60, recovery: "short" } },
     { id: "boon-of-fortitude", name: "Boon of Fortitude", category: "epic-boon", summary: "+1 to an ability score (max 30); hit point maximum increases by 40; regain extra hit points when healed.", data: { abilityIncrease: 1, maximumScore: 30, hpMaximumBonus: 40 } },
-    { id: "boon-of-irresistible-offense", name: "Boon of Irresistible Offense", category: "epic-boon", summary: "+1 to Strength or Dexterity (max 30); your weapon damage bypasses resistance.", data: { abilityChoices: ["strength", "dexterity"], abilityIncrease: 1, maximumScore: 30, bypassesResistance: true } },
+    { id: "boon-of-irresistible-offense", name: "Boon of Irresistible Offense", category: "epic-boon", summary: "+1 Strength or Dexterity (max 30). Bludgeoning, Piercing, and Slashing ignore resistance. A natural 20 can deal extra damage equal to the increased score.", data: { abilityChoices: ["strength", "dexterity"], abilityIncrease: 1, maximumScore: 30, bypassesResistance: true } },
     { id: "boon-of-recovery", name: "Boon of Recovery", category: "epic-boon", summary: "+1 to an ability score (max 30); drop to 1 HP instead of 0 once per long rest; regain hit dice.", data: { abilityIncrease: 1, maximumScore: 30, deathWard: true, recovery: "long" } },
     { id: "boon-of-skill", name: "Boon of Skill", category: "epic-boon", summary: "+1 to an ability score (max 30); gain proficiency in all skills.", data: { abilityIncrease: 1, maximumScore: 30, allSkillProficiency: true } },
     { id: "boon-of-speed", name: "Boon of Speed", category: "epic-boon", summary: "+1 to an ability score (max 30); speed increases by 30 feet; Disengage as a bonus action.", data: { abilityIncrease: 1, maximumScore: 30, speedBonusFt: 30 } },
-    { id: "boon-of-spell-recall", name: "Boon of Spell Recall", category: "epic-boon", summary: "+1 to an ability score (max 30); casting a level 1-4 spell can avoid expending the slot.", data: { abilityIncrease: 1, maximumScore: 30, freeSlotChance: "d4 matching slot level", slotLevels: [1, 2, 3, 4] } },
+    { id: "boon-of-spell-recall", name: "Boon of Spell Recall", category: "epic-boon", summary: "+1 Intelligence, Wisdom, or Charisma (max 30). When casting with a level 1–4 slot, a d4 matching that level saves the slot.", data: { abilityChoices: ["intelligence", "wisdom", "charisma"], abilityIncrease: 1, maximumScore: 30, requiresFeature: "Spellcasting", freeSlotChance: "d4 matching slot level", slotLevels: [1, 2, 3, 4] } },
     { id: "boon-of-the-night-spirit", name: "Boon of the Night Spirit", category: "epic-boon", summary: "+1 to an ability score (max 30); merge with shadows for resistance to all but psychic and radiant damage.", data: { abilityIncrease: 1, maximumScore: 30, requiresDimLightOrDarkness: true } },
     { id: "boon-of-truesight", name: "Boon of Truesight", category: "epic-boon", summary: "+1 to an ability score (max 30); truesight with a range of 60 feet.", data: { abilityIncrease: 1, maximumScore: 30, truesightFt: 60 } }
   ];
 }
 
-export function dnd5eSrdFeatEntry(featId: string): Dnd5eSrdFeat | undefined {
-  return dnd5eSrdGeneralFeats().find((feat) => feat.id === featId);
+export function dnd5eSrdFeatEntry(featId: string, actor?: Actor): Dnd5eSrdFeat | undefined {
+  const choices = actor && featId.startsWith("campaign-item:") ? dnd5eSrdCustomAdvancementFeats(actor) : dnd5eSrdGeneralFeats();
+  return choices.find((feat) => feat.id === featId);
 }
 
 const dnd5eSrdAbilityNames: readonly string[] = DND_5E_SRD_ABILITIES;
 
+// A handful of pre-existing table options are outside the SRD feat list.
+// Keep them available to existing tables without presenting them as SRD.
+const srdAdvancementFeatIds = new Set([
+  "ability-score-improvement", "grappler", "boon-of-combat-prowess", "boon-of-dimensional-travel",
+  "boon-of-fate", "boon-of-irresistible-offense", "boon-of-spell-recall", "boon-of-the-night-spirit", "boon-of-truesight"
+]);
+
+export function dnd5eSrdProgressionFeat(actor: Actor, feat: Dnd5eSrdFeat): ProgressionFeat {
+  const { id, name, category, summary, data } = feat;
+  const prerequisite = recordValue(data.prerequisite);
+  const minimum = category === "epic-boon" ? 19 : category === "general" ? 4 : 1;
+  const anyAbility = normalizeStringArray(prerequisite.anyAbility);
+  const abilityPoints = numericValue(data.abilityPoints, numericValue(data.abilityIncrease, 0));
+  const choices = normalizeStringArray(data.abilityChoices);
+  const hitPointBonus = numericValue(data.hpMaximumBonus, 0);
+  return {
+    id, name, category, summary, abilityPoints,
+    source: id.startsWith("campaign-item:") ? "Campaign" : srdAdvancementFeatIds.has(id) ? "SRD 5.2.1" : "Table option",
+    repeatable: data.repeatable === true,
+    alreadySelected: normalizeStringArray(actor.data.feats).includes(id) || normalizeStringArray(actor.data.features).includes(name),
+    maximumScore: numericValue(data.maximumScore, 20),
+    abilityChoices: abilityPoints > 0 && choices.length === 0 ? [...dnd5eSrdAbilityNames] : choices,
+    minimumLevel: Math.max(minimum, Math.floor(numericValue(prerequisite.minimumLevel, minimum))),
+    ...(anyAbility.length ? { prerequisite: { anyAbility, minimumScore: Math.max(1, Math.floor(numericValue(prerequisite.minimumScore, 1))) } } : {}),
+    ...(typeof data.requiresFeature === "string" ? { requiresFeature: data.requiresFeature } : {}),
+    ...(hitPointBonus > 0 ? { hitPointBonus } : {})
+  };
+}
+
 function dnd5eSrdFeatEligibilityReasons(actor: Actor, feat: Dnd5eSrdFeat, characterLevel: number): string[] {
+  const choice = dnd5eSrdProgressionFeat(actor, feat);
   const reasons: string[] = [];
-  const feats = normalizeStringArray(actor.data.feats);
+  if (choice.alreadySelected && !choice.repeatable) reasons.push(`${feat.name} is not repeatable and has already been selected`);
+  if (characterLevel < choice.minimumLevel) reasons.push(`${feat.name} requires character level ${choice.minimumLevel}`);
   const features = normalizeStringArray(actor.data.features);
-  if ((feats.includes(feat.id) || features.includes(feat.name)) && feat.data.repeatable !== true) {
-    reasons.push(`${feat.name} is not repeatable and has already been selected`);
-  }
-  const categoryMinimumLevel = feat.category === "epic-boon" ? 19 : feat.category === "general" ? 4 : 1;
-  const prerequisite = recordValue(feat.data.prerequisite);
-  const minimumLevel = Math.max(categoryMinimumLevel, Math.floor(numericValue(prerequisite.minimumLevel, categoryMinimumLevel)));
-  if (characterLevel < minimumLevel) reasons.push(`${feat.name} requires character level ${minimumLevel}`);
   if (feat.category === "fighting-style" && !features.some((feature) => feature.toLowerCase().includes("fighting style"))) {
     reasons.push(`${feat.name} requires the Fighting Style feature`);
   }
-  const anyAbility = normalizeStringArray(prerequisite.anyAbility);
-  const minimumScore = Math.max(1, Math.floor(numericValue(prerequisite.minimumScore, 1)));
-  if (anyAbility.length > 0) {
+  if (choice.requiresFeature && !features.includes(choice.requiresFeature) &&
+    !dnd5eSrdActorClassLevels(actor).some(({ className, level }) => dnd5eSrdClassFeaturesForLevel(className, level).includes(choice.requiresFeature!))) {
+    reasons.push(`${feat.name} requires the ${choice.requiresFeature} feature`);
+  }
+  if (choice.prerequisite) {
+    const { anyAbility, minimumScore } = choice.prerequisite;
     const attributes = recordValue(actor.data.attributes);
     const qualifies = anyAbility.some((ability) => numericValue(attributes[ability], 0) >= minimumScore);
     if (!qualifies) reasons.push(`${feat.name} requires ${anyAbility.map(titleCaseWords).join(" or ")} ${minimumScore}`);
@@ -3383,21 +3538,26 @@ function dnd5eSrdFeatEligibilityReasons(actor: Actor, feat: Dnd5eSrdFeat, charac
   return reasons;
 }
 
+function advancementFeatEligibility(actor: Actor, feat: Dnd5eSrdFeat, context: Dnd5eSrdAdvancementFeatContext): Dnd5eSrdFeatEligibility {
+  const reasons = dnd5eSrdFeatEligibilityReasons(actor, feat, context.nextCharacterLevel);
+  if (feat.category === "fighting-style") reasons.push(`${feat.name} cannot be selected through Ability Score Improvement advancement`);
+  if (feat.category === "epic-boon" && context.nextCharacterLevel < 19) {
+    reasons.push(`Choose ${feat.name} at class level 19 or another feat choice once your character reaches level 19.`);
+  }
+  return { featId: feat.id, eligible: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
 export function dnd5eSrdAdvancementFeatEligibility(
   actor: Actor,
   featId: string,
   context: Dnd5eSrdAdvancementFeatContext
 ): Dnd5eSrdFeatEligibility {
-  const feat = dnd5eSrdFeatEntry(featId);
-  if (!feat) return { featId, eligible: false, reasons: [`Unknown feat: ${featId}`] };
-  const reasons = dnd5eSrdFeatEligibilityReasons(actor, feat, context.nextCharacterLevel);
-  if (feat.category === "fighting-style") reasons.push(`${feat.name} cannot be selected through Ability Score Improvement advancement`);
-  if (feat.category === "epic-boon" && context.nextClassLevel < 19) reasons.push(`${feat.name} requires an Epic Boon advancement at class level 19 or higher`);
-  return { featId, eligible: reasons.length === 0, reasons: [...new Set(reasons)] };
+  const feat = dnd5eSrdFeatEntry(featId, actor);
+  return feat ? advancementFeatEligibility(actor, feat, context) : { featId, eligible: false, reasons: [`Unknown feat: ${featId}`] };
 }
 
 export function dnd5eSrdAdvancementEligibleFeats(actor: Actor, context: Dnd5eSrdAdvancementFeatContext): Dnd5eSrdFeat[] {
-  return dnd5eSrdGeneralFeats().filter((feat) => dnd5eSrdAdvancementFeatEligibility(actor, feat.id, context).eligible);
+  return [...dnd5eSrdGeneralFeats(), ...dnd5eSrdCustomAdvancementFeats(actor)].filter((feat) => advancementFeatEligibility(actor, feat, context).eligible);
 }
 
 export function applyDnd5eSrdFeat(
@@ -3405,11 +3565,11 @@ export function applyDnd5eSrdFeat(
   featId: string,
   choices: { abilities?: Record<string, number>; advancement?: Dnd5eSrdAdvancementFeatContext } = {}
 ): Record<string, unknown> {
-  const feat = dnd5eSrdFeatEntry(featId);
+  const feat = dnd5eSrdFeatEntry(featId, actor);
   if (!feat) throw new Error(`Unknown feat: ${featId}`);
   const reasons = choices.advancement
-    ? dnd5eSrdAdvancementFeatEligibility(actor, featId, choices.advancement).reasons
-    : dnd5eSrdFeatEligibilityReasons(actor, feat, Math.max(1, Math.floor(numericValue(actor.data.level, 1))));
+    ? advancementFeatEligibility(actor, feat, choices.advancement).reasons
+    : dnd5eSrdFeatEligibilityReasons(actor, feat, dnd5eSrdCharacterLevel(actor));
   if (reasons.length > 0) throw new Error(reasons.join("; "));
   const attributes = { ...((actor.data.attributes as Record<string, number> | undefined) ?? {}) };
   const constitutionModifierBefore = Math.floor((numericValue(attributes.constitution, 10) - 10) / 2);
@@ -3439,7 +3599,7 @@ export function applyDnd5eSrdFeat(
   const constitutionModifierAfter = Math.floor((numericValue(attributes.constitution, 10) - 10) / 2);
   const constitutionModifierDelta = constitutionModifierAfter - constitutionModifierBefore;
   if (constitutionModifierDelta !== 0) {
-    const characterLevel = Math.max(1, dnd5eSrdActorClassLevels(actor).reduce((sum, entry) => sum + entry.level, 0) || Math.floor(numericValue(actor.data.level, 1)));
+    const characterLevel = dnd5eSrdCharacterLevel(actor);
     const hp = normalizePool(actor.data.hp, 1);
     const retroactiveHitPoints = constitutionModifierDelta * characterLevel;
     data.hp = {
@@ -3453,10 +3613,15 @@ export function applyDnd5eSrdFeat(
     const hp = normalizePool(data.hp, 1);
     data.hp = { ...recordValue(data.hp), current: hp.current + hpMaximumBonus, max: hp.max + hpMaximumBonus };
   }
+  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom)) {
+    // Bardic Inspiration and subclass pools can increase with the newly
+    // selected score. A greater maximum does not restore spent uses.
+    data.resources = normalizeDnd5eSrdResources(data.resources, dnd5eSrdAdvancementClassName(actor), dnd5eSrdCharacterLevel(actor), data, { raiseMaxToDefault: true });
+  }
   return data;
 }
 
-function dnd5eSrdStoredSubclassId(actor: Actor, className: string): string | undefined {
+export function dnd5eSrdStoredSubclassId(actor: Actor, className: string): string | undefined {
   const subclasses = recordValue(actor.data.subclasses);
   const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
   if (typeof stored === "string") return dnd5eSrdSubclassOptionForActor(actor, className, stored)?.id;
@@ -3537,10 +3702,11 @@ function dnd5eSrdCombinedClassCombat(baseCombat: Record<string, unknown>, classe
 }
 
 /** Class resources are the union across classes (each at its own level) plus species resources. */
-function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
+function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean; previousClasses?: Dnd5eSrdClassLevel[] } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const defaults: Record<string, Record<string, unknown>> = { ...defaultDnd5eSrdSpeciesResourcesForData(data, totalLevel) };
   for (const entry of classes) Object.assign(defaults, defaultDnd5eSrdClassResources(entry.className, entry.level, data));
-  const pools = normalizeResourcePools(value, defaults, options);
+  const sources = defaults.paladinChannelDivinity ? channelUsesByClass(recordValue(value), options.previousClasses) : value;
+  const pools = normalizeResourcePools(sources, defaults, options);
   for (const [key, defaultPool] of Object.entries(defaults)) {
     const recovery = stringValue(defaultPool.recovery);
     if (recovery && pools[key]) pools[key] = { ...pools[key], recovery };
@@ -3548,12 +3714,6 @@ function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLe
   return pools;
 }
 
-/**
- * Recomputes an SRD character from an explicit per-class level breakdown so
- * multiclass sheets get each class's features, the best Extra Attack, combined
- * resources, and the shared multiclass spell-slot table — instead of treating
- * the whole character as a single class of the summed level.
- */
 function dnd5eSrdAdvancementHitPointGain(actor: Actor, className: string, choices: Dnd5eSrdAdvancementChoices): number {
   const profile = dnd5eSrdClassAdvancementProfile(actor, className);
   if (!profile) throw new Error(`${className} has no reviewed advancement progression attached to this actor`);
@@ -3563,16 +3723,33 @@ function dnd5eSrdAdvancementHitPointGain(actor: Actor, className: string, choice
   if (rolledHitPoints !== undefined && (!Number.isInteger(rolledHitPoints) || rolledHitPoints < 1 || rolledHitPoints > hitDieFaces)) {
     throw new Error(`${className} Hit Point Die result must be a whole number from 1 to ${hitDieFaces}`);
   }
-  return Math.max(1, (rolledHitPoints ?? averageHitDie(hitDieSize)) + genericFantasyAttributeModifier(actor, "constitution"));
+  const die = rolledHitPoints ?? averageHitDie(hitDieSize);
+  return Math.max(1, die + genericFantasyAttributeModifier(actor, "constitution")) + (dnd5eSrdHasDwarvenToughnessData(actor.data) ? 1 : 0);
 }
 
-function dnd5eSrdAdvancementSpellSlots(
+/** Pact Magic changes the tier of the same slots, so a tier change cannot refill spent slots. */
+function advancedPactSlots(actor: Actor, level: number) {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  const priorLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
+  const slots = defaultDnd5eSrdWarlockPactMagicSlots(level);
+  if (priorLevel < 1) return slots;
+  const prior = recordValue(classes.length === 1 ? actor.data.spellSlots : actor.data.pactSlots);
+  const before = recordValue(prior[`level${dnd5eSrdWarlockPactMagicSlotLevel(priorLevel)}`]);
+  const spent = Math.max(0, numericValue(before.max, dnd5eSrdWarlockPactMagicSlotCount(priorLevel)) - numericValue(before.current, dnd5eSrdWarlockPactMagicSlotCount(priorLevel)));
+  const tier = `level${dnd5eSrdWarlockPactMagicSlotLevel(level)}`;
+  slots[tier] = { ...before, ...slots[tier], current: Math.max(0, dnd5eSrdWarlockPactMagicSlotCount(level) - spent) };
+  return slots;
+}
+
+/** Single-class slot pools for initial creation and later advancement, including pinned class profiles. */
+export function dnd5eSrdAdvancementSpellSlots(
   actor: Actor,
   classes: Dnd5eSrdClassLevel[],
   className: string,
   classLevel: number,
 ): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const profile = dnd5eSrdClassAdvancementProfile(actor, className);
+  if (className === "Warlock") return normalizeResourcePools(advancedPactSlots(actor, classLevel));
   if (!profile?.custom) return normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, classLevel, { raiseMaxToDefault: true });
   if (profile.spellcastingProgression === "full" || profile.spellcastingProgression === "half" || profile.spellcastingProgression === "third") {
     return normalizeResourcePools(actor.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true });
@@ -3589,10 +3766,22 @@ function dnd5eSrdApplyClassLevels(
   choices: Dnd5eSrdAdvancementChoices = {}
 ): Record<string, unknown> {
   const totalLevel = classes.reduce((sum, entry) => sum + entry.level, 0);
+  if (totalLevel > 20) throw new Error("Cannot advance beyond total level 20");
+  if (new Set(classes.map(({ className }) => className.toLowerCase())).size !== classes.length) throw new Error("Each class must appear once in the class list");
   const primary = [...classes].sort((left, right) => right.level - left.level)[0]!.className;
+  const leveledClassLevel = classes.find((entry) => entry.className === leveledClassName)!.level;
   const subclasses = dnd5eSrdResolveAdvancementSubclasses(actor, classes, leveledClassName, choices);
   const primarySubclass = subclasses[primary] ? dnd5eSrdSubclassOptionForActor(actor, primary, subclasses[primary]!) : undefined;
-  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, leveledClassName, choices);
+  const attributes = { ...recordValue(actor.data.attributes) };
+  const boost = classAbilityBoost(leveledClassName, leveledClassLevel);
+  const beforeConstitution = abilityModifier(numericValue(attributes.constitution, 10));
+  if (boost) for (const ability of boost.abilities) {
+    attributes[ability] = progressionBoost(numericValue(attributes[ability], 10), boost.points, boost.maximum);
+  }
+  const retroactive = (abilityModifier(numericValue(attributes.constitution, 10)) - beforeConstitution) * totalLevel;
+  const bonus = subclassHitPoints(leveledClassName, subclasses[leveledClassName]);
+  const subclassGain = bonus ? (leveledClassLevel === 3 ? bonus.atSelection : bonus.perClassLevel) : 0;
+  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, leveledClassName, choices) + subclassGain + retroactive;
   const hp = normalizePool(actor.data.hp, 1);
   const previousClasses = dnd5eSrdActorClassLevels(actor);
   const previousPools = previousClasses.length === 1 ? dnd5eSrdLegacyHitDicePools(actor, previousClasses) : dnd5eSrdHitDicePoolsForClasses(actor, previousClasses);
@@ -3610,67 +3799,136 @@ function dnd5eSrdApplyClassLevels(
       })
     : [];
   const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const nextData = { ...actor.data, classes, level: totalLevel, class: primary, subclasses, features: combinedFeatures, ...(primarySubclass ? { subclass: primarySubclass.name } : {}) };
-  const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
-  const previousClassesWereSingleWarlock = previousClasses.length === 1 && previousClasses[0]?.className === "Warlock";
-  const priorPactSlots = Object.keys(recordValue(actor.data.pactSlots)).length > 0
-    ? actor.data.pactSlots
-    : previousClassesWereSingleWarlock
-      ? actor.data.spellSlots
-      : {};
-  const sharedSlotDefaults = dnd5eSrdMulticlassSpellSlots(classes, actor);
-  const sharedSpellSlots = normalizeExactResourcePools(
-    previousClassesWereSingleWarlock ? {} : actor.data.spellSlots,
-    sharedSlotDefaults,
-    { raiseMaxToDefault: true }
-  );
-  const pactSlots = warlockLevel > 0
-    ? normalizeExactResourcePools(priorPactSlots, defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true })
-    : undefined;
   const advanced: Record<string, unknown> = {
-    ...actor.data,
-    class: primary,
-    classes,
-    subclasses,
-    ...(primarySubclass ? { subclass: primarySubclass.name } : {}),
-    level: totalLevel,
-    hp: { current: hp.current + hpGain, max: hp.max + hpGain },
+    ...actor.data, class: primary, classes, subclasses, level: totalLevel, attributes,
+    hp: { ...recordValue(actor.data.hp), current: hp.current + hpGain, max: hp.max + hpGain },
     hitDice: hitDicePools.length > 0
       ? dnd5eSrdAggregateHitDiceFromPools(actor, hitDicePools, primary)
       : {
-          current: numericValue(recordValue(actor.data.hitDice).current, totalLevel - 1) + 1,
-          max: numericValue(recordValue(actor.data.hitDice).max, totalLevel - 1) + 1,
-          size: stringValue(recordValue(actor.data.hitDice).size) ?? dnd5eSrdClassHitDieSize(primary, actor)
+          current: Math.min(totalLevel, numericValue(recordValue(actor.data.hitDice).current, totalLevel - 1) + 1),
+          max: totalLevel,
+          size: dnd5eSrdClassHitDieSize(primary, actor)
         },
     ...(hitDicePools.length > 0 ? { hitDicePools } : {}),
-    proficiencyBonus: Math.max(2, 2 + Math.floor((totalLevel - 1) / 4)),
+    proficiencyBonus: dnd5eSrdProficiencyBonusForLevel(totalLevel, undefined),
     features: combinedFeatures,
-    combat: dnd5eSrdCombinedClassCombat(recordValue(actor.data.combat), classes, actor.data.speed),
-    resources: dnd5eSrdCombinedClassResources(actor.data.resources, classes, nextData, totalLevel, { raiseMaxToDefault: true }),
-    spellSlots: sharedSpellSlots,
-    ...(pactSlots ? { pactSlots } : {}),
+    combat: classes.length > 1
+      ? dnd5eSrdCombinedClassCombat(recordValue(actor.data.combat), classes, actor.data.speed)
+      : dnd5eSrdApplyClassCombat(recordValue(actor.data.combat), primary, totalLevel, actor.data.speed),
     ruleset: DND_5E_SRD_VERSION
   };
+  if (primarySubclass) advanced.subclass = primarySubclass.name;
+  else delete advanced.subclass;
+  advanced.resources = dnd5eSrdCombinedClassResources(actor.data.resources, classes, advanced, totalLevel, { raiseMaxToDefault: true, previousClasses });
+  if (classes.length === 1) {
+    advanced.spellSlots = dnd5eSrdAdvancementSpellSlots(actor, classes, primary, totalLevel);
+  } else {
+    applyMulticlassTraining(actor, advanced, leveledClassName, choices);
+    // A single Warlock stores Pact Magic in spellSlots. Move those uses
+    // to the separate pact pool before deriving shared Spellcasting slots.
+    const wasWarlock = previousClasses.length === 1 && previousClasses[0]!.className === "Warlock";
+    const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level;
+    const sharedDefaults = dnd5eSrdMulticlassSpellSlots(classes, actor);
+    const hasManualPact = classes.some(({ className }) => dnd5eSrdCustomClassProfile(actor, className)?.spellcastingProgression === "pact");
+    const normalize = hasManualPact ? normalizeResourcePools : normalizeExactResourcePools;
+    advanced.spellSlots = normalize(wasWarlock ? {} : actor.data.spellSlots, sharedDefaults, { raiseMaxToDefault: true });
+    if (warlockLevel) advanced.pactSlots = advancedPactSlots(actor, warlockLevel);
+  }
   if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
-    const leveledClassLevel = classes.find((entry) => entry.className.toLowerCase() === leveledClassName.toLowerCase())?.level ?? 0;
     return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, leveledClassName, leveledClassLevel, choices.weaponMasteryChoices);
   }
   return advanced;
 }
 
+/** Milestones describe the same class-level totals used by reviewed changes.
+ * Future spell and proficiency choices never enter the actor or this request. */
+function progressionClass(actor: Actor, profile: Dnd5eSrdClassAdvancementProfile): ProgressionClass {
+  const { id, name, custom, hitDie, subclassSelectionLevel, spellcastingProgression, multiclassPrerequisites, multiclassPrerequisiteMode } = profile;
+  const seen = new Set(["Ability Score Improvement", "Epic Boon"]);
+  const levels = dnd5eSrdXpThresholds.map((_, index): ProgressionMilestone => {
+    const level = index + 1;
+    const current = custom
+      ? profile.features.filter((feature) => feature.level === level).map((feature) => feature.name)
+      : dnd5eSrdClassFeaturesForLevel(name, level).filter((feature) => !seen.has(feature));
+    for (const feature of current) seen.add(feature);
+    const milestone: ProgressionMilestone = { features: current };
+    if (profile.featLevels.includes(level)) milestone.feat = level === 19 ? "epic-boon" : "general";
+    const boost = classAbilityBoost(name, level);
+    if (boost) milestone.abilityBoost = boost;
+    const { attacksPerAction } = dnd5eSrdApplyClassCombat({}, name, level, actor.data.speed);
+    if (typeof attacksPerAction === "number" && attacksPerAction > 1) milestone.attacks = attacksPerAction;
+    const weaponMasteries = dnd5eSrdWeaponMasteryChoiceCount(name, level);
+    if (weaponMasteries > 0) milestone.weaponMasteries = weaponMasteries;
+    const resources = dnd5eSrdClassResourcePlan(name, level);
+    if (resources.length) milestone.resources = resources;
+    const casterLevel = dnd5eSrdMulticlassCasterLevel([{ className: name, level }], actor);
+    if (casterLevel > 0) milestone.casterLevel = casterLevel;
+    if (name === "Warlock") milestone.pact = { level: dnd5eSrdWarlockPactMagicSlotLevel(level), slots: dnd5eSrdWarlockPactMagicSlotCount(level) };
+    const spells = dnd5eSrdSpellcastingClassProfile(name, level);
+    if (spells) milestone.spells = {
+      ability: spells.spellcastingAbility, maximumLevel: spells.maxSpellLevel,
+      capacity: spells.preparedSpellCapacity, bookAdditions: spells.spellbookAdditions,
+      cantrips: dnd5eSrdCantripProgression(name, level).total
+    };
+    return milestone;
+  });
+  const training = dnd5eSrdMulticlassTraining(actor, name);
+  return {
+    id, name, custom, hitDie, fixedHitPoints: averageHitDie(hitDie), levels,
+    spellcastingProgression, multiclassPrerequisites, multiclassPrerequisiteMode, subclassSelectionLevel,
+    ...(training ? { training } : {}),
+    subclasses: dnd5eSrdSubclassOptionsForActor(actor, name).map((option) => {
+      const hitPoints = subclassHitPoints(name, option.id);
+      return {
+        id: option.id, name: option.name, selectionLevel: option.selectionLevel,
+        features: option.features.map(({ level, names }) => ({ level, names: [...names] })),
+        ...(hitPoints ? { hitPoints } : {})
+      };
+    })
+  };
+}
+
+/** Opt-in, owner-visible projection for local planning. All actual choices
+ * still require a server review against the current sheet and spell items. */
+export function dnd5eSrdCharacterProgression(actor: Actor): CharacterProgression {
+  const attributes = recordValue(actor.data.attributes);
+  const feats = [...dnd5eSrdGeneralFeats(), ...dnd5eSrdCustomAdvancementFeats(actor)]
+    .filter((feat) => feat.category !== "fighting-style")
+    .map((feat) => dnd5eSrdProgressionFeat(actor, feat));
+  const features = normalizeStringArray(actor.data.features);
+  return {
+    actorUpdatedAt: actor.updatedAt, rulesVersion: DND_5E_SRD_VERSION,
+    attributes: Object.fromEntries(dnd5eSrdAbilityNames.map((ability) => [ability, numericValue(attributes[ability], 10)])),
+    hitPointMaximum: normalizePool(actor.data.hp, 1).max,
+    bonusHitPointsPerLevel: dnd5eSrdHasDwarvenToughnessData(actor.data) ? 1 : 0,
+    currentClasses: dnd5eSrdActorClassLevels(actor).map((entry) => {
+      const subclassId = dnd5eSrdStoredSubclassId(actor, entry.className);
+      return { ...entry, ...(subclassId ? { subclassId } : {}) };
+    }),
+    classes: dnd5eSrdClassProfilesForActor(actor).map((profile) => progressionClass(actor, profile)),
+    feats,
+    prerequisitesMet: uniqueStrings(feats.flatMap(({ requiresFeature }) => requiresFeature && features.includes(requiresFeature) ? [requiresFeature] : [])),
+    spellSlots: dnd5eSrdMulticlassSlotTable.map((row) => [...row]),
+    levels: dnd5eSrdXpThresholds.map((xp, index) => {
+      const level = index + 1;
+      const proficiencyBonus = dnd5eSrdProficiencyBonusForLevel(level, undefined);
+      const pools = defaultDnd5eSrdSpeciesResourcesForData({ ...actor.data, proficiencyBonus }, level);
+      const resources = Object.fromEntries(Object.entries(pools).map(([key, pool]) => [key, pool.max]));
+      return { xp, proficiencyBonus, ...(Object.keys(resources).length ? { resources } : {}) };
+    })
+  };
+}
+
 export function applyDnd5eSrdMulticlassLevel(actor: Actor, className: string, choices: Dnd5eSrdAdvancementChoices = {}): Record<string, unknown> {
   const eligibility = dnd5eSrdCanMulticlassInto(actor, className);
+  if (!eligibility.eligible) throw new Error(eligibility.reasons.join("; "));
+  const target = dnd5eSrdClassAdvancementProfile(actor, className)?.name ?? className;
   const existing = dnd5eSrdActorClassLevels(actor);
-  const totalLevel = existing.reduce((total, entry) => total + entry.level, 0);
-  if (totalLevel >= 20) throw new Error("Cannot advance beyond total level 20");
-  const alreadyIn = existing.some((entry) => entry.className === className);
-  if (!eligibility.eligible) {
-    throw new Error(eligibility.reasons[0] ?? `Cannot multiclass into ${className}`);
-  }
-  const classes = alreadyIn
-    ? existing.map((entry) => (entry.className === className ? { ...entry, level: entry.level + 1 } : entry))
-    : [...existing, { className, level: 1 }];
-  return dnd5eSrdApplyClassLevels(actor, classes, className, choices);
+  const current = existing.find((entry) => entry.className.toLowerCase() === target.toLowerCase());
+  const classes = current
+    ? existing.map((entry) => entry === current ? { className: target, level: entry.level + 1 } : entry)
+    : [...existing, { className: target, level: 1 }];
+  return dnd5eSrdApplyClassLevels(actor, classes, target, choices);
 }
 
 export function dnd5eSrdImprovisedWeapon(actor: Actor): QuickRoll {
@@ -3806,2358 +4064,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       summary: "Tracks the SRD-origin feat choice on a character sheet.",
       data: { source: DND_5E_SRD_VERSION }
     },
-    {
-      id: "acid-arrow",
-      type: "spell",
-      name: "Acid Arrow",
-      summary: "Level 2 Wizard evocation spell with initial acid damage and later acid damage.",
-      data: { level: 2, school: "evocation", action: "action", range: "90 ft", damageFormula: "4d4", upcastFormula: "1d4", damageType: "acid", secondaryDamageFormula: "2d4", secondaryUpcastFormula: "1d4", secondaryDamageType: "acid", classes: ["wizard"], spellAttack: true, missEffect: "half initial damage only", delayedDamageTrigger: "end of target's next turn on a hit", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "acid-splash",
-      type: "spell",
-      name: "Acid Splash",
-      summary: "Sorcerer and Wizard evocation cantrip that bursts acid in a small area.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d6", damageType: "acid", classes: ["sorcerer", "wizard"], area: "5-foot-radius sphere", save: { ability: "dexterity" }, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D6_SCALING), source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "alarm",
-      type: "spell",
-      name: "Alarm",
-      summary: "Level 1 abjuration ritual that wards an area and alerts the caster to intrusion.",
-      data: { level: 1, school: "abjuration", action: "1 minute or ritual", range: "30 ft", classes: ["ranger", "wizard"], duration: "8 hours", ritual: true, area: "up to 20-foot cube", alarmOptions: ["audible", "mental"], audibleRangeFt: 60, mentalRangeMiles: 1, designatedSafeCreatures: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "aid",
-      type: "spell",
-      name: "Aid",
-      summary: "Level 2 abjuration spell that raises current and maximum hit points for several allies.",
-      data: { level: 2, school: "abjuration", action: "action", range: "30 ft", healingFormula: "5", upcastFormula: "5", hitPointMaximumIncreaseFormula: "5", classes: ["bard", "cleric", "druid", "paladin", "ranger"], duration: "8 hours", targetCount: 3, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "alter-self",
-      type: "spell",
-      name: "Alter Self",
-      summary: "Level 2 transmutation spell that changes the caster's body for aquatic adaptation, disguise, or natural weapons.",
-      data: { level: 2, school: "transmutation", action: "action", range: "self", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", options: ["Aquatic Adaptation", "Change Appearance", "Natural Weapons"], swimSpeedEqualsSpeed: true, breatheUnderwater: true, naturalWeaponDamageFormula: "1d6", naturalWeaponDamageTypes: ["bludgeoning", "piercing", "slashing"], naturalWeaponUsesSpellcastingAbility: true, canChangeOptionAsMagicAction: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "animal-friendship",
-      type: "spell",
-      name: "Animal Friendship",
-      summary: "Level 1 enchantment spell that charms a Beast for a day unless harmed by the caster or allies.",
-      data: { level: 1, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "druid", "ranger"], duration: "24 hours", targetCreatureType: "Beast", save: { ability: "wisdom" }, condition: "Charmed", endsWhenDamagedByCasterOrAllies: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "animal-messenger",
-      type: "spell",
-      name: "Animal Messenger",
-      summary: "Level 2 enchantment ritual that sends a Tiny Beast to deliver a short message.",
-      data: { level: 2, school: "enchantment", action: "action or ritual", range: "30 ft", classes: ["bard", "druid", "ranger"], duration: "24 hours", ritual: true, targetCreatureType: "Tiny Beast", targetChallengeRating: 0, save: { ability: "charisma" }, messageWordLimit: 25, travelMilesPerDay: 25, flyingTravelMilesPerDay: 50, upcastDurationHours: 48, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "animal-shapes",
-      type: "spell",
-      name: "Animal Shapes",
-      summary: "Level 8 transmutation spell that shape-shifts willing creatures into Large or smaller Beasts.",
-      data: { level: 8, school: "transmutation", action: "action", range: "30 ft", classes: ["druid"], duration: "24 hours", targetCount: "any willing creatures in range", beastChallengeRatingMax: 4, beastSizeMax: "Large", replacesStatisticsWithBeast: true, retainsHitPointsAndMentalAbilityScores: true, preventsSpellcasting: true, equipmentMelds: true, temporaryHitPoints: "chosen Beast's Hit Points for first form", canRetransformAsMagicAction: true, targetCanEndAsBonusAction: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "animate-dead",
-      type: "spell",
-      name: "Animate Dead",
-      summary: "Level 3 necromancy spell that animates a Skeleton or Zombie and lets the caster maintain control.",
-      data: { level: 3, school: "necromancy", action: "1 minute", range: "10 ft", classes: ["cleric", "wizard"], duration: "instantaneous", targetCreatureType: "Medium or Small Humanoid corpse or bones", creates: ["skeleton", "zombie"], controlDuration: "24 hours", commandAction: "bonus", commandRangeFt: 60, defaultCommand: "Dodge and avoid harm", recastReassertsControl: true, reassertControlCount: 4, upcastCreatedOrControlled: { base: 1, perSlotAbove: 2 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "animate-objects",
-      type: "spell",
-      name: "Animate Objects",
-      summary: "Level 5 transmutation spell that animates unattended objects as allied Constructs.",
-      data: { level: 5, school: "transmutation", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", targetObjectRestrictions: ["nonmagical", "unworn", "unfixed", "not Gargantuan"], targetCountFormula: "@spellcasting", largeObjectCost: 2, hugeObjectCost: 3, summon: { statBlock: "Animated Object", size: "Huge or smaller", type: "Construct", armorClass: 15, hitPointsBySize: { mediumOrSmaller: 10, large: 20, huge: 40 }, speed: "30 ft.", blindsightFt: 30, immunities: ["poison", "psychic", "Charmed", "Exhaustion", "Frightened", "Paralyzed", "Poisoned"], slamDamageBySize: { mediumOrSmaller: "1d4+3", large: "1d6+3", huge: "1d12+3" } }, commandAction: "bonus", commandRangeFt: 500, upcastSlamDamage: { mediumOrSmaller: "1d4", large: "1d6", huge: "1d12" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "antilife-shell",
-      type: "spell",
-      name: "Antilife Shell",
-      summary: "Level 5 abjuration spell that keeps most living creatures from passing through a close aura.",
-      data: { level: 5, school: "abjuration", action: "action", range: "self", classes: ["druid"], concentration: true, duration: "up to 1 hour", area: "10-foot emanation", blocksCreatureTypesExcept: ["Construct", "Undead"], allowsRangedAndReachThroughBarrier: true, endsIfForcedThroughBarrierByCasterMovement: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "antimagic-field",
-      type: "spell",
-      name: "Antimagic Field",
-      summary: "Level 8 abjuration spell that suppresses spells, magic actions, magic items, teleportation, and planar travel nearby.",
-      data: { level: 8, school: "abjuration", action: "action", range: "self", classes: ["cleric", "wizard"], concentration: true, duration: "up to 1 hour", area: "10-foot emanation", suppressesSpells: true, blocksMagicActions: true, suppressesMagicItems: true, blocksTeleportation: true, blocksPlanarTravel: true, closesPortals: true, dispelMagicHasNoEffect: true, excludedSources: ["Artifact", "deity"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "antipathysympathy",
-      type: "spell",
-      name: "Antipathy/Sympathy",
-      summary: "Level 8 enchantment spell that repels or attracts a chosen kind of creature for days.",
-      data: { level: 8, school: "enchantment", action: "1 hour", range: "60 ft", classes: ["bard", "druid", "wizard"], duration: "10 days", targetSizeMax: "Huge", targetKindSpecified: true, triggerRangeFt: 120, save: { ability: "wisdom" }, modeOptions: ["Antipathy", "Sympathy"], antipathyCondition: "Frightened", sympathyCondition: "Charmed", forcedMovement: "toward or away from the target by safest route", immunityOnSuccessfulSave: "1 minute", charmCanEndWhenTargetDamagesCreature: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "arcane-eye",
-      type: "spell",
-      name: "Arcane Eye",
-      summary: "Level 4 divination spell that creates an invisible remote sensor the caster can move.",
-      data: { level: 4, school: "divination", action: "action", range: "30 ft", classes: ["wizard"], concentration: true, duration: "up to 1 hour", sensor: "Invisible, invulnerable hovering eye", darkvisionFt: 30, seesEveryDirection: true, moveAction: "bonus", moveFt: 30, minimumOpeningDiameterInches: 1, blockedBySolidBarriers: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "arcane-hand",
-      type: "spell",
-      name: "Arcane Hand",
-      summary: "Level 5 evocation spell that creates a large magical hand with attack, push, grapple, and cover options.",
-      data: { level: 5, school: "evocation", action: "action", range: "120 ft", damageFormula: "5d8", upcastFormula: "2d8", damageType: "force", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", spellAttack: true, attackRange: "melee", summon: { statBlock: "Arcane Hand", size: "Large", armorClass: 20, hitPointsFormula: "@casterHitPointMaximum", moveFt: 60 }, options: ["Clenched Fist", "Forceful Hand", "Grasping Hand", "Interposing Hand"], pushSave: { ability: "strength" }, pushDistanceFormula: "5 + 5*@spellcasting", grappleSave: { ability: "dexterity" }, grappleCondition: "Grappled", crushDamageFormula: "4d6+@spellcasting", crushUpcastFormula: "2d6", coverGranted: "Half Cover", enemyTerrain: "Difficult Terrain", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "arcane-lock",
-      type: "spell",
-      name: "Arcane Lock",
-      summary: "Level 2 abjuration spell that magically locks an object until dispelled.",
-      data: { level: 2, school: "abjuration", action: "action", range: "touch", classes: ["wizard"], duration: "until dispelled", consumedMaterialCostGp: 25, targets: ["door", "window", "gate", "container", "hatch"], preventsNonmagicalUnlocking: true, designatedSafeCreatures: true, passwordUnlockDuration: "1 minute", passwordRangeFt: 5, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "arcane-sword",
-      type: "spell",
-      name: "Arcane Sword",
-      summary: "Level 7 evocation spell that creates a spectral sword for repeated melee spell attacks.",
-      data: { level: 7, school: "evocation", action: "action", range: "90 ft", damageFormula: "4d12+@spellcasting", damageType: "force", classes: ["bard", "wizard"], concentration: true, duration: "up to 1 minute", spellAttack: true, attackRange: "melee", materialCostGp: 250, summon: { statBlock: "Spectral Sword", hover: true, moveFt: 30 }, repeatAttackAction: "bonus", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "arcanists-magic-aura",
-      type: "spell",
-      name: "Arcanist's Magic Aura",
-      summary: "Level 2 illusion spell that masks a creature's type or changes an object's apparent magical aura.",
-      data: { level: 2, school: "illusion", action: "action", range: "touch", classes: ["wizard"], duration: "24 hours", options: ["Mask", "False Aura"], targetRestrictions: ["willing creature", "unworn unattended object"], maskChangesCreatureTypeForMagic: true, falseAuraOptions: ["nonmagical appears magical", "magic item appears nonmagical", "change apparent magic school"], permanentAfterDailyCasts: 30, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "astral-projection",
-      type: "spell",
-      name: "Astral Projection",
-      summary: "Level 9 necromancy spell that sends willing creatures' astral bodies into the Astral Plane.",
-      data: { level: 9, school: "necromancy", action: "1 hour", range: "10 ft", classes: ["cleric", "warlock", "wizard"], duration: "until dispelled", consumedMaterialCostGp: 1100, targetCount: 9, targetMustBeWilling: true, destinationPlane: "Astral Plane", bodyCondition: "Unconscious", bodySuspendedAnimation: true, noFoodAirOrAging: true, silverCord: true, cordCutEffect: "body and astral form die", endsAtZeroHitPoints: true, dismissAction: "magic", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "augury",
-      type: "spell",
-      name: "Augury",
-      summary: "Level 2 divination ritual that asks for an omen about a planned course of action.",
-      data: { level: 2, school: "divination", action: "1 minute or ritual", range: "self", classes: ["cleric", "druid", "wizard"], duration: "instantaneous", ritual: true, materialCostGp: 25, forecastWindowMinutes: 30, omenOptions: ["Weal", "Woe", "Weal and woe", "Indifference"], repeatBeforeLongRestFailureChancePercent: 25, repeatFailureChanceCumulative: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "awaken",
-      type: "spell",
-      name: "Awaken",
-      summary: "Level 5 transmutation spell that grants intelligence, speech, and mobility to a Beast or Plant.",
-      data: { level: 5, school: "transmutation", action: "8 hours", range: "touch", classes: ["bard", "druid"], duration: "instantaneous", consumedMaterialCostGp: 1000, validTargets: ["Beast or Plant creature with Intelligence 3 or lower", "natural noncreature plant"], intelligenceSetTo: 10, grantsLanguageKnownByCaster: true, naturalPlantBecomesCreatureType: "Plant", condition: "Charmed", conditionDuration: "30 days", endsWhenDamagedByCasterOrAllies: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "banishment",
-      type: "spell",
-      name: "Banishment",
-      summary: "Level 4 abjuration spell that sends a failed target to a harmless demiplane or home plane.",
-      data: { level: 4, school: "abjuration", action: "action", range: "30 ft", classes: ["cleric", "paladin", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "charisma" }, condition: "Incapacitated", destination: "harmless demiplane", extraplanarCreatureTypes: ["Aberration", "Celestial", "Elemental", "Fey", "Fiend"], permanentReturnPreventionDuration: "1 minute", upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "barkskin",
-      type: "spell",
-      name: "Barkskin",
-      summary: "Level 2 transmutation spell that gives a willing creature AC 17 if its Armor Class is lower.",
-      data: { level: 2, school: "transmutation", action: "bonus", range: "touch", classes: ["druid", "ranger"], duration: "1 hour", baseArmorClass: 17, armorClassFloor: 17, appliesIfLowerArmorClass: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "beacon-of-hope",
-      type: "spell",
-      name: "Beacon of Hope",
-      summary: "Level 3 abjuration spell that improves Wisdom and death saves and maximizes healing received.",
-      data: { level: 3, school: "abjuration", action: "action", range: "30 ft", classes: ["cleric"], concentration: true, duration: "up to 1 minute", targetCount: "any creatures in range", savingThrowAdvantage: ["wisdom"], deathSavingThrowAdvantage: true, healingReceivedMaximized: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "befuddlement",
-      type: "spell",
-      name: "Befuddlement",
-      summary: "Level 8 enchantment spell that blasts a creature's mind and can block spellcasting and Magic actions.",
-      data: { level: 8, school: "enchantment", action: "action", range: "150 ft", damageFormula: "10d12", damageType: "psychic", classes: ["bard", "druid", "warlock", "wizard"], save: { ability: "intelligence", success: "half" }, preventsSpellcasting: true, blocksMagicActions: true, repeatSaveIntervalDays: 30, endingSpells: ["greater-restoration", "heal", "wish"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "bestow-curse",
-      type: "spell",
-      name: "Bestow Curse",
-      summary: "Level 3 necromancy spell that curses one creature with a chosen penalty or damage rider.",
-      data: { level: 3, school: "necromancy", action: "action", range: "touch", classes: ["bard", "cleric", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, condition: "Cursed", curseOptions: ["ability check and save disadvantage", "attack disadvantage against caster", "Dodge on failed Wisdom save", "extra necrotic damage from caster"], damageFormula: "1d8", damageType: "necrotic", trigger: "when caster damages the cursed target with an attack roll or spell", upcastDuration: { level4: "up to 10 minutes with concentration", level5: "8 hours without concentration", level7: "24 hours without concentration", level9: "until dispelled without concentration" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "black-tentacles",
-      type: "spell",
-      name: "Black Tentacles",
-      summary: "Level 4 conjuration spell that fills an area with restraining tentacles and bludgeoning damage.",
-      data: { level: 4, school: "conjuration", action: "action", range: "90 ft", damageFormula: "3d6", damageType: "bludgeoning", classes: ["wizard"], concentration: true, duration: "up to 1 minute", area: "20-foot square", terrain: "Difficult Terrain", save: { ability: "strength" }, condition: "Restrained", oncePerTurnSave: true, trigger: "when cast, when a creature enters the area, or when a creature ends its turn there", escapeCheck: { ability: "strength", skill: "athletics", dc: "spell save DC", action: "action" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "blade-barrier",
-      type: "spell",
-      name: "Blade Barrier",
-      summary: "Level 6 evocation spell that creates a damaging wall or ring of magical blades.",
-      data: { level: 6, school: "evocation", action: "action", range: "90 ft", damageFormula: "6d10", damageType: "force", classes: ["cleric"], concentration: true, duration: "up to 10 minutes", areaOptions: ["100-foot-long, 20-foot-high, 5-foot-thick straight wall", "60-foot-diameter, 20-foot-high, 5-foot-thick ringed wall"], cover: "Three-Quarters Cover", terrain: "Difficult Terrain", save: { ability: "dexterity", success: "half" }, oncePerTurnSave: true, trigger: "when a creature is in the wall, enters it, or ends its turn there", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "blight",
-      type: "spell",
-      name: "Blight",
-      summary: "Level 4 necromancy spell that withers a creature or nonmagical plant with necrotic damage.",
-      data: { level: 4, school: "necromancy", action: "action", range: "30 ft", damageFormula: "8d8", upcastFormula: "1d8", damageType: "necrotic", classes: ["druid", "sorcerer", "warlock", "wizard"], save: { ability: "constitution", success: "half" }, plantCreaturesAutoFail: true, nonmagicalPlantWithers: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "blindnessdeafness",
-      type: "spell",
-      name: "Blindness/Deafness",
-      summary: "Level 2 transmutation spell that blinds or deafens a creature and scales to more targets.",
-      data: { level: 2, school: "transmutation", action: "action", range: "120 ft", classes: ["bard", "cleric", "sorcerer", "wizard"], duration: "1 minute", save: { ability: "constitution" }, conditionOptions: ["Blinded", "Deafened"], repeatSave: { timing: "end of each target turn", success: "ends" }, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "blink",
-      type: "spell",
-      name: "Blink",
-      summary: "Level 3 transmutation spell that can move the caster between the current plane and the Ethereal Plane each turn.",
-      data: { level: 3, school: "transmutation", action: "action", range: "self", classes: ["sorcerer", "wizard"], duration: "1 minute", trigger: "roll 1d6 at the end of each of your turns", blinkRoll: { die: "1d6", success: "4-6" }, destinationPlane: "Ethereal Plane", etherealSightFt: 60, returnTiming: "start of your next turn or when the spell ends", returnRangeFt: 10, endsIfAlreadyEthereal: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "blur",
-      type: "spell",
-      name: "Blur",
-      summary: "Level 2 illusion spell that gives attacks against the caster disadvantage unless special senses bypass it.",
-      data: { level: 2, school: "illusion", action: "action", range: "self", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", attacksAgainst: "disadvantage", bypassedBySenses: ["Blindsight", "Truesight"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "call-lightning",
-      type: "spell",
-      name: "Call Lightning",
-      summary: "Level 3 conjuration spell that creates or controls a storm cloud for repeat lightning strikes.",
-      data: { level: 3, school: "conjuration", action: "action", range: "120 ft", damageFormula: "3d10", upcastFormula: "1d10", damageType: "lightning", classes: ["druid"], concentration: true, duration: "up to 10 minutes", cloudArea: "10-foot-tall, 60-foot-radius cylinder", strikeArea: "5-foot radius", save: { ability: "dexterity", success: "half" }, repeatStrikeAction: "magic", stormBonusFormula: "1d10", controlsExistingStormOutdoors: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "calm-emotions",
-      type: "spell",
-      name: "Calm Emotions",
-      summary: "Level 2 enchantment spell that suppresses strong emotions in Humanoids.",
-      data: { level: 2, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "cleric"], concentration: true, duration: "up to 1 minute", area: "20-foot-radius sphere", targetCreatureType: "Humanoid", save: { ability: "charisma" }, effectOptions: ["immunity to Charmed and Frightened", "suppress Charmed or Frightened", "make Hostile target Indifferent"], immunity: ["Charmed", "Frightened"], suppressedConditions: ["Charmed", "Frightened"], attitudeChange: "Indifferent", attitudeEndsWhen: ["target takes damage", "target witnesses allies taking damage"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "chain-lightning",
-      type: "spell",
-      name: "Chain Lightning",
-      summary: "Level 6 evocation spell that arcs lightning from one target to several secondary targets.",
-      data: { level: 6, school: "evocation", action: "action", range: "150 ft", damageFormula: "10d8", damageType: "lightning", classes: ["sorcerer", "wizard"], save: { ability: "dexterity", success: "half" }, primaryTargetCount: 1, secondaryTargetCount: 3, secondaryTargetRangeFromPrimaryFt: 30, upcastSecondaryTargets: { base: 3, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "charm-person",
-      type: "spell",
-      name: "Charm Person",
-      summary: "Level 1 enchantment spell that charms a Humanoid and scales to more targets.",
-      data: { level: 1, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "warlock", "wizard"], duration: "1 hour", targetCreatureType: "Humanoid", save: { ability: "wisdom" }, hostileTargetSaveAdvantage: true, condition: "Charmed", targetAttitude: "Friendly to caster", targetKnowsAfterSpellEnds: true, endsWhenDamagedByCasterOrAllies: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "circle-of-death",
-      type: "spell",
-      name: "Circle of Death",
-      summary: "Level 6 necromancy spell that ripples necrotic energy through a large sphere.",
-      data: { level: 6, school: "necromancy", action: "action", range: "150 ft", damageFormula: "8d8", upcastFormula: "2d8", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], area: "60-foot-radius sphere", save: { ability: "constitution", success: "half" }, materialCostGp: 500, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "clone",
-      type: "spell",
-      name: "Clone",
-      summary: "Level 8 necromancy spell that grows an inert duplicate that can receive the original creature's soul.",
-      data: { level: 8, school: "necromancy", action: "1 hour", range: "touch", classes: ["wizard"], materialCostGp: 3000, consumedMaterialCostGp: 1000, vesselCostGp: 2000, duration: "instantaneous", growthDays: 120, cloneState: "inert", soulTransferOnDeath: true, requiresSoulFreeAndWilling: true, copiesPersonalityMemoriesAbilities: true, excludesEquipment: true, originalRemainsCannotBeRevived: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "cloudkill",
-      type: "spell",
-      name: "Cloudkill",
-      summary: "Level 5 conjuration spell that creates a drifting poisonous fog sphere.",
-      data: { level: 5, school: "conjuration", action: "action", range: "120 ft", damageFormula: "5d8", upcastFormula: "1d8", damageType: "poison", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", area: "20-foot-radius sphere", heavilyObscured: true, save: { ability: "constitution", success: "half" }, trigger: "when cast, when the sphere moves into a creature's space, or when a creature enters or ends its turn there", oncePerTurnSave: true, movesAtStartOfCasterTurn: { distanceFt: 10, direction: "away from caster" }, dispersedByStrongWind: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "commune",
-      type: "spell",
-      name: "Commune",
-      summary: "Level 5 divination ritual that asks a deity or divine proxy up to three yes-or-no questions.",
-      data: { level: 5, school: "divination", action: "1 minute", range: "self", classes: ["cleric"], ritual: true, duration: "1 minute", questionCount: 3, answerTypes: ["yes", "no", "unclear", "short phrase"], repeatBeforeLongRestFailureChancePercent: 25, cumulativeRepeatFailureChance: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "commune-with-nature",
-      type: "spell",
-      name: "Commune with Nature",
-      summary: "Level 5 divination ritual that reveals three facts about nearby natural terrain.",
-      data: { level: 5, school: "divination", action: "1 minute", range: "self", classes: ["druid", "ranger"], ritual: true, duration: "instantaneous", outdoorRadiusMiles: 3, undergroundRadiusFt: 300, failsInConstructedPlaces: true, factCount: 3, factOptions: ["settlements", "portals to other planes", "one CR 10+ Celestial/Elemental/Fey/Fiend/Undead", "prevalent plant/mineral/Beast", "bodies of water"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "comprehend-languages",
-      type: "spell",
-      name: "Comprehend Languages",
-      summary: "Level 1 divination ritual that lets the caster understand literal spoken, signed, and written language.",
-      data: { level: 1, school: "divination", action: "action", range: "self", classes: ["bard", "sorcerer", "warlock", "wizard"], ritual: true, duration: "1 hour", understandsSpokenLanguages: true, understandsSignedLanguages: true, understandsWrittenLanguages: true, requiresTouchForWriting: true, readingPace: "about 1 minute per page", doesNotDecode: ["symbols", "secret messages"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "compulsion",
-      type: "spell",
-      name: "Compulsion",
-      summary: "Level 4 enchantment spell that charms visible creatures and forces movement with a bonus action.",
-      data: { level: 4, school: "enchantment", action: "action", range: "30 ft", classes: ["bard"], concentration: true, duration: "up to 1 minute", targetSelection: "creatures of your choice you can see within range", save: { ability: "wisdom" }, condition: "Charmed", forcedMovementAction: "bonus", forcedMovementDirection: "horizontal direction designated by caster", movementRequirement: "use as much movement as possible by safest route", repeatSave: { timing: "after forced movement", success: "ends" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "cone-of-cold",
-      type: "spell",
-      name: "Cone of Cold",
-      summary: "Level 5 evocation spell that blasts creatures in a cone with cold damage.",
-      data: { level: 5, school: "evocation", action: "action", range: "self", damageFormula: "8d8", upcastFormula: "1d8", damageType: "cold", classes: ["druid", "sorcerer", "wizard"], area: "60-foot cone", save: { ability: "constitution", success: "half" }, killedCreatureBecomesFrozenStatue: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "confusion",
-      type: "spell",
-      name: "Confusion",
-      summary: "Level 4 enchantment spell that scrambles actions and movement in an area.",
-      data: { level: 4, school: "enchantment", action: "action", range: "90 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "10-foot-radius sphere", save: { ability: "wisdom" }, preventsBonusActions: true, preventsReactions: true, behaviorRoll: "1d10", behaviorTable: { "1": "no action and random movement", "2-6": "no movement or actions", "7-8": "melee attack random creature within reach", "9-10": "target chooses behavior" }, repeatSave: { timing: "end of each target turn", success: "ends" }, upcastArea: { baseRadiusFt: 10, radiusIncreaseFt: 5, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-animals",
-      type: "spell",
-      name: "Conjure Animals",
-      summary: "Level 3 conjuration spell that creates a spectral animal pack that can move and slash nearby creatures.",
-      data: { level: 3, school: "conjuration", action: "action", range: "60 ft", damageFormula: "3d10", upcastFormula: "1d10", damageType: "slashing", classes: ["druid", "ranger"], concentration: true, duration: "up to 10 minutes", summon: { form: "Large spectral intangible animal pack", creatureType: "nature spirits", chosenAnimalForms: true }, packMoveFt: 30, packMoveTiming: "when you move on your turn", strengthSaveAdvantageWithinFt: 5, damageAuraFt: 10, save: { ability: "dexterity" }, trigger: "when the pack moves within 10 feet of a creature you can see or when a creature enters or ends its turn within 10 feet of the pack", oncePerTurnSave: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-celestial",
-      type: "spell",
-      name: "Conjure Celestial",
-      summary: "Level 7 conjuration spell that manifests an Upper Planes spirit as a movable healing or searing light.",
-      data: { level: 7, school: "conjuration", action: "action", range: "90 ft", healingFormula: "4d12+@spellcasting", damageFormula: "6d12", upcastFormula: "1d12", damageType: "radiant", classes: ["cleric"], concentration: true, duration: "up to 10 minutes", area: "10-foot-radius, 40-foot-high cylinder", light: "Bright Light", effectOptions: ["Healing Light", "Searing Light"], save: { ability: "dexterity", success: "half" }, cylinderMoveFt: 30, cylinderMoveTiming: "when you move on your turn", trigger: "when cast, when the cylinder moves into a creature's space, or when a creature enters or ends its turn in the cylinder", oncePerTurnEffect: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-elemental",
-      type: "spell",
-      name: "Conjure Elemental",
-      summary: "Level 5 conjuration spell that manifests an Elemental Planes spirit that restrains and damages nearby creatures.",
-      data: { level: 5, school: "conjuration", action: "action", range: "60 ft", damageFormula: "8d8", ongoingDamageFormula: "4d8", upcastFormula: "1d8", damageTypeOptions: ["lightning", "thunder", "fire", "cold"], elementDamageTypes: { air: "lightning", earth: "thunder", fire: "fire", water: "cold" }, classes: ["druid", "wizard"], concentration: true, duration: "up to 10 minutes", summon: { form: "Large intangible Elemental Planes spirit" }, save: { ability: "dexterity" }, condition: "Restrained", trigger: "when a creature enters the spirit's space or starts its turn within 5 feet if the spirit has no creature Restrained", repeatSave: { timing: "start of each restrained target turn", failureDamageFormula: "4d8", success: "not restrained by the spirit" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-fey",
-      type: "spell",
-      name: "Conjure Fey",
-      summary: "Level 6 conjuration spell that creates a teleporting Feywild spirit for melee spell attacks and fear.",
-      data: { level: 6, school: "conjuration", action: "action", range: "60 ft", damageFormula: "3d12+@spellcasting", upcastFormula: "1d12", damageType: "psychic", classes: ["druid"], concentration: true, duration: "up to 10 minutes", summon: { form: "Medium Feywild spirit", appearance: "Fey creature of your choice" }, spellAttack: true, attackRangeFt: 5, condition: "Frightened", conditionDuration: "until the start of your next turn", fearSources: ["caster", "spirit"], repeatAttackAction: "bonus", spiritTeleportFt: 30, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-minor-elementals",
-      type: "spell",
-      name: "Conjure Minor Elementals",
-      summary: "Level 4 conjuration spell that surrounds the caster with damaging elemental spirits and difficult terrain.",
-      data: { level: 4, school: "conjuration", action: "action", range: "self", damageFormula: "2d8", upcastFormula: "1d8", damageTypeOptions: ["acid", "cold", "fire", "lightning"], classes: ["druid", "wizard"], concentration: true, duration: "up to 10 minutes", area: "15-foot emanation", trigger: "any attack you make hits a creature in the emanation", enemyTerrain: "Difficult Terrain", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "conjure-woodland-beings",
-      type: "spell",
-      name: "Conjure Woodland Beings",
-      summary: "Level 4 conjuration spell that surrounds the caster with nature spirits for force damage and bonus Disengage.",
-      data: { level: 4, school: "conjuration", action: "action", range: "self", damageFormula: "5d8", upcastFormula: "1d8", damageType: "force", classes: ["druid", "ranger"], concentration: true, duration: "up to 10 minutes", area: "10-foot emanation", save: { ability: "wisdom", success: "half" }, trigger: "when the emanation enters a creature's space or when a creature enters or ends its turn there", oncePerTurnSave: true, bonusAction: "Disengage", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "contact-other-plane",
-      type: "spell",
-      name: "Contact Other Plane",
-      summary: "Level 5 divination ritual that contacts an extraplanar intelligence at personal mental risk.",
-      data: { level: 5, school: "divination", action: "1 minute", range: "self", damageFormula: "6d6", damageType: "psychic", classes: ["warlock", "wizard"], ritual: true, duration: "1 minute", selfSave: { ability: "intelligence", dc: 15 }, questionCount: 5, answerTypes: ["yes", "no", "maybe", "never", "irrelevant", "unclear", "short phrase"], failedSaveCondition: "Incapacitated", failedSaveDuration: "until Long Rest", endsFailedSaveEffectWith: "Greater Restoration", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "contagion",
-      type: "spell",
-      name: "Contagion",
-      summary: "Level 5 necromancy spell that inflicts necrotic damage and a persistent magical disease.",
-      data: { level: 5, school: "necromancy", action: "action", range: "touch", damageFormula: "11d8", damageType: "necrotic", classes: ["cleric", "druid"], duration: "7 days", save: { ability: "constitution" }, condition: "Poisoned", chosenAbilitySaveDisadvantage: true, repeatedSave: { timing: "end of each target turn", successesToEnd: 3, failuresToLastFullDuration: 3 }, poisonRemovalRequiresConstitutionSave: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "contingency",
-      type: "spell",
-      name: "Contingency",
-      summary: "Level 6 abjuration spell that stores a lower-level self-targeting spell until a trigger occurs.",
-      data: { level: 6, school: "abjuration", action: "10 minutes", range: "self", classes: ["wizard"], duration: "10 days", materialCostGp: 1500, contingentSpellMaxLevel: 5, contingentSpellCastingTime: "action", contingentSpellTarget: "self", expendsBothSpellSlots: true, triggerDefinedOnCast: true, triggerTiming: "immediately after first trigger occurs", oneContingencyAtATime: true, endsIfMaterialNotOnPerson: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "continual-flame",
-      type: "spell",
-      name: "Continual Flame",
-      summary: "Level 2 evocation spell that creates a permanent heatless flame on an object.",
-      data: { level: 2, school: "evocation", action: "action", range: "touch", classes: ["cleric", "druid", "wizard"], duration: "until dispelled", consumedMaterialCostGp: 50, brightLightFt: 20, dimLightFt: 20, createsNoHeat: true, consumesNoFuel: true, canBeCoveredOrHidden: true, cannotBeSmotheredOrQuenched: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "control-water",
-      type: "spell",
-      name: "Control Water",
-      summary: "Level 4 transmutation spell that controls a large cube of water with repeatable flood, part, redirect, or whirlpool effects.",
-      data: { level: 4, school: "transmutation", action: "action", range: "300 ft", damageFormula: "2d8", damageType: "bludgeoning", classes: ["cleric", "druid", "wizard"], concentration: true, duration: "up to 10 minutes", area: "100-foot cube", repeatEffectAction: "magic", effectOptions: ["Flood", "Part Water", "Redirect Flow", "Whirlpool"], flood: { waterRiseFt: 20, waveHeightFt: 20, capsizingChancePercent: 25, affectedVehicleSizeMax: "Huge" }, partWater: { createsTrench: true, waterWalls: true, refillDuration: "next round" }, redirectFlow: { chosenDirection: true, canFlowOverObstacles: true }, whirlpool: { minimumArea: "50-foot square and 25 feet deep", pullFt: 10, pullRangeFt: 25, save: { ability: "strength", success: "half" }, escapeCheck: { ability: "strength", skill: "athletics", dc: "spell save DC", action: "action" } }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "control-weather",
-      type: "spell",
-      name: "Control Weather",
-      summary: "Level 8 transmutation spell that gradually changes weather within miles of the caster.",
-      data: { level: 8, school: "transmutation", action: "10 minutes", range: "self", classes: ["cleric", "druid", "wizard"], concentration: true, duration: "up to 8 hours", area: "5-mile radius", requiresOutdoors: true, endsIfCasterGoesIndoors: true, changeDelay: "1d4 x 10 minutes", weatherCategories: ["precipitation", "temperature", "wind"], stageChangePerAdjustment: 1, canChangeWindDirection: true, precipitationStages: ["Clear", "Light clouds", "Overcast or ground fog", "Rain, hail, or snow", "Torrential rain, driving hail, or blizzard"], temperatureStages: ["Heat wave", "Hot", "Warm", "Cool", "Cold", "Freezing"], windStages: ["Calm", "Moderate wind", "Strong wind", "Gale", "Storm"], endsWithGradualReturnToNormal: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "create-food-and-water",
-      type: "spell",
-      name: "Create Food and Water",
-      summary: "Level 3 conjuration spell that creates nourishing food and clean water.",
-      data: { level: 3, school: "conjuration", action: "action", range: "30 ft", classes: ["cleric", "paladin"], duration: "instantaneous", foodPounds: 45, waterGallons: 30, foodSpoilsAfterHours: 24, cleanWater: true, countersHazards: ["malnutrition", "dehydration"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "create-or-destroy-water",
-      type: "spell",
-      name: "Create or Destroy Water",
-      summary: "Level 1 transmutation spell that creates or destroys water or rain/fog in an area.",
-      data: { level: 1, school: "transmutation", action: "action", range: "30 ft", classes: ["cleric", "druid"], duration: "instantaneous", effectOptions: ["Create Water", "Destroy Water"], waterGallons: 10, area: "30-foot cube", extinguishesExposedFlames: true, destroysFog: true, upcastWaterGallons: 10, upcastCubeIncreaseFt: 5, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "create-undead",
-      type: "spell",
-      name: "Create Undead",
-      summary: "Level 6 necromancy spell that animates or reasserts control over undead servants.",
-      data: { level: 6, school: "necromancy", action: "1 minute", range: "10 ft", classes: ["cleric", "warlock", "wizard"], duration: "instantaneous", castRestriction: "night only", targetCorpses: { count: 3, size: ["Medium", "Small"], creatureType: "Humanoid" }, consumedMaterialCostGpEach: 150, creates: ["ghoul"], commandAction: "bonus", commandRangeFt: 120, controlDurationHours: 24, defaultNoCommandBehavior: "Dodge and move only to avoid harm", reassertsControl: true, upcastCreatedOrControlled: { level7: { ghoul: 4 }, level8: { ghoul: 5, ghastOrWight: 2 }, level9: { ghoul: 6, ghastOrWight: 3, mummy: 2 } }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "creation",
-      type: "spell",
-      name: "Creation",
-      summary: "Level 5 illusion spell that shapes temporary Shadowfell material into an object.",
-      data: { level: 5, school: "illusion", action: "1 minute", range: "30 ft", classes: ["sorcerer", "wizard"], duration: "special", objectSize: "5-foot cube", materialSource: "Shadowfell", materialCategories: ["vegetable matter", "mineral matter"], requiresSeenFormAndMaterial: true, materialDurations: { vegetableMatter: "24 hours", stoneOrCrystal: "12 hours", preciousMetals: "1 hour", gems: "10 minutes", adamantineOrMithral: "1 minute" }, shortestDurationForMixedMaterials: true, failsAsMaterialComponent: true, upcastCubeIncreaseFt: 5, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "darkvision",
-      type: "spell",
-      name: "Darkvision",
-      summary: "Level 2 transmutation spell that grants long-range Darkvision to a willing creature.",
-      data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["druid", "ranger", "sorcerer", "wizard"], duration: "8 hours", grantsSense: "Darkvision", darkvisionFt: 150, target: "willing creature", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "daylight",
-      type: "spell",
-      name: "Daylight",
-      summary: "Level 3 evocation spell that fills a sphere or object emanation with sunlight and dispels weaker magical darkness.",
-      data: { level: 3, school: "evocation", action: "action", range: "60 ft", classes: ["cleric", "druid", "paladin", "ranger", "sorcerer"], duration: "1 hour", area: "60-foot-radius sphere", brightLightFt: 60, dimLightFt: 60, lightType: "sunlight", objectEmanationFt: 60, opaqueCoverBlocksObjectLight: true, dispelsDarknessSpellLevel: 3, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "death-ward",
-      type: "spell",
-      name: "Death Ward",
-      summary: "Level 4 abjuration spell that prevents the first drop to 0 HP or instant death effect.",
-      data: { level: 4, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "paladin"], duration: "8 hours", preventsFirstDropToZero: true, dropToHpInstead: 1, negatesInstantDeathEffect: true, endsAfterTriggered: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "delayed-blast-fireball",
-      type: "spell",
-      name: "Delayed Blast Fireball",
-      summary: "Level 7 evocation spell that stores and grows fire damage before exploding.",
-      data: { level: 7, school: "evocation", action: "action", range: "150 ft", damageFormula: "12d6", upcastFormula: "1d6", damageType: "fire", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "20-foot-radius sphere", save: { ability: "dexterity", success: "half" }, accumulatedDamageIncrease: { timing: "end of each caster turn while spell has not ended", formula: "1d6" }, beadCanBeThrownFt: 40, beadTouchSave: { ability: "dexterity" }, ignitesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "demiplane",
-      type: "spell",
-      name: "Demiplane",
-      summary: "Level 8 conjuration spell that creates or connects to a persistent extradimensional room.",
-      data: { level: 8, school: "conjuration", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], duration: "1 hour", createsDoor: "shadowy Medium door", doorSurfaceRequirement: "flat solid surface you can see", roomDimensionsFt: { width: 30, length: 30, height: 30 }, roomMaterialOptions: ["wood", "stone"], contentsPersistAfterDoorVanishes: true, canCreateNewDemiplane: true, canReconnectOwnDemiplane: true, canConnectKnownDemiplane: true, creaturesCanBeShuntedProneOnEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "detect-evil-and-good",
-      type: "spell",
-      name: "Detect Evil and Good",
-      summary: "Level 1 divination spell that senses certain creature types and Hallow within 30 feet.",
-      data: { level: 1, school: "divination", action: "action", range: "self", classes: ["cleric", "paladin"], concentration: true, duration: "up to 10 minutes", senseRangeFt: 30, detectsCreatureTypes: ["Aberration", "Celestial", "Elemental", "Fey", "Fiend", "Undead"], detectsSpell: "Hallow", blockedBy: ["1 foot of stone, dirt, or wood", "1 inch of metal", "thin sheet of lead"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "detect-poison-and-disease",
-      type: "spell",
-      name: "Detect Poison and Disease",
-      summary: "Level 1 divination ritual that senses poisons, poisonous creatures, and magical contagions nearby.",
-      data: { level: 1, school: "divination", action: "action", range: "self", classes: ["cleric", "druid", "paladin", "ranger"], ritual: true, concentration: true, duration: "up to 10 minutes", senseRangeFt: 30, detects: ["poisons", "poisonous creatures", "venomous creatures", "magical contagions"], learnsKind: true, blockedBy: ["1 foot of stone, dirt, or wood", "1 inch of metal", "thin sheet of lead"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dimension-door",
-      type: "spell",
-      name: "Dimension Door",
-      summary: "Level 4 conjuration spell that teleports the caster and an optional nearby willing creature.",
-      data: { level: 4, school: "conjuration", action: "action", range: "500 ft", damageFormula: "4d6", damageType: "force", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "instantaneous", teleportFt: 500, destinationDescriptionOptions: ["visible", "visualized", "distance and direction"], canBringWillingCreature: true, companionMustBeWithinFt: 5, companionArrivesWithinFt: 5, occupiedDestinationFailure: true, failureDamageFormula: "4d6", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "disguise-self",
-      type: "spell",
-      name: "Disguise Self",
-      summary: "Level 1 illusion spell that changes the caster's apparent appearance and gear.",
-      data: { level: 1, school: "illusion", action: "action", range: "self", classes: ["bard", "sorcerer", "wizard"], duration: "1 hour", affectsAppearance: ["self", "clothing", "armor", "weapons", "belongings on person"], heightChangeFt: 1, canAppearHeavierOrLighter: true, requiresSameBasicLimbArrangement: true, failsPhysicalInspection: true, discernAction: "Study", discernCheck: { ability: "intelligence", skill: "investigation", dc: "spell save DC" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "disintegrate",
-      type: "spell",
-      name: "Disintegrate",
-      summary: "Level 6 transmutation spell that deals heavy force damage and can reduce targets to dust.",
-      data: { level: 6, school: "transmutation", action: "action", range: "60 ft", damageFormula: "10d6+40", upcastFormula: "3d6", damageType: "force", classes: ["sorcerer", "wizard"], duration: "instantaneous", save: { ability: "dexterity" }, targetTypes: ["creature", "nonmagical object", "creation of magical force"], disintegratesAtZeroHp: true, disintegratesNonmagicalEquipment: true, revivalRequires: ["True Resurrection", "Wish"], automaticallyDisintegratesObjectSizeMax: "Large", hugeObjectPortion: "10-foot cube", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dispel-evil-and-good",
-      type: "spell",
-      name: "Dispel Evil and Good",
-      summary: "Level 5 abjuration spell that wards against certain extraplanar creatures and can break enchantments or dismiss them.",
-      data: { level: 5, school: "abjuration", action: "action", range: "self", classes: ["cleric", "paladin"], concentration: true, duration: "up to 1 minute", affectedCreatureTypes: ["Celestial", "Elemental", "Fey", "Fiend", "Undead"], attacksAgainstCaster: "disadvantage", specialFunctionsEndSpell: true, breakEnchantment: { action: "magic", range: "touch", ends: ["possession", "Charmed", "Frightened"], sourceCreatureTypes: ["Celestial", "Elemental", "Fey", "Fiend", "Undead"] }, dismissal: { action: "magic", rangeFt: 5, save: { ability: "charisma" }, sendsToHomePlane: true, undeadDestination: "Shadowfell", feyDestination: "Feywild" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "divination",
-      type: "spell",
-      name: "Divination",
-      summary: "Level 4 divination ritual that asks a divine source about a specific matter within seven days.",
-      data: { level: 4, school: "divination", action: "action", range: "self", classes: ["cleric", "druid", "wizard"], ritual: true, duration: "instantaneous", consumedMaterialCostGp: 25, questionCount: 1, forecastWindowDays: 7, answerTypes: ["truthful reply", "short phrase", "cryptic rhyme"], ignoresChangedCircumstances: true, repeatBeforeLongRestFailureChancePercent: 25, cumulativeRepeatFailureChance: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "divine-favor",
-      type: "spell",
-      name: "Divine Favor",
-      summary: "Level 1 transmutation spell that adds radiant damage to weapon attacks.",
-      data: { level: 1, school: "transmutation", action: "bonus", range: "self", damageFormula: "1d4", damageType: "radiant", classes: ["paladin"], duration: "1 minute", trigger: "hit with a weapon attack", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "divine-word",
-      type: "spell",
-      name: "Divine Word",
-      summary: "Level 7 evocation spell that imposes effects by current Hit Points and banishes certain extraplanar targets.",
-      data: { level: 7, school: "evocation", action: "bonus", range: "30 ft", classes: ["cleric"], duration: "instantaneous", save: { ability: "charisma" }, thresholdEffects: [{ hpMax: 20, effect: "dies" }, { hpMin: 21, hpMax: 30, conditions: ["Blinded", "Deafened", "Stunned"], duration: "1 hour" }, { hpMin: 31, hpMax: 40, conditions: ["Blinded", "Deafened"], duration: "10 minutes" }, { hpMin: 41, hpMax: 50, conditions: ["Deafened"], duration: "1 minute" }], banishedCreatureTypes: ["Celestial", "Elemental", "Fey", "Fiend"], banishmentDurationHours: 24, returnBlockedExceptBySpell: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dominate-beast",
-      type: "spell",
-      name: "Dominate Beast",
-      summary: "Level 4 enchantment spell that charms a Beast and lets the caster command it telepathically.",
-      data: { level: 4, school: "enchantment", action: "action", range: "60 ft", classes: ["druid", "ranger", "sorcerer"], concentration: true, duration: "up to 1 minute", targetCreatureType: "Beast", save: { ability: "wisdom" }, condition: "Charmed", saveAdvantageIfFightingCasterOrAllies: true, repeatSave: { timing: "whenever target takes damage", success: "ends" }, telepathicLink: true, telepathicLinkRequirement: "same plane of existence", commandAction: "none", reactionCommandRequiresCasterReaction: true, upcastDuration: { level5: "up to 10 minutes", level6: "up to 1 hour", level7: "up to 8 hours" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dominate-monster",
-      type: "spell",
-      name: "Dominate Monster",
-      summary: "Level 8 enchantment spell that charms a creature and lets the caster command it telepathically.",
-      data: { level: 8, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", targetCreatureType: "creature", save: { ability: "wisdom" }, condition: "Charmed", saveAdvantageIfFightingCasterOrAllies: true, repeatSave: { timing: "whenever target takes damage", success: "ends" }, telepathicLink: true, telepathicLinkRequirement: "same plane of existence", commandAction: "none", reactionCommandRequiresCasterReaction: true, upcastDuration: { level9: "up to 8 hours" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dominate-person",
-      type: "spell",
-      name: "Dominate Person",
-      summary: "Level 5 enchantment spell that charms a Humanoid and lets the caster command it telepathically.",
-      data: { level: 5, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", targetCreatureType: "Humanoid", save: { ability: "wisdom" }, condition: "Charmed", saveAdvantageIfFightingCasterOrAllies: true, repeatSave: { timing: "whenever target takes damage", success: "ends" }, telepathicLink: true, telepathicLinkRequirement: "same plane of existence", commandAction: "none", reactionCommandRequiresCasterReaction: true, upcastDuration: { level6: "up to 10 minutes", level7: "up to 1 hour", level8: "up to 8 hours" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dream",
-      type: "spell",
-      name: "Dream",
-      summary: "Level 5 illusion spell that sends a dream messenger to a known creature on the same plane.",
-      data: { level: 5, school: "illusion", action: "1 minute", range: "special", classes: ["bard", "warlock", "wizard"], duration: "8 hours", targetRequirement: "creature you know on the same plane of existence", messengerState: { condition: "Incapacitated", speed: 0 }, dreamConversation: true, canShapeDreamEnvironment: true, targetRecallsDream: true, terrifyingMessenger: { maxMessageWords: 10, save: { ability: "wisdom" }, damageFormula: "3d6", damageType: "psychic", failedRestBenefit: true }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "earthquake",
-      type: "spell",
-      name: "Earthquake",
-      summary: "Level 8 transmutation spell that creates a destructive tremor, fissures, and structure collapse risk.",
-      data: { level: 8, school: "transmutation", action: "action", range: "500 ft", classes: ["cleric", "druid", "sorcerer"], concentration: true, duration: "up to 1 minute", area: "100-foot-radius circle", terrain: "Difficult Terrain", save: { ability: "dexterity" }, failedSaveCondition: "Prone", breaksConcentrationOnFailedSave: true, fissures: { countFormula: "1d6", depthFormula: "1d10 x 10 ft", widthFt: 10 }, structureDamage: 50, collapseDamageFormula: "12d6", collapseDamageType: "bludgeoning", escapeDc: 20, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "entangle",
-      type: "spell",
-      name: "Entangle",
-      summary: "Level 1 conjuration spell that creates grasping plants that restrain creatures and make difficult terrain.",
-      data: { level: 1, school: "conjuration", action: "action", range: "90 ft", classes: ["druid", "ranger"], concentration: true, duration: "up to 1 minute", area: "20-foot square", terrain: "Difficult Terrain", save: { ability: "strength" }, condition: "Restrained", escapeAction: "action", escapeCheck: { ability: "strength", skill: "athletics", dc: "spell save DC" }, excludesCaster: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "enthrall",
-      type: "spell",
-      name: "Enthrall",
-      summary: "Level 2 enchantment spell that distracts chosen creatures and penalizes Perception.",
-      data: { level: 2, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "warlock"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, automaticSuccessIfFightingCasterOrCompanions: true, penalty: -10, affectedChecks: ["Wisdom (Perception)", "Passive Perception"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "etherealness",
-      type: "spell",
-      name: "Etherealness",
-      summary: "Level 7 conjuration spell that moves the caster into the Border Ethereal.",
-      data: { level: 7, school: "conjuration", action: "action", range: "self", classes: ["bard", "cleric", "sorcerer", "warlock", "wizard"], duration: "up to 8 hours", destinationPlane: "Border Ethereal", perceptionRangeFt: 60, verticalMovementCostsDouble: true, onlyAffectsEtherealPlane: true, shuntedIfReturnSpaceOccupied: true, shuntDamageFormula: "2 force per foot moved", failsOnNonBorderingPlanes: true, upcastTargets: { base: 1, perSlotAbove: 3, willingCreaturesWithinFt: 10 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "expeditious-retreat",
-      type: "spell",
-      name: "Expeditious Retreat",
-      summary: "Level 1 transmutation spell that lets the caster Dash immediately and as a Bonus Action.",
-      data: { level: 1, school: "transmutation", action: "bonus", range: "self", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", immediateAction: "Dash", bonusActionGranted: "Dash", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "eyebite",
-      type: "spell",
-      name: "Eyebite",
-      summary: "Level 6 necromancy spell that lets the caster repeatedly impose sleep, panic, or sickness.",
-      data: { level: 6, school: "necromancy", action: "action", range: "self", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", targetRangeFt: 60, repeatAction: "magic", save: { ability: "wisdom" }, cannotRetargetAfterSuccessfulSave: true, effectOptions: [{ name: "Asleep", condition: "Unconscious", endsOnDamageOrShakeAwake: true }, { name: "Panicked", condition: "Frightened", forcedAction: "Dash away by safest shortest route", endsIfAwayAndCannotSeeCasterFt: 60 }, { name: "Sickened", condition: "Poisoned" }], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fabricate",
-      type: "spell",
-      name: "Fabricate",
-      summary: "Level 4 transmutation spell that converts raw materials into products of the same material.",
-      data: { level: 4, school: "transmutation", action: "10 minutes", range: "120 ft", classes: ["wizard"], duration: "instantaneous", objectSize: "Large or smaller", cubeCapacity: "10-foot cube or eight connected 5-foot cubes", mineralObjectSize: "Medium or smaller", mineralCubeCapacity: "5-foot cube", requiresSufficientRawMaterials: true, cannotCreate: ["creatures", "magic items"], toolProficiencyRequiredForSkilledItems: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "faithful-hound",
-      type: "spell",
-      name: "Faithful Hound",
-      summary: "Level 4 conjuration spell that creates an invisible phantom watchdog that barks and bites enemies.",
-      data: { level: 4, school: "conjuration", action: "action", range: "30 ft", classes: ["wizard"], duration: "8 hours", summon: "phantom watchdog", breakDistanceFt: 300, invisibleToOthers: true, intangible: true, invulnerable: true, alarmRangeFt: 30, passwordBypass: true, truesightFt: 30, repeatAttackTiming: "start of each caster turn", attackRangeFt: 5, save: { ability: "dexterity" }, damageFormula: "4d8", damageType: "force", moveAction: "magic", moveFt: 30, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "feather-fall",
-      type: "spell",
-      name: "Feather Fall",
-      summary: "Level 1 transmutation reaction that slows falling creatures and prevents fall damage on landing.",
-      data: { level: 1, school: "transmutation", action: "reaction", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], duration: "1 minute", reactionTrigger: "you or a creature you can see within 60 feet falls", targetCount: 5, descentRateFtPerRound: 60, preventsFallDamage: true, endsForCreatureOnLanding: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "find-familiar",
-      type: "spell",
-      name: "Find Familiar",
-      summary: "Level 1 conjuration ritual that summons a spirit familiar in a chosen animal form.",
-      data: { level: 1, school: "conjuration", action: "1 hour", range: "10 ft", classes: ["wizard"], ritual: true, duration: "instantaneous", consumedMaterialCostGp: 10, familiarForms: ["Bat", "Cat", "Frog", "Hawk", "Lizard", "Octopus", "Owl", "Rat", "Raven", "Spider", "Weasel", "other CR 0 Beast"], creatureTypeOptions: ["Celestial", "Fey", "Fiend"], telepathyFt: 100, senseThroughFamiliarAction: "bonus", touchSpellDelivery: true, touchSpellDeliveryReactionRequired: true, familiarCannotAttack: true, dismissAction: "magic", reappearRangeFt: 30, oneFamiliarOnly: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "find-steed",
-      type: "spell",
-      name: "Find Steed",
-      summary: "Level 2 conjuration spell that summons an otherworldly steed controlled as a mount.",
-      data: { level: 2, school: "conjuration", action: "action", range: "30 ft", classes: ["paladin"], duration: "instantaneous", summon: "Otherworldly Steed", creatureTypeOptions: ["Celestial", "Fey", "Fiend"], replacesExistingSteed: true, controlledMountWhileRidden: true, sharesInitiative: true, actsIndependentlyIfCasterIncapacitated: true, disappearsAtZeroHpOrCasterDeath: true, upcastUsesSlotLevelInStatBlock: true, statBlock: { size: "Large", acFormula: "10+spell level", hpFormula: "5+10 per spell level", speedFt: 60, flySpeedFtAtSpellLevel4: 60, telepathy: "1 mile with caster", attackFormula: "@spellAttack", damageFormula: "1d8+spell level", damageTypeByCreatureType: { Celestial: "radiant", Fey: "psychic", Fiend: "necrotic" } }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "find-the-path",
-      type: "spell",
-      name: "Find the Path",
-      summary: "Level 6 divination spell that reveals the most direct physical route to a familiar location.",
-      data: { level: 6, school: "divination", action: "1 minute", range: "self", classes: ["bard", "cleric", "druid"], concentration: true, duration: "up to 1 day", materialCostGp: 100, destinationMustBeFamiliar: true, failsFor: ["another plane of existence", "moving destination", "unspecific destination"], revealsDistanceAndDirection: true, identifiesMostDirectPathAtChoices: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "find-traps",
-      type: "spell",
-      name: "Find Traps",
-      summary: "Level 2 divination spell that senses line-of-sight traps and the general danger they pose.",
-      data: { level: 2, school: "divination", action: "action", range: "120 ft", classes: ["cleric", "druid", "ranger"], duration: "instantaneous", requiresLineOfSight: true, detects: ["objects or mechanisms created to cause damage or danger"], doesNotRevealLocation: true, revealsGeneralNatureOfDanger: true, excludesNaturalHazards: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "finger-of-death",
-      type: "spell",
-      name: "Finger of Death",
-      summary: "Level 7 necromancy spell that deals heavy necrotic damage and raises killed Humanoids as Zombies.",
-      data: { level: 7, school: "necromancy", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], duration: "instantaneous", damageFormula: "7d8+30", damageType: "necrotic", save: { ability: "constitution", success: "half" }, killedHumanoidBecomes: "Zombie", zombieRisesTiming: "start of your next turn", zombieFollowsVerbalOrders: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fire-shield",
-      type: "spell",
-      name: "Fire Shield",
-      summary: "Level 4 evocation spell that grants cold or fire resistance and retaliatory elemental damage.",
-      data: { level: 4, school: "evocation", action: "action", range: "self", classes: ["druid", "sorcerer", "wizard"], duration: "10 minutes", brightLightFt: 10, dimLightFt: 10, shieldOptions: [{ name: "warm", resistance: ["cold"], retaliationDamageFormula: "2d8", retaliationDamageType: "fire" }, { name: "chill", resistance: ["fire"], retaliationDamageFormula: "2d8", retaliationDamageType: "cold" }], retaliationTrigger: "creature within 5 feet hits you with a melee attack roll", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fire-storm",
-      type: "spell",
-      name: "Fire Storm",
-      summary: "Level 7 evocation spell that fills contiguous cubes with fire damage and ignites objects.",
-      data: { level: 7, school: "evocation", action: "action", range: "150 ft", classes: ["cleric", "druid", "sorcerer"], duration: "instantaneous", damageFormula: "7d10", damageType: "fire", save: { ability: "dexterity", success: "half" }, area: "up to ten contiguous 10-foot cubes", cubeCount: 10, ignitesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "flame-blade",
-      type: "spell",
-      name: "Flame Blade",
-      summary: "Level 2 evocation spell that creates a fiery blade for melee spell attacks.",
-      data: { level: 2, school: "evocation", action: "bonus", range: "self", classes: ["druid", "sorcerer"], concentration: true, duration: "up to 10 minutes", spellAttack: true, attackRange: "melee", damageFormula: "3d6+@spellcasting", upcastFormula: "1d6", damageType: "fire", reEvokeAction: "bonus", brightLightFt: 10, dimLightFt: 10, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "flame-strike",
-      type: "spell",
-      name: "Flame Strike",
-      summary: "Level 5 evocation spell that deals fire and radiant damage in a cylinder.",
-      data: { level: 5, school: "evocation", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", damageFormula: "5d6+5d6", damageTypes: ["fire", "radiant"], damageBreakdown: { fire: "5d6", radiant: "5d6" }, upcastFormula: "1d6 fire + 1d6 radiant", save: { ability: "dexterity", success: "half" }, area: "10-foot-radius, 40-foot-high cylinder", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "flaming-sphere",
-      type: "spell",
-      name: "Flaming Sphere",
-      summary: "Level 2 conjuration spell that creates a movable fire sphere that damages nearby creatures.",
-      data: { level: 2, school: "conjuration", action: "action", range: "60 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", damageFormula: "2d6", upcastFormula: "1d6", damageType: "fire", save: { ability: "dexterity", success: "half" }, sphereDiameterFt: 5, endTurnDamageRangeFt: 5, moveAction: "bonus", moveFt: 30, barrierHeightFt: 5, pitJumpFt: 10, brightLightFt: 20, dimLightFt: 20, ignitesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "flesh-to-stone",
-      type: "spell",
-      name: "Flesh to Stone",
-      summary: "Level 6 transmutation spell that restrains and can petrify a creature after repeated failed saves.",
-      data: { level: 6, school: "transmutation", action: "action", range: "60 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, condition: "Restrained", successEffect: "Speed is 0 until the start of your next turn", constructsAutomaticallySucceed: true, repeatSaveTiming: "end of each target turn", successesToEnd: 3, failuresToPetrify: 3, finalCondition: "Petrified", fullConcentrationMakesPermanentUntilEnded: true, endedBy: ["Greater Restoration", "similar magic"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "floating-disk",
-      type: "spell",
-      name: "Floating Disk",
-      summary: "Level 1 conjuration ritual that creates a floating disk that carries weight and follows the caster.",
-      data: { level: 1, school: "conjuration", action: "action", range: "30 ft", classes: ["wizard"], ritual: true, duration: "1 hour", diskDiameterFt: 3, diskThicknessInches: 1, floatsAboveGroundFt: 3, carryingCapacityPounds: 500, followsWithinFt: 20, endsIfCasterMoreThanFt: 100, maxElevationChangeFt: 10, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fog-cloud",
-      type: "spell",
-      name: "Fog Cloud",
-      summary: "Level 1 conjuration spell that creates a heavily obscured sphere of fog.",
-      data: { level: 1, school: "conjuration", action: "action", range: "120 ft", classes: ["druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", area: "20-foot-radius sphere", condition: "Heavily Obscured", dispersedByStrongWind: true, upcastRadiusIncreaseFt: 20, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "forbiddance",
-      type: "spell",
-      name: "Forbiddance",
-      summary: "Level 6 abjuration ritual that wards a large area against teleportation, planar travel, and chosen creature types.",
-      data: { level: 6, school: "abjuration", action: "10 minutes", range: "touch", classes: ["cleric"], ritual: true, duration: "1 day", materialCostGp: 1000, wardAreaSqFt: 40000, wardHeightFt: 30, blocksTeleportation: true, blocksPortals: true, blocksPlanarTravel: true, blockedPlanes: ["Astral Plane", "Ethereal Plane", "Feywild", "Shadowfell"], affectedCreatureTypes: ["Aberration", "Celestial", "Elemental", "Fey", "Fiend", "Undead"], damageFormula: "5d10", damageTypeOptions: ["radiant", "necrotic"], passwordBypass: true, cannotOverlapSameSpell: true, permanentAfterDailyCastings: 30, consumesMaterialOnPermanentCasting: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "forcecage",
-      type: "spell",
-      name: "Forcecage",
-      summary: "Level 7 evocation spell that creates an invisible force prison that blocks escape and ethereal travel.",
-      data: { level: 7, school: "evocation", action: "action", range: "100 ft", classes: ["bard", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", consumedMaterialCostGp: 1500, prisonShapes: ["cage", "solid box"], cageSizeFt: 20, boxSizeFt: 10, invisible: true, immobile: true, save: { ability: "charisma" }, saveTrigger: "teleportation or interplanar travel attempt", failedSaveWastesEscapeEffect: true, extendsIntoEtherealPlane: true, blocksDispelMagic: true, pushesPartialTargetsOut: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "foresight",
-      type: "spell",
-      name: "Foresight",
-      summary: "Level 9 divination spell that grants advantage on D20 Tests and imposes attack disadvantage against the target.",
-      data: { level: 9, school: "divination", action: "1 minute", range: "touch", classes: ["bard", "druid", "warlock", "wizard"], duration: "8 hours", target: "willing creature", advantageOn: ["D20 Tests"], attacksAgainstTarget: "disadvantage", endsIfCastAgain: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "freedom-of-movement",
-      type: "spell",
-      name: "Freedom of Movement",
-      summary: "Level 4 abjuration spell that preserves movement, blocks restraint magic, and grants automatic nonmagical escape.",
-      data: { level: 4, school: "abjuration", action: "action", range: "touch", classes: ["bard", "cleric", "druid", "ranger"], duration: "1 hour", target: "willing creature", ignoresDifficultTerrain: true, magicalSpeedReductionBlocked: true, blockedConditions: ["Paralyzed", "Restrained"], swimSpeedEqualsSpeed: true, automaticEscapeCostFt: 5, automaticEscapeAppliesTo: ["nonmagical restraints", "Grappled"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "freezing-sphere",
-      type: "spell",
-      name: "Freezing Sphere",
-      summary: "Level 6 evocation spell that explodes in cold damage and can freeze water or be delayed as a throwable globe.",
-      data: { level: 6, school: "evocation", action: "action", range: "300 ft", classes: ["sorcerer", "wizard"], duration: "instantaneous", damageFormula: "10d6", upcastFormula: "1d6", damageType: "cold", save: { ability: "constitution", success: "half" }, area: "60-foot-radius sphere", freezesWater: { depthInches: 6, area: "30-foot square", duration: "1 minute", swimmingCreaturesCondition: "Restrained", escapeCheck: { ability: "strength", skill: "athletics", dc: "spell save DC" } }, delayedGlobe: { duration: "1 minute", thrownRangeFt: 40, slingRange: true, explodesAfterDuration: true }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "gate",
-      type: "spell",
-      name: "Gate",
-      summary: "Level 9 conjuration spell that opens a planar portal and can call a named creature from another plane.",
-      data: { level: 9, school: "conjuration", action: "action", range: "60 ft", classes: ["cleric", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", materialCostGp: 5000, portal: { diameterFt: { min: 5, max: 20 }, destination: "precise location on a different plane of existence", oneWayFrontOnly: true, visibleDestination: true }, planarRulersCanBlock: true, namedCreatureCall: true, pseudonymTitleOrNicknameFails: true, grantsNoControlOverCreature: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "geas",
-      type: "spell",
-      name: "Geas",
-      summary: "Level 5 enchantment spell that charms a creature under a command and punishes disobedience.",
-      data: { level: 5, school: "enchantment", action: "1 minute", range: "60 ft", classes: ["bard", "cleric", "druid", "paladin", "wizard"], duration: "30 days", save: { ability: "wisdom" }, condition: "Charmed", automaticSuccessIfCannotUnderstand: true, damageFormula: "5d10", damageType: "psychic", damageLimit: "once per day", damageTrigger: "acts directly counter to command", suicidalCommandEndsSpell: true, endedBy: ["Remove Curse", "Greater Restoration", "Wish"], upcastDuration: { level7: "365 days", level8: "365 days", level9: "until ended by listed spells" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "gentle-repose",
-      type: "spell",
-      name: "Gentle Repose",
-      summary: "Level 2 necromancy ritual that preserves remains and extends resurrection time limits.",
-      data: { level: 2, school: "necromancy", action: "action", range: "touch", classes: ["cleric", "paladin", "wizard"], ritual: true, duration: "10 days", consumedMaterial: "2 Copper Pieces", target: "corpse or other remains", preventsDecay: true, preventsBecomingUndead: true, extendsRaiseDeadTimeLimits: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "giant-insect",
-      type: "spell",
-      name: "Giant Insect",
-      summary: "Level 4 conjuration spell that summons a giant centipede, spider, or wasp ally.",
-      data: { level: 4, school: "conjuration", action: "action", range: "60 ft", classes: ["druid"], concentration: true, duration: "up to 10 minutes", summon: { statBlock: "Giant Insect", forms: ["centipede", "spider", "wasp"], size: "Large", type: "Beast", armorClassFormula: "11+@spellLevel", hitPointFormula: "30+10*(@spellLevel-4)", speeds: { walk: 40, climb: 40, flyWaspOnly: 40 }, darkvisionFt: 60, multiattack: "half spell level rounded down", poisonJabFormula: "1d6+3+@spellLevel+1d4", webBoltFormula: "1d10+3+@spellLevel" }, sharesInitiative: true, obeysVerbalCommands: true, dodgeIfNoCommand: true, upcastUsesSlotLevelInStatBlock: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "glibness",
-      type: "spell",
-      name: "Glibness",
-      summary: "Level 8 enchantment spell that floors Charisma checks at 15 and defeats magical truth detection.",
-      data: { level: 8, school: "enchantment", action: "action", range: "self", classes: ["bard", "warlock"], duration: "1 hour", charismaCheckMinimumRoll: 15, magicalTruthDetectionReadsTruthful: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "globe-of-invulnerability",
-      type: "spell",
-      name: "Globe of Invulnerability",
-      summary: "Level 6 abjuration spell that excludes lower-level outside spells from an emanation around the caster.",
-      data: { level: 6, school: "abjuration", action: "action", range: "self", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "10-foot emanation", immobile: true, blocksOutsideSpellLevel: 5, excludesAreaEffects: true, upcastBlockedSpellLevelIncrease: 1, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "glyph-of-warding",
-      type: "spell",
-      name: "Glyph of Warding",
-      summary: "Level 3 abjuration spell that stores an explosive rune or spell glyph until triggered.",
-      data: { level: 3, school: "abjuration", action: "1 hour", range: "touch", classes: ["bard", "cleric", "wizard"], duration: "until dispelled or triggered", consumedMaterialCostGp: 200, maxGlyphDiameterFt: 10, breaksIfMovedMoreThanFt: 10, perceptionCheck: { ability: "wisdom", skill: "perception", dc: "spell save DC" }, triggerConfigurable: true, explosiveRune: { area: "20-foot-radius sphere", damageFormula: "5d8", upcastFormula: "1d8", damageTypeOptions: ["acid", "cold", "fire", "lightning", "thunder"], save: { ability: "dexterity", success: "half" } }, spellGlyph: { maxStoredSpellLevel: 3, upcastStoresSpellUpToSlotLevel: true, concentrationLastsFullDuration: true }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "goodberry",
-      type: "spell",
-      name: "Goodberry",
-      summary: "Level 1 conjuration spell that creates ten nourishing berries that each heal 1 Hit Point.",
-      data: { level: 1, school: "conjuration", action: "action", range: "self", classes: ["druid", "ranger"], duration: "24 hours", berryCount: 10, consumeAction: "bonus", healingFormula: "1", nourishmentDays: 1, uneatenDisappearAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "grease",
-      type: "spell",
-      name: "Grease",
-      summary: "Level 1 conjuration spell that creates difficult terrain and can knock creatures prone.",
-      data: { level: 1, school: "conjuration", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], duration: "1 minute", area: "10-foot square", terrain: "Difficult Terrain", nonflammable: true, save: { ability: "dexterity" }, condition: "Prone", saveTriggers: ["when grease appears", "when creature enters area", "when creature ends turn there"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "greater-invisibility",
-      type: "spell",
-      name: "Greater Invisibility",
-      summary: "Level 4 illusion spell that gives a touched creature the Invisible condition.",
-      data: { level: 4, school: "illusion", action: "action", range: "touch", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", condition: "Invisible", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "greater-restoration",
-      type: "spell",
-      name: "Greater Restoration",
-      summary: "Level 5 abjuration spell that removes exhaustion, conditions, curses, and ability or hit-point maximum reductions.",
-      data: { level: 5, school: "abjuration", action: "action", range: "touch", classes: ["bard", "cleric", "druid", "paladin", "ranger"], duration: "instantaneous", consumedMaterialCostGp: 100, removesOne: ["1 Exhaustion level", "Charmed", "Petrified", "curse", "cursed-item Attunement", "ability score reduction", "Hit Point maximum reduction"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "guardian-of-faith",
-      type: "spell",
-      name: "Guardian of Faith",
-      summary: "Level 4 conjuration spell that creates an invulnerable spectral guardian that deals radiant damage.",
-      data: { level: 4, school: "conjuration", action: "action", range: "30 ft", classes: ["cleric"], duration: "8 hours", summon: "Large spectral guardian", invulnerable: true, occupiedSpace: true, triggerRangeFt: 10, damageFormula: "20", damageType: "radiant", save: { ability: "dexterity", success: "half" }, totalDamageBeforeVanishes: 60, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "guards-and-wards",
-      type: "spell",
-      name: "Guards and Wards",
-      summary: "Level 6 abjuration spell that wards a large area with fog, locks, webs, and selected spell effects.",
-      data: { level: 6, school: "abjuration", action: "1 hour", range: "touch", classes: ["bard", "wizard"], duration: "24 hours", materialCostGp: 10, wardAreaSqFt: 2500, wardHeightFt: 20, unaffectedIndividuals: true, passwordBypassRangeFt: 5, dispelMagicAffectsIndividualEffectsOnly: true, effects: ["heavily obscured corridor fog", "misdirection at intersections", "Arcane Lock doors", "up to ten illusory doors", "Web stairs", "Dancing Lights", "Magic Mouth", "Stinking Cloud", "Gust of Wind", "Suggestion"], permanentAfterDailyCastings: 365, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "guidance",
-      type: "spell",
-      name: "Guidance",
-      summary: "Divination cantrip that adds a d4 to checks using a chosen skill.",
-      data: { level: 0, school: "divination", action: "action", range: "touch", classes: ["cleric", "druid"], concentration: true, duration: "up to 1 minute", target: "willing creature", bonusFormula: "1d4", affectedRolls: ["ability check using chosen skill"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "gust-of-wind",
-      type: "spell",
-      name: "Gust of Wind",
-      summary: "Level 2 evocation spell that creates a line of wind that pushes creatures and disperses gases.",
-      data: { level: 2, school: "evocation", action: "action", range: "self", classes: ["druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "60-foot by 10-foot line", save: { ability: "strength" }, pushFt: 15, movementCostMultiplierTowardCaster: 2, dispersesGasOrVapor: true, extinguishesUnprotectedFlames: true, protectedFlameExtinguishChancePercent: 50, changeDirectionAction: "bonus", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hallow",
-      type: "spell",
-      name: "Hallow",
-      summary: "Level 5 abjuration spell that hallows an area with a ward and one extra effect.",
-      data: { level: 5, school: "abjuration", action: "24 hours", range: "touch", classes: ["cleric"], duration: "until dispelled", consumedMaterialCostGp: 1000, radiusFt: 60, cannotOverlapSameSpell: true, wardCreatureTypes: ["Aberration", "Celestial", "Elemental", "Fey", "Fiend", "Undead"], blocksChosenTypesEntry: true, suppressesPossessionCharmFearFromChosenTypes: true, extraEffectOptions: ["Courage", "Darkness", "Daylight", "Peaceful Rest", "Extradimensional Interference", "Fear", "Resistance", "Silence", "Tongues", "Vulnerability"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hallucinatory-terrain",
-      type: "spell",
-      name: "Hallucinatory Terrain",
-      summary: "Level 4 illusion spell that disguises natural terrain as another kind of natural terrain.",
-      data: { level: 4, school: "illusion", action: "10 minutes", range: "300 ft", classes: ["bard", "druid", "warlock", "wizard"], duration: "24 hours", area: "150-foot cube", affectsNaturalTerrainOnly: true, doesNotChangeTactileCharacteristics: true, manufacturedStructuresEquipmentAndCreaturesUnaffected: true, discernAction: "Study", discernCheck: { ability: "intelligence", skill: "investigation", dc: "spell save DC" }, disbelievedView: "vague image superimposed on real terrain", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "harm",
-      type: "spell",
-      name: "Harm",
-      summary: "Level 6 necromancy spell that deals necrotic damage and lowers hit-point maximum.",
-      data: { level: 6, school: "necromancy", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", damageFormula: "14d6", damageType: "necrotic", save: { ability: "constitution", success: "half" }, reducesHitPointMaximumByDamageTaken: true, hitPointMaximumMinimum: 1, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "heal",
-      type: "spell",
-      name: "Heal",
-      summary: "Level 6 abjuration spell that restores 70 Hit Points and ends common conditions.",
-      data: { level: 6, school: "abjuration", action: "action", range: "60 ft", classes: ["cleric", "druid"], duration: "instantaneous", healingFormula: "70", upcastHealingIncrease: 10, conditionsEnded: ["Blinded", "Deafened", "Poisoned"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "heat-metal",
-      type: "spell",
-      name: "Heat Metal",
-      summary: "Level 2 transmutation spell that heats a metal object, deals fire damage, and can force a drop or impose disadvantage.",
-      data: { level: 2, school: "transmutation", action: "action", range: "60 ft", classes: ["bard", "druid"], concentration: true, duration: "up to 1 minute", target: "manufactured metal object", damageFormula: "2d8", upcastFormula: "1d8", damageType: "fire", repeatDamageAction: "bonus", save: { ability: "constitution" }, failedSaveEffect: "drop object if possible", retainedObjectPenalty: "disadvantage on attack rolls and ability checks until start of caster's next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "heroes-feast",
-      type: "spell",
-      name: "Heroes' Feast",
-      summary: "Level 6 conjuration spell that creates a feast granting poison resistance, immunities, and extra Hit Points.",
-      data: { level: 6, school: "conjuration", action: "10 minutes", range: "self", classes: ["bard", "cleric", "druid"], duration: "instantaneous", consumedMaterialCostGp: 1000, feastSpace: "unoccupied 10-foot cube next to caster", consumeTime: "1 hour", targetCount: 12, benefitDuration: "24 hours", resistance: ["poison"], immunity: ["Frightened", "Poisoned"], hitPointMaximumIncreaseFormula: "2d10", healingFormula: "2d10", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "heroism",
-      type: "spell",
-      name: "Heroism",
-      summary: "Level 1 enchantment spell that prevents fear and grants recurring Temporary Hit Points.",
-      data: { level: 1, school: "enchantment", action: "action", range: "touch", classes: ["bard", "paladin"], concentration: true, duration: "up to 1 minute", target: "willing creature", immunity: ["Frightened"], temporaryHitPointsFormula: "@spellcasting", temporaryHitPointsTiming: "start of each target turn", upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hideous-laughter",
-      type: "spell",
-      name: "Hideous Laughter",
-      summary: "Level 1 enchantment spell that leaves a target prone, incapacitated, and laughing.",
-      data: { level: 1, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, conditions: ["Prone", "Incapacitated"], cannotEndProneBySelf: true, repeatSaveTiming: ["end of each target turn", "each time target takes damage"], damageTriggeredSaveAdvantage: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hold-monster",
-      type: "spell",
-      name: "Hold Monster",
-      summary: "Level 5 enchantment spell that paralyzes a creature with repeat saves.",
-      data: { level: 5, school: "enchantment", action: "action", range: "90 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, condition: "Paralyzed", repeatSave: { timing: "end of each target turn", success: "ends" }, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "holy-aura",
-      type: "spell",
-      name: "Holy Aura",
-      summary: "Level 8 abjuration spell that protects chosen creatures and can blind Fiends or Undead attackers.",
-      data: { level: 8, school: "abjuration", action: "action", range: "self", classes: ["cleric"], concentration: true, duration: "up to 1 minute", materialCostGp: 1000, area: "30-foot emanation", chosenCreatures: true, advantageOn: ["saving throws"], attacksAgainstTargets: "disadvantage", retaliationTriggerCreatureTypes: ["Fiend", "Undead"], retaliationTrigger: "hits affected creature with melee attack roll", retaliationSave: { ability: "constitution" }, retaliationCondition: "Blinded", retaliationConditionDuration: "until end of attacker's next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ice-storm",
-      type: "spell",
-      name: "Ice Storm",
-      summary: "Level 4 evocation spell that deals bludgeoning and cold damage in a cylinder and leaves difficult terrain.",
-      data: { level: 4, school: "evocation", action: "action", range: "300 ft", classes: ["druid", "sorcerer", "wizard"], duration: "instantaneous", damageFormula: "2d10+4d6", damageTypes: ["bludgeoning", "cold"], damageBreakdown: { bludgeoning: "2d10", cold: "4d6" }, upcastFormula: "1d10 bludgeoning", save: { ability: "dexterity", success: "half" }, area: "20-foot-radius, 40-foot-high cylinder", terrain: "Difficult Terrain", terrainDuration: "until end of caster's next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "illusory-script",
-      type: "spell",
-      name: "Illusory Script",
-      summary: "Level 1 illusion ritual that disguises writing for undesignated readers.",
-      data: { level: 1, school: "illusion", action: "1 minute", range: "touch", classes: ["bard", "warlock", "wizard"], ritual: true, duration: "10 days", consumedMaterialCostGp: 10, designatedReadersSeeOriginal: true, othersSeeUnintelligibleScript: true, alternateMeaningHandwritingAndLanguage: true, languageMustBeKnown: true, dispelRemovesOriginalAndIllusion: true, truesightReadsHiddenMessage: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "imprisonment",
-      type: "spell",
-      name: "Imprisonment",
-      summary: "Level 9 abjuration spell that traps a creature in one of several magical prisons until dispelled.",
-      data: { level: 9, school: "abjuration", action: "1 minute", range: "30 ft", classes: ["warlock", "wizard"], duration: "until dispelled", materialCostGp: 5000, save: { ability: "wisdom" }, successfulSaveImmunityHours: 24, imprisonedNeedsNoAirFoodWater: true, imprisonedDoesNotAge: true, blocksDivination: true, blocksTeleportation: true, prisonOptions: ["Burial", "Chaining", "Hedged Prison", "Minimus Containment", "Slumber"], conditions: ["Restrained", "Unconscious"], endingTriggerRequired: true, dispelMagicRequiresSlotLevel: 9, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "incendiary-cloud",
-      type: "spell",
-      name: "Incendiary Cloud",
-      summary: "Level 8 conjuration spell that creates a moving heavily obscured fiery cloud.",
-      data: { level: 8, school: "conjuration", action: "action", range: "150 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "20-foot-radius sphere", condition: "Heavily Obscured", dispersedByStrongWind: true, damageFormula: "10d8", damageType: "fire", save: { ability: "dexterity", success: "half" }, saveTriggers: ["when cloud appears", "when cloud moves into creature space", "when creature enters area", "when creature ends turn there"], saveLimit: "once per turn", cloudMoveFt: 10, moveTiming: "start of each caster turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "inflict-wounds",
-      type: "spell",
-      name: "Inflict Wounds",
-      summary: "Level 1 necromancy spell that deals necrotic damage by touch.",
-      data: { level: 1, school: "necromancy", action: "action", range: "touch", classes: ["cleric"], duration: "instantaneous", damageFormula: "2d10", upcastFormula: "1d10", damageType: "necrotic", save: { ability: "constitution", success: "half" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "insect-plague",
-      type: "spell",
-      name: "Insect Plague",
-      summary: "Level 5 conjuration spell that creates a lightly obscured, difficult-terrain swarm that deals piercing damage.",
-      data: { level: 5, school: "conjuration", action: "action", range: "300 ft", classes: ["cleric", "druid", "sorcerer"], concentration: true, duration: "up to 10 minutes", area: "20-foot-radius sphere", condition: "Lightly Obscured", terrain: "Difficult Terrain", damageFormula: "4d10", upcastFormula: "1d10", damageType: "piercing", save: { ability: "constitution", success: "half" }, saveTriggers: ["when swarm appears", "when creature enters area for first time on a turn", "when creature ends turn there"], saveLimit: "once per turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "instant-summons",
-      type: "spell",
-      name: "Instant Summons",
-      summary: "Level 6 conjuration ritual that marks an object and later summons it by crushing a sapphire.",
-      data: { level: 6, school: "conjuration", action: "1 minute", range: "touch", classes: ["wizard"], ritual: true, duration: "until dispelled", materialCostGp: 1000, targetObjectWeightMaxPounds: 10, targetObjectLongestDimensionMaxFt: 6, invisibleMark: true, differentSapphireEachCasting: true, summonAction: "magic", requiresObjectNameAndCrushedSapphire: true, summonsAcrossPlanarDistance: true, heldObjectNotTransported: true, learnsHolderAndLocation: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "irresistible-dance",
-      type: "spell",
-      name: "Irresistible Dance",
-      summary: "Level 6 enchantment spell that forces dancing and can charm a target with combat penalties.",
-      data: { level: 6, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, successEffect: "target dances until end of next turn and spends all movement dancing in place", condition: "Charmed", forcedMovement: "must use all movement to dance in place", disadvantageOn: ["Dexterity saving throws", "attack rolls"], attacksAgainstTarget: "advantage", repeatSaveAction: "action", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "jump",
-      type: "spell",
-      name: "Jump",
-      summary: "Level 1 transmutation spell that lets a willing creature jump up to 30 feet once each turn.",
-      data: { level: 1, school: "transmutation", action: "bonus", range: "touch", classes: ["druid", "ranger", "sorcerer", "wizard"], duration: "1 minute", target: "willing creature", jumpFt: 30, movementCostFt: 10, frequency: "once on each target turn", upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "knock",
-      type: "spell",
-      name: "Knock",
-      summary: "Level 2 transmutation spell that opens or suppresses a lock and creates an audible knock.",
-      data: { level: 2, school: "transmutation", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], duration: "instantaneous", targetObjects: ["door", "box", "chest", "manacles", "padlock", "object preventing access"], unlocksOneLock: true, unsticksOrUnbars: true, suppressesArcaneLockDuration: "10 minutes", audibleFt: 300, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "legend-lore",
-      type: "spell",
-      name: "Legend Lore",
-      summary: "Level 5 divination spell that reveals accurate significant lore about a famous person, place, or object.",
-      data: { level: 5, school: "divination", action: "10 minutes", range: "self", classes: ["bard", "cleric", "wizard"], duration: "instantaneous", consumedMaterialCostGp: 250, additionalMaterialCostGp: 200, targetMustBeFamous: true, moreKnownInfoImprovesDetail: true, accurateButFigurative: true, failsWithTromboneIfNotFamous: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "levitate",
-      type: "spell",
-      name: "Levitate",
-      summary: "Level 2 transmutation spell that suspends a creature or loose object and can move it vertically.",
-      data: { level: 2, school: "transmutation", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", riseFt: 20, objectWeightMaxPounds: 500, save: { ability: "constitution" }, unwillingCreatureSaveNegates: true, movementRequiresFixedObject: true, altitudeChangeFt: 20, moveOtherTargetAction: "magic", floatsDownAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "light",
-      type: "spell",
-      name: "Light",
-      summary: "Evocation cantrip that makes a touched object shed colored light.",
-      data: { level: 0, school: "evocation", action: "action", range: "touch", classes: ["bard", "cleric", "sorcerer", "wizard"], duration: "1 hour", target: "Large or smaller object not worn or carried by someone else", brightLightFt: 20, dimLightFt: 20, colorChoice: true, blockedByOpaqueCover: true, endsIfCastAgain: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "locate-animals-or-plants",
-      type: "spell",
-      name: "Locate Animals or Plants",
-      summary: "Level 2 divination ritual that reveals direction and distance to the nearest named Beast, Plant creature, or nonmagical plant.",
-      data: { level: 2, school: "divination", action: "action", range: "self", classes: ["bard", "druid", "ranger"], ritual: true, duration: "instantaneous", searchRadiusMiles: 5, targetKinds: ["specific Beast kind", "specific Plant creature kind", "specific nonmagical plant kind"], revealsDirectionAndDistance: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "locate-creature",
-      type: "spell",
-      name: "Locate Creature",
-      summary: "Level 4 divination spell that senses the direction to a familiar creature within 1,000 feet.",
-      data: { level: 4, school: "divination", action: "action", range: "self", classes: ["bard", "cleric", "druid", "paladin", "ranger", "wizard"], concentration: true, duration: "up to 1 hour", searchRadiusFt: 1000, targetKinds: ["known creature", "nearest seen creature kind"], revealsDirection: true, revealsMovementDirection: true, requiresSeenWithinFt: 30, blockedBy: ["any thickness of lead"], failsAgainstDifferentForm: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "locate-object",
-      type: "spell",
-      name: "Locate Object",
-      summary: "Level 2 divination spell that senses the direction to a familiar object or nearest object kind within 1,000 feet.",
-      data: { level: 2, school: "divination", action: "action", range: "self", classes: ["bard", "cleric", "druid", "paladin", "ranger", "wizard"], concentration: true, duration: "up to 10 minutes", searchRadiusFt: 1000, targetKinds: ["known object", "nearest object kind"], revealsDirection: true, revealsMovementDirection: true, requiresSeenWithinFt: 30, blockedBy: ["any thickness of lead"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mage-hand",
-      type: "spell",
-      name: "Mage Hand",
-      summary: "Conjuration cantrip that creates a spectral hand for simple object manipulation at range.",
-      data: { level: 0, school: "conjuration", action: "action", range: "30 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "1 minute", createdObject: "spectral floating hand", moveFt: 30, carryCapacityLb: 10, maxDistanceFt: 30, controlsWithMagicAction: true, canManipulateObjects: true, restrictions: ["can't attack", "can't activate magic items", "can't carry more than 10 pounds"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magic-circle",
-      type: "spell",
-      name: "Magic Circle",
-      summary: "Level 3 abjuration spell that wards a cylinder against chosen Celestials, Elementals, Fey, Fiends, or Undead.",
-      data: { level: 3, school: "abjuration", action: "1 minute", range: "10 ft", classes: ["cleric", "paladin", "warlock", "wizard"], duration: "1 hour", materialCostGp: 100, consumesMaterial: true, area: { shape: "cylinder", radiusFt: 10, heightFt: 20 }, affectedCreatureTypes: ["Celestial", "Elemental", "Fey", "Fiend", "Undead"], save: { ability: "charisma" }, effects: ["blocks nonmagical entry", "teleportation or interplanar entry requires Charisma save", "disadvantage on attacks against protected targets", "blocks possession and Charmed or Frightened from affected creatures"], reversible: true, upcastDurationHours: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magic-jar",
-      type: "spell",
-      name: "Magic Jar",
-      summary: "Level 6 necromancy spell that moves the caster's soul into a costly container and can possess a Humanoid.",
-      data: { level: 6, school: "necromancy", action: "1 minute", range: "self", classes: ["wizard"], duration: "until dispelled", materialCostGp: 500, container: "gem, crystal, or reliquary", possessionRangeFt: 100, targetType: "Humanoid", save: { ability: "charisma" }, condition: "Incapacitated", protectedBy: ["Protection from Evil and Good", "Magic Circle"], retryImmunityHours: 24, bodyState: "catatonic", soulContainer: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magic-mouth",
-      type: "spell",
-      name: "Magic Mouth",
-      summary: "Level 2 illusion ritual that implants a triggered spoken message into an unattended object.",
-      data: { level: 2, school: "illusion", action: "1 minute", range: "30 ft", classes: ["bard", "wizard"], ritual: true, duration: "until dispelled", materialCostGp: 10, consumesMaterial: true, targetRestriction: "object not worn or carried", messageWordLimit: 25, deliveryDurationMinutes: 10, triggerRadiusFt: 30, triggerSenses: ["visual", "audible"], canRepeat: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magic-weapon",
-      type: "spell",
-      name: "Magic Weapon",
-      summary: "Level 2 transmutation spell that makes a nonmagical weapon magical and grants attack and damage bonuses.",
-      data: { level: 2, school: "transmutation", action: "bonus", range: "touch", classes: ["paladin", "ranger", "sorcerer", "wizard"], duration: "1 hour", targetRestriction: "nonmagical weapon", weaponBecomesMagical: true, attackBonus: 1, damageBonus: 1, endsIfCastAgain: true, upcastBonus: [{ slotLevels: "3-5", bonus: 2 }, { slotLevels: "6+", bonus: 3 }], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magnificent-mansion",
-      type: "spell",
-      name: "Magnificent Mansion",
-      summary: "Level 7 conjuration spell that creates a furnished extradimensional dwelling with servants and food.",
-      data: { level: 7, school: "conjuration", action: "1 minute", range: "300 ft", classes: ["bard", "wizard"], duration: "24 hours", materialCostGp: 15, portalSizeFt: { width: 5, height: 10 }, floorPlanLimit: "50 contiguous 10-foot cubes", banquetCapacity: 100, servantCount: 100, servantsCanHarm: false, closedDoorImperceptible: true, expelsContentsAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "major-image",
-      type: "spell",
-      name: "Major Image",
-      summary: "Level 3 illusion spell that creates a moving multisensory image up to a 20-foot cube.",
-      data: { level: 3, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", illusionSize: "20-foot cube", sensoryQualities: ["visual", "audible", "smell", "temperature"], cannotDealDamageOrConditions: true, moveWithMagicAction: true, investigationCheck: true, upcastPermanentAtSlotLevel: 4, upcastRemovesConcentration: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mass-heal",
-      type: "spell",
-      name: "Mass Heal",
-      summary: "Level 9 abjuration spell that divides 700 hit points of healing and ends several conditions.",
-      data: { level: 9, school: "abjuration", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", healingPool: 700, targetCount: "any number of seen creatures", conditionsEnded: ["Blinded", "Deafened", "Poisoned"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mass-suggestion",
-      type: "spell",
-      name: "Mass Suggestion",
-      summary: "Level 6 enchantment spell that charms up to twelve creatures into pursuing a plausible suggestion.",
-      data: { level: 6, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], duration: "24 hours", targetCount: 12, suggestionWordLimit: 25, requiresHearingAndUnderstanding: true, save: { ability: "wisdom" }, condition: "Charmed", endsOnDamageByCasterOrAllies: true, harmfulSuggestionFails: true, upcastDuration: { 7: "10 days", 8: "30 days", 9: "366 days" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "maze",
-      type: "spell",
-      name: "Maze",
-      summary: "Level 8 conjuration spell that banishes a seen creature into a labyrinthine demiplane until it escapes.",
-      data: { level: 8, school: "conjuration", action: "action", range: "60 ft", classes: ["wizard"], concentration: true, duration: "up to 10 minutes", targetCount: 1, banishesTo: "labyrinthine demiplane", escapeAction: "Study", escapeCheck: { ability: "intelligence", skill: "investigation", dc: 20 }, returnsToOriginalOrNearestSpace: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "meld-into-stone",
-      type: "spell",
-      name: "Meld into Stone",
-      summary: "Level 3 transmutation ritual that merges the caster and equipment into a stone object or surface.",
-      data: { level: 3, school: "transmutation", action: "action", range: "touch", classes: ["cleric", "druid", "ranger"], ritual: true, duration: "8 hours", targetRestriction: "stone object or surface large enough to contain your body", selfOnly: true, hiddenFromNonmagicalSenses: true, perceptionDisadvantage: true, exitMovementFt: 5, partialDestructionDamageFormula: "6d6", partialDestructionDamageType: "force", fullDestructionDamage: 50, expelledCondition: "Prone", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "message",
-      type: "spell",
-      name: "Message",
-      summary: "Transmutation cantrip that lets the caster whisper a private message to a target and receive a whispered reply.",
-      data: { level: 0, school: "transmutation", action: "action", range: "120 ft", classes: ["bard", "druid", "sorcerer", "wizard"], duration: "1 round", targetCount: 1, privateWhisper: true, targetCanReply: true, canPassThroughSolidObjectsIfFamiliar: true, blockedBy: ["magical silence", "1 foot of stone", "1 foot of metal", "1 foot of wood", "thin sheet of lead"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "meteor-swarm",
-      type: "spell",
-      name: "Meteor Swarm",
-      summary: "Level 9 evocation spell that drops four fiery spheres for massive fire and bludgeoning damage.",
-      data: { level: 9, school: "evocation", action: "action", range: "1 mile", classes: ["sorcerer", "wizard"], duration: "instantaneous", pointCount: 4, area: { shape: "sphere", radiusFt: 40 }, damageFormula: "20d6", damageType: "fire", secondaryDamageFormula: "20d6", secondaryDamageType: "bludgeoning", save: { ability: "dexterity", success: "half" }, affectedOnlyOnce: true, ignitesFlammableObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mind-blank",
-      type: "spell",
-      name: "Mind Blank",
-      summary: "Level 8 abjuration spell that shields a willing creature from psychic damage, charm, mind reading, and divination.",
-      data: { level: 8, school: "abjuration", action: "action", range: "touch", classes: ["bard", "wizard"], duration: "24 hours", targetCount: 1, willingOnly: true, immunity: ["Psychic", "Charmed"], blocks: ["emotion sensing", "alignment sensing", "thought reading", "magical location detection", "remote observation", "mind control"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mirage-arcane",
-      type: "spell",
-      name: "Mirage Arcane",
-      summary: "Level 7 illusion spell that transforms a square mile of terrain with multisensory, physically interactive illusion.",
-      data: { level: 7, school: "illusion", action: "10 minutes", range: "sight", classes: ["bard", "druid", "wizard"], duration: "10 days", area: { shape: "square", sizeMiles: 1 }, sensoryQualities: ["visual", "audible", "tactile", "olfactory"], canCreateDifficultTerrain: true, canAlterStructures: true, doesNotDisguiseCreatures: true, truesightRevealsTerrain: true, removedPiecesDisappear: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mirror-image",
-      type: "spell",
-      name: "Mirror Image",
-      summary: "Level 2 illusion spell that creates three duplicates that can absorb attacks against the caster.",
-      data: { level: 2, school: "illusion", action: "action", range: "self", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "1 minute", duplicateCount: 3, redirectRollFormula: "1d6 per duplicate", redirectThreshold: 3, duplicateDestroyedOnRedirect: true, unaffectedBy: ["Blinded condition", "Blindsight", "Truesight"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mislead",
-      type: "spell",
-      name: "Mislead",
-      summary: "Level 5 illusion spell that makes the caster invisible while creating a controllable illusory double.",
-      data: { level: 5, school: "illusion", action: "action", range: "self", classes: ["bard", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", condition: "Invisible", invisibilityEndsOn: ["attack roll", "deal damage", "cast a spell"], createsDouble: true, doubleMoveMultiplier: 2, doubleControlledWithMagicAction: true, doubleIsIntangibleAndInvulnerable: true, sensesThroughDouble: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "modify-memory",
-      type: "spell",
-      name: "Modify Memory",
-      summary: "Level 5 enchantment spell that charms and incapacitates a creature while rewriting a recent memory.",
-      data: { level: 5, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "wizard"], concentration: true, duration: "up to 1 minute", targetCount: 1, save: { ability: "wisdom" }, saveAdvantageWhenFighting: true, condition: "Charmed", additionalCondition: "Incapacitated", baseMemoryAgeHours: 24, eventDurationLimitMinutes: 10, requiresSharedLanguage: true, endsOnDamageOrSpellTargeting: true, restoredBy: ["Remove Curse", "Greater Restoration"], upcastMemoryAge: { 6: "7 days", 7: "30 days", 8: "365 days", 9: "any time in the target's past" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "moonbeam",
-      type: "spell",
-      name: "Moonbeam",
-      summary: "Level 2 evocation spell that creates a movable radiant cylinder that can force shape-shifters into true form.",
-      data: { level: 2, school: "evocation", action: "action", range: "120 ft", classes: ["druid"], concentration: true, duration: "up to 1 minute", area: { shape: "cylinder", radiusFt: 5, heightFt: 40 }, light: "Dim Light", moveFt: 60, moveAction: "Magic", damageFormula: "2d10", upcastFormula: "1d10", damageType: "radiant", save: { ability: "constitution", success: "half" }, saveFrequency: "once per turn", revertsShapeShifters: true, blocksShapeShiftingUntilExit: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "move-earth",
-      type: "spell",
-      name: "Move Earth",
-      summary: "Level 6 transmutation spell that reshapes a 40-foot terrain area every 10 minutes.",
-      data: { level: 6, school: "transmutation", action: "action", range: "120 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 2 hours", area: { shape: "square", sizeFt: 40 }, terrainTypes: ["dirt", "sand", "clay"], changeLimit: "half the area's largest dimension", changeCompletionMinutes: 10, canChooseNewAreaEveryMinutes: 10, cannotManipulate: ["natural stone", "stone construction"], doesNotDirectlyAffectPlantGrowth: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "nondetection",
-      type: "spell",
-      name: "Nondetection",
-      summary: "Level 3 abjuration spell that hides a touched creature, place, or object from divination and scrying.",
-      data: { level: 3, school: "abjuration", action: "action", range: "touch", classes: ["bard", "ranger", "wizard"], duration: "8 hours", materialCostGp: 25, consumesMaterial: true, targetKinds: ["willing creature", "place", "object"], objectMaxDimensionFt: 10, blocks: ["Divination spell targeting", "magical scrying sensors"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "passwall",
-      type: "spell",
-      name: "Passwall",
-      summary: "Level 5 transmutation spell that opens a temporary passage through wood, plaster, or stone.",
-      data: { level: 5, school: "transmutation", action: "action", range: "30 ft", classes: ["wizard"], duration: "1 hour", surfaceTypes: ["wood", "plaster", "stone"], openingMaxFt: { width: 5, height: 8, depth: 20 }, createsNoInstability: true, ejectsContentsAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "phantasmal-killer",
-      type: "spell",
-      name: "Phantasmal Killer",
-      summary: "Level 4 illusion spell that damages a target with nightmare imagery and penalizes checks and attacks.",
-      data: { level: 4, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "wizard"], concentration: true, duration: "up to 1 minute", damageFormula: "4d10", upcastFormula: "1d10", damageType: "psychic", save: { ability: "wisdom", success: "half and ends" }, repeatSave: "end of each target turn", effects: ["disadvantage on ability checks", "disadvantage on attack rolls"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "phantom-steed",
-      type: "spell",
-      name: "Phantom Steed",
-      summary: "Level 3 illusion ritual that creates a Large quasi-real riding steed for 1 hour.",
-      data: { level: 3, school: "illusion", action: "1 minute", range: "30 ft", classes: ["wizard"], ritual: true, duration: "1 hour", statBlock: "Riding Horse", size: "Large", speedFt: 100, travelMilesPerHour: 13, dismountGracePeriodMinutes: 1, endsOnDamage: true, equipmentVanishDistanceFt: 10, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "planar-ally",
-      type: "spell",
-      name: "Planar Ally",
-      summary: "Level 6 conjuration spell that calls a Celestial, Elemental, or Fiend for negotiated service.",
-      data: { level: 6, school: "conjuration", action: "10 minutes", range: "60 ft", classes: ["cleric"], duration: "instantaneous", summonedTypes: ["Celestial", "Elemental", "Fiend"], underCompulsion: false, requiresCommunicationToBargain: true, paymentGuidelinesGp: { perMinute: 100, perHour: 1000, perDay: 10000 }, maximumDays: 10, returnsHomeIfNoAgreement: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "planar-binding",
-      type: "spell",
-      name: "Planar Binding",
-      summary: "Level 5 abjuration spell that binds an extraplanar creature to service after a Charisma save.",
-      data: { level: 5, school: "abjuration", action: "1 hour", range: "60 ft", classes: ["bard", "cleric", "druid", "warlock", "wizard"], duration: "24 hours", materialCostGp: 1000, consumesMaterial: true, targetTypes: ["Celestial", "Elemental", "Fey", "Fiend"], save: { ability: "charisma" }, extendsSummoningSpellDuration: true, boundToServe: true, upcastDuration: { 6: "10 days", 7: "30 days", 8: "180 days", 9: "366 days" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "plane-shift",
-      type: "spell",
-      name: "Plane Shift",
-      summary: "Level 7 conjuration spell that transports linked willing creatures to another plane.",
-      data: { level: 7, school: "conjuration", action: "action", range: "touch", classes: ["cleric", "druid", "sorcerer", "warlock", "wizard"], duration: "instantaneous", materialCostGp: 250, requiresAttunedRod: true, willingCreatureCount: 9, requiresLinkedHands: true, destination: "different plane of existence or known teleportation circle sigil sequence", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "plant-growth",
-      type: "spell",
-      name: "Plant Growth",
-      summary: "Level 3 transmutation spell that creates overgrowth or enriches plants for a year.",
-      data: { level: 3, school: "transmutation", action: "action or 8 hours", range: "150 ft", classes: ["bard", "druid", "ranger"], duration: "instantaneous", modes: ["Overgrowth", "Enrichment"], overgrowthRadiusFt: 100, movementCostMultiplier: 4, canExcludeAreas: true, enrichmentRadiusMiles: 0.5, enrichmentDurationDays: 365, doublesFoodYield: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "polymorph",
-      type: "spell",
-      name: "Polymorph",
-      summary: "Level 4 transmutation spell that turns a creature into a Beast form after a Wisdom save.",
-      data: { level: 4, school: "transmutation", action: "action", range: "60 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", targetForm: "Beast", save: { ability: "wisdom" }, maxChallengeRating: "target CR or level", grantsTemporaryHitPointsFromForm: true, endsWhenTemporaryHitPointsLost: true, gearMelds: true, preventsSpeechAndSpellcasting: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "power-word-kill",
-      type: "spell",
-      name: "Power Word Kill",
-      summary: "Level 9 enchantment spell that kills a low-hit-point creature or deals psychic damage otherwise.",
-      data: { level: 9, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "instantaneous", targetCount: 1, hitPointThreshold: 100, effectAtOrBelowThreshold: "dies", damageFormula: "12d12", damageType: "psychic", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "power-word-stun",
-      type: "spell",
-      name: "Power Word Stun",
-      summary: "Level 8 enchantment spell that stuns a low-hit-point creature or reduces its speed briefly.",
-      data: { level: 8, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "instantaneous", targetCount: 1, hitPointThreshold: 150, condition: "Stunned", otherwiseSpeedFt: 0, otherwiseDuration: "until the start of your next turn", repeatSave: "end of each target turn", repeatSaveAbility: "constitution", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "prismatic-spray",
-      type: "spell",
-      name: "Prismatic Spray",
-      summary: "Level 7 evocation spell that rolls a prismatic ray for each creature in a 60-foot cone.",
-      data: { level: 7, school: "evocation", action: "action", range: "self", classes: ["bard", "sorcerer", "wizard"], duration: "instantaneous", area: { shape: "cone", lengthFt: 60 }, rayRollFormula: "1d8", save: { ability: "dexterity" }, rayDamageFormula: "12d6", rayDamageTypes: ["fire", "acid", "lightning", "poison", "cold"], specialRays: ["Restrained then Petrified", "Blinded then planar teleport", "two rays"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "prismatic-wall",
-      type: "spell",
-      name: "Prismatic Wall",
-      summary: "Level 9 abjuration spell that creates a seven-layer prismatic wall or globe with layered saves and counters.",
-      data: { level: 9, school: "abjuration", action: "action", range: "60 ft", classes: ["bard", "wizard"], duration: "10 minutes", forms: [{ shape: "wall", lengthFt: 90, heightFt: 30, thicknessInches: 1 }, { shape: "globe", diameterFt: 30 }], light: { brightFt: 100, dimFt: 100 }, safeForDesignatedCreatures: true, blindProximityFt: 20, blindSave: { ability: "constitution", duration: "1 minute" }, layerCount: 7, layerDamageFormula: "12d6", layerDamageTypes: ["fire", "acid", "lightning", "poison", "cold"], layerConditions: ["Restrained", "Petrified", "Blinded", "planar teleport"], layerCounters: ["25 cold damage", "strong wind", "60 force damage", "Passwall or equivalent", "25 fire damage", "Daylight bright light", "Dispel Magic"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "private-sanctum",
-      type: "spell",
-      name: "Private Sanctum",
-      summary: "Level 4 abjuration spell that secures a cube against sound, sight, divination, teleportation, and planar travel.",
-      data: { level: 4, school: "abjuration", action: "10 minutes", range: "120 ft", classes: ["wizard"], duration: "24 hours", area: { shape: "cube", minSizeFt: 5, maxSizeFt: 100 }, securityOptions: ["block sound", "block vision and Darkvision", "block divination sensors", "block divination targeting", "block teleportation", "block planar travel"], permanentAfterDays: 365, upcastSizeIncreaseFt: 100, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "produce-flame",
-      type: "spell",
-      name: "Produce Flame",
-      summary: "Conjuration cantrip that creates harmless light and can be hurled as a ranged fire spell attack.",
-      data: { level: 0, school: "conjuration", action: "bonus", range: "self", classes: ["druid"], duration: "10 minutes", brightLightFt: 20, dimLightFt: 20, endsIfCastAgain: true, attackRangeFt: 60, attackType: "ranged spell", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "fire", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "programmed-illusion",
-      type: "spell",
-      name: "Programmed Illusion",
-      summary: "Level 6 illusion spell that creates a reusable triggered performance up to a 30-foot cube.",
-      data: { level: 6, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "wizard"], duration: "until dispelled", materialCostGp: 25, illusionSize: "30-foot cube", triggerRadiusFt: 30, triggerSenses: ["visual", "audible"], performanceDurationMinutes: 5, dormantAfterTriggerMinutes: 10, investigationCheck: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "project-image",
-      type: "spell",
-      name: "Project Image",
-      summary: "Level 7 illusion spell that creates a controllable illusory copy within 500 miles.",
-      data: { level: 7, school: "illusion", action: "action", range: "500 miles", classes: ["bard", "wizard"], concentration: true, duration: "up to 1 day", materialCostGp: 5, requiresSeenLocation: true, createsCopyOfSelf: true, intangible: true, endsOnDamageToImage: true, sensesThroughImage: true, moveFt: 60, moveAction: "Magic", investigationCheck: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "protection-from-energy",
-      type: "spell",
-      name: "Protection from Energy",
-      summary: "Level 3 abjuration spell that gives a willing creature resistance to a chosen energy type.",
-      data: { level: 3, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", willingOnly: true, resistanceChoices: ["Acid", "Cold", "Fire", "Lightning", "Thunder"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "protection-from-evil-and-good",
-      type: "spell",
-      name: "Protection from Evil and Good",
-      summary: "Level 1 abjuration spell that wards a willing creature against Aberrations, Celestials, Elementals, Fey, Fiends, and Undead.",
-      data: { level: 1, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "druid", "paladin", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", materialCostGp: 25, consumesMaterial: true, willingOnly: true, protectedCreatureTypes: ["Aberration", "Celestial", "Elemental", "Fey", "Fiend", "Undead"], effects: ["disadvantage on attacks against target", "blocks possession", "blocks Charmed", "blocks Frightened"], advantageAgainstExistingEffects: ["possessed", "Charmed", "Frightened"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "protection-from-poison",
-      type: "spell",
-      name: "Protection from Poison",
-      summary: "Level 2 abjuration spell that ends Poisoned and grants poison resistance and save advantage.",
-      data: { level: 2, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "druid", "paladin", "ranger"], duration: "1 hour", conditionsEnded: ["Poisoned"], resistance: ["Poison"], saveAdvantageAgainst: ["Poisoned"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "purify-food-and-drink",
-      type: "spell",
-      name: "Purify Food and Drink",
-      summary: "Level 1 transmutation ritual that removes poison and rot from nonmagical food and drink.",
-      data: { level: 1, school: "transmutation", action: "action", range: "10 ft", classes: ["cleric", "druid", "paladin"], ritual: true, duration: "instantaneous", area: { shape: "sphere", radiusFt: 5 }, targetRestriction: "nonmagical food and drink", removes: ["poison", "rot"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "raise-dead",
-      type: "spell",
-      name: "Raise Dead",
-      summary: "Level 5 necromancy spell that revives a recently dead creature with 1 hit point and a recovery penalty.",
-      data: { level: 5, school: "necromancy", action: "1 hour", range: "touch", classes: ["bard", "cleric", "paladin"], duration: "instantaneous", materialCostGp: 500, consumesMaterial: true, deathAgeLimitDays: 10, excludedCreatureTypes: ["Undead"], returnsWithHitPoints: 1, neutralizesPoisonsAtDeath: true, closesMortalWounds: true, restoresMissingBodyParts: false, resurrectionPenalty: { formula: "-4", appliesTo: "D20 Tests", reducedByLongRest: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ray-of-frost",
-      type: "spell",
-      name: "Ray of Frost",
-      summary: "Evocation cantrip that makes a ranged spell attack for cold damage and slows the target.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "ranged spell", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "cold", speedReductionFt: 10, speedReductionDuration: "until the start of your next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "regenerate",
-      type: "spell",
-      name: "Regenerate",
-      summary: "Level 7 transmutation spell that heals, grants ongoing regeneration, and regrows severed body parts.",
-      data: { level: 7, school: "transmutation", action: "1 minute", range: "touch", classes: ["bard", "cleric", "druid"], duration: "1 hour", healingFormula: "4d8+15", regenerationPerTurn: 1, regenerationTiming: "start of each target turn", regrowsBodyPartsAfterMinutes: 2, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "reincarnate",
-      type: "spell",
-      name: "Reincarnate",
-      summary: "Level 5 necromancy spell that creates a new playable-species body for a dead Humanoid.",
-      data: { level: 5, school: "necromancy", action: "1 hour", range: "touch", classes: ["druid"], duration: "instantaneous", materialCostGp: 1000, consumesMaterial: true, targetCreatureType: "Humanoid", deathAgeLimitDays: 10, createsNewBody: true, speciesRollFormula: "1d10", speciesTable: ["Roll again", "Dragonborn", "Dwarf", "Elf", "Gnome", "Goliath", "Halfling", "Human", "Orc", "Tiefling"], retainsFormerLife: true, replacesSpeciesTraits: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "remove-curse",
-      type: "spell",
-      name: "Remove Curse",
-      summary: "Level 3 abjuration spell that ends curses on a creature or object and breaks attunement to cursed items.",
-      data: { level: 3, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "paladin", "warlock", "wizard"], duration: "instantaneous", targetKinds: ["creature", "object"], endsCurses: true, cursedMagicItemCurseRemains: true, breaksCursedItemAttunement: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "resilient-sphere",
-      type: "spell",
-      name: "Resilient Sphere",
-      summary: "Level 4 abjuration spell that encloses a Large or smaller target in an impermeable, damage-immune sphere.",
-      data: { level: 4, school: "abjuration", action: "action", range: "30 ft", classes: ["wizard"], concentration: true, duration: "up to 1 minute", targetSizeMax: "Large", targetKinds: ["creature", "object"], save: { ability: "dexterity" }, barrier: "impermeable to objects, energy, and spell effects", immuneToAllDamage: true, canBreatheInside: true, insideCannotDamageOutside: true, outsideCannotDamageInside: true, rollSpeedMultiplier: 0.5, destroyedBy: ["Disintegrate"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "resistance",
-      type: "spell",
-      name: "Resistance",
-      summary: "Abjuration cantrip that reduces one instance of a chosen damage type by 1d4.",
-      data: { level: 0, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "druid"], concentration: true, duration: "up to 1 minute", willingOnly: true, resistanceReductionFormula: "1d4", oncePerTurn: true, damageTypeChoices: ["Acid", "Bludgeoning", "Cold", "Fire", "Lightning", "Necrotic", "Piercing", "Poison", "Radiant", "Slashing", "Thunder"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "resurrection",
-      type: "spell",
-      name: "Resurrection",
-      summary: "Level 7 necromancy spell that restores a long-dead creature to full hit points with a recovery penalty.",
-      data: { level: 7, school: "necromancy", action: "1 hour", range: "touch", classes: ["bard", "cleric"], duration: "instantaneous", materialCostGp: 1000, consumesMaterial: true, deathAgeLimitYears: 100, excludesOldAgeDeath: true, excludedCreatureTypes: ["Undead"], returnsWithAllHitPoints: true, neutralizesPoisonsAtDeath: true, closesMortalWounds: true, restoresMissingBodyParts: true, resurrectionPenalty: { formula: "-4", appliesTo: "D20 Tests", reducedByLongRest: 1 }, casterTaxIfDeadAtLeastDays: 365, casterTax: ["can't cast spells until Long Rest", "disadvantage on D20 Tests until Long Rest"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "reverse-gravity",
-      type: "spell",
-      name: "Reverse Gravity",
-      summary: "Level 7 transmutation spell that reverses gravity in a large cylinder and drops affected targets when it ends.",
-      data: { level: 7, school: "transmutation", action: "action", range: "100 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: { shape: "cylinder", radiusFt: 50, heightFt: 100 }, save: { ability: "dexterity", purpose: "grab fixed object" }, affectsUnanchoredCreaturesAndObjects: true, fallDirection: "upward", hoverAtTop: true, fallsDownwardAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "rope-trick",
-      type: "spell",
-      name: "Rope Trick",
-      summary: "Level 2 transmutation spell that opens a small invisible extradimensional refuge at the top of a rope.",
-      data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["wizard"], duration: "1 hour", target: "rope", portalSizeFt: { width: 3, height: 5 }, portalInvisible: true, spaceCapacity: "up to eight Medium or smaller creatures", blocksAttacksSpellsAndEffects: true, occupantsCanSeeOut: true, contentsDropAtEnd: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sacred-flame",
-      type: "spell",
-      name: "Sacred Flame",
-      summary: "Evocation cantrip that forces a Dexterity save for radiant damage and ignores partial cover.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "radiant", save: { ability: "dexterity" }, ignoresCover: ["Half Cover", "Three-Quarters Cover"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sanctuary",
-      type: "spell",
-      name: "Sanctuary",
-      summary: "Level 1 abjuration spell that forces attackers to save or choose a new target.",
-      data: { level: 1, school: "abjuration", action: "bonus", range: "30 ft", classes: ["cleric"], duration: "1 minute", wardedCreature: true, save: { ability: "wisdom" }, triggers: ["targeted by attack roll", "targeted by damaging spell"], failureEffect: "choose new target or lose attack or spell", doesNotProtectFromAreas: true, endsIfWardedCreature: ["makes an attack roll", "casts a spell", "deals damage"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "scrying",
-      type: "spell",
-      name: "Scrying",
-      summary: "Level 5 divination spell that creates a magical sensor near a creature or at a known location.",
-      data: { level: 5, school: "divination", action: "10 minutes", range: "self", classes: ["bard", "cleric", "druid", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", materialCostGp: 1000, targetPlaneRestriction: "same plane of existence", save: { ability: "wisdom" }, knowledgeSaveModifiers: { secondhand: 5, firsthand: 0, extensive: -5 }, connectionSaveModifiers: { likeness: -2, possession: -4, bodyPart: -10 }, retryImmunityHours: 24, sensor: "Invisible, intangible sensor within 10 feet", sensorMovesWithTarget: true, canTargetSeenLocation: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "secret-chest",
-      type: "spell",
-      name: "Secret Chest",
-      summary: "Level 4 conjuration spell that hides a costly chest and contents on the Ethereal Plane.",
-      data: { level: 4, school: "conjuration", action: "action", range: "touch", classes: ["wizard"], duration: "until dispelled", chestCostGp: 5000, replicaCostGp: 50, chestDimensionsFt: { width: 3, height: 2, depth: 2 }, capacityCubicFt: 12, storagePlane: "Ethereal Plane", recallAction: "Magic", recallDistanceFt: 5, cumulativeEndChanceStartsAfterDays: 60, cumulativeEndChancePerDayPercent: 5, endsIfCastAgain: true, endsIfReplicaDestroyed: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "seeming",
-      type: "spell",
-      name: "Seeming",
-      summary: "Level 5 illusion spell that disguises any number of seen creatures for 8 hours.",
-      data: { level: 5, school: "illusion", action: "action", range: "30 ft", classes: ["bard", "sorcerer", "wizard"], duration: "8 hours", targetCount: "any number of seen creatures", save: { ability: "charisma" }, saveForUnwilling: true, heightChangeLimitFt: 1, requiresSameBasicLimbArrangement: true, failsPhysicalInspection: true, investigationCheck: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sending",
-      type: "spell",
-      name: "Sending",
-      summary: "Level 3 divination spell that sends a 25-word mental message across any distance and planes.",
-      data: { level: 3, school: "divination", action: "action", range: "unlimited", classes: ["bard", "cleric", "wizard"], duration: "instantaneous", messageWordLimit: 25, targetRequirement: "creature you have met or described by someone who has met it", targetCanReply: true, crossPlanar: true, crossPlanarFailureChancePercent: 5, knowsIfDeliveryFails: true, recipientBlockDurationHours: 8, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sequester",
-      type: "spell",
-      name: "Sequester",
-      summary: "Level 7 transmutation spell that hides a willing creature or object from sight, divination, and magic until dispelled.",
-      data: { level: 7, school: "transmutation", action: "action", range: "touch", classes: ["wizard"], duration: "until dispelled", materialCostGp: 5000, consumesMaterial: true, targetKinds: ["object", "willing creature"], condition: "Invisible", blocks: ["Divination targeting", "magical detection", "remote magical viewing"], creatureCondition: "Unconscious", suspendedAnimation: true, preventsAging: true, removesNeedFor: ["food", "water", "air"], earlyEndConditionRadiusMiles: 1, endsOnDamage: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shapechange",
-      type: "spell",
-      name: "Shapechange",
-      summary: "Level 9 transmutation spell that lets the caster shape-shift into eligible non-Construct, non-Undead forms.",
-      data: { level: 9, school: "transmutation", action: "action", range: "self", classes: ["druid", "wizard"], concentration: true, duration: "up to 1 hour", materialCostGp: 1500, eligibleFormMaxCr: "caster level or CR", requiresSeenForm: true, excludedCreatureTypes: ["Construct", "Undead"], grantsTemporaryHitPointsFromFirstForm: true, canChangeFormWithMagicAction: true, retainedStatistics: ["creature type", "alignment", "personality", "Intelligence", "Wisdom", "Charisma", "Hit Points", "Hit Point Dice", "proficiencies", "communication", "Spellcasting feature"], equipmentOptions: ["drops to ground", "changes size and shape to fit"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shield-of-faith",
-      type: "spell",
-      name: "Shield of Faith",
-      summary: "Level 1 abjuration spell that grants a creature a +2 AC bonus.",
-      data: { level: 1, school: "abjuration", action: "bonus", range: "60 ft", classes: ["cleric", "paladin"], concentration: true, duration: "up to 10 minutes", armorClassBonus: 2, targetCount: 1, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shillelagh",
-      type: "spell",
-      name: "Shillelagh",
-      summary: "Transmutation cantrip that empowers a held Club or Quarterstaff to use spellcasting ability and better damage dice.",
-      data: { level: 0, school: "transmutation", action: "bonus", range: "self", classes: ["druid"], duration: "1 minute", targetWeapons: ["Club", "Quarterstaff"], useSpellcastingAbilityForWeapon: true, baseDamageDie: "d8", damageTypeChoices: ["force", "weapon normal damage type"], endsIfCastAgain: true, endsIfLetGo: true, cantripDamageDieScaling: { 5: "d10", 11: "d12", 17: "2d6" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shining-smite",
-      type: "spell",
-      name: "Shining Smite",
-      summary: "Level 2 transmutation smite that adds radiant damage and makes the target glow, granting advantage to attacks.",
-      data: { level: 2, school: "transmutation", action: "bonus reaction after hit", range: "self", classes: ["paladin"], concentration: true, duration: "up to 1 minute", trigger: "after hitting with a melee weapon or Unarmed Strike", extraDamageFormula: "2d6", upcastFormula: "1d6", damageType: "radiant", targetBrightLightFt: 5, attacksAgainstTarget: "advantage", blocksInvisibleBenefit: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shocking-grasp",
-      type: "spell",
-      name: "Shocking Grasp",
-      summary: "Evocation cantrip that makes a melee spell attack for lightning damage and blocks opportunity attacks.",
-      data: { level: 0, school: "evocation", action: "action", range: "touch", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "melee spell", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "lightning", blocksOpportunityAttacksUntil: "start of target's next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "silent-image",
-      type: "spell",
-      name: "Silent Image",
-      summary: "Level 1 illusion spell that creates a purely visual movable image up to a 15-foot cube.",
-      data: { level: 1, school: "illusion", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", illusionSize: "15-foot cube", sensoryQualities: ["visual"], lacksSensoryQualities: ["sound", "smell", "other sensory effects"], moveWithMagicAction: true, physicalInteractionRevealsIllusion: true, investigationCheck: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "simulacrum",
-      type: "spell",
-      name: "Simulacrum",
-      summary: "Level 7 illusion spell that creates a construct duplicate of a Beast or Humanoid with limited recovery.",
-      data: { level: 7, school: "illusion", action: "12 hours", range: "touch", classes: ["wizard"], duration: "until dispelled", materialCostGp: 1500, consumesMaterial: true, targetTypes: ["Beast", "Humanoid"], targetMustRemainWithinFt: 10, requiresIceOrSnowPile: true, createdCreatureType: "Construct", hitPointMaximumMultiplier: 0.5, cannotCastThisSpell: true, friendlyToCaster: true, actsOnCasterTurn: true, cannotGainLevels: true, cannotRest: true, repairCostGpPerHitPoint: 100, repairDuringLongRest: true, endsAtZeroHitPoints: true, castingAgainDestroysPrevious: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sleep",
-      type: "spell",
-      name: "Sleep",
-      summary: "Level 1 enchantment spell that incapacitates creatures and can render them unconscious after a second failed save.",
-      data: { level: 1, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: { shape: "sphere", radiusFt: 5 }, save: { ability: "wisdom" }, firstFailedSaveCondition: "Incapacitated", secondFailedSaveCondition: "Unconscious", secondSaveTiming: "end of next turn", endsOnDamage: true, wakeActionDistanceFt: 5, unaffectedBy: ["creatures that don't sleep", "Immunity to Exhaustion"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sleet-storm",
-      type: "spell",
-      name: "Sleet Storm",
-      summary: "Level 3 conjuration spell that creates a heavily obscured, difficult-terrain cylinder that knocks creatures prone and breaks concentration.",
-      data: { level: 3, school: "conjuration", action: "action", range: "150 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: { shape: "cylinder", radiusFt: 20, heightFt: 40 }, condition: "Heavily Obscured", terrain: "Difficult Terrain", dousesExposedFlames: true, save: { ability: "dexterity" }, failedSaveEffects: ["Prone", "lose Concentration"], triggerTiming: ["enters for first time on a turn", "starts turn there"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "spare-the-dying",
-      type: "spell",
-      name: "Spare the Dying",
-      summary: "Necromancy cantrip that stabilizes a creature at 0 hit points.",
-      data: { level: 0, school: "necromancy", action: "action", range: "15 ft", classes: ["cleric", "druid"], duration: "instantaneous", targetRequirement: "creature at 0 Hit Points that isn't dead", effect: "Stable", cantripRangeScaling: { 5: "30 ft", 11: "60 ft", 17: "120 ft" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "speak-with-dead",
-      type: "spell",
-      name: "Speak with Dead",
-      summary: "Level 3 necromancy spell that lets a corpse answer up to five questions.",
-      data: { level: 3, school: "necromancy", action: "action", range: "10 ft", classes: ["bard", "cleric", "wizard"], duration: "10 minutes", targetRequirement: "corpse with a mouth", failsIfUndeadWhenDied: true, retryLockoutDays: 10, questionLimit: 5, answersAreBriefCrypticOrRepetitive: true, noTruthCompulsionForEnemies: true, doesNotReturnSoul: true, cannotLearnNewInformation: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "speak-with-plants",
-      type: "spell",
-      name: "Speak with Plants",
-      summary: "Level 3 transmutation spell that animates nearby plants for communication and terrain changes.",
-      data: { level: 3, school: "transmutation", action: "action", range: "self", classes: ["bard", "druid", "ranger"], duration: "10 minutes", area: "30-foot emanation", plantsGainLimitedSentience: true, canQuestionPastDayEvents: true, canConvertPlantDifficultTerrain: true, canCreatePlantDifficultTerrain: true, plantsCannotUproot: true, communicatesWithPlantCreatures: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "spider-climb",
-      type: "spell",
-      name: "Spider Climb",
-      summary: "Level 2 transmutation spell that grants a willing creature wall and ceiling movement with a climb speed.",
-      data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", willingOnly: true, climbSurfaces: ["vertical surfaces", "ceilings"], handsFree: true, climbSpeedEqualsSpeed: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "spike-growth",
-      type: "spell",
-      name: "Spike Growth",
-      summary: "Level 2 transmutation spell that turns ground into camouflaged damaging difficult terrain.",
-      data: { level: 2, school: "transmutation", action: "action", range: "150 ft", classes: ["druid", "ranger"], concentration: true, duration: "up to 10 minutes", area: { shape: "sphere", radiusFt: 20 }, terrain: "Difficult Terrain", damageFormula: "2d4", damageType: "piercing", damagePerDistanceFt: 5, camouflaged: true, detectAction: "Search", detectCheck: { ability: "wisdom", skills: ["perception", "survival"] }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "stone-shape",
-      type: "spell",
-      name: "Stone Shape",
-      summary: "Level 4 transmutation spell that reshapes a Medium or smaller stone object or 5-foot stone section.",
-      data: { level: 4, school: "transmutation", action: "action", range: "touch", classes: ["cleric", "druid", "wizard"], duration: "instantaneous", targetRestriction: "Medium or smaller stone object or stone section no more than 5 feet in any dimension", canCreatePassageFt: 5, canSealStoneDoor: true, maxHinges: 2, canAddLatch: true, finerMechanicalDetailPossible: false, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "stoneskin",
-      type: "spell",
-      name: "Stoneskin",
-      summary: "Level 4 transmutation spell that gives a willing creature resistance to weaponlike physical damage.",
-      data: { level: 4, school: "transmutation", action: "action", range: "touch", classes: ["druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", materialCostGp: 100, consumesMaterial: true, willingOnly: true, resistance: ["Bludgeoning", "Piercing", "Slashing"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "storm-of-vengeance",
-      type: "spell",
-      name: "Storm of Vengeance",
-      summary: "Level 9 conjuration spell that creates a vast storm with different damaging effects across turns.",
-      data: { level: 9, school: "conjuration", action: "action", range: "1 mile", classes: ["druid"], concentration: true, duration: "up to 1 minute", area: { shape: "sphere", radiusFt: 300 }, initialSave: { ability: "constitution" }, initialDamageFormula: "2d6", initialDamageType: "thunder", initialCondition: "Deafened", turnEffects: { 2: { damageFormula: "4d6", damageType: "acid", targets: "creatures and objects" }, 3: { boltCount: 6, damageFormula: "10d6", damageType: "lightning", save: { ability: "dexterity", success: "half" } }, 4: { damageFormula: "2d6", damageType: "bludgeoning" }, "5-10": { damageFormula: "1d6", damageType: "cold" } }, terrain: "Difficult Terrain", condition: "Heavily Obscured", rangedWeaponAttacksImpossible: true, strongWind: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sunbeam",
-      type: "spell",
-      name: "Sunbeam",
-      summary: "Level 6 evocation spell that creates repeated radiant sunlight lines that can blind creatures.",
-      data: { level: 6, school: "evocation", action: "action", range: "self", classes: ["cleric", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: { shape: "line", widthFt: 5, lengthFt: 60 }, damageFormula: "6d8", damageType: "radiant", save: { ability: "constitution", success: "half" }, condition: "Blinded", conditionDuration: "until the start of your next turn", repeatAction: "Magic", light: { brightFt: 30, dimFt: 30, sunlight: true }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sunburst",
-      type: "spell",
-      name: "Sunburst",
-      summary: "Level 8 evocation spell that creates a radiant sunlight sphere that blinds and dispels magical Darkness.",
-      data: { level: 8, school: "evocation", action: "action", range: "150 ft", classes: ["cleric", "druid", "sorcerer", "wizard"], duration: "instantaneous", area: { shape: "sphere", radiusFt: 60 }, damageFormula: "12d6", damageType: "radiant", save: { ability: "constitution", success: "half" }, condition: "Blinded", conditionDuration: "1 minute", repeatSave: "end of each target turn", dispelsDarknessSpellsInArea: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "symbol",
-      type: "spell",
-      name: "Symbol",
-      summary: "Level 7 abjuration spell that inscribes a triggered glyph with Death, Discord, Fear, Pain, Sleep, or Stunning effects.",
-      data: { level: 7, school: "abjuration", action: "1 minute", range: "touch", classes: ["bard", "cleric", "druid", "wizard"], duration: "until dispelled or triggered", materialCostGp: 1000, consumesMaterial: true, glyphMaxDiameterFt: 10, objectMoveBreakDistanceFt: 10, detectionCheck: { ability: "wisdom", skill: "perception" }, triggerCustomizable: true, triggerLight: { shape: "sphere", radiusFt: 60, light: "Dim Light", durationMinutes: 10 }, targetFrequency: "once per turn", symbolEffects: ["Death", "Discord", "Fear", "Pain", "Sleep", "Stunning"], deathDamageFormula: "10d10", deathDamageType: "necrotic", deathSave: { ability: "constitution", success: "half" }, discordSave: { ability: "wisdom" }, fearCondition: "Frightened", painCondition: "Incapacitated", sleepCondition: "Unconscious", stunningCondition: "Stunned", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "telekinesis",
-      type: "spell",
-      name: "Telekinesis",
-      summary: "Level 5 transmutation spell that moves or manipulates Huge or smaller creatures and objects by thought.",
-      data: { level: 5, school: "transmutation", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", repeatAction: "Magic", targetKinds: ["creature", "object"], targetSizeMax: "Huge", moveFt: 30, save: { ability: "strength" }, creatureCondition: "Restrained", suspendedIfLifted: true, wornObjectSave: { ability: "strength" }, fineObjectControl: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "telepathic-bond",
-      type: "spell",
-      name: "Telepathic Bond",
-      summary: "Level 5 divination ritual that links up to eight willing creatures for long-distance telepathy.",
-      data: { level: 5, school: "divination", action: "action", range: "30 ft", classes: ["bard", "wizard"], ritual: true, duration: "1 hour", targetCount: 8, willingOnly: true, requiresLanguageCapability: true, telepathy: true, worksWithoutSharedLanguage: true, distanceLimit: "any distance", blockedAcrossPlanes: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "teleport",
-      type: "spell",
-      name: "Teleport",
-      summary: "Level 7 conjuration spell that transports a group or object to a known same-plane destination with familiarity-based outcomes.",
-      data: { level: 7, school: "conjuration", action: "action", range: "10 ft", classes: ["bard", "sorcerer", "wizard"], duration: "instantaneous", willingCreatureCount: 9, objectSizeMax: "Large", objectCannotBeHeldByUnwillingCreature: true, samePlaneOnly: true, outcomeRoll: "1d100", familiarityOutcomes: ["mishap", "similar area", "off target", "on target"], mishapDamageFormula: "3d10", mishapDamageType: "force", familiarityCategories: ["permanent circle", "linked object", "very familiar", "seen casually", "viewed once or described", "false destination"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "teleportation-circle",
-      type: "spell",
-      name: "Teleportation Circle",
-      summary: "Level 5 conjuration spell that opens a one-round portal to a known permanent teleportation circle.",
-      data: { level: 5, school: "conjuration", action: "1 minute", range: "10 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "1 round", materialCostGp: 50, consumesMaterial: true, circleRadiusFt: 5, destinationMustBePermanentCircle: true, samePlaneOnly: true, portalOpenUntil: "end of next turn", arrivalDistanceFt: 5, learnsInitialSigilSequences: 2, studyNewSigilSequenceMinutes: 1, permanentCircleAfterDays: 365, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "time-stop",
-      type: "spell",
-      name: "Time Stop",
-      summary: "Level 9 transmutation spell that lets the caster take multiple turns while time stops for others.",
-      data: { level: 9, school: "transmutation", action: "action", range: "self", classes: ["sorcerer", "wizard"], duration: "instantaneous", extraTurnsFormula: "1d4+1", endsIfAffectsOthers: true, endsIfAffectsWornOrCarriedObjectsOfOthers: true, maxDistanceFromCastFt: 1000, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "tiny-hut",
-      type: "spell",
-      name: "Tiny Hut",
-      summary: "Level 3 evocation ritual that creates a stationary protective 10-foot emanation shelter.",
-      data: { level: 3, school: "evocation", action: "1 minute", range: "self", classes: ["bard", "wizard"], ritual: true, duration: "8 hours", area: "10-foot emanation", failsIfCannotEncapsulateCreatures: true, originalOccupantsPassFreely: true, barsOtherCreaturesAndObjects: true, blocksSpellsAtOrBelowLevel: 3, comfortableAtmosphere: true, interiorLightOptions: ["Dim Light", "Darkness"], opaqueOutsideTransparentInside: true, endsIfCasterLeaves: true, endsIfCastAgain: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "tongues",
-      type: "spell",
-      name: "Tongues",
-      summary: "Level 3 divination spell that grants understanding of spoken and signed languages and makes the target understandable.",
-      data: { level: 3, school: "divination", action: "action", range: "touch", classes: ["bard", "cleric", "sorcerer", "warlock", "wizard"], duration: "1 hour", understandsLanguages: ["spoken", "signed"], makesSpeechAndSigningUnderstandable: true, listenerMustKnowAtLeastOneLanguage: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "transport-via-plants",
-      type: "spell",
-      name: "Transport via Plants",
-      summary: "Level 6 conjuration spell that links two Large or larger plants on the same plane for travel.",
-      data: { level: 6, school: "conjuration", action: "action", range: "10 ft", classes: ["druid"], duration: "1 minute", plantSizeMin: "Large", plantMustBeInanimate: true, samePlaneOnly: true, requiresSeenOrTouchedDestination: true, movementCostFt: 5, anyCreatureCanUse: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "tree-stride",
-      type: "spell",
-      name: "Tree Stride",
-      summary: "Level 5 conjuration spell that lets the caster move between nearby living trees of the same kind.",
-      data: { level: 5, school: "conjuration", action: "action", range: "self", classes: ["druid", "ranger"], concentration: true, duration: "up to 1 minute", treeRangeFt: 500, requiresSameKind: true, treesMustBeLiving: true, minimumTreeSize: "same size as caster", enterMovementFt: 5, exitMovementFt: 5, usesPerTurn: 1, mustEndTurnOutsideTree: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "true-polymorph",
-      type: "spell",
-      name: "True Polymorph",
-      summary: "Level 9 transmutation spell that transforms creatures and nonmagical objects, becoming indefinite after full concentration.",
-      data: { level: 9, school: "transmutation", action: "action", range: "30 ft", classes: ["bard", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", lastsUntilDispelledAfterFullDuration: true, targetKinds: ["creature", "nonmagical object"], save: { ability: "wisdom" }, modes: ["creature into creature", "object into creature", "creature into object"], maxCr: "target CR or level", objectIntoCreatureMaxCr: 9, objectMustNotBeWornOrCarried: true, grantsTemporaryHitPointsFromForm: true, preventsSpeechAndSpellcasting: true, gearMelds: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "true-resurrection",
-      type: "spell",
-      name: "True Resurrection",
-      summary: "Level 9 necromancy spell that restores a creature dead up to 200 years and can create a new body.",
-      data: { level: 9, school: "necromancy", action: "1 hour", range: "touch", classes: ["cleric", "druid"], duration: "instantaneous", materialCostGp: 25000, consumesMaterial: true, deathAgeLimitYears: 200, excludesOldAgeDeath: true, returnsWithAllHitPoints: true, closesWounds: true, neutralizesPoisons: true, curesMagicalContagions: true, liftsCurses: true, restoresMissingOrgansAndLimbs: true, restoresUndeadToNonUndeadForm: true, canProvideNewBody: true, newBodyRequiresName: true, newBodyAppearsWithinFt: 10, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "true-seeing",
-      type: "spell",
-      name: "True Seeing",
-      summary: "Level 6 divination spell that grants a willing creature Truesight out to 120 feet.",
-      data: { level: 6, school: "divination", action: "action", range: "touch", classes: ["bard", "cleric", "sorcerer", "warlock", "wizard"], duration: "1 hour", materialCostGp: 25, consumesMaterial: true, willingOnly: true, sense: "Truesight", senseRangeFt: 120, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "true-strike",
-      type: "spell",
-      name: "True Strike",
-      summary: "Divination cantrip that makes a weapon attack using spellcasting ability and scaling radiant damage.",
-      data: { level: 0, school: "divination", action: "action", range: "self", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "instantaneous", requiresProficientWeapon: true, weaponCostCpMin: 1, usesSpellcastingAbilityForWeapon: true, damageTypeChoices: ["radiant", "weapon normal damage type"], extraDamageType: "radiant", cantripExtraDamageScaling: { 5: "1d6", 11: "2d6", 17: "3d6" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "unseen-servant",
-      type: "spell",
-      name: "Unseen Servant",
-      summary: "Level 1 conjuration ritual that creates an invisible Medium force to perform simple tasks.",
-      data: { level: 1, school: "conjuration", action: "action", range: "60 ft", classes: ["bard", "warlock", "wizard"], ritual: true, duration: "1 hour", createdServant: { size: "Medium", invisible: true, mindless: true, shapeless: true, ac: 10, hp: 1, strength: 2 }, canAttack: false, commandAction: "bonus", commandMoveFt: 15, interaction: "interact with an object", maxDistanceFt: 60, endsAtZeroHitPoints: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "vampiric-touch",
-      type: "spell",
-      name: "Vampiric Touch",
-      summary: "Level 3 necromancy spell that makes repeatable melee spell attacks that heal for half necrotic damage dealt.",
-      data: { level: 3, school: "necromancy", action: "action", range: "self", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", attackType: "melee spell", damageFormula: "3d6", upcastFormula: "1d6", damageType: "necrotic", healingFromDamage: "half necrotic damage dealt", repeatAction: "Magic", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "vicious-mockery",
-      type: "spell",
-      name: "Vicious Mockery",
-      summary: "Enchantment cantrip that deals psychic damage and disadvantages the target's next attack roll.",
-      data: { level: 0, school: "enchantment", action: "action", range: "60 ft", classes: ["bard"], duration: "instantaneous", targetRequirement: "creature you can see or hear", save: { ability: "wisdom" }, damageFormula: "1d6", cantripScaling: { 5: "2d6", 11: "3d6", 17: "4d6" }, damageType: "psychic", nextAttackRollDisadvantage: true, disadvantageDuration: "before the end of its next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wall-of-fire",
-      type: "spell",
-      name: "Wall of Fire",
-      summary: "Level 4 evocation spell that creates an opaque damaging wall or ring of fire.",
-      data: { level: 4, school: "evocation", action: "action", range: "120 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", wallDimensionsFt: { length: 60, height: 20, thickness: 1 }, ringDimensionsFt: { diameter: 20, height: 20, thickness: 1 }, opaque: true, damageFormula: "5d8", upcastFormula: "1d8", damageType: "fire", save: { ability: "dexterity", success: "half" }, damagingSideDistanceFt: 10, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wall-of-force",
-      type: "spell",
-      name: "Wall of Force",
-      summary: "Level 5 evocation spell that creates an invisible damage-immune wall, dome, or globe of force.",
-      data: { level: 5, school: "evocation", action: "action", range: "120 ft", classes: ["wizard"], concentration: true, duration: "up to 10 minutes", invisible: true, forms: ["flat panels", "hemispherical dome", "globe"], panelCount: 10, panelSizeFt: 10, domeOrGlobeRadiusFt: 10, thicknessInches: 0.25, pushesCreaturesToOneSide: true, blocksPhysicalPassage: true, immuneToAllDamage: true, cannotBeDispelled: true, destroyedBy: ["Disintegrate"], blocksEtherealTravel: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wall-of-ice",
-      type: "spell",
-      name: "Wall of Ice",
-      summary: "Level 6 evocation spell that creates a damaging, breachable ice wall, dome, or globe.",
-      data: { level: 6, school: "evocation", action: "action", range: "120 ft", classes: ["wizard"], concentration: true, duration: "up to 10 minutes", forms: ["flat panels", "hemispherical dome", "globe"], panelCount: 10, panelSizeFt: 10, domeOrGlobeRadiusFt: 10, thicknessFt: 1, damageFormula: "10d6", secondaryDamageFormula: "5d6", upcastFormula: "2d6 initial and 1d6 secondary", damageType: "cold", save: { ability: "dexterity", success: "half" }, wallAc: 12, hpPerSection: 30, immunity: ["Cold", "Poison", "Psychic"], vulnerability: ["Fire"], frigidAirAfterDestroyed: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wall-of-stone",
-      type: "spell",
-      name: "Wall of Stone",
-      summary: "Level 5 evocation spell that creates a damageable nonmagical stone wall that can become permanent.",
-      data: { level: 5, school: "evocation", action: "action", range: "120 ft", classes: ["druid", "sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", wallMaterial: "nonmagical stone", panelCount: 10, panelOptions: [{ widthFt: 10, heightFt: 10, thicknessInches: 6 }, { widthFt: 10, heightFt: 20, thicknessInches: 3 }], save: { ability: "dexterity", reactionEscape: true }, wallAc: 15, hpPerInchThickness: 30, immunity: ["Poison", "Psychic"], canBridgeOrRamp: true, needsStoneSupport: true, permanentAfterFullDuration: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wall-of-thorns",
-      type: "spell",
-      name: "Wall of Thorns",
-      summary: "Level 6 conjuration spell that creates a sight-blocking thorn wall that damages and slows creatures.",
-      data: { level: 6, school: "conjuration", action: "action", range: "120 ft", classes: ["druid"], concentration: true, duration: "up to 10 minutes", wallMaterial: "thorny brush", wallOptions: [{ lengthFt: 60, heightFt: 10, thicknessFt: 5 }, { shape: "circle", diameterFt: 20, heightFt: 20, thicknessFt: 5 }], blocksLineOfSight: true, damageFormula: "7d8", secondaryDamageFormula: "7d8", damageType: "piercing", secondaryDamageType: "slashing", upcastFormula: "1d8", save: { ability: "dexterity", success: "half" }, movementCostMultiplier: 4, saveOncePerTurn: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "warding-bond",
-      type: "spell",
-      name: "Warding Bond",
-      summary: "Level 2 abjuration spell that links two willing creatures, improving defenses and sharing damage.",
-      data: { level: 2, school: "abjuration", action: "action", range: "touch", classes: ["cleric", "paladin"], duration: "1 hour", materialCostGp: 100, targetMustBeWilling: true, bondedRangeFt: 60, effectArmorClassBonus: 1, savingThrowBonus: 1, resistance: ["all damage"], casterTakesMatchingDamage: true, endsAtZeroHitPoints: true, endsWhenSeparatedBeyondFt: 60, recastEndsExistingBond: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "water-breathing",
-      type: "spell",
-      name: "Water Breathing",
-      summary: "Level 3 transmutation ritual that lets up to ten willing creatures breathe underwater.",
-      data: { level: 3, school: "transmutation", action: "action", range: "30 ft", classes: ["druid", "ranger", "sorcerer", "wizard"], ritual: true, duration: "24 hours", targetCount: 10, targetMustBeWilling: true, grantsWaterBreathing: true, retainsNormalRespiration: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "water-walk",
-      type: "spell",
-      name: "Water Walk",
-      summary: "Level 3 transmutation ritual that lets up to ten willing creatures move across liquid surfaces.",
-      data: { level: 3, school: "transmutation", action: "action", range: "30 ft", classes: ["cleric", "druid", "ranger", "sorcerer"], ritual: true, duration: "1 hour", targetCount: 10, targetMustBeWilling: true, movementSurfaces: ["water", "acid", "mud", "snow", "quicksand", "lava"], treatsLiquidAsSolidGround: true, liquidTransitionAction: "bonus", fallingTargetPassesThroughSurface: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "weird",
-      type: "spell",
-      name: "Weird",
-      summary: "Level 9 illusion spell that fills a sphere with psychic terrors and frightening damage.",
-      data: { level: 9, school: "illusion", action: "action", range: "120 ft", classes: ["warlock", "wizard"], concentration: true, duration: "up to 1 minute", area: "30-foot-radius sphere", damageFormula: "10d10", secondaryDamageFormula: "5d10", damageType: "psychic", condition: "Frightened", save: { ability: "wisdom", success: "half damage only" }, recurringSave: { ability: "wisdom", timing: "end of each turn", success: "ends" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wind-walk",
-      type: "spell",
-      name: "Wind Walk",
-      summary: "Level 6 transmutation spell that turns a traveling group into fast cloud forms.",
-      data: { level: 6, school: "transmutation", action: "1 minute", range: "30 ft", classes: ["druid"], duration: "8 hours", targetCount: 11, targetMustBeWilling: true, form: "cloud", flySpeedFt: 300, canHover: true, immunity: ["Prone"], resistance: ["bludgeoning", "piercing", "slashing"], allowedActions: ["Dash", "Magic action to begin reverting"], transformationDuration: "1 minute", transformationCondition: "Stunned", safeDescentFtPerRound: 60, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wind-wall",
-      type: "spell",
-      name: "Wind Wall",
-      summary: "Level 3 evocation spell that raises a damaging wind wall that blocks gases and light projectiles.",
-      data: { level: 3, school: "evocation", action: "action", range: "120 ft", classes: ["druid", "ranger"], concentration: true, duration: "up to 1 minute", wallMaterial: "wind", maxLengthFt: 50, heightFt: 15, thicknessFt: 1, damageFormula: "4d8", damageType: "bludgeoning", save: { ability: "strength", success: "half" }, blocksGases: true, blocksSmallFlyingCreaturesAndObjects: true, deflectsOrdinaryProjectiles: true, blocksGaseousForm: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "wish",
-      type: "spell",
-      name: "Wish",
-      summary: "Level 9 conjuration spell that duplicates lower-level magic or reshapes reality at great risk.",
-      data: { level: 9, school: "conjuration", action: "action", range: "self", classes: ["sorcerer", "wizard"], duration: "instantaneous", duplicatesSpellLevelMax: 8, ignoresSpellRequirementsWhenDuplicating: true, wishOptions: ["Object Creation", "Instant Health", "Resistance", "Spell Immunity", "Sudden Learning", "Roll Redo", "Reshape Reality"], objectValueLimitGp: 25000, objectMaxDimensionFt: 300, instantHealthTargetCount: 21, resistanceTargetCount: 10, spellImmunityTargetCount: 10, spellImmunityDurationHours: 8, canForceRecentReroll: true, nonDuplicationStress: { spellDamageFormula: "1d10 necrotic per spell level until Long Rest", strengthBecomes: 3, recoveryDaysFormula: "2d4", wishLossChancePercent: 33 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "word-of-recall",
-      type: "spell",
-      name: "Word of Recall",
-      summary: "Level 6 conjuration spell that teleports a small group to a previously prepared sanctuary.",
-      data: { level: 6, school: "conjuration", action: "action", range: "5 ft", classes: ["cleric"], duration: "instantaneous", teleports: true, targetCount: 6, targetMustBeWilling: true, destination: "prepared sanctuary", sanctuaryPreparedByCastingThere: true, noEffectWithoutPreparedSanctuary: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "zone-of-truth",
-      type: "spell",
-      name: "Zone of Truth",
-      summary: "Level 2 enchantment spell that creates an area where failed targets cannot deliberately lie.",
-      data: { level: 2, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "cleric", "paladin"], duration: "10 minutes", area: "15-foot-radius sphere", save: { ability: "charisma" }, condition: "cannot speak a deliberate lie", casterKnowsSaveResult: true, targetAwareOfSpell: true, canBeEvasiveWhileTruthful: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "bane",
-      type: "spell",
-      name: "Bane",
-      summary: "Level 1 enchantment spell that penalizes attacks and saves for failed targets.",
-      data: { level: 1, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "cleric", "warlock"], concentration: true, duration: "up to 1 minute", save: { ability: "charisma" }, targetCount: 3, penaltyFormula: "1d4", affectedRolls: ["attack", "save"], upcastTargets: { base: 3, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "bless",
-      type: "spell",
-      name: "Bless",
-      summary: "Level 1 enchantment spell that adds a bonus die to allied attacks and saves.",
-      data: { level: 1, school: "enchantment", action: "action", range: "30 ft", classes: ["cleric", "paladin"], concentration: true, duration: "up to 1 minute", targetCount: 3, bonusFormula: "1d4", affectedRolls: ["attack", "save"], upcastTargets: { base: 3, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "burning-hands",
-      type: "spell",
-      name: "Burning Hands",
-      summary: "Level 1 evocation spell that projects fire in a cone and scales when upcast.",
-      data: { level: 1, school: "evocation", action: "action", range: "self", damageFormula: "3d6", upcastFormula: "1d6", damageType: "fire", classes: ["sorcerer", "wizard"], area: "15-foot cone", save: { ability: "dexterity", success: "half" }, ignitesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "chromatic-orb",
-      type: "spell",
-      name: "Chromatic Orb",
-      summary: "Level 1 evocation spell that deals selectable elemental damage and scales when upcast.",
-      data: { level: 1, school: "evocation", action: "action", range: "90 ft", damageFormula: "3d8", upcastFormula: "1d8", damageType: "choice", spellAttack: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "clairvoyance",
-      type: "spell",
-      name: "Clairvoyance",
-      summary: "Level 3 divination spell that creates a remote invisible sensor for seeing or hearing.",
-      data: { level: 3, school: "divination", action: "10 minutes", range: "1 mile", classes: ["bard", "cleric", "sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", materialCostGp: 100, sensor: "Invisible, intangible, invulnerable sensor", senseOptions: ["seeing", "hearing"], canSwitchSenseAsBonusAction: true, effects: ["create sensor in a familiar or obvious location", "sensor appears as a luminous orb to See Invisibility or Truesight"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "chill-touch",
-      type: "spell",
-      name: "Chill Touch",
-      summary: "Necromancy cantrip that makes a melee spell attack, deals necrotic damage, and briefly prevents healing.",
-      data: { level: 0, school: "necromancy", action: "action", range: "touch", damageFormula: "1d10", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], spellAttack: true, attackRange: "melee", preventsHealing: "until the end of your next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "color-spray",
-      type: "spell",
-      name: "Color Spray",
-      summary: "Level 1 illusion spell that can blind creatures in a cone until the next turn.",
-      data: { level: 1, school: "illusion", action: "action", range: "self", classes: ["bard", "sorcerer", "wizard"], area: "15-foot cone", save: { ability: "constitution" }, condition: "Blinded", conditionDuration: "until the end of your next turn", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "command",
-      type: "spell",
-      name: "Command",
-      summary: "Level 1 enchantment spell that forces one creature to follow a simple command.",
-      data: { level: 1, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "cleric", "paladin"], save: { ability: "wisdom" }, commandOptions: ["Approach", "Drop", "Flee", "Grovel", "Halt"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "darkness",
-      type: "spell",
-      name: "Darkness",
-      summary: "Level 2 evocation spell that fills a sphere or object emanation with magical darkness.",
-      data: { level: 2, school: "evocation", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", area: "15-foot-radius sphere or emanation", effects: ["Magical Darkness", "Darkvision cannot see through it", "dispels level 2 or lower magical light"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "counterspell",
-      type: "spell",
-      name: "Counterspell",
-      summary: "Level 3 abjuration reaction spell that interrupts another creature's spellcasting.",
-      data: { level: 3, school: "abjuration", action: "reaction", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], save: { ability: "constitution" }, trigger: "when you see a creature within 60 feet casting a spell with Verbal, Somatic, or Material components", interruptsSpell: true, wastedActionOnFailure: true, spellSlotNotExpendedOnFailure: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dancing-lights",
-      type: "spell",
-      name: "Dancing Lights",
-      summary: "Evocation cantrip that creates up to four magical lights while concentration lasts.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", effects: ["create up to four torch-sized lights", "combine into one glowing Medium or smaller form", "move the lights up to 60 feet as a Bonus Action"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "detect-magic",
-      type: "spell",
-      name: "Detect Magic",
-      summary: "Level 1 divination spell that reveals nearby magic and schools while concentration lasts.",
-      data: { level: 1, school: "divination", action: "action", range: "self", classes: ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 10 minutes", ritual: true, area: "30-foot emanation", effects: ["sense magic within range", "identify magic school on a visible creature or object"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "detect-thoughts",
-      type: "spell",
-      name: "Detect Thoughts",
-      summary: "Level 2 divination spell that senses nearby thinking creatures and can probe a target's mind.",
-      data: { level: 2, school: "divination", action: "action", range: "self", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", thoughtDetectionRangeFt: 30, save: { ability: "wisdom" }, blockedBy: ["1 foot of stone, dirt, or wood", "1 inch of metal", "thin sheet of lead"], effects: ["sense thoughts of creatures within 30 feet that know languages or are telepathic", "read surface thoughts of one creature within 30 feet", "probe deeper thoughts as a Magic action"], endsWhen: ["target succeeds on Wisdom save against deeper probe", "target wins Intelligence (Arcana) check against spell save DC"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "druidcraft",
-      type: "spell",
-      name: "Druidcraft",
-      summary: "Transmutation cantrip for minor nature effects and sensory omens.",
-      data: { level: 0, school: "transmutation", action: "action", range: "30 ft", classes: ["druid"], effects: ["Weather Sensor", "Bloom", "Sensory Effect", "Fire Play"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dispel-magic",
-      type: "spell",
-      name: "Dispel Magic",
-      summary: "Level 3 abjuration spell that ends ongoing spells on a target, with checks for higher-level spells.",
-      data: { level: 3, school: "abjuration", action: "action", range: "120 ft", classes: ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard"], dispelsSpellLevel: 3, spellcastingAbilityCheck: { dcFormula: "10+spell level", appliesAboveSpellLevel: 3 }, upcastDispelLevelEqualsSlot: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "faerie-fire",
-      type: "spell",
-      name: "Faerie Fire",
-      summary: "Level 1 evocation spell that outlines creatures and objects to reveal them and aid attacks.",
-      data: { level: 1, school: "evocation", action: "action", range: "60 ft", classes: ["bard", "druid"], concentration: true, duration: "up to 1 minute", area: "20-foot cube", save: { ability: "dexterity" }, effects: ["affected targets shed Dim Light", "Invisible affected targets become visible", "attack rolls against affected targets have advantage"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "false-life",
-      type: "spell",
-      name: "False Life",
-      summary: "Level 1 necromancy spell that grants temporary hit points and scales when upcast.",
-      data: { level: 1, school: "necromancy", action: "action", range: "self", healingFormula: "2d4+4", upcastFormula: "5", healing: "temporaryHitPoints", classes: ["sorcerer", "wizard"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fear",
-      type: "spell",
-      name: "Fear",
-      summary: "Level 3 illusion spell that frightens creatures in a cone, makes them drop held objects, and drives them away.",
-      data: { level: 3, school: "illusion", action: "action", range: "self", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", area: "30-foot cone", save: { ability: "wisdom" }, condition: "Frightened", effects: ["drop held objects", "Dash away by the safest route while frightened"], endsWhen: ["successful Wisdom save after ending turn out of line of sight"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fireball",
-      type: "spell",
-      name: "Fireball",
-      summary: "Level 3 evocation spell that explodes into a large fire blast and scales when upcast.",
-      data: { level: 3, school: "evocation", action: "action", range: "150 ft", damageFormula: "8d6", upcastFormula: "1d6", damageType: "fire", classes: ["sorcerer", "wizard"], area: "20-foot-radius sphere", save: { ability: "dexterity", success: "half" }, ignitesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hellish-rebuke",
-      type: "spell",
-      name: "Hellish Rebuke",
-      summary: "Level 1 Warlock reaction spell that burns a creature that damaged you and scales when upcast.",
-      data: { level: 1, school: "evocation", action: "reaction", range: "60 ft", damageFormula: "2d10", upcastFormula: "1d10", damageType: "fire", classes: ["warlock"], save: { ability: "dexterity", success: "half" }, trigger: "when damaged by a creature you can see within 60 feet", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "fly",
-      type: "spell",
-      name: "Fly",
-      summary: "Level 3 transmutation spell that grants a touched willing creature a fly speed and hover.",
-      data: { level: 3, school: "transmutation", action: "action", range: "touch", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 10 minutes", flySpeedFt: 60, canHover: true, fallWhenEndsUnlessCanStop: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "gaseous-form",
-      type: "spell",
-      name: "Gaseous Form",
-      summary: "Level 3 transmutation spell that turns a willing creature into a misty cloud with limited actions.",
-      data: { level: 3, school: "transmutation", action: "action", range: "touch", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", flySpeedFt: 10, canHover: true, resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["Prone"], advantageSavingThrows: ["strength", "dexterity", "constitution"], preventsAttacks: true, preventsSpellcasting: true, preventsSpeech: true, preventsObjectInteraction: true, canPassThroughNarrowOpenings: true, liquidsTreatedAsSolid: true, effects: ["target and worn or carried equipment become a misty cloud", "target can occupy another creature's space"], endsWhen: ["target drops to 0 Hit Points", "target uses a Magic action to end the spell"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hold-person",
-      type: "spell",
-      name: "Hold Person",
-      summary: "Level 2 enchantment spell that can paralyze a Humanoid and scales to more targets when upcast.",
-      data: { level: 2, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "cleric", "druid", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "wisdom" }, condition: "Paralyzed", targetCreatureType: "Humanoid", upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "identify",
-      type: "spell",
-      name: "Identify",
-      summary: "Level 1 divination ritual that reveals a touched magic object's properties or ongoing spells on a creature.",
-      data: { level: 1, school: "divination", action: "1 minute or ritual", range: "touch", classes: ["bard", "wizard"], ritual: true, materialCostGp: 100, effects: ["learn magic item properties", "learn whether Attunement is required", "learn charges", "learn ongoing spells affecting the target", "learn the creating spell if any"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "longstrider",
-      type: "spell",
-      name: "Longstrider",
-      summary: "Level 1 transmutation spell that increases a creature's Speed for 1 hour.",
-      data: { level: 1, school: "transmutation", action: "action", range: "touch", classes: ["bard", "druid", "ranger", "wizard"], duration: "1 hour", effects: ["target's Speed increases by 10 feet"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mage-armor",
-      type: "spell",
-      name: "Mage Armor",
-      summary: "Level 1 abjuration spell that sets an unarmored willing creature's base AC to 13 plus Dexterity.",
-      data: { level: 1, school: "abjuration", action: "action", range: "touch", classes: ["sorcerer", "wizard"], duration: "8 hours", baseArmorClass: 13, baseArmorClassAbility: "dexterity", requiresNoArmor: true, endsWhen: ["target dons armor"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mending",
-      type: "spell",
-      name: "Mending",
-      summary: "Transmutation cantrip that repairs a single break or tear in an object.",
-      data: { level: 0, school: "transmutation", action: "1 minute", range: "touch", classes: ["bard", "cleric", "druid", "sorcerer", "wizard"], effects: ["repair one break or tear no larger than 1 foot in any dimension"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "minor-illusion",
-      type: "spell",
-      name: "Minor Illusion",
-      summary: "Illusion cantrip that creates a sound or image for 1 minute.",
-      data: { level: 0, school: "illusion", action: "action", range: "30 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "1 minute", effects: ["create a sound", "create an image no larger than a 5-foot cube"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "misty-step",
-      type: "spell",
-      name: "Misty Step",
-      summary: "Level 2 conjuration spell that teleports the caster up to 30 feet.",
-      data: { level: 2, school: "conjuration", action: "bonus", range: "self", classes: ["sorcerer", "warlock", "wizard"], teleportsFt: 30, effects: ["teleport up to 30 feet to an unoccupied space you can see"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "pass-without-trace",
-      type: "spell",
-      name: "Pass without Trace",
-      summary: "Level 2 abjuration spell that grants a large Stealth bonus to nearby chosen creatures.",
-      data: { level: 2, school: "abjuration", action: "action", range: "self", classes: ["druid", "ranger"], concentration: true, duration: "up to 1 hour", area: "30-foot emanation", bonusFormula: "10", affectedRolls: ["stealth"], effects: ["chosen creatures gain a +10 bonus to Dexterity (Stealth) checks", "chosen creatures leave no tracks"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "prestidigitation",
-      type: "spell",
-      name: "Prestidigitation",
-      summary: "Transmutation cantrip that creates minor magical effects.",
-      data: { level: 0, school: "transmutation", action: "action", range: "10 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], duration: "up to 1 hour", effects: ["Sensory Effect", "Fire Play", "Clean or Soil", "Minor Sensation", "Magic Mark", "Minor Creation"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ice-knife",
-      type: "spell",
-      name: "Ice Knife",
-      summary: "Level 1 conjuration spell with an initial piercing hit and a secondary cold burst.",
-      data: { level: 1, school: "conjuration", action: "action", range: "60 ft", damageFormula: "1d10", damageType: "piercing", secondaryDamageFormula: "2d6", secondaryUpcastFormula: "1d6", secondaryDamageType: "cold", spellAttack: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "invisibility",
-      type: "spell",
-      name: "Invisibility",
-      summary: "Level 2 illusion spell that gives a touched creature the Invisible condition until it attacks, deals damage, or casts a spell.",
-      data: { level: 2, school: "illusion", action: "action", range: "touch", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", condition: "Invisible", endsWhen: ["make an attack roll", "deal damage", "cast a spell"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "lesser-restoration",
-      type: "spell",
-      name: "Lesser Restoration",
-      summary: "Level 2 abjuration spell that ends one major condition on a touched creature.",
-      data: { level: 2, school: "abjuration", action: "bonus", range: "touch", classes: ["bard", "cleric", "druid", "paladin", "ranger"], conditionsEnded: ["Blinded", "Deafened", "Paralyzed", "Poisoned"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "lightning-bolt",
-      type: "spell",
-      name: "Lightning Bolt",
-      summary: "Level 3 evocation spell that blasts lightning in a long line and scales when upcast.",
-      data: { level: 3, school: "evocation", action: "action", range: "self", damageFormula: "8d6", upcastFormula: "1d6", damageType: "lightning", classes: ["sorcerer", "wizard"], area: "100-foot line, 5 feet wide", save: { ability: "dexterity", success: "half" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ray-of-sickness",
-      type: "spell",
-      name: "Ray of Sickness",
-      summary: "Level 1 necromancy spell that deals poison damage and scales when upcast.",
-      data: { level: 1, school: "necromancy", action: "action", range: "60 ft", damageFormula: "2d8", upcastFormula: "1d8", damageType: "poison", spellAttack: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "poison-spray",
-      type: "spell",
-      name: "Poison Spray",
-      summary: "Necromancy cantrip that makes a ranged spell attack and deals poison damage.",
-      data: { level: 0, school: "necromancy", action: "action", range: "30 ft", damageFormula: "1d12", damageType: "poison", classes: ["druid", "sorcerer", "warlock", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D12_SCALING), source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ray-of-enfeeblement",
-      type: "spell",
-      name: "Ray of Enfeeblement",
-      summary: "Level 2 necromancy spell that weakens a creature after a Constitution save.",
-      data: { level: 2, school: "necromancy", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, effects: ["disadvantage on Strength-based D20 Tests on a failed save", "subtracts 1d8 from damage rolls on a failed save", "disadvantage on next attack roll until start of your next turn on a successful save"], endsWhen: ["successful Constitution save at end of turn"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "scorching-ray",
-      type: "spell",
-      name: "Scorching Ray",
-      summary: "Level 2 evocation spell that hurls three fire rays as separate ranged spell attacks.",
-      data: { level: 2, school: "evocation", action: "action", range: "120 ft", damageFormula: "2d6", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, rayCount: 3, upcastRays: { base: 3, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "see-invisibility",
-      type: "spell",
-      name: "See Invisibility",
-      summary: "Level 2 divination spell that lets the caster see Invisible creatures and into the Ethereal Plane.",
-      data: { level: 2, school: "divination", action: "action", range: "self", classes: ["bard", "sorcerer", "wizard"], duration: "1 hour", effects: ["see creatures and objects that have the Invisible condition", "see into the Ethereal Plane"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "shatter",
-      type: "spell",
-      name: "Shatter",
-      summary: "Level 2 evocation spell that erupts as thunder in a sphere and scales when upcast.",
-      data: { level: 2, school: "evocation", action: "action", range: "60 ft", damageFormula: "3d8", upcastFormula: "1d8", damageType: "thunder", classes: ["bard", "sorcerer", "wizard"], area: "10-foot-radius sphere", save: { ability: "constitution", success: "half" }, constructSaveDisadvantage: true, damagesUnattendedObjects: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "silence",
-      type: "spell",
-      name: "Silence",
-      summary: "Level 2 illusion ritual that creates a soundless sphere, deafening creatures inside and blocking verbal spellcasting.",
-      data: { level: 2, school: "illusion", action: "action or ritual", range: "120 ft", classes: ["bard", "cleric", "ranger"], concentration: true, duration: "up to 10 minutes", ritual: true, area: "20-foot-radius sphere", condition: "Deafened", immunity: ["thunder"], blocksVerbalComponents: true, effects: ["no sound can be created within or pass through the area", "creatures entirely inside have the Deafened condition", "spellcasting with Verbal components is impossible there"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "stinking-cloud",
-      type: "spell",
-      name: "Stinking Cloud",
-      summary: "Level 3 conjuration spell that creates a heavily obscured nauseating gas cloud that can poison creatures.",
-      data: { level: 3, school: "conjuration", action: "action", range: "90 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "20-foot-radius sphere", save: { ability: "constitution" }, condition: "Poisoned", conditionDuration: "until the end of the current turn", obscurement: "Heavily Obscured", preventsActions: true, preventsBonusActions: true, dispersedByStrongWind: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "speak-with-animals",
-      type: "spell",
-      name: "Speak with Animals",
-      summary: "Level 1 divination spell that lets the caster communicate with Beasts.",
-      data: { level: 1, school: "divination", action: "action", range: "self", classes: ["bard", "druid", "ranger", "warlock"], duration: "10 minutes", ritual: true, effects: ["communicate with Beasts", "understand Beast responses"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "slow",
-      type: "spell",
-      name: "Slow",
-      summary: "Level 3 transmutation spell that hinders up to six creatures in a large cube.",
-      data: { level: 3, school: "transmutation", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "40-foot cube", targetCount: 6, save: { ability: "wisdom" }, speedMultiplier: 0.5, armorClassPenalty: 2, savingThrowPenalty: { ability: "dexterity", amount: 2 }, preventsReactions: true, actionOrBonusActionOnly: true, attackLimit: 1, somaticSpellFailureChancePercent: 25, endsWhen: ["successful Wisdom save at end of turn"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "thaumaturgy",
-      type: "spell",
-      name: "Thaumaturgy",
-      summary: "Transmutation cantrip that creates a minor supernatural wonder.",
-      data: { level: 0, school: "transmutation", action: "action", range: "30 ft", classes: ["cleric"], duration: "up to 1 minute", effects: ["Altered Eyes", "Booming Voice", "Fire Play", "Invisible Hand", "Phantom Sound", "Tremors"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "divine-smite",
-      type: "spell",
-      name: "Divine Smite",
-      summary: "Level 1 Paladin evocation spell that adds radiant damage after a melee hit.",
-      data: { level: 1, school: "evocation", action: "bonus", range: "self", damageFormula: "2d8", upcastFormula: "1d8", damageType: "radiant", trigger: "immediately after hitting a target with a Melee weapon or Unarmed Strike", creatureTypeBonus: { types: ["Fiend", "Undead"], formula: "1d8" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hunters-mark",
-      type: "spell",
-      name: "Hunter's Mark",
-      summary: "Level 1 Ranger divination spell that marks quarry and adds force damage on attack hits.",
-      data: { level: 1, school: "divination", action: "bonus", range: "90 ft", damageFormula: "1d6", damageType: "force", concentration: true, duration: "up to 1 hour", trigger: "whenever you hit the marked target with an attack roll", upcastDuration: { level3: "up to 8 hours", level5: "up to 24 hours" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "spirit-guardians",
-      type: "spell",
-      name: "Spirit Guardians",
-      summary: "Level 3 conjuration spell that surrounds the caster with damaging guardians that slow enemies.",
-      data: { level: 3, school: "conjuration", action: "action", range: "self", damageFormula: "3d8", upcastFormula: "1d8", damageType: "radiant-or-necrotic", classes: ["cleric"], concentration: true, duration: "up to 10 minutes", area: "15-foot emanation", save: { ability: "wisdom", success: "half" }, speedMultiplier: 0.5, designateUnaffectedCreatures: true, oncePerTurnSave: true, trigger: "when the emanation enters a creature's space or a creature enters or ends its turn there", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "spiritual-weapon",
-      type: "spell",
-      name: "Spiritual Weapon",
-      summary: "Level 2 evocation spell that creates a spectral weapon for repeated melee spell attacks.",
-      data: { level: 2, school: "evocation", action: "bonus", range: "60 ft", damageFormula: "1d8+@spellcasting", upcastFormula: "1d8", damageType: "force", classes: ["cleric"], spellAttack: true, attackRange: "melee", concentration: true, duration: "up to 1 minute", summonedWeaponMoveFt: 20, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "suggestion",
-      type: "spell",
-      name: "Suggestion",
-      summary: "Level 2 enchantment spell that charms one creature into following a reasonable suggested activity.",
-      data: { level: 2, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 8 hours", targetCount: 1, save: { ability: "wisdom" }, condition: "Charmed", targetMustHearAndUnderstand: true, suggestionLimit: "25 words", excludesObviouslyHarmfulSuggestion: true, endsWhen: ["caster or allies deal damage to target", "suggested activity completed"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "sorcerous-burst",
-      type: "spell",
-      name: "Sorcerous Burst",
-      summary: "Sorcerer evocation cantrip that deals a selectable elemental damage type.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d8", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison", "psychic", "thunder"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), explodingDie: { die: "d8", maxExtraDice: "@spellcasting" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "eldritch-blast",
-      type: "spell",
-      name: "Eldritch Blast",
-      summary: "Warlock evocation cantrip that deals force damage at long range.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d10", damageType: "force", classes: ["warlock"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), beamCountScaling: { level1: 1, level5: 2, level11: 3, level17: 4 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hex",
-      type: "spell",
-      name: "Hex",
-      summary: "Level 1 Warlock enchantment spell that curses a target and adds necrotic damage on hits.",
-      data: { level: 1, school: "enchantment", action: "bonus", range: "90 ft", damageFormula: "1d6", damageType: "necrotic", concentration: true, duration: "up to 1 hour", trigger: "whenever you hit the cursed target with an attack roll", upcastDuration: { level3: "up to 8 hours", level5: "up to 24 hours" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dissonant-whispers",
-      type: "spell",
-      name: "Dissonant Whispers",
-      summary: "Level 1 Bard enchantment spell that deals psychic damage and can force movement on a failed save.",
-      data: { level: 1, school: "enchantment", action: "action", range: "60 ft", damageFormula: "3d6", upcastFormula: "1d6", damageType: "psychic", classes: ["bard"], save: { ability: "wisdom", success: "half" }, forcedMovement: "target must move away on a failed save", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "enhance-ability",
-      type: "spell",
-      name: "Enhance Ability",
-      summary: "Level 2 transmutation spell that grants advantage on checks with a chosen ability and targets more creatures when upcast.",
-      data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["bard", "cleric", "druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", advantageAbilityChecks: ["strength", "dexterity", "intelligence", "wisdom", "charisma"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "enlarge-reduce",
-      type: "spell",
-      name: "Enlarge/Reduce",
-      summary: "Level 2 transmutation spell that changes a creature or object's size and alters Strength tests and weapon damage.",
-      data: { level: 2, school: "transmutation", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, sizeChange: "increase or decrease one size category", advantageAbilityChecks: ["strength"], advantageSavingThrows: ["strength"], disadvantageAbilityChecks: ["strength"], disadvantageSavingThrows: ["strength"], damageBonusFormula: "1d4", damagePenaltyFormula: "1d4", effects: ["Enlarge gives advantage on Strength checks and saves", "Reduce gives disadvantage on Strength checks and saves", "weapon and unarmed strike damage changes by 1d4, minimum 1"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "enlargereduce",
-      type: "spell",
-      name: "Enlarge/Reduce",
-      summary: "Level 2 transmutation spell that changes a creature or object's size and alters Strength tests and weapon damage.",
-      data: { level: 2, school: "transmutation", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, aliases: ["enlarge-reduce"], sizeChange: "increase or decrease one size category", advantageAbilityChecks: ["strength"], advantageSavingThrows: ["strength"], disadvantageAbilityChecks: ["strength"], disadvantageSavingThrows: ["strength"], damageBonusFormula: "1d4", damagePenaltyFormula: "1d4", effects: ["Enlarge gives advantage on Strength checks and saves", "Reduce gives disadvantage on Strength checks and saves", "weapon and unarmed strike damage changes by 1d4, minimum 1"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "dragons-breath",
-      type: "spell",
-      name: "Dragon's Breath",
-      summary: "Level 2 transmutation spell that lets a touched creature exhale a chosen elemental cone.",
-      data: { level: 2, school: "transmutation", action: "bonus", range: "touch", damageFormula: "3d6", upcastFormula: "1d6", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison"], classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", area: "15-foot cone", save: { ability: "dexterity", success: "half" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mind-spike",
-      type: "spell",
-      name: "Mind Spike",
-      summary: "Level 2 divination spell that deals psychic damage and tracks the target while concentration lasts.",
-      data: { level: 2, school: "divination", action: "action", range: "120 ft", damageFormula: "3d8", upcastFormula: "1d8", damageType: "psychic", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 hour", save: { ability: "wisdom", success: "half" }, tracking: "reveals the target's location while concentration lasts", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "ensnaring-strike",
-      type: "spell",
-      name: "Ensnaring Strike",
-      summary: "Level 1 Ranger conjuration spell that adds piercing damage and can restrain a weapon-hit target.",
-      data: { level: 1, school: "conjuration", action: "bonus", range: "self", damageFormula: "1d6", upcastFormula: "1d6", damageType: "piercing", classes: ["ranger"], concentration: true, duration: "up to 1 minute", trigger: "after hitting a creature with a weapon", save: { ability: "strength" }, condition: "Restrained", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "starry-wisp",
-      type: "spell",
-      name: "Starry Wisp",
-      summary: "Bard and Druid evocation cantrip that deals radiant damage and briefly lights the target.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d8", damageType: "radiant", classes: ["bard", "druid"], spellAttack: true, light: "dim light until the end of the target's next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "guiding-bolt",
-      type: "spell",
-      name: "Guiding Bolt",
-      summary: "Level 1 Cleric evocation spell that deals radiant damage and grants advantage on the next attack against the target.",
-      data: { level: 1, school: "evocation", action: "action", range: "120 ft", damageFormula: "4d6", upcastFormula: "1d6", damageType: "radiant", classes: ["cleric"], spellAttack: true, duration: "1 round", nextAttackAdvantage: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "aura-of-life",
-      type: "spell",
-      name: "Aura of Life",
-      summary: "Level 4 abjuration spell that protects nearby allies from necrotic harm and revives allies at 0 HP.",
-      data: { level: 4, school: "abjuration", action: "action", range: "self", classes: ["cleric", "paladin"], concentration: true, duration: "up to 10 minutes", area: "30-foot emanation", resistance: ["necrotic"], preventsHitPointMaximumReduction: true, recurringHealingFormula: "1", recurringHealingTrigger: "ally with 0 HP starts its turn in the aura", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "haste",
-      type: "spell",
-      name: "Haste",
-      summary: "Level 3 transmutation spell that speeds one willing creature and grants defensive and action benefits.",
-      data: { level: 3, school: "transmutation", action: "action", range: "30 ft", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", speedMultiplier: 2, effectArmorClassBonus: 2, savingThrowAdvantage: ["dexterity"], additionalAction: { allowedActions: ["Attack (one attack only)", "Dash", "Disengage", "Hide", "Utilize"] }, endingPenalty: { condition: "Incapacitated", speedSetTo: 0, duration: "until the end of the target's next turn" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "hypnotic-pattern",
-      type: "spell",
-      name: "Hypnotic Pattern",
-      summary: "Level 3 illusion spell that charms and incapacitates creatures in a cube until disturbed.",
-      data: { level: 3, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", area: "30-foot cube", save: { ability: "wisdom" }, condition: "Charmed", additionalConditions: ["Incapacitated"], speedSetTo: 0, endsWhen: ["affected creature takes damage", "another creature uses an action to shake the target out of its stupor"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "charm-monster",
-      type: "spell",
-      name: "Charm Monster",
-      summary: "Level 4 enchantment spell that can charm a creature and scales by targeting more creatures.",
-      data: { level: 4, school: "enchantment", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "warlock", "wizard"], duration: "1 hour", save: { ability: "wisdom" }, condition: "Charmed", targetAttitude: "Friendly to caster", hostileTargetSaveAdvantage: true, endsWhenDamagedByCasterOrAllies: true, upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "elementalism",
-      type: "spell",
-      name: "Elementalism",
-      summary: "Druid, Sorcerer, and Wizard transmutation cantrip for minor air, earth, fire, water, and shaping effects.",
-      data: { level: 0, school: "transmutation", action: "action", range: "30 ft", classes: ["druid", "sorcerer", "wizard"], effects: ["Beckon Air", "Beckon Earth", "Beckon Fire", "Beckon Water", "Sculpt Element"], source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "phantasmal-force",
-      type: "spell",
-      name: "Phantasmal Force",
-      summary: "Level 2 illusion spell that creates a mind-bound phantasm that can deal psychic damage.",
-      data: { level: 2, school: "illusion", action: "action", range: "60 ft", damageFormula: "2d8", damageType: "psychic", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "intelligence" }, area: "10-foot cube phantasm", inspectionCheck: { ability: "intelligence", skill: "investigation" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "magic-missile",
-      type: "spell",
-      name: "Magic Missile",
-      summary: "Level 1 evocation spell that creates force darts and adds one dart per upcast slot level.",
-      data: { level: 1, school: "evocation", action: "action", range: "120 ft", damageFormula: "3d4+3", upcastFormula: "1d4+1", damageType: "force", classes: ["sorcerer", "wizard"], dartCount: 3, upcastDarts: { base: 3, perSlotAbove: 1 }, automaticHit: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mass-healing-word",
-      type: "spell",
-      name: "Mass Healing Word",
-      summary: "Level 3 abjuration spell that heals several visible creatures at range.",
-      data: { level: 3, school: "abjuration", action: "bonus", range: "60 ft", healingFormula: "2d4+@spellcasting", upcastFormula: "1d4", classes: ["bard", "cleric"], targetCount: 6, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "mass-cure-wounds",
-      type: "spell",
-      name: "Mass Cure Wounds",
-      summary: "Level 5 abjuration spell that heals up to six creatures in a sphere at range.",
-      data: { level: 5, school: "abjuration", action: "action", range: "60 ft", healingFormula: "5d8+@spellcasting", upcastFormula: "1d8", classes: ["bard", "cleric", "druid"], targetCount: 6, area: "30-foot-radius sphere", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "power-word-heal",
-      type: "spell",
-      name: "Power Word Heal",
-      summary: "Level 9 enchantment spell that restores one creature to full HP and ends several debilitating conditions.",
-      data: { level: 9, school: "enchantment", action: "action", range: "60 ft", classes: ["bard", "cleric"], healing: "all hit points", conditionsEnded: ["Charmed", "Frightened", "Paralyzed", "Poisoned", "Stunned"], proneReaction: "target can use its Reaction to stand if Prone", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "prayer-of-healing",
-      type: "spell",
-      name: "Prayer of Healing",
-      summary: "Level 2 abjuration spell that grants Short Rest benefits and healing to several creatures.",
-      data: { level: 2, school: "abjuration", action: "10 minutes", range: "30 ft", healingFormula: "2d8", upcastFormula: "1d8", classes: ["cleric", "paladin"], targetCount: 5, shortRestBenefit: true, repeatLimit: "once per creature per Long Rest", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "revivify",
-      type: "spell",
-      name: "Revivify",
-      summary: "Level 3 necromancy spell that returns a recently dead creature to life with 1 HP.",
-      data: { level: 3, school: "necromancy", action: "action", range: "touch", classes: ["cleric", "druid", "paladin", "ranger"], healing: "reviveWith1HitPoint", revivesDead: true, reviveWindow: "1 minute", reviveHitPoints: 1, consumedMaterialCostGp: 300, cannotReviveOldAge: true, doesNotRestoreMissingBodyParts: true, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "searing-smite",
-      type: "spell",
-      name: "Searing Smite",
-      summary: "Level 1 Paladin evocation spell that adds fire damage after a melee hit and can keep burning the target.",
-      data: { level: 1, school: "evocation", action: "bonus", range: "self", damageFormula: "1d6", upcastFormula: "1d6", damageType: "fire", classes: ["paladin"], duration: "1 minute", trigger: "immediately after hitting a target with a Melee weapon or Unarmed Strike", recurringDamageFormula: "1d6", recurringDamageType: "fire", recurringSave: { ability: "constitution", success: "ends" }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "summon-dragon",
-      type: "spell",
-      name: "Summon Dragon",
-      summary: "Level 5 Wizard conjuration spell that summons a Draconic Spirit stat block scaling by slot level.",
-      data: { level: 5, school: "conjuration", action: "action", range: "60 ft", classes: ["wizard"], concentration: true, duration: "up to 1 hour", summon: { statBlock: "Draconic Spirit", size: "Large", type: "Dragon", armorClassFormula: "14+@spellLevel", hitPointFormula: "50+10*(@spellLevel-5)", speeds: { walk: 30, fly: 60, swim: 30 }, resistances: ["acid", "cold", "fire", "lightning", "poison"], immunities: ["Charmed", "Frightened", "Poisoned"], rendFormula: "1d6+4+@spellLevel", breathWeaponFormula: "2d6", breathWeaponArea: "30-foot cone", breathWeaponSave: { ability: "dexterity", success: "half" }, multiattack: "half spell level rounded down Rend attacks plus Breath Weapon" }, controlledCreature: { kind: "summon", duration: { mode: "hours", amount: 1 }, concentration: true, initiative: { mode: "shared" }, command: { required: false, action: "none" }, actor: { name: "Draconic Spirit", type: "dragon", hp: { base: 50, perSlotAbove: 10, baseSlotLevel: 5 } } }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "tsunami",
-      type: "spell",
-      name: "Tsunami",
-      summary: "Level 8 Druid conjuration spell that creates a moving wall of water dealing bludgeoning damage.",
-      data: { level: 8, school: "conjuration", action: "1 minute", range: "1 mile", damageFormula: "6d10", damageType: "bludgeoning", secondaryDamageFormula: "5d10", secondaryDamageType: "bludgeoning", classes: ["druid"], concentration: true, duration: "up to 6 rounds", area: "up to 300 feet long, 300 feet high, and 50 feet thick", save: { ability: "strength", success: "half" }, recurringDamageReduction: "secondary damage decreases by 1d10 on later rounds", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "thunderwave",
-      type: "spell",
-      name: "Thunderwave",
-      summary: "Level 1 evocation spell that damages and pushes creatures in a cube originating from the caster.",
-      data: { level: 1, school: "evocation", action: "action", range: "self", damageFormula: "2d8", upcastFormula: "1d8", damageType: "thunder", classes: ["bard", "druid", "sorcerer", "wizard"], area: "15-foot cube", save: { ability: "constitution", success: "half" }, pushFt: 10, audibleDistanceFt: 300, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "vitriolic-sphere",
-      type: "spell",
-      name: "Vitriolic Sphere",
-      summary: "Level 4 evocation spell that bursts acid in an area and deals later acid damage after a failed save.",
-      data: { level: 4, school: "evocation", action: "action", range: "150 ft", damageFormula: "10d4", upcastFormula: "2d4", damageType: "acid", secondaryDamageFormula: "5d4", secondaryDamageType: "acid", classes: ["sorcerer", "wizard"], area: "20-foot-radius sphere", save: { ability: "dexterity", success: "half initial damage only" }, delayedDamageTrigger: "end of target's next turn after failed save", source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "web",
-      type: "spell",
-      name: "Web",
-      summary: "Level 2 conjuration spell that fills a cube with sticky webs, restraining failed targets and burning when exposed to fire.",
-      data: { level: 2, school: "conjuration", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", area: "20-foot cube", save: { ability: "dexterity" }, condition: "Restrained", terrain: "Difficult Terrain", obscurement: "Lightly Obscured", escapeCheck: { ability: "strength", skill: "athletics", dc: "spell save DC" }, secondaryDamageFormula: "2d4", secondaryDamageType: "fire", burningArea: "5-foot cube burns away in 1 round", source: DND_5E_SRD_VERSION }
-    },
+    ...dnd5eSrdSpellEntries(),
     {
       id: "alert",
       type: "condition",
@@ -7062,6 +4969,13 @@ function dnd5eSrdStoredWeaponMasteriesByClass(actor: Actor): Record<string, Reco
   return result;
 }
 
+/** Use the same class-scoped selection as the commit, including legacy flat records. */
+export function dnd5eSrdStoredWeaponMasteryIds(actor: Actor, className: string): string[] {
+  const entries = Object.entries(dnd5eSrdStoredWeaponMasteriesByClass(actor))
+    .find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1] ?? [];
+  return uniqueStrings(entries.map((entry) => String(entry.weaponId)));
+}
+
 /**
  * Applies a complete replacement mastery selection for the advanced class.
  * Existing complete selections are preserved; missing or newly increased
@@ -7154,6 +5068,41 @@ const DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS: Array<Omit<Dnd5eSrdClassSpellChoice, 
   { templateId: "warlock", className: "Warlock", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "pact-magic", slotCount: 1, slotRecovery: "short", changeTiming: "class-level", sourcePage: 70, sourcePdfPage: 69 },
   { templateId: "wizard", className: "Wizard", spellcastingAbility: "intelligence", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 6, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 77, sourcePdfPage: 76 }
 ];
+
+/** The six classes with a cantrip column each add one at class levels 4 and 10.
+ * Origin, invocation, order and fighting style grants are independent. */
+export function dnd5eSrdCantripProgression(className: string, level: number) {
+  const base = DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS.find((entry) => entry.className.toLowerCase() === className.toLowerCase())?.cantripCount;
+  if (!base || level < 1 || level > 20 || !Number.isInteger(level)) return { additions: 0, total: 0 };
+  return {
+    additions: level === 1 ? base : level === 4 || level === 10 ? 1 : 0,
+    total: base + Number(level >= 4) + Number(level >= 10),
+  };
+}
+
+export function dnd5eSrdKnownClassCantrips(actor: Actor, className: string): string[] {
+  const spellcasting = recordValue(actor.data.spellcasting);
+  const lists = recordValue(spellcasting.cantripsByClass);
+  const id = className.toLowerCase();
+  const key = Object.keys(lists).find((name) => name.toLowerCase() === id);
+  const original = stringValue(spellcasting.className) ?? stringValue(actor.data.class);
+  const values = key ? lists[key] : original?.toLowerCase() === id ? spellcasting.cantrips : undefined;
+  return uniqueStrings(normalizeStringArray(values).map((choice) => choice.trim().toLowerCase()));
+}
+
+export function dnd5eSrdAdvancementCantrips(
+  actor: Actor, className: string, level: number, alwaysPreparedIds: string[] = []
+): AdvancementCantrips | undefined {
+  const { additions } = dnd5eSrdCantripProgression(className, level);
+  if (!additions) return;
+  const held = new Set([...dnd5eSrdKnownClassCantrips(actor, className), ...alwaysPreparedIds]);
+  const key = className.toLowerCase();
+  const options = srdIndex().entries.flatMap((entry) =>
+    entry.type === "spell" && entry.data.level === 0 && !held.has(entry.id) && normalizeStringArray(entry.data.classes).includes(key)
+      ? [{ id: entry.id, name: entry.name }] : []
+  ).sort((left, right) => left.name.localeCompare(right.name));
+  return { additions, options };
+}
 
 function dnd5eSrdClassSpellChoices(): Dnd5eSrdClassSpellChoice[] {
   const spells = dnd5eSrdSpellChoiceOptions();
@@ -7268,6 +5217,37 @@ export function dnd5eSrdCharacterOrigins(): Dnd5eSrdCharacterOrigins {
     originFeats: DND_5E_SRD_ORIGIN_FEAT_OPTIONS.map((feat) => feat.id),
     spellcastingAbilities: [...DND_5E_SRD_SPECIES_SPELLCASTING_ABILITIES]
   };
+}
+
+/** Only a first level in a new class grants its limited additional training. */
+export function dnd5eSrdMulticlassTraining(actor: Actor, className: string): AdvancementTraining | undefined {
+  if (dnd5eSrdClassLevel(actor, className) > 0) return;
+  const startingClass = dnd5eSrdActorClassLevels(actor)[0]?.className;
+  if (!startingClass) return;
+  const existingSkills = dnd5eSrdSkillProficienciesForClass(startingClass, actor.data.skillProficiencies);
+  const existingTools = normalizeStringArray(actor.data.toolProficiencies);
+  const skills = dnd5eSrdClassSkillChoiceForTemplate(className.toLowerCase())?.skillIds.filter((skill) => !existingSkills.includes(skill)) ?? [];
+  return entryTraining(className, skills, DND_5E_SRD_MUSICAL_INSTRUMENT_IDS.filter((id) => !existingTools.includes(id)));
+}
+
+function applyMulticlassTraining(actor: Actor, data: Record<string, unknown>, className: string, choices: AdvancementTrainingSelection) {
+  const training = dnd5eSrdMulticlassTraining(actor, className);
+  const { multiclassSkillId, multiclassToolId } = choices;
+  if (multiclassSkillId !== undefined && !training?.skillChoices.includes(multiclassSkillId)) throw new Error(`Choose a new skill from the ${className} skill list.`);
+  if (multiclassToolId !== undefined && !training?.toolChoices.includes(multiclassToolId)) throw new Error(`Choose a new ${className} instrument.`);
+  // The most advanced class can change. Legacy sheets without explicit
+  // proficiencies must keep those granted by their original class.
+  const first = dnd5eSrdActorClassLevels(actor)[0]?.className;
+  if (!Array.isArray(data.saveProficiencies)) data.saveProficiencies = dnd5eSrdSaveProficienciesForClass(first, undefined);
+  const existingSkills = Array.isArray(data.skillProficiencies) ? data.skillProficiencies : dnd5eSrdSkillProficienciesForClass(first, undefined);
+  data.skillProficiencies = multiclassSkillId ? [...existingSkills, multiclassSkillId] : existingSkills;
+  if (!training) return;
+  if (training.weapons.length) data.weaponProficiencies = uniqueStrings([...normalizeStringArray(data.weaponProficiencies), ...training.weapons]);
+  if (training.armor.length) data.armorTraining = uniqueStrings([...normalizeStringArray(data.armorTraining), ...training.armor]);
+  if (training.tools.length || multiclassToolId) {
+    const known = Array.isArray(data.toolProficiencies) ? normalizeStringArray(data.toolProficiencies) : dnd5eSrdToolProficiencies(actor, "toolProficiencies");
+    data.toolProficiencies = uniqueStrings([...known, ...training.tools, ...(multiclassToolId ? [multiclassToolId] : [])]);
+  }
 }
 
 function dnd5eSrdClassSkillChoiceForTemplate(templateId: string): Dnd5eSrdClassSkillChoice | undefined {
@@ -7961,6 +5941,13 @@ function dnd5eSrdAssertLanguageSelections(
   };
 }
 
+// Earlier SDK callers could provide the standard array alone. HTTP creation
+// still validates the explicit method before it enters the SDK.
+function originScoreIssue(options: Dnd5eSrdCharacterOriginOptions) {
+  return characterScoreIssue(options.abilityScoreMethod === undefined && options.standardArrayAssignment !== undefined
+    ? { ...options, abilityScoreMethod: "standard-array" } : options);
+}
+
 /**
  * Validates the complete, guided level-one path exposed by the bundled SRD
  * creator. Template-only creation remains available for integrations that
@@ -7979,12 +5966,8 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     addIssue("templateId", "unsupported_template", "Choose a supported level-one D&D SRD class template");
   }
 
-  if (options.abilityScoreMethod !== undefined && options.abilityScoreMethod !== "standard-array") {
-    addIssue("abilityScoreMethod", "unsupported", "Only the standard-array ability-score method is supported.");
-  }
-  if (options.abilityScoreMethod === "standard-array" && options.standardArrayAssignment === undefined) {
-    addIssue("standardArrayAssignment", "required", "Assign every standard-array score to one ability.");
-  }
+  const scoreIssue = originScoreIssue(options);
+  if (scoreIssue) addIssue(scoreIssue.field, scoreIssue.code, scoreIssue.message);
   if (options.standardArrayAssignment !== undefined) {
     for (const issue of dnd5eSrdValidateStandardArrayAssignment(options.standardArrayAssignment).issues) {
       addIssue(issue.ability ? `standardArrayAssignment.${issue.ability}` : "standardArrayAssignment", issue.code, issue.message);
@@ -8217,9 +6200,8 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
   const data = cloneJsonRecord(template.data);
   const templateConstitution = numericValue(recordValue(template.data.attributes).constitution, 10);
   const templateConstitutionModifier = Math.floor((templateConstitution - 10) / 2);
-  if (options.abilityScoreMethod === "standard-array" && options.standardArrayAssignment === undefined) {
-    throw new Error("Assign every standard-array score to one ability");
-  }
+  const scoreIssue = originScoreIssue(options);
+  if (scoreIssue) throw new Error(scoreIssue.message);
   if (options.standardArrayAssignment !== undefined) {
     const standardArray = dnd5eSrdValidateStandardArrayAssignment(options.standardArrayAssignment);
     if (!standardArray.ok || !standardArray.assignment) throw new Error(standardArray.issues.map((issue) => issue.message).join(" "));
@@ -8228,6 +6210,15 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
       ...recordValue(data.origin),
       abilityScoreMethod: "standard-array",
       standardArrayAssignment: { ...standardArray.assignment }
+    };
+  } else if (options.abilityScores) {
+    data.attributes = { ...options.abilityScores };
+    data.origin = {
+      ...recordValue(data.origin),
+      abilityScoreMethod: options.abilityScoreMethod,
+      abilityScores: { ...options.abilityScores },
+      ...(options.abilityScoreMethod === "point-buy" ? { pointBuyCost: pointBuyCost(options.abilityScores) } : {}),
+      ...(options.scoreRoll ? { scoreRoll: { rollId: options.scoreRoll.rollId, dice: options.scoreRoll.dice.map((group) => [...group]) } } : {})
     };
   }
   const proficiencyBonus = dnd5eSrdProficiencyBonusForLevel(numericValue(data.level, 1), data.proficiencyBonus);
@@ -8351,7 +6342,10 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
   else if (species.senses?.length) data.senses = [...species.senses];
   if (species.id === "dwarf") dnd5eSrdApplyDwarvenToughness(data, level);
   dnd5eSrdApplyAbilityScoreIncreases(data, background, options.abilityScoreIncreases);
-  if (options.standardArrayAssignment !== undefined) {
+  if (options.standardArrayAssignment !== undefined || options.abilityScores !== undefined) {
+    // Rebuild the fresh pool from final Charisma. A template's three uses
+    // would otherwise floor the maximum even with a lower modifier.
+    if (className === "Bard" && level === 1) delete resources.bardicInspiration;
     const constitution = numericValue(recordValue(data.attributes).constitution, 10);
     const constitutionModifier = Math.floor((constitution - 10) / 2);
     const hitPointDelta = (constitutionModifier - templateConstitutionModifier) * Math.max(1, level);
@@ -8439,6 +6433,9 @@ export function previewDnd5eSrdCharacterOrigins(
   const savingThrowProficiencies = new Set(dnd5eSrdSaveProficiencies(actor));
   const savingThrows = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, abilityModifiers[ability] + (savingThrowProficiencies.has(ability) ? proficiencyBonus : 0)])) as Record<Dnd5eSrdAbility, number>;
   const hp = recordValue(build.data.hp);
+  const armor = dnd5eSrdArmorClass(actor, items);
+  const speed = dnd5eSrdSpeed(actor, items);
+  const { quickRolls } = dnd5eSrdSheet(actor, items);
   return {
     ok: validation.ok,
     issues: validation.issues.map((issue) => ({ ...issue })),
@@ -8448,9 +6445,22 @@ export function previewDnd5eSrdCharacterOrigins(
       abilityScores,
       abilityModifiers,
       savingThrows,
-      armorClass: dnd5eSrdArmorClass(actor, items).value,
+      armorClass: armor.value,
       hitPoints: { current: numericValue(hp.current, 0), max: numericValue(hp.max, 0) },
-      speed: dnd5eSrdSpeed(actor, items).value,
+      speed: speed.value,
+      details: {
+        initiative: quickRolls.find((roll) => roll.id === "initiative")!.formula,
+        armor: {
+          name: armor.armorName, base: armor.base, dexterity: armor.dexModifier, shield: armor.shieldBonus,
+          bonus: armor.value - armor.base - armor.dexModifier - armor.shieldBonus
+        },
+        armorPenalty: speed.armorPenalty,
+        actions: quickRolls.filter((roll) => /^(?:feature|species|item|spell)-/.test(roll.id))
+          .map((roll) => ({ label: roll.label, formula: roll.formula, kind: dnd5eSrdActionKind(roll) })),
+        equipment: items.filter((item) => item.type !== "spell").map((item) => ({
+          name: item.name, quantity: numericValue(item.data.quantity, 1), equipped: item.data.equipped === true
+        }))
+      },
       proficiencyBonus
     }
   };
@@ -8885,6 +6895,51 @@ export function genericFantasyCharacterImport(input: CharacterImportInput): Char
   };
 }
 
+/** Rebuild derived rules after a reviewed character import. This is a
+ * snapshot of existing levels, so never award a new level, score or HP. */
+export function dnd5eSrdImportedProgression(actor: Actor, projected: Record<string, unknown>): Record<string, unknown> {
+  const classes = dnd5eSrdActorClassLevels({ data: projected });
+  const primary = stringValue(projected.class);
+  const total = classes.reduce((sum, entry) => sum + entry.level, 0);
+  if (!primary || !classes.some((entry) => entry.className === primary) || total !== actor.data.level || total > 20 ||
+      classes.some((entry) => !dnd5eSrdStandardClassNames.includes(entry.className)) ||
+      new Set(classes.map((entry) => entry.className)).size !== classes.length) {
+    throw new Error("Check each class and its level before importing this character.");
+  }
+  const data: Record<string, unknown> = { ...actor.data, class: primary, classes };
+  const subclasses: Record<string, string> = {};
+  for (const { className, level } of classes) {
+    const selection = stringValue(recordValue(projected.subclasses)[className]);
+    if (!selection) continue;
+    const option = dnd5eSrdSubclassOptionForActor(actor, className, selection);
+    if (!option || level < option.selectionLevel) throw new Error("Check the " + className + " subclass and its required level.");
+    subclasses[className] = option.id;
+    if (className === primary) data.subclass = option.name;
+  }
+  data.subclasses = subclasses;
+  // Reinsert the class features alongside their matching subclasses in class
+  // order, so exporting and reviewing the same sheet again stays stable.
+  const derived = new Set(classes.flatMap((row) => dnd5eSrdClassFeaturesForLevel(row.className, row.level)));
+  const features = normalizeStringArray(projected.features).filter((entry) => !derived.has(entry));
+  data.features = dnd5eSrdCombinedClassFeatures(actor, features, classes, subclasses);
+  data.combat = dnd5eSrdCombinedClassCombat({}, classes, data.speed);
+  data.resources = dnd5eSrdCombinedClassResources(projected.resources, classes, data, total, { previousClasses: classes });
+  if (classes.length > 1) {
+    const restored = { ...actor, data: { ...data, hitDicePools: projected.hitDicePools, pactSlots: projected.pactSlots } };
+    const pools = dnd5eSrdHitDicePools(restored);
+    data.hitDicePools = pools;
+    data.hitDice = dnd5eSrdAggregateHitDiceFromPools(restored, pools, primary);
+    const slots = dnd5eSrdMulticlassSpellSlots(classes);
+    data.spellSlots = Object.fromEntries(Object.entries(slots).map(([key, slot]) => {
+      const remaining = numericValue(recordValue(recordValue(projected.spellSlots)[key]).current, slot.max);
+      return [key, { ...slot, current: Math.min(slot.max, Math.max(0, Math.floor(remaining))) }];
+    }));
+    const warlock = classes.find((entry) => entry.className === "Warlock");
+    if (warlock) data.pactSlots = advancedPactSlots(restored, warlock.level);
+  }
+  return data;
+}
+
 export function dnd5eSrdCharacterImport(input: CharacterImportInput): CharacterImportResult {
   const source = importSource(input);
   const imported = genericFantasyCharacterImport(input);
@@ -9065,9 +7120,7 @@ export function genericFantasyAdvancementOptions(actor: Actor): AdvancementOptio
 
 export function dnd5eSrdAdvancementOptions(actor: Actor): AdvancementOption[] {
   const classes = dnd5eSrdActorClassLevels(actor);
-  const effectiveActor = classes.length > 1
-    ? { ...actor, data: { ...actor.data, level: classes.reduce((total, entry) => total + entry.level, 0) } }
-    : actor;
+  const effectiveActor = { ...actor, data: { ...actor.data, level: dnd5eSrdCharacterLevel(actor) } };
   const advancementClassName = dnd5eSrdAdvancementClassName(actor);
   const nextClassLevel = (classes.find((entry) => entry.className.toLowerCase() === advancementClassName.toLowerCase())?.level ?? 0) + 1;
   const featGrant = dnd5eSrdAdvancementFeatGrant(advancementClassName, nextClassLevel, actor);
@@ -9075,7 +7128,7 @@ export function dnd5eSrdAdvancementOptions(actor: Actor): AdvancementOption[] {
     ...option,
     systemId: DND_5E_SRD_SYSTEM_ID,
     summary: featGrant
-      ? `Reach ${advancementClassName} level ${nextClassLevel}: increase hit points and choose ${featGrant === "epic-boon" ? "an Epic Boon" : "an Ability Score Improvement or a feat"}.`
+      ? `Reach ${advancementClassName} level ${nextClassLevel}: increase hit points and choose ${featGrant === "epic-boon" ? "an Epic Boon or another eligible feat" : "an Ability Score Improvement or a feat"}.`
       : "Increase level, hit point maximum, proficiency bonus, and class features for SRD 5.2.1 play."
   }));
 }
@@ -9117,57 +7170,12 @@ export function applyGenericFantasyAdvancement(actor: Actor, optionId: string): 
 export function applyDnd5eSrdAdvancement(actor: Actor, optionId: string, choices: Dnd5eSrdAdvancementChoices = {}): Record<string, unknown> {
   const option = dnd5eSrdAdvancementOptions(actor).find((item) => item.id === optionId);
   if (!option) throw new Error(`Unknown advancement: ${optionId}`);
-  // A multiclass character's plain level-up advances its primary class through
-  // the class-array recompute so features/resources stay per-class correct.
-  const existingClasses = dnd5eSrdActorClassLevels(actor);
-  if (existingClasses.length > 1) {
-    const primary = dnd5eSrdAdvancementClassName(actor);
-    const leveled = existingClasses.map((entry) => (entry.className === primary ? { ...entry, level: entry.level + 1 } : entry));
-    return dnd5eSrdApplyClassLevels(actor, leveled, primary, choices);
-  }
-  const className = typeof actor.data.class === "string" ? actor.data.class : "Fighter";
-  const level = option.nextValue;
-  const classes = [{ className, level }];
-  const subclasses = dnd5eSrdResolveAdvancementSubclasses(actor, classes, className, choices);
-  const selectedSubclass = subclasses[className] ? dnd5eSrdSubclassOptionForActor(actor, className, subclasses[className]!) : undefined;
-  const hitDieSize = dnd5eSrdClassHitDieSize(className, actor);
-  const hpGain = dnd5eSrdAdvancementHitPointGain(actor, className, choices);
-  const hp = normalizePool(actor.data.hp, 1);
-  const hitDice = recordValue(actor.data.hitDice);
-  const nextHitDice = {
-    current: numericValue(hitDice.current, numericValue(hitDice.max, Math.max(1, level - 1))) + 1,
-    max: numericValue(hitDice.max, Math.max(1, level - 1)) + 1,
-    size: stringValue(hitDice.size) ?? hitDieSize
-  };
-  const attributes = { ...((actor.data.attributes as Record<string, number> | undefined) ?? {}) };
-  const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const baseData = {
-    ...actor.data,
-    level,
-    classes,
-    subclasses,
-    ...(selectedSubclass ? { subclass: selectedSubclass.name } : {}),
-    hp: { current: hp.current + hpGain, max: hp.max + hpGain },
-    hitDice: nextHitDice,
-    attributes,
-    proficiencyBonus: Math.max(2, 2 + Math.floor((level - 1) / 4)),
-    features: combinedFeatures
-  };
-  const advanced: Record<string, unknown> = {
-    ...baseData,
-    ruleset: DND_5E_SRD_VERSION,
-    features: combinedFeatures,
-    combat: dnd5eSrdApplyClassCombat(recordValue(actor.data.combat), className, level, actor.data.speed),
-    resources: dnd5eSrdClassAdvancementProfile(actor, className)?.custom
-      ? normalizeResourcePools(actor.data.resources)
-      : normalizeDnd5eSrdResources(actor.data.resources, className, level, baseData, { raiseMaxToDefault: true }),
-    spellSlots: dnd5eSrdAdvancementSpellSlots(actor, classes, className, level)
-  };
-  if (dnd5eSrdHasDwarvenToughnessData(actor.data)) dnd5eSrdApplyDwarvenToughness(advanced, 1);
-  if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
-    return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, className, level, choices.weaponMasteryChoices);
-  }
-  return advanced;
+  const primary = dnd5eSrdAdvancementClassName(actor);
+  const existing = dnd5eSrdActorClassLevels(actor);
+  const classes = existing.length
+    ? existing.map((entry) => entry.className === primary ? { ...entry, level: entry.level + 1 } : entry)
+    : [{ className: primary, level: option.nextValue }];
+  return dnd5eSrdApplyClassLevels(actor, classes, primary, choices);
 }
 
 export function applyGenericFantasyRest(actor: Actor, restType: SystemRestType): SystemRestResult {
@@ -9365,9 +7373,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
   const dataWithDefaults = {
     ...restHitDice.data,
-    resources: multiclass
-      ? dnd5eSrdCombinedClassResources(restHitDice.data.resources, classes, restHitDice.data, Math.floor(level), { raiseMaxToDefault: true })
-      : normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, actor.data, { raiseMaxToDefault: true }),
+    resources: normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, restHitDice.data, { raiseMaxToDefault: true }),
     spellSlots: multiclass
       ? normalizeExactResourcePools(restHitDice.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true })
       : normalizeDnd5eSrdSpellSlots(restHitDice.data.spellSlots, className, level, { raiseMaxToDefault: true }),
@@ -9378,7 +7384,9 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   const dataAfterRestLimits = restType === "short" ? dnd5eSrdApplyShortRestResourceLimits(actor, dataWithDefaults) : dnd5eSrdApplyLongRestResourceLimits(actor, dataWithDefaults);
   const pactMagic = dnd5eSrdApplyPactMagicRecovery(actor, dataAfterRestLimits, restType);
   const arcaneRecovery = dnd5eSrdApplyArcaneRecovery(actor, pactMagic.data, restType, options);
-  const sorcerousRestoration = dnd5eSrdApplySorcerousRestoration(actor, arcaneRecovery.data, restType);
+  const sorcerousRestoration = options.sorcerousRestoration === false
+    ? { data: arcaneRecovery.data, recovered: undefined }
+    : dnd5eSrdApplySorcerousRestoration(actor, arcaneRecovery.data, restType);
   const humanResourceful = dnd5eSrdApplyHumanResourceful(actor, sorcerousRestoration.data, restType);
   const longRestState = restType === "long"
     ? dnd5eSrdApplyLongRestStateRecovery(actor, humanResourceful.data)
@@ -9411,7 +7419,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   };
 }
 
-function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions">): GenericFantasySheet {
+function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions" | "spellClasses">): GenericFantasySheet {
   const inventory: Item[] = [];
   const spells: Item[] = [];
   for (const item of items) {
@@ -9432,14 +7440,28 @@ export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFa
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
   items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
+  const classes = dnd5eSrdPreparationClasses(actor);
+  const bonus = classes.length ? dnd5eSrdEquippedItemNumericBonus(actor, items, "spellAttackBonus").total : 0;
+  const spellClasses = classes.map((entry) => {
+    const ability = dnd5eSrdPrimaryAbility(entry.className);
+    const saveDc = dnd5eSrdSpellSaveDc(actor, ability);
+    return { ...entry, ability, saveDc, attackBonus: saveDc - 8 + bonus };
+  });
   const armorClassDetails = dnd5eSrdArmorClass(actor, items);
   const armorClassData = dnd5eSrdArmorClassSheetData(actor, armorClassDetails);
+  if (dnd5eSrdShieldActive(actor)) {
+    armorClassData.armorClass += 5;
+    armorClassData.armorClassDetails.value += 5;
+    armorClassData.armorClassDetails.shieldSpellBonus = 5;
+  }
   const speedDetails = dnd5eSrdSpeed(actor, items);
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
+    data: { ...actor.data, ...armorClassData, passivePerception: dnd5eSrdPerception(actor).passive,
+      effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
+    ...(spellClasses.length ? { spellClasses } : {}),
     conditions: dnd5eSrdActorConditions(actor)
   });
 }
@@ -9550,7 +7572,8 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
   const storedArmorClass = classifyDnd5eSrdStoredArmorClass(actor, armor.value);
   const armorClassReview = dnd5eSrdArmorClassReview(actor.data);
   const exactMonsterArmorClass = storedArmorClass.kind === "monster-exact" ? storedArmorClass.storedValue : undefined;
-  const armorResult = exactMonsterArmorClass ?? armor.value;
+  const shieldSpell = dnd5eSrdShieldActive(actor);
+  const armorResult = (exactMonsterArmorClass ?? armor.value) + (shieldSpell ? 5 : 0);
   const armorBonus = numericValue(armor.armorClassBonus, 0);
   const armorSource = armor.armorItemId
     ? itemSource(armor.armorItemId)
@@ -9562,7 +7585,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
   const shieldIds = [...armor.shieldItemIds].sort((left, right) => left.localeCompare(right));
   const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus;
   const armorTerms: CalculationTerm[] = exactMonsterArmorClass !== undefined
-    ? [{ label: "Monster stat-block Armor Class", signedValue: armorResult, source: monsterStatBlockSource }]
+    ? [{ label: "Monster stat-block Armor Class", signedValue: exactMonsterArmorClass, source: monsterStatBlockSource }]
     : [
         { label: armor.armorName, signedValue: armor.base, source: armorSource },
         { label: "Dexterity modifier", signedValue: armor.dexModifier, source: actorSource },
@@ -9570,6 +7593,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         ...(armor.shieldBonus !== 0 ? [{ label: `Shield: ${itemById.get(shieldIds[0] ?? "")?.name ?? "equipped shield"}`, signedValue: armor.shieldBonus, source: shieldIds[0] ? itemSource(shieldIds[0]) : systemSource }] : []),
         ...activeNumericItemTerms(armor.armorClassBonusItemIds ?? [], "armorClassBonus", "Armor class bonus")
       ];
+  if (shieldSpell) armorTerms.push({ label: "Shield spell", signedValue: 5, source: systemSource });
   const legacyReviewReason = storedArmorClass.kind === "requires-review"
     ? storedArmorClass.reason
     : armorClassReview
@@ -9663,12 +7687,14 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     };
   });
 
-  const skills = skillCheckInputs(actor);
+  const skills = skillCheckInputs(actor, actorItems);
   const skillCalculations = dnd5eSrdSkills().map((skill) => {
     const { roll, automation, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, jackOfAllTrades, numericModifier } =
       skillCheckDetails(actor, skill, skills);
     const terms: CalculationTerm[] = [
       d20Term(automation),
+      ...(skill.id === "stealth" && skills.stealthArmor
+        ? [{ label: "Stealth disadvantage", formula: "Disadvantage", source: itemSource(skills.stealthArmor.id) }] : []),
       ...(statBlockBonus !== undefined
         ? [{ label: `${skill.label} stat-block skill bonus`, signedValue: statBlockBonus, source: monsterStatBlockSource }]
         : [
@@ -9702,7 +7728,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
       ...perception.input.terms.filter((term) => term.label !== "d20 roll mode")
     ],
     flags: perceptionMode
-      ? { ambiguous: true, reasons: [`Active Perception rolls currently use ${perceptionMode}; this passive score does not guess an additional roll-mode adjustment.`] }
+      ? { ambiguous: true, reasons: [`This is the base score. The sheet applies +5 for advantage or −5 for disadvantage unless the GM sets a fixed score. Current mode is ${perceptionMode}.`] }
       : {}
   };
 
@@ -9712,6 +7738,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     ...(speed.classBonus ? [{ label: "Class movement", signedValue: speed.classBonus, source: featureSource(speed.classSources.join(" + ")) }] : []),
     ...(speed.armorPenalty ? [{ label: "Armor strength penalty", signedValue: speed.armorPenalty, source: armor.armorItemId ? itemSource(armor.armorItemId) : systemSource }] : []),
     ...(speed.conditionPenalty ? [{ label: "Exhaustion penalty", signedValue: speed.conditionPenalty, source: conditionSource("exhaustion") }] : []),
+    ...(speed.ruleModifier ? [{ label: "Table rule", signedValue: speed.ruleModifier, source: systemSource }] : []),
     ...(speed.weaponMasteryPenalty ? [{ label: "Slow Weapon Mastery", signedValue: speed.weaponMasteryPenalty, source: featureSource("Weapon Mastery: Slow") }] : []),
     ...(speed.conditionMultiplier !== 1 ? [{ label: "Condition multiplier", formula: `× ${speed.conditionMultiplier}`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : []),
     ...(speed.conditionSetTo !== undefined ? [{ label: "Condition maximum", formula: `min(result, ${speed.conditionSetTo} ft)`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : [])
@@ -9726,7 +7753,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
 
   const classIsSpellcaster = typeof className === "string" && DND_5E_SRD_SPELLCASTER_CLASSES.has(className.toLowerCase());
   const spellcastingApplicable = classIsSpellcaster || actorItems.some((item) => item.type === "spell") || Object.keys(recordValue(actor.data.spellSlots)).length > 0 || Object.keys(recordValue(actor.data.spellcasting)).length > 0;
-  const spellcastingAbility = dnd5eSrdPrimaryAbility(className ?? "");
+  const spellcastingAbility = dndHomebrewCastingAbility(actor, className ?? "") ?? dnd5eSrdPrimaryAbility(className ?? "");
   const spellAbilityBonus = genericFantasyAttributeModifier(actor, spellcastingAbility);
   const spellAttackItems = dnd5eSrdEquippedItemNumericBonus(actor, actorItems, "spellAttackBonus");
   const spellSaveUnsupportedItems = actorItems.filter((item) => dnd5eSrdItemModifiersAreActive(actor, item) && Number.isFinite(numericValue(recordValue(item.data).spellSaveDcBonus, Number.NaN)));
@@ -9832,12 +7859,7 @@ export function genericFantasyActionFormula(actor: Actor, items: Item[] = [], ro
 }
 
 export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}): string | undefined {
-  const monkWeaponFormula = dnd5eSrdMonkWeaponDamageFormulaForRoll(actor, items, rollId);
-  if (monkWeaponFormula) {
-    const rageDamageBonus = dnd5eSrdRageDamageBonusForRoll(actor, items, rollId);
-    return rageDamageBonus > 0 ? appendFormulaBonus(monkWeaponFormula, rageDamageBonus) : monkWeaponFormula;
-  }
-  if (rollId === DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) return appendFormulaBonus(dnd5eSrdUnarmedStrike(actor).formula, dnd5eSrdRageDamageBonusForRoll(actor, items, rollId));
+  if (rollId === DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) return actor.data.familiarCannotAttack === true ? undefined : dnd5eSrdUnarmedStrike(actor).formula;
   if (rollId === DND_5E_SRD_SECOND_WIND_ROLL_ID) return dnd5eSrdSecondWindFormula(actor);
   if (rollId === DND_5E_SRD_ACTION_SURGE_ROLL_ID) return "0";
   if (rollId === DND_5E_SRD_TACTICAL_MIND_ROLL_ID) return "1d10";
@@ -9858,7 +7880,7 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   if (rollId === DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID || rollId === DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID) return dnd5eSrdBardicInspirationFormula(actor);
   if (rollId === DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID) return "0";
   if (rollId === DND_5E_SRD_LAY_ON_HANDS_ROLL_ID) return dnd5eSrdLayOnHandsFormula(actor, options.resourceAmount);
-  if (rollId === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) return dnd5eSrdDivineSmiteFormula(actor, options.useFreeResource ? 1 : options.spellSlotLevel);
+  if (rollId === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) return dnd5eSrdDivineSmiteFormula(actor, options.useFreeResource ? 1 : options.usePactSlot ? dnd5eSrdPactLevel(actor) : options.spellSlotLevel);
   if (rollId === DND_5E_SRD_FAITHFUL_STEED_ROLL_ID) return "0";
   if (rollId === DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID) return dnd5eSrdDevotionHolyNimbusFormula(actor);
   if (rollId === DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID || rollId === DND_5E_SRD_DEVOTION_AURA_ROLL_ID || rollId === DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID) return "0";
@@ -9937,8 +7959,15 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   if (rollId === DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID || rollId === DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID) return "0";
   if (rollId === DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID) return dnd5eSrdAdrenalineRushFormula(actor);
   if (dnd5eSrdSpeciesResourceAction(rollId)) return "0";
+  if (rollId.startsWith("homebrew-")) return dndHomebrewFeatureRolls(actor).find((roll) => roll.id === rollId)?.formula;
   if (rollId.startsWith("monster-")) return dnd5eSrdMonsterActionRolls(actor).find((roll) => roll.id === rollId)?.formula;
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
+  if (rollId.startsWith("item-") && rollId.endsWith("-damage")) {
+    const item = actionItemForRoll(actor, actionItems, rollId, ["item"]);
+    if (item && dnd5eSrdIsWeaponData(item.data)) {
+      return dnd5eSrdItemActionRolls(actor, actionItems, [item]).find((roll) => roll.id === rollId)?.formula;
+    }
+  }
   if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) {
     // Match the full item ID, including any embedded dashes. Equipped bonuses and
     // proficiency grants still come from the entire eligible inventory.
@@ -9958,7 +7987,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   const now = input.now ?? new Date().toISOString();
   const commitMode: RulesResolutionCommitMode = options.commit === false ? "preview" : "commit";
   const metadata = cloneJsonRecord(recordValue(input.roll.metadata));
-  const actionKind = dnd5eSrdActionKind(input.roll);
+  const ordinaryKind = dnd5eSrdActionKind(input.roll);
+  const actionKind = options.lightExtraAttack ? "bonusAction" : ordinaryKind;
   const warnings: string[] = [];
   const conditions: RulesResolutionConditionChange[] = [];
   const pendingSaves: RulesResolutionPendingSave[] = [];
@@ -10001,11 +8031,29 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     : dnd5eSrdResolutionBlock(input.actor, actionKind));
   if (!blocked && options.ritualCast) {
     metadata.ritualCast = true;
+    if (requestedItem) metadata.ritualSource = dnd5eSrdRitualSource(input.actor, requestedItem);
     warnings.push("Ritual casting takes 10 extra minutes. Check time and material costs with the GM.");
   }
   if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
+  if (!blocked) blocked = classActionProblem(input);
   const targetInputs = targets.length > 0 ? targets : [];
+  const weapon = metadata.attackType === "weapon" && input.roll.id.endsWith("-attack");
+  const lightWeaponId = weapon && requestedItem?.type === "item" && input.roll.id === "item-" + requestedItem.id + "-attack"
+    && normalizeStringArray(requestedItem.data.properties).some((property) => property.toLowerCase() === "light") ? requestedItem.id : undefined;
+  const nick = dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery);
+  const light = nick || options.lightExtraAttack === true;
+  const omitPositiveModifier = light && !hasFightingStyle(input.actor, "two-weapon-fighting");
+  if (!blocked && light) {
+    if (nick && options.lightExtraAttack) blocked = { code: "light_attack_choice", reason: "Choose either Nick or a Bonus Action for the Light extra attack." };
+    else if (!input.combat?.active || !lightWeaponId || ordinaryKind !== "action" || options.reactionUse || targetInputs.length !== 1) {
+      blocked = { code: "light_attack_unavailable", reason: "Choose one target and an attack with a Light weapon on your combat turn." };
+    } else {
+      metadata.lightExtraAttack = nick ? "nick" : "bonus";
+      warnings.push(omitPositiveModifier ? "Light extra attack. Damage omits a positive ability modifier." : "Two-Weapon Fighting adds the normal ability modifier to this Light extra attack.");
+    }
+  }
+  let formula = input.roll.formula;
   if (!blocked && dnd5eSrdGuardedContinuation(input.roll, Boolean(input.combat))) {
     const requestedSlotLevel = requestedItem?.type === "spell"
       ? dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options)
@@ -10025,14 +8073,26 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       // continuation; the committed predecessor is the only authority.
       options.criticalHit = false;
     }
+    if (!blocked && continuation.omitPositiveModifier && requestedItem) {
+      if (stringValue(calculationOverride.id) || !stringValue(requestedItem.data.ability)) {
+        warnings.push("Check this custom Light damage formula with the GM. It should omit a positive ability modifier.");
+      } else {
+        const damage = dnd5eSrdItemActionRolls(input.actor, items, [requestedItem], true).find((roll) => roll.id === input.roll.id);
+        if (damage) {
+          metadata.omitPositiveModifier = true;
+          formula = damage.formula;
+          warnings.push("Light extra attack damage omits a positive ability modifier.");
+        }
+      }
+    }
     if (!blocked && input.roll.id === DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID && continuation.sourceDamageType) {
       const requestedDamageType = stringValue(options.effectChoice)?.toLowerCase();
       if (requestedDamageType && requestedDamageType !== continuation.sourceDamageType) blocked = { code: "continuation_damage_type_mismatch", reason: `Sneak Attack must use the triggering weapon's ${continuation.sourceDamageType} damage type.` };
       else { metadata.damageType = continuation.sourceDamageType; metadata.damageTypeOptions = [continuation.sourceDamageType]; options.effectChoice = continuation.sourceDamageType; }
     }
   }
-  if (!blocked) blocked = dnd5eSrdWeaponMasteryPreflight({ actor: input.actor, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, metadata }, targets: targetInputs.map((target) => ({ ...target, armorClass: dnd5eSrdArmorClassSheetData(target.actor, dnd5eSrdArmorClass(target.actor, target.items ?? [])).armorClass, proneImmune: dnd5eSrdConditionImmunities(target.actor, target.items).includes("prone") })), combat: input.combat, options: options.weaponMastery });
-  const resolutionRoll = { ...input.roll, metadata };
+  if (!blocked) blocked = dnd5eSrdWeaponMasteryPreflight({ actor: input.actor, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, metadata }, targets: targetInputs.map((target) => ({ ...target, armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat), proneImmune: dnd5eSrdConditionImmunities(target.actor, target.items).includes("prone") })), combat: input.combat, options: options.weaponMastery });
+  const resolutionRoll = { ...input.roll, formula, metadata };
   const rolls = dnd5eSrdResolutionRolls(input.actor, targetInputs, resolutionRoll, options);
   const targetActorForResolution = (target: RulesResolutionTargetInput): Actor => ({
     ...target.actor,
@@ -10051,6 +8111,9 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       reason
     });
   };
+  if (weapon && rolls.length > 1 && (nick || actionKind !== "action") && !blocked) {
+    blocked = { code: "attack_limit", reason: "Choose one target for this additional attack." };
+  }
   if ((options.reactionUse || actionKind === "reaction") && !blocked) {
     const reactionResult = dnd5eSrdApplyReactionUse(actorData, input.actor.id, input.roll.id, input.combat, now);
     actorData = reactionResult.data;
@@ -10064,8 +8127,22 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     if (bonusActionResult.blocked) blocked = bonusActionResult.blocked;
   }
 
-  if (actionKind === "action" && !blocked && !dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery)) {
-    const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now);
+  if (light && !blocked && input.combat && lightWeaponId) {
+    const extra = applyLightExtraAttack(actorData, input.actor.id, input.combat, lightWeaponId, nick ? "nick" : "bonus");
+    actorData = extra.data; actionLedger = extra.ledger;
+    blocked = extra.blocked;
+  }
+  if (actionKind === "action" && !blocked && !nick && input.combat) {
+    // Cleave supplies a distinct secondary strike, not a second ordinary attack.
+    const cleave = options.weaponMastery?.use && stringValue(metadata.mastery)?.toLowerCase() === "cleave"
+      && rolls.slice(1).some((roll) => roll.targetActorId === options.weaponMastery?.secondaryTargetActorId);
+    const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now, {
+      attacksPerAction: dnd5eSrdAttacksPerAction(input.actor),
+      attempts: rolls.length - (cleave ? 1 : 0),
+      weapon, lightWeaponId,
+      loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
+      magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
+    });
     actorData = actionResult.data; actionLedger = actionResult.ledger;
     auditEvents.push(...actionResult.auditEvents);
     if (actionResult.blocked) blocked = actionResult.blocked;
@@ -10079,8 +8156,16 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   }
   if (options.consumeResources && !blocked && !itemContinuation && input.roll.id !== DND_5E_SRD_TACTICAL_MIND_ROLL_ID) {
     try {
-      usage = useDnd5eSrdAction({ ...input.actor, data: actorData }, items, input.roll.id, options);
+      usage = useDnd5eSrdAction({ ...input.actor, data: actorData }, items, input.roll.id, options, weapon ? rolls.length : 1);
       actorData = cloneJsonRecord(usage.data);
+      // Only actual casts count, never slot conversions, recovery or free uses.
+      const castsSpell = requestedItem?.type === "spell" || classSpellActions.has(input.roll.id);
+      if (castsSpell && usage.consumed.some(({ type }) => type === "spellSlot" || type === "pactSlot")) {
+        const cast = applyDnd5eSrdSlotCast(actorData, input.actor.id, input.combat);
+        actorData = cast.data;
+        actionLedger = cast.ledger;
+        blocked = cast.blocked;
+      }
       for (const updatedItem of usage.items) itemUpdates.set(updatedItem.id, updatedItem);
     } catch (error) {
       blocked = {
@@ -10089,11 +8174,23 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       };
     }
   }
+  if (!blocked && actionKind === "reaction" && requestedItem && usage?.consumed.some(({ type }) => type === "spellSlot" || type === "pactSlot")) {
+    actorData = dnd5eSrdWithShield({ ...input.actor, data: actorData }, requestedItem, input.combat).data;
+  }
   if (input.roll.id === DND_5E_SRD_ACTION_SURGE_ROLL_ID && usage && !blocked) {
     const actionSurge = grantDnd5eSrdActionSurge(actorData, input.actor.id, input.roll.id, input.combat, now);
     actorData = actionSurge.data; actionLedger = actionSurge.ledger;
     auditEvents.push(...actionSurge.auditEvents);
     if (actionSurge.blocked) blocked = actionSurge.blocked;
+  }
+  if (blocked && (light || blocked.code === "spell_slot_cast" || blocked.code === "action_surge_already_used" ||
+      blocked.code === "action_surge_out_of_turn" || blocked.code === "resource_unavailable")) {
+    // A failed spend must not preview a consumed action, ammunition or hit ticket.
+    actorData = cloneJsonRecord(input.actor.data);
+    actionLedger = input.combat ? dnd5eSrdTurnActionLedger(actorData, input.combat, input.actor.id) : undefined;
+    usage = undefined;
+    itemUpdates.clear();
+    auditEvents.length = 0;
   }
   if (!blocked) {
     const rage = resolveDnd5eSrdRageLifecycle({ actor: { ...input.actor, data: actorData }, items, roll: { id: input.roll.id, metadata }, targetActorIds: targetInputs.map((target) => target.actor.id), combat: input.combat, now });
@@ -10102,7 +8199,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     if (rage.blocked) blocked = rage.blocked;
   }
   if (!blocked) {
-    const masteryTargets = targetInputs.map((target) => { const actor = targetActorForResolution(target); return { ...target, actor, armorClass: dnd5eSrdArmorClassSheetData(actor, dnd5eSrdArmorClass(actor, target.items ?? [])).armorClass, proneImmune: dnd5eSrdConditionImmunities(actor, target.items).includes("prone") }; });
+    const masteryTargets = targetInputs.map((target) => { const actor = targetActorForResolution(target); return { ...target, actor, armorClass: dnd5eSrdTargetArmorClass(target, actor, input.combat), proneImmune: dnd5eSrdConditionImmunities(actor, target.items).includes("prone") }; });
     const mastery = resolveDnd5eSrdWeaponMastery({ actor: { ...input.actor, data: actorData }, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, label: input.roll.label, metadata }, targets: masteryTargets, combat: input.combat, now, abilityModifier: genericFantasyAttributeModifier(input.actor, stringValue(metadata.ability) ?? "strength"), proficiencyBonus: dnd5eSrdProficiencyBonus(input.actor), options: options.weaponMastery, applyGrazeDamage: (target, amount, damageType) => dnd5eSrdApplyRollTotalEffectResolution(target.actor, target.items ?? [], { id: `${input.roll.id}-graze-damage`, label: `${input.roll.label} Graze Damage`, formula: String(amount), metadata: { effectType: "damage", damageType } }, { damageType }, amount, undefined, { ...options, applyEffect: true }, now) });
     actorData = mastery.data; weaponMastery = mastery.resolution;
     if (mastery.actionLedger) actionLedger = mastery.actionLedger;
@@ -10196,20 +8293,27 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       ? dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options)
         ?? spellActionSlotLevel(Math.floor(numericValue(recordValue(requestedItem.data).level, 0)), options.spellSlotLevel)
       : undefined;
+    const attackTargets = targetInputs.map((target, index) => ({
+        d20Mode: rolls[index]?.d20Mode,
+        actorId: target.actor.id,
+        rollTotal: target.rollTotal,
+        naturalD20: target.naturalD20,
+        armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat),
+        criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
+    }));
     const grant = dnd5eSrdContinuationGrantForRoll({
       roll: resolutionRoll,
       available: dnd5eSrdQuickRolls(input.actor, items),
       ...(requestedItem ? { requestedItem } : {}),
-      targets: targetInputs.map((target) => ({
-        actorId: target.actor.id,
-        rollTotal: target.rollTotal,
-        naturalD20: target.naturalD20,
-        armorClass: dnd5eSrdArmorClassSheetData(target.actor, dnd5eSrdArmorClass(target.actor, target.items ?? [])).armorClass,
-        criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
-      })),
+      targets: attackTargets,
       ...(continuationSlotLevel !== undefined ? { spellSlotLevel: continuationSlotLevel } : {}),
+      omitPositiveModifier,
       sneakAttackEligible: options.sneakAttackEligible
     });
+    if (metadata.effectKind === "attack" && attackTargets.some((target) => target.rollTotal !== undefined)) {
+      metadata.criticalOutcomes = grant?.criticalOutcomes ??
+        dnd5eSrdResolvedAttacks(resolutionRoll, attackTargets).map(({ criticalOutcome }) => criticalOutcome);
+    }
     if (grant) {
       const continuation = grantDnd5eSrdContinuations(actorData, input.actor.id, grant, input.combat, now);
       actorData = continuation.data;
@@ -10234,7 +8338,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       : `Attunement limit exceeded by ${attunement.overLimitBy}; ${attunement.inactiveAttunedItemIds.length} over-limit item effect${attunement.inactiveAttunedItemIds.length === 1 ? " is" : "s are"} inactive.`);
   }
 
-  if (JSON.stringify(actorData) !== JSON.stringify(input.actor.data)) {
+  // Inventory changes advance the owner revision too, including an item-only use outside combat.
+  if (itemUpdates.size > 0 || JSON.stringify(actorData) !== JSON.stringify(input.actor.data)) {
     actorUpdates.set(input.actor.id, {
       actorId: input.actor.id,
       before: cloneJsonRecord(input.actor.data),
@@ -10446,10 +8551,11 @@ function dnd5eSrdResolutionRollForTarget(actor: Actor, target: RulesResolutionTa
   const criticalHit = metadata.criticalHitAuthoritative === true
     ? Boolean(target && criticalTargets.includes(target.actor.id))
     : options.criticalHit === true;
+  const withBonus = applySmiteBonus(roll, target?.actor);
   const effectiveRoll = criticalHit && dnd5eSrdRollEffectType(roll) === "damage"
-    ? { ...roll, formula: dnd5eSrdCriticalDamageFormula(roll.formula), metadata: { ...metadata, criticalHit: true } }
-    : roll;
-  const targetAware = dnd5eSrdTargetAwareRoll(actor, target?.actor, effectiveRoll);
+    ? { ...withBonus, formula: dnd5eSrdCriticalDamageFormula(withBonus.formula), metadata: { ...metadata, criticalHit: true } }
+    : withBonus;
+  const targetAware = dnd5eSrdTargetAwareRoll(actor, target?.actor, effectiveRoll, target?.weaponTargeting);
   return {
     rollId: roll.id,
     label: roll.label,
@@ -10468,7 +8574,12 @@ function dnd5eSrdIsAttackRoll(roll: QuickRoll): boolean {
   return roll.id.endsWith("-attack") || stringValue(metadata.attackType) !== undefined;
 }
 
-function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: QuickRoll): { formula: string; d20Mode?: RulesD20Mode; advantageSources: string[]; disadvantageSources: string[] } {
+export function dnd5eSrdTargetArmorClass(target: RulesResolutionTargetInput, actor = target.actor, combat?: Combat): number {
+  const base = dnd5eSrdArmorClassSheetData(actor, dnd5eSrdArmorClass(actor, target.items ?? [])).armorClass;
+  return base + (target.weaponTargeting?.coverBonus ?? 0) + (dnd5eSrdShieldActive(actor, combat) ? 5 : 0);
+}
+
+function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: QuickRoll, map?: Dnd5eSrdWeaponTargeting): { formula: string; d20Mode?: RulesD20Mode; advantageSources: string[]; disadvantageSources: string[] } {
   if (!dnd5eSrdIsAttackRoll(roll)) {
     const metadata = recordValue(roll.metadata);
     const declaredMode = stringValue(metadata.d20Mode);
@@ -10481,22 +8592,33 @@ function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: 
       disadvantageSources: d20Mode ? normalizeStringArray(metadata.disadvantageSources) : [],
     };
   }
-  const advantageSources: string[] = [];
-  const disadvantageSources: string[] = [];
+  // Preserve training, feature and table rule modifiers already on the
+  // owned roll. Being seen cancels the Invisible attack benefit.
+  const advantageSources = map ? normalizeStringArray(roll.metadata?.advantageSources)
+    .filter(label => !map.targetCanSeeSource || label !== dnd5eSrdD20SourceLabel("invisible")) : [];
+  const disadvantageSources = map ? normalizeStringArray(roll.metadata?.disadvantageSources) : [];
   const masterySources = dnd5eSrdWeaponMasteryRollModeSources(actor, target);
   advantageSources.push(...masterySources.advantageSources);
   disadvantageSources.push(...masterySources.disadvantageSources);
   for (const effect of dnd5eSrdConditionEffects(normalizeConditionRecords(actor.data.conditions))) {
+    if (map?.targetCanSeeSource && effect.id === "invisible") continue;
     const source = dnd5eSrdCompendiumEntry(effect.sourceId)?.name ?? titleCaseWords(effect.sourceId);
     if (stringValue(effect.data.attackRolls) === "advantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "advantage") advantageSources.push(source);
     if (stringValue(effect.data.attackRolls) === "disadvantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "disadvantage") disadvantageSources.push(source);
   }
+  let prone = false;
   if (target) {
     for (const effect of dnd5eSrdConditionEffects(normalizeConditionRecords(target.data.conditions))) {
+      if (map?.sourceCanSeeTarget && effect.id === "invisible") continue;
+      if (effect.id === "prone") prone = true;
       const source = dnd5eSrdCompendiumEntry(effect.sourceId)?.name ?? titleCaseWords(effect.sourceId);
       if (stringValue(effect.data.attacksAgainst) === "advantage") advantageSources.push(`${target.name}: ${source}`);
       if (stringValue(effect.data.attacksAgainst) === "disadvantage") disadvantageSources.push(`${target.name}: ${source}`);
     }
+  }
+  if (map) {
+    const { mode, d20, advantageSources: high, disadvantageSources: low } = dnd5eSrdWeaponRollMode(advantageSources, disadvantageSources, map, prone);
+    return { formula: roll.formula.replace(/^(?:1d20|2d20k[hl]1)/i, d20), d20Mode: mode, advantageSources: high, disadvantageSources: low };
   }
   const d20Mode: RulesD20Mode = advantageSources.length > 0 && disadvantageSources.length === 0 ? "advantage" : disadvantageSources.length > 0 && advantageSources.length === 0 ? "disadvantage" : "normal";
   const d20 = d20Mode === "advantage" ? "2d20kh1" : d20Mode === "disadvantage" ? "2d20kl1" : "1d20";
@@ -10584,6 +8706,13 @@ function dnd5eSrdStartConcentration(
   };
 }
 
+/** Use the same turn ledger and incapacity check for a GM-authored reaction and a sheet action. */
+export function dnd5eSrdRuleReaction(actor: Actor, combat: Combat, now: string) {
+  const blocked = dnd5eSrdResolutionBlock(actor, "reaction");
+  if (blocked) return { data: actor.data, blocked };
+  return dnd5eSrdApplyReactionUse(actor.data, actor.id, "table-reaction", combat, now);
+}
+
 function dnd5eSrdApplyReactionUse(
   data: Record<string, unknown>,
   actorId: string,
@@ -10614,7 +8743,7 @@ function dnd5eSrdApplyReactionUse(
         code: "reaction.used",
         actorId,
         rollId,
-        message: "Reaction marked as used for this combat round",
+        message: "Reaction used until the start of this actor’s next turn",
         data: { combatId, round }
       }
     ]
@@ -11017,7 +9146,7 @@ function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[
   };
 }
 
-function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
+export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const rules = dnd5eSrdRulesEngineState(actor.data);
   const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.map((effect) => recordValue(effect)) : [];
   const activeItems = items
@@ -11272,6 +9401,10 @@ function dnd5eSrdApplyRollTotalEffectResolution(
 }
 
 function dnd5eSrdRollEffectType(roll: QuickRoll): "damage" | "healing" | undefined {
+  if (roll.id.startsWith("homebrew-")) {
+    const kind = roll.metadata?.effectKind;
+    return kind === "damage" || kind === "healing" ? kind : undefined;
+  }
   const id = roll.id.toLowerCase();
   const label = roll.label.toLowerCase();
   if (id.endsWith("-healing") || /\bhealing\b/.test(label)) return "healing";
@@ -11533,21 +9666,22 @@ export function applyDnd5eSrdAttunement(
     throw new Error(`${item.name || normalizedItemId} does not belong to ${actor.name}`);
   }
   if (!dnd5eSrdItemRequiresAttunement(item)) throw new Error(`${item.name || normalizedItemId} does not require attunement`);
+  const state = dnd5eSrdAttunementStateForData(actor.data);
+  if (state.attunedItemIds.includes(normalizedItemId) === attuned) return { ...actor.data };
   if (attuned) {
-    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item);
-    if (!prerequisite.eligible && !stringValue(options.overrideReason)) throw new Error(prerequisite.reason ?? `${actor.name} does not meet the attunement prerequisite for ${item.name}`);
+    if (!dnd5eInventoryMetadata(item).quantity) throw new Error(`${item.name} is not in stock`);
+    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item, options.items);
+    if (!prerequisite.eligible && !stringValue(options.overrideReason)?.trim()) throw new Error(prerequisite.reason ?? `${actor.name} does not meet the attunement prerequisite for ${item.name}`);
   } else {
     const itemData = recordValue(item.data);
-    if ((booleanValue(itemData.cursed) || booleanValue(itemData.cursePersistsAfterRemovingShield) || booleanValue(itemData.cannotUnattune)) && !options.breakCurse) {
+    if ((booleanValue(itemData.cursed) || booleanValue(itemData.cursePersistsAfterRemovingShield) || booleanValue(itemData.cannotUnattune) || booleanValue(itemData.cannotVoluntarilyEndAttunement)) && !options.breakCurse) {
       throw new Error(`${item.name || normalizedItemId} is cursed and cannot be unattuned until the curse is broken`);
     }
   }
-  const state = dnd5eSrdAttunementStateForData(actor.data);
-  const isAdding = attuned && !state.attunedItemIds.includes(normalizedItemId);
   const nextIds = state.attunedItemIds.filter((candidate) => candidate !== normalizedItemId);
-  if (isAdding) nextIds.push(normalizedItemId);
-  const overrideReason = stringValue(options.overrideReason)?.trim() || state.overrideReason;
-  if (isAdding && nextIds.length > state.limit && !overrideReason) {
+  if (attuned) nextIds.push(normalizedItemId);
+  const overrideReason = attuned ? stringValue(options.overrideReason)?.trim() : state.overrideReason;
+  if (attuned && nextIds.length > state.limit && !overrideReason) {
     throw new Error(`Attuning ${normalizedItemId} would exceed the attunement limit of ${state.limit}; an override reason is required`);
   }
   const rules = dnd5eSrdRulesEngineState(actor.data);
@@ -11568,7 +9702,15 @@ const DND_5E_SRD_CLASS_NAMES = [...Object.keys(dnd5eSrdMulticlassPrerequisites)]
  * unsupported so callers can leave it to the GM instead of rejecting it on a
  * brittle text interpretation.
  */
-export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item): Dnd5eSrdAttunementPrerequisiteResult {
+export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item, items: readonly Item[] = []): Dnd5eSrdAttunementPrerequisiteResult {
+  const entryId = stringValue(item.data.compendiumId);
+  if (entryId && items.length) {
+    const attuned = dnd5eSrdAttunementState(actor).attunedItemIds;
+    if (items.some((other) => other.id !== item.id && other.actorId === actor.id && other.campaignId === actor.campaignId &&
+        other.systemId === actor.systemId && other.data.compendiumId === entryId && attuned.includes(other.id))) {
+      return { supported: true, eligible: false, reason: `${actor.name} is already attuned to another copy of ${item.name}` };
+    }
+  }
   const requirement = stringValue(recordValue(item.data).attunementRequirement)?.trim();
   if (!requirement) return { supported: true, eligible: true };
   const normalized = requirement.toLowerCase();
@@ -11610,12 +9752,12 @@ export function dnd5eSrdAttunementPrerequisite(actor: Actor, item: Item): Dnd5eS
   return { requirement, supported: false, eligible: false, reason: `${item.name} has an unsupported attunement prerequisite (${requirement}); a reviewed override is required` };
 }
 
-function dnd5eSrdItemRequiresAttunement(item: Item): boolean {
+export function dnd5eSrdItemRequiresAttunement(item: Item): boolean {
   const data = recordValue(item.data);
   return booleanValue(data.requiresAttunement) || Boolean(stringValue(data.attunementRequirement));
 }
 
-function dnd5eSrdItemModifiersAreActive(actor: Actor, item: Item): boolean {
+export function dnd5eSrdItemModifiersAreActive(actor: Actor, item: Item): boolean {
   if (!dnd5eSrdItemRequiresAttunement(item)) return true;
   return dnd5eSrdAttunementStateForData(actor.data).activeAttunedItemIds.includes(item.id);
 }
@@ -11636,12 +9778,13 @@ export function useGenericFantasyAction(actor: Actor, items: Item[] = [], rollId
       consumed.push(result.consumed);
       slotPool = "spellSlots";
     }
-  } else if (item?.type === "item" && rollId.startsWith(`item-${item.id}-`) && booleanValue(recordValue(item.data).consumable)) {
+  } else if (item && (item.type === "item" || dnd5eInventoryItem(item)) && rollId.startsWith(`item-${item.id}-`) && booleanValue(recordValue(item.data).consumable)) {
     const itemData = recordValue(item.data);
-    const quantity = Math.floor(itemQuantity(itemData));
+    const tracked = dnd5eInventoryItem(item);
+    const quantity = tracked ? dnd5eInventoryMetadata(item).quantity : Math.floor(itemQuantity(itemData));
     if (quantity < 1) throw new Error(`${item.name} has no remaining uses`);
     const remaining = quantity - 1;
-    updatedItems.push({ ...item, data: { ...itemData, quantity: remaining } });
+    updatedItems.push(tracked ? dnd5eInventoryApplyPatch(item, { quantity: remaining }) : { ...item, data: { ...itemData, quantity: remaining } });
     consumed.push({ type: "itemQuantity", key: item.id, label: item.name, amount: 1, remaining });
   }
   if (item) {
@@ -11673,14 +9816,13 @@ function applyGenericFantasyActionSideEffects(data: Record<string, unknown>, ite
   return { ...data, conditions: keptConditions };
 }
 
-export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}): SystemActionUseResult {
+export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: string, options: SystemActionUseOptions = {}, attackCount = 1): SystemActionUseResult {
   const requestedItem = actionItemForRoll(actor, items, rollId, ["spell", "item"]);
-  if (dnd5eSrdActiveRageEffect(actor) && (requestedItem?.type === "spell" || rollId.startsWith("spell-"))) {
-    throw new Error("Rage is active, so this actor cannot cast spells. End Rage before using this spell action");
+  if (requestedItem && dnd5eInventoryItem(requestedItem) && !dnd5eInventoryMetadata(requestedItem).quantity) {
+    throw new Error(`${requestedItem.name} has no remaining uses`);
   }
-  if (dnd5eSrdActiveRageEffect(actor) && rollId === DND_5E_SRD_CONCENTRATION_ROLL_ID) {
-    throw new Error("Rage is active, so this actor cannot maintain Concentration. End Rage before using this concentration action");
-  }
+  const rageBlock = dnd5eSrdRageActionBlock(actor, requestedItem, { id: rollId });
+  if (rageBlock) throw new Error(rageBlock.reason);
   const castingProblem = dnd5eSrdCastingProblem(actor, requestedItem, rollId, options);
   if (castingProblem) throw new Error(castingProblem.reason);
   if (requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(actor, requestedItem)) {
@@ -11763,7 +9905,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const bardicInspiration = resources.bardicInspiration;
     if (!bardicInspiration || bardicInspiration.current >= bardicInspiration.max) throw new Error("Bardic Inspiration is already full");
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.bardicInspiration = { ...bardicInspiration, current: Math.min(bardicInspiration.max, bardicInspiration.current + 1) };
     return {
@@ -11792,6 +9934,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     };
   }
   if (rollId === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) {
+    if (options.usePactSlot) return spendDnd5eSrdPactSlot(actor, rollId, dnd5eSrdClassLevel(actor, "Warlock"));
     const className = stringValue(actor.data.class) || "Paladin";
     const level = numericValue(actor.data.level, 1);
     const slotLevel = options.useFreeResource ? 1 : spellActionSlotLevel(1, options.spellSlotLevel);
@@ -11808,7 +9951,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
         items: []
       };
     }
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -11836,7 +9979,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   if (rollId === DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID) {
     const className = stringValue(actor.data.class) || "Paladin";
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, numericValue(actor.data.level, 1), actor.data, { raiseMaxToDefault: true });
-    const result = consumeResourcePool(resources, "channelDivinity", 1, "Channel Divinity", "resource");
+    const result = consumeResourcePool(resources, paladinChannelKey(actor.data), 1, "Channel Divinity", "resource");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,
@@ -11879,7 +10022,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
         items: []
       };
     }
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -11995,7 +10138,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const sorceryPoints = resources.sorceryPoints;
     if (!sorceryPoints) throw new Error("Sorcery Points are unavailable");
     if (sorceryPoints.current >= sorceryPoints.max) throw new Error("Sorcery Points are already full");
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.sorceryPoints = { ...sorceryPoints, current: Math.min(sorceryPoints.max, sorceryPoints.current + slotLevel) };
     return {
@@ -12012,9 +10155,9 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const className = stringValue(actor.data.class) || "Sorcerer";
     const level = numericValue(actor.data.level, 1);
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const cost = dnd5eSrdCreateSpellSlotCost(slotLevel, level);
+    const cost = dnd5eSrdCreateSpellSlotCost(slotLevel, dnd5eSrdClassLevel(actor, "Sorcerer"));
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const slotKey = `level${slotLevel}`;
     const slot = spellSlots[slotKey];
     if (!slot) throw new Error(`No ${formatOrdinal(slotLevel)}-level spell slot pool is available`);
@@ -12111,30 +10254,20 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     return { systemId: DND_5E_SRD_SYSTEM_ID, actorId: actor.id, rollId, consumed: [], data: { ...actor.data }, items: [] };
   }
   if (rollId === DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID) {
-    const className = stringValue(actor.data.class) || "Warlock";
-    const level = numericValue(actor.data.level, 1);
-    const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
-    const recoverableEntries = Object.entries(spellSlots)
-      .filter(([, slot]) => stringValue(slot.recovery) === "short")
-      .sort(([left], [right]) => Number(right.replace("level", "")) - Number(left.replace("level", "")));
-    const expended = recoverableEntries.reduce((total, [, slot]) => total + Math.max(0, slot.max - slot.current), 0);
-    if (expended <= 0) throw new Error("Pact Magic spell slots are already full");
-    const cunningResult = consumeResourcePool(resources, "magicalCunning", 1, "Magical Cunning", "resource");
-    let remainingRecovery = dnd5eSrdMagicalCunningLimit(level);
-    for (const [key, slot] of recoverableEntries) {
-      if (remainingRecovery <= 0) break;
-      const recovered = Math.min(remainingRecovery, Math.max(0, slot.max - slot.current));
-      if (recovered <= 0) continue;
-      spellSlots[key] = { ...slot, current: Math.min(slot.max, slot.current + recovered) };
-      remainingRecovery -= recovered;
-    }
+    const { classes, warlockLevels, pactSlots } = dnd5eSrdMulticlassSpellcasting(actor);
+    const key = `level${dnd5eSrdWarlockPactMagicSlotLevel(warlockLevels)}`;
+    const slot = pactSlots[key];
+    if (!slot || slot.current >= slot.max) throw new Error("Pact Magic spell slots are already full");
+    const resources = normalizeDnd5eSrdResources(actor.data.resources, "Warlock", warlockLevels, actor.data, { raiseMaxToDefault: true });
+    const cunning = consumeResourcePool(resources, "magicalCunning", 1, "Magical Cunning", "resource");
+    const current = Math.min(slot.max, slot.current + dnd5eSrdMagicalCunningLimit(warlockLevels));
+    const pool = classes.length > 1 ? "pactSlots" : "spellSlots";
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,
       rollId,
-      consumed: [cunningResult.consumed],
-      data: { ...actor.data, resources: cunningResult.pools, spellSlots },
+      consumed: [cunning.consumed],
+      data: { ...actor.data, resources: cunning.pools, [pool]: { [key]: { ...slot, current } } },
       items: []
     };
   }
@@ -12168,7 +10301,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
       };
     }
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
@@ -12203,7 +10336,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
     if (typeof options.spellSlotLevel === "number") {
       const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-      const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+      const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
       const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
       const hurl = resources.hurlThroughHell;
       if (hurl) resources.hurlThroughHell = { ...hurl, current: Math.min(hurl.max, hurl.current + 1) };
@@ -12235,7 +10368,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     if (!wildShape || wildShape.max <= 0) throw new Error("Wild Shape is unavailable");
     if (wildShape.current > 0) throw new Error("Wild Shape uses remain");
     const slotLevel = spellActionSlotLevel(1, options.spellSlotLevel);
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
     resources.wildShape = { ...wildShape, current: Math.min(wildShape.max, wildShape.current + 1) };
     return {
@@ -12252,7 +10385,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     const className = stringValue(actor.data.class) || "Druid";
     const level = numericValue(actor.data.level, 1);
     const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-    const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+    const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
     const levelOne = spellSlots.level1;
     if (!levelOne) throw new Error("Level 1 Spell Slot is unavailable");
     if (levelOne.current >= levelOne.max) throw new Error("Level 1 Spell Slot is already full");
@@ -12278,7 +10411,7 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
     if (typeof options.spellSlotLevel === "number") {
       const slotLevel = spellActionSlotLevel(2, options.spellSlotLevel);
       if (slotLevel < 2) throw new Error("Moonlight Step restoration requires a level 2 or higher spell slot");
-      const spellSlots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+      const spellSlots = dnd5eSrdActionSpellSlots(actor, className, level);
       const result = consumeResourcePool(spellSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Spell Slot`, "spellSlot");
       const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
       const moonlightStep = resources.moonlightStep;
@@ -12383,7 +10516,23 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
   const spellAction = useDnd5eSrdSpellAction(actor, actionItems, rollId, options);
   if (spellAction) return spellAction;
-  return { ...useGenericFantasyAction(actor, actionItems, rollId, options), systemId: DND_5E_SRD_SYSTEM_ID };
+  const usage = useGenericFantasyAction(actor, actionItems, rollId, options);
+  const chargeCost = requestedItem?.data.chargeCost;
+  if (requestedItem && rollId === `item-${requestedItem.id}-effect` && !requestedItem.data.consumable &&
+      typeof chargeCost === "number" && chargeCost > 0 && dnd5eGearUses(requestedItem)?.kind === "charges") {
+    const charged = dnd5eInventoryApplyPatch(requestedItem, { adjustUses: -chargeCost });
+    usage.items.push(charged);
+    usage.consumed.push({ type: "resource", key: requestedItem.id, label: `${requestedItem.name} charges`, amount: chargeCost, remaining: dnd5eGearUses(charged)!.current });
+  }
+  if (requestedItem && rollId === `item-${requestedItem.id}-attack`) {
+    const stack = dnd5eAttackAmmunition(requestedItem, items, attackCount);
+    if (stack) {
+      if (!actionItems.some((item) => item.id === stack.id)) throw new Error(`${stack.name} is not available for this attack`);
+      usage.items.push(stack);
+      usage.consumed.push({ type: "itemQuantity", key: stack.id, label: stack.name, amount: attackCount, remaining: dnd5eInventoryMetadata(stack).quantity });
+    }
+  }
+  return { ...usage, systemId: DND_5E_SRD_SYSTEM_ID };
 }
 
 export function dnd5eSrdEquipmentPurchase(actor: Actor, entry: GenericFantasyCompendiumEntry, quantity = 1): Dnd5eSrdEquipmentPurchaseResult {
@@ -12406,7 +10555,7 @@ export function dnd5eSrdEquipmentPurchase(actor: Actor, entry: GenericFantasyCom
     totalCostGp,
     currency,
     data: { ...actor.data, currency },
-    itemData: { ...entry.data, compendiumId: entry.id, quantity: purchaseQuantity, purchasedForGp: totalCostGp }
+    itemData: { ...dnd5eGearStack(entry.data, purchaseQuantity), compendiumId: entry.id, purchasedForGp: totalCostGp }
   };
 }
 
@@ -13413,7 +11562,7 @@ function dnd5eSrdToolDefinition(toolId: string): { id: string; label: string; ab
 }
 
 function dnd5eSrdProficiencyBonus(actor: Actor): number {
-  return dnd5eSrdProficiencyBonusForLevel(numericValue(actor.data.level, 1), actor.data.proficiencyBonus);
+  return dnd5eSrdProficiencyBonusForLevel(dnd5eSrdCharacterLevel(actor), actor.data.proficiencyBonus);
 }
 
 function dnd5eSrdProficiencyBonusForLevel(level: number, explicit: unknown): number {
@@ -13928,7 +12077,8 @@ function dnd5eSrdHasSpeciesFeature(actor: Actor, featureName: string, resourceKe
 }
 
 function dnd5eSrdHasDwarvenToughnessData(data: Record<string, unknown>): boolean {
-  return stringValue(data.species) === "Dwarf" || normalizeStringArray(data.features).includes("Dwarven Toughness");
+  const species = stringValue(recordValue(data.origin).speciesId) ?? stringValue(data.species);
+  return species?.toLowerCase() === "dwarf" || normalizeStringArray(data.features).includes("Dwarven Toughness");
 }
 
 function dnd5eSrdHasDragonbornBreathWeapon(actor: Actor): boolean {
@@ -14881,12 +13031,9 @@ function dnd5eSrdDivineSmiteFormula(_actor: Actor, spellSlotLevel?: number): str
 
 function dnd5eSrdDivineSmiteMetadata(actor: Actor): Record<string, unknown> {
   return {
-    effectKind: "damage", continuation: { role: "feature", activation: "on-hit", ...dnd5eSrdContinuationTrigger("melee-weapon-or-unarmed-hit") },
-    trigger: "immediately after hitting with a Melee weapon or Unarmed Strike", action: "Bonus Action",
-    damageType: "Radiant",
+    ...divineSmiteEffect(),
     spellSlotLevel: 1,
     upcast: "+1d8 per spell slot level above 1",
-    creatureTypeBonus: { types: ["Fiend", "Undead"], formula: "1d8" },
     freeCastResource: dnd5eSrdHasPaladinsSmite(actor) ? "paladinsSmite" : undefined,
     ...(dnd5eSrdHasDevotionSmiteProtection(actor) ? { smiteOfProtection: dnd5eSrdDevotionSmiteProtectionMetadata() } : {}),
     recovery: "long"
@@ -14895,7 +13042,7 @@ function dnd5eSrdDivineSmiteMetadata(actor: Actor): Record<string, unknown> {
 
 function dnd5eSrdDevotionSacredWeaponMetadata(actor: Actor): Record<string, unknown> {
   return {
-    resource: "channelDivinity",
+    resource: paladinChannelKey(actor.data),
     action: "part of the Attack action",
     target: "one Melee weapon you are holding",
     duration: "10 minutes",
@@ -15198,7 +13345,7 @@ function dnd5eSrdInnateSorceryMetadata(actor: Actor): Record<string, unknown> {
     action: "Bonus Action",
     duration: "1 minute",
     spellSaveDcBonus: 1,
-    spellSaveDc: dnd5eSrdSpellSaveDc(actor) + 1,
+    spellSaveDc: dnd5eSrdSpellSaveDc(actor, "charisma") + 1,
     spellAttackAdvantage: true
   };
 }
@@ -15278,7 +13425,7 @@ function dnd5eSrdDraconicWingsMetadata(_actor: Actor): Record<string, unknown> {
 }
 
 function dnd5eSrdDraconicCompanionMetadata(): Record<string, unknown> {
-  return { resource: "dragonCompanion", action: "Magic", spell: "summon-dragon", freeCasting: true, materialComponents: false, canRemoveConcentration: true, modifiedDuration: "1 minute", recovery: "long", controlledCreature: { kind: "summon", duration: { mode: "minutes", amount: 1 }, concentration: false, initiative: { mode: "shared" }, command: { required: false, action: "none" }, actor: { name: "Draconic Spirit", type: "dragon", hp: { base: 50, perSlotAbove: 10, baseSlotLevel: 5 } } } };
+  return { resource: "dragonCompanion", action: "Magic", spell: "summon-dragon", freeCasting: true, materialComponents: false, canRemoveConcentration: true, modifiedDuration: "1 minute", recovery: "long", controlledCreature: { profile: "dragon-companion", kind: "summon", duration: { mode: "minutes", amount: 1 }, concentration: false, initiative: { mode: "shared" }, command: { required: false, action: "none" }, actor: { name: "Draconic Spirit", type: "dragon", hp: { base: 50, perSlotAbove: 10, baseSlotLevel: 5 } } } };
 }
 
 function dnd5eSrdDraconicSpells(level: number): Array<{ sorcererLevel: number; spells: string[] }> {
@@ -15359,7 +13506,7 @@ function dnd5eSrdFiendHurlThroughHellMetadata(actor: Actor): Record<string, unkn
     resource: "hurlThroughHell", activation: "on-hit",
     continuation: dnd5eSrdContinuationTrigger("any-attack-hit"),
     trigger: "once per turn when you hit a creature with an attack roll",
-    save: { ability: "charisma", dc: dnd5eSrdSpellSaveDc(actor) },
+    save: { ability: "charisma", dc: dnd5eSrdSpellSaveDc(actor, "charisma") },
     damageType: "Psychic",
     formula: "8d10",
     noDamageCreatureType: "Fiend",
@@ -15661,9 +13808,17 @@ function dnd5eSrdRelentlessEnduranceMetadata(): Record<string, unknown> {
   };
 }
 
+/** Feature costs (Divine Smite, Flexible Casting, etc.) share the same
+ * multiclass table as spells. Keep explicitly created temporary slots. */
+function dnd5eSrdActionSpellSlots(actor: Actor, className: string, level: number) {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (classes.length < 2) return normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, level, { raiseMaxToDefault: true });
+  return normalizeResourcePools(actor.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true });
+}
+
 function dnd5eSrdAvailableSpellSlotLevels(actor: Actor): number[] {
   const className = stringValue(actor.data.class) || "Sorcerer";
-  const slots = normalizeDnd5eSrdSpellSlots(actor.data.spellSlots, className, numericValue(actor.data.level, 1), { raiseMaxToDefault: true });
+  const slots = dnd5eSrdActionSpellSlots(actor, className, numericValue(actor.data.level, 1));
   return Object.keys(slots)
     .map((key) => /^level(\d+)$/.exec(key)?.[1])
     .filter((value): value is string => Boolean(value))
@@ -15869,7 +14024,7 @@ function dnd5eSrdSneakAttackMetadata(actor: Actor): Record<string, unknown> {
     trigger: "one eligible weapon attack hit per turn", activation: "on-hit",
     continuation: dnd5eSrdContinuationTrigger("weapon-hit"),
     damageTypeOptions: ["Bludgeoning", "Piercing", "Slashing"],
-    requirements: ["Finesse or Ranged weapon", "Advantage or qualifying adjacent enemy", "No Disadvantage"],
+    requirements: ["Finesse or Ranged weapon", "Advantage or a non-Incapacitated ally within 5 feet of the target", "No Disadvantage"],
     limit: "once per turn"
   };
   if (dnd5eSrdHasCunningStrike(actor)) metadata.cunningStrike = dnd5eSrdCunningStrikeMetadata(actor);
@@ -15947,7 +14102,7 @@ function dnd5eSrdRogueSaveDc(actor: Actor): number {
 
 function dnd5eSrdSpellSaveDc(actor: Actor, abilityOverride?: string): number {
   const className = stringValue(actor.data.class) || "Fighter";
-  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, abilityOverride || dnd5eSrdPrimaryAbility(className));
+  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, abilityOverride || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className));
 }
 
 function dnd5eSrdAttacksPerAction(actor: Actor): number {
@@ -16078,12 +14233,14 @@ function dnd5eSrdWeaponProficiencyMultiplier(actor: Actor, weaponProficiencies: 
   if (data.proficient === true) return 1;
   const weaponCategory = (stringValue(data.weaponCategory) || "simple").toLowerCase();
   if (weaponCategory === "simple") return 1;
-  const className = (stringValue(actor.data.class) || "Fighter").toLowerCase();
-  if (["barbarian", "fighter", "paladin", "ranger"].includes(className)) return 1;
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (!classes.length || classes.some(({ className }) => ["Barbarian", "Fighter", "Paladin", "Ranger"].includes(className))) return 1;
   const explicitProficiencies = weaponProficiencies();
   if (explicitProficiencies.size && dnd5eSrdWeaponMatchesProficiency(explicitProficiencies, data)) return 1;
-  if (className === "rogue") {
+  // Rogue and Monk do not grant their weapon training on a later multiclass entry.
+  if (classes[0]?.className === "Rogue" || classes[0]?.className === "Monk") {
     const properties = normalizeStringArray(data.properties).map((property) => property.toLowerCase());
+    if (classes[0].className === "Monk") return properties.includes("light") && data.weaponKind === "melee" ? 1 : 0;
     return properties.includes("finesse") || properties.includes("light") ? 1 : 0;
   }
   return 0;
@@ -16105,22 +14262,6 @@ function dnd5eSrdWeaponMatchesProficiency(proficiencies: ReadonlySet<string>, da
     .map((value) => (value ? slugId(value) : undefined))
     .filter((value): value is string => Boolean(value));
   return matches.some((match) => proficiencies.has(match));
-}
-
-function dnd5eSrdMonkWeaponDamageFormulaForRoll(actor: Actor, items: Item[], rollId: string): string | undefined {
-  if (!dnd5eSrdHasMartialArts(actor)) return undefined;
-  const item = actionItemForRoll(actor, items, rollId, ["item"]);
-  if (!item) return undefined;
-  const data = recordValue(item.data);
-  if (!dnd5eSrdIsMonkWeapon(data)) return undefined;
-  return dnd5eSrdMonkWeaponDamageFormula(actor, item, rollId, dnd5eSrdMartialArtsDie(actor));
-}
-
-function dnd5eSrdMonkWeaponDamageFormula(actor: Actor, item: Item, rollId: string, die: string): string {
-  const data = recordValue(item.data);
-  const weaponDamage = rollId === `item-${item.id}-versatile-damage` ? stringValue(data.versatileDamage) : stringValue(data.damage);
-  const damageDie = dnd5eSrdLargerDamageDie(weaponDamage, `1${die}`);
-  return appendFormulaBonus(damageDie, genericFantasyAttributeModifier(actor, "dexterity") + numericValue(data.damageBonus, 0));
 }
 
 function dnd5eSrdIsMonkWeapon(data: Record<string, unknown>): boolean {
@@ -16146,13 +14287,8 @@ function dnd5eSrdApplyShortRestResourceLimits(actor: Actor, data: Record<string,
   if (Object.keys(limitedRecovery).length === 0) return data;
   const className = stringValue(actor.data.class) || "Fighter";
   const level = numericValue(actor.data.level, 1);
-  const classes = dnd5eSrdActorClassLevels(actor);
-  const beforeResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(actor.data.resources, classes, actor.data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
-  const afterResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(data.resources, classes, data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
+  const beforeResources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
+  const afterResources = normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
   const resources = { ...afterResources };
   for (const [resourceId, maxRecovered] of Object.entries(limitedRecovery)) {
     const before = beforeResources[resourceId];
@@ -16170,10 +14306,7 @@ function dnd5eSrdApplyShortRestResourceLimits(actor: Actor, data: Record<string,
 function dnd5eSrdApplyLongRestResourceLimits(actor: Actor, data: Record<string, unknown>): Record<string, unknown> {
   const className = stringValue(actor.data.class) || "Fighter";
   const level = numericValue(actor.data.level, 1);
-  const classes = dnd5eSrdActorClassLevels(actor);
-  const afterResources = classes.length > 1
-    ? dnd5eSrdCombinedClassResources(data.resources, classes, data, Math.floor(level), { raiseMaxToDefault: true })
-    : normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
+  const afterResources = normalizeDnd5eSrdResources(data.resources, className, level, data, { raiseMaxToDefault: true });
   return {
     ...data,
     resources: Object.fromEntries(Object.entries(afterResources).map(([key, pool]) => [key, { ...pool, current: stringValue(pool.recovery) === "long" || stringValue(pool.recovery) === "short" ? pool.max : pool.current }]))
@@ -16305,6 +14438,7 @@ function dnd5eSrdShortRestLimitedResources(actor: Actor): Record<string, number>
   if (dnd5eSrdHasSecondWind(actor) || "secondWind" in resources) limited.secondWind = 1;
   if (dnd5eSrdHasRage(actor) || "rage" in resources) limited.rage = 1;
   if (dnd5eSrdHasChannelDivinity(actor) || "channelDivinity" in resources) limited.channelDivinity = 1;
+  if (paladinChannelKey(actor.data) === "paladinChannelDivinity") limited.paladinChannelDivinity = 1;
   if (dnd5eSrdHasWildShape(actor) || "wildShape" in resources) limited.wildShape = 1;
   return limited;
 }
@@ -16346,7 +14480,7 @@ function useDnd5eSrdSpellAction(actor: Actor, items: Item[], rollId: string, opt
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   if (options.ritualCast) {
-    if (!dnd5eSrdWizardRitualSpellAvailable(actor, item)) throw new Error(`${item.name} is not an eligible Wizard ritual in this actor's stored spellbook`);
+    if (!dnd5eSrdRitualSource(actor, item)) throw new Error(`${item.name} is not an eligible ritual`);
     return {
       systemId: DND_5E_SRD_SYSTEM_ID,
       actorId: actor.id,
@@ -16393,7 +14527,12 @@ function useDnd5eSrdSpellAction(actor: Actor, items: Item[], rollId: string, opt
   if (typeof options.spellSlotLevel === "number" && Math.floor(options.spellSlotLevel) !== slotLevel) {
     throw new Error(`Pact Magic uses this actor's fixed level ${slotLevel} slots`);
   }
-  const slotPool = multiclass ? "pactSlots" : "spellSlots";
+  return spendDnd5eSrdPactSlot(actor, rollId, warlockLevel);
+}
+
+function spendDnd5eSrdPactSlot(actor: Actor, rollId: string, warlockLevel: number): SystemActionUseResult {
+  const slotLevel = dnd5eSrdWarlockPactMagicSlotLevel(warlockLevel);
+  const slotPool = dnd5eSrdActorClassLevels(actor).length > 1 ? "pactSlots" : "spellSlots";
   const pactSlots = normalizeExactResourcePools(actor.data[slotPool], defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true });
   const result = consumeResourcePool(pactSlots, `level${slotLevel}`, 1, `Level ${slotLevel} Pact Magic Slot`, "pactSlot");
   return {
@@ -16612,32 +14751,10 @@ function normalizeDnd5eSrdResources(
   data: Record<string, unknown> = {},
   options: { raiseMaxToDefault?: boolean } = {}
 ): Record<string, Record<string, unknown> & { current: number; max: number }> {
-  const storedClasses = Array.isArray(data.classes) ? data.classes.flatMap((entry) => {
-    const record = recordValue(entry);
-    const storedClassName = stringValue(record.className) ?? stringValue(record.class);
-    const storedLevel = Math.max(0, Math.floor(numericValue(record.level, 0)));
-    return storedClassName && storedLevel > 0 ? [{ className: storedClassName, level: storedLevel }] : [];
-  }) : [];
-  const legacyClassName = stringValue(data.class);
-  const classes = storedClasses.length > 0
-    ? storedClasses
-    : legacyClassName
-      ? [{ className: legacyClassName, level: Math.max(1, Math.floor(numericValue(data.level, 1))) }]
-      : [];
-  const defaults: Record<string, Record<string, unknown>> = classes.length > 1
-    ? {
-        ...defaultDnd5eSrdSpeciesResourcesForData(data, classes.reduce((sum, entry) => sum + entry.level, 0)),
-        ...Object.assign({}, ...classes.map((entry) => defaultDnd5eSrdClassResources(entry.className, entry.level, data)))
-      }
-    : classes.length === 1
-      ? defaultDnd5eSrdResources(classes[0]!.className, classes[0]!.level, data)
-      : defaultDnd5eSrdResources(className, level, data);
-  const pools = normalizeResourcePools(value, defaults, options);
-  for (const [key, defaultPool] of Object.entries(defaults)) {
-    const recovery = stringValue(defaultPool.recovery);
-    if (recovery && pools[key]) pools[key] = { ...pools[key], recovery };
-  }
-  return pools;
+  const classes = dnd5eSrdActorClassLevels({ data });
+  if (!classes.length) classes.push({ className, level });
+  const total = classes.reduce((sum, entry) => sum + entry.level, 0);
+  return dnd5eSrdCombinedClassResources(value, classes, data, total, options);
 }
 
 function normalizeDnd5eSrdSpellSlots(
@@ -16658,162 +14775,9 @@ function normalizeDnd5eSrdSpellSlots(
   return pools;
 }
 
-function defaultDnd5eSrdResources(className: string, level = 1, data: Record<string, unknown> = {}): Record<string, Record<string, unknown>> {
-  return {
-    ...defaultDnd5eSrdClassResources(className, level, data),
-    ...defaultDnd5eSrdSpeciesResourcesForData(data, level)
-  };
-}
-
-function defaultDnd5eSrdClassResources(className: string, level = 1, data: Record<string, unknown> = {}): Record<string, Record<string, unknown>> {
-  if (className === "Fighter") {
-    const resources: Record<string, Record<string, unknown>> = {
-      secondWind: { current: dnd5eSrdSecondWindMax(level), max: dnd5eSrdSecondWindMax(level), recovery: "short" }
-    };
-    const actionSurgeMax = dnd5eSrdActionSurgeMax(level);
-    if (actionSurgeMax > 0) resources.actionSurge = { current: actionSurgeMax, max: actionSurgeMax, recovery: "short" };
-    return resources;
-  }
-  if (className === "Cleric") {
-    const channelDivinityMax = dnd5eSrdChannelDivinityMax(level);
-    return channelDivinityMax > 0 ? { channelDivinity: { current: channelDivinityMax, max: channelDivinityMax, recovery: "short" } } : {};
-  }
-  if (className === "Barbarian") {
-    return { rage: { current: dnd5eSrdRageMax(level), max: dnd5eSrdRageMax(level), recovery: "short" } };
-  }
-  if (className === "Bard") {
-    const max = dnd5eSrdBardicInspirationMax(data);
-    return { bardicInspiration: { current: max, max, recovery: Math.max(1, Math.floor(level)) >= 5 ? "short" : "long" } };
-  }
-  if (className === "Paladin") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {
-      layOnHands: { current: dnd5eSrdLayOnHandsMax(normalized), max: dnd5eSrdLayOnHandsMax(normalized), recovery: "long" }
-    };
-    if (normalized >= 2) resources.paladinsSmite = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 3) resources.channelDivinity = { current: dnd5eSrdChannelDivinityMax(normalized), max: dnd5eSrdChannelDivinityMax(normalized), recovery: "short" };
-    if (normalized >= 5) resources.faithfulSteed = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 20 && normalizeStringArray(data.features).includes("Holy Nimbus")) resources.holyNimbus = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Ranger") {
-    const max = dnd5eSrdFavoredEnemyMax(level);
-    return { favoredEnemy: { current: max, max, recovery: "long" } };
-  }
-  if (className === "Monk") {
-    const normalized = Math.max(1, Math.floor(level));
-    if (normalized < 2) return {};
-    const resources: Record<string, Record<string, unknown>> = {
-      focus: { current: dnd5eSrdMonkFocusMax(normalized), max: dnd5eSrdMonkFocusMax(normalized), recovery: "short" },
-      uncannyMetabolism: { current: 1, max: 1, recovery: "long" }
-    };
-    if (normalized >= 6 && normalizeStringArray(data.features).includes("Wholeness of Body")) {
-      const wholenessMax = dnd5eSrdOpenHandWholenessMaxFromData(data);
-      resources.wholenessOfBody = { current: wholenessMax, max: wholenessMax, recovery: "long" };
-    }
-    return resources;
-  }
-  if (className === "Sorcerer") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {
-      innateSorcery: { current: 2, max: 2, recovery: "long" }
-    };
-    const sorceryPointsMax = dnd5eSrdSorceryPointsMax(normalized);
-    if (sorceryPointsMax > 0) resources.sorceryPoints = { current: sorceryPointsMax, max: sorceryPointsMax, recovery: "long" };
-    if (normalized >= 5) resources.sorcerousRestoration = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Dragon Wings")) resources.dragonWings = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 18 && normalizeStringArray(data.features).includes("Dragon Companion")) resources.dragonCompanion = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Warlock") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {};
-    if (normalized >= 2) resources.magicalCunning = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 6 && normalizeStringArray(data.features).includes("Dark One's Own Luck")) {
-      const attributes = recordValue(data.attributes);
-      const max = Math.max(1, abilityModifier(numericValue(attributes.charisma, 10)));
-      resources.fiendLuck = { current: max, max, recovery: "long" };
-    }
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Hurl Through Hell")) resources.hurlThroughHell = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  if (className === "Druid") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = {};
-    const wildShapeMax = dnd5eSrdWildShapeMax(normalized);
-    if (wildShapeMax > 0) resources.wildShape = { current: wildShapeMax, max: wildShapeMax, recovery: "short" };
-    if (normalized >= 5) resources.wildResurgence = { current: 1, max: 1, recovery: "long" };
-    if (normalized >= 10 && normalizeStringArray(data.features).includes("Moonlight Step")) {
-      const attributes = recordValue(data.attributes);
-      const moonlightStepMax = Math.max(1, abilityModifier(numericValue(attributes.wisdom, 10)));
-      resources.moonlightStep = { current: moonlightStepMax, max: moonlightStepMax, recovery: "long" };
-    }
-    return resources;
-  }
-  if (className === "Wizard") {
-    const normalized = Math.max(1, Math.floor(level));
-    const resources: Record<string, Record<string, unknown>> = { arcaneRecovery: { current: 1, max: 1, recovery: "long" } };
-    if (normalized >= 14 && normalizeStringArray(data.features).includes("Overchannel")) resources.overchannel = { current: 1, max: 1, recovery: "long" };
-    return resources;
-  }
-  return {};
-}
-
-function dnd5eSrdSecondWindMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 10) return 4;
-  if (normalized >= 4) return 3;
-  return 2;
-}
-
-function dnd5eSrdActionSurgeMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 17 ? 2 : normalized >= 2 ? 1 : 0;
-}
-
-function dnd5eSrdChannelDivinityMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 18) return 4;
-  if (normalized >= 6) return 3;
-  if (normalized >= 2) return 2;
-  return 0;
-}
-
-function dnd5eSrdRageMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 6;
-  if (normalized >= 12) return 5;
-  if (normalized >= 6) return 4;
-  if (normalized >= 3) return 3;
-  return 2;
-}
-
 function dnd5eSrdBardicInspirationMax(data: Record<string, unknown>): number {
   const attributes = recordValue(data.attributes);
   return Math.max(1, abilityModifier(numericValue(attributes.charisma, 16)));
-}
-
-function dnd5eSrdLayOnHandsMax(level: number): number {
-  return Math.max(1, Math.floor(level)) * 5;
-}
-
-function dnd5eSrdFavoredEnemyMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 6;
-  if (normalized >= 13) return 5;
-  if (normalized >= 9) return 4;
-  if (normalized >= 5) return 3;
-  return 2;
-}
-
-function dnd5eSrdMonkFocusMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 2 ? normalized : 0;
-}
-
-function dnd5eSrdSorceryPointsMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  return normalized >= 2 ? normalized : 0;
 }
 
 function dnd5eSrdEldritchInvocationsKnown(level: number): number {
@@ -16842,14 +14806,6 @@ function dnd5eSrdMagicalCunningLimit(level: number): number {
   return normalized >= 20 ? maxSlots : Math.ceil(maxSlots / 2);
 }
 
-function dnd5eSrdWildShapeMax(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 17) return 4;
-  if (normalized >= 6) return 3;
-  if (normalized >= 2) return 2;
-  return 0;
-}
-
 function dnd5eSrdWildShapeKnownForms(level: number): number {
   const normalized = Math.max(1, Math.floor(level));
   if (normalized >= 8) return 8;
@@ -16867,79 +14823,13 @@ function dnd5eSrdWildShapeMaxChallengeRating(level: number): string {
 
 function defaultDnd5eSrdSpellSlots(className: string, level: number): Record<string, Record<string, unknown>> {
   if (className === "Warlock") return defaultDnd5eSrdWarlockPactMagicSlots(level);
-  if (className === "Paladin" || className === "Ranger") return defaultDnd5eSrdHalfCasterSpellSlots(level);
-  if (className !== "Bard" && className !== "Cleric" && className !== "Druid" && className !== "Sorcerer" && className !== "Wizard") return {};
-  return defaultDnd5eSrdFullCasterSpellSlots(level);
-}
-
-function defaultDnd5eSrdFullCasterSpellSlots(level: number): Record<string, Record<string, unknown>> {
-  const normalized = Math.max(1, Math.min(20, Math.floor(level)));
-  const table: Record<number, number[]> = {
-    1: [2],
-    2: [3],
-    3: [4, 2],
-    4: [4, 3],
-    5: [4, 3, 2],
-    6: [4, 3, 3],
-    7: [4, 3, 3, 1],
-    8: [4, 3, 3, 2],
-    9: [4, 3, 3, 3, 1],
-    10: [4, 3, 3, 3, 2],
-    11: [4, 3, 3, 3, 2, 1],
-    12: [4, 3, 3, 3, 2, 1],
-    13: [4, 3, 3, 3, 2, 1, 1],
-    14: [4, 3, 3, 3, 2, 1, 1],
-    15: [4, 3, 3, 3, 2, 1, 1, 1],
-    16: [4, 3, 3, 3, 2, 1, 1, 1],
-    17: [4, 3, 3, 3, 2, 1, 1, 1, 1],
-    18: [4, 3, 3, 3, 3, 1, 1, 1, 1],
-    19: [4, 3, 3, 3, 3, 2, 1, 1, 1],
-    20: [4, 3, 3, 3, 3, 2, 2, 1, 1]
-  };
-  return Object.fromEntries(
-    (table[normalized] ?? table[1]!).map((slotCount, index) => {
-      const key = `level${index + 1}`;
-      return [key, { current: slotCount, max: slotCount, recovery: "long" }];
-    })
-  );
+  return dnd5eSrdMulticlassSpellSlots([{ className, level: Math.max(1, level) }]);
 }
 
 function defaultDnd5eSrdWarlockPactMagicSlots(level: number): Record<string, Record<string, unknown>> {
   const slotLevel = dnd5eSrdWarlockPactMagicSlotLevel(level);
   const slotCount = dnd5eSrdWarlockPactMagicSlotCount(level);
   return { [`level${slotLevel}`]: { current: slotCount, max: slotCount, recovery: "short" } };
-}
-
-function defaultDnd5eSrdHalfCasterSpellSlots(level: number): Record<string, Record<string, unknown>> {
-  const normalized = Math.max(1, Math.min(20, Math.floor(level)));
-  const table: Record<number, number[]> = {
-    1: [2],
-    2: [2],
-    3: [3],
-    4: [3],
-    5: [4, 2],
-    6: [4, 2],
-    7: [4, 3],
-    8: [4, 3],
-    9: [4, 3, 2],
-    10: [4, 3, 2],
-    11: [4, 3, 3],
-    12: [4, 3, 3],
-    13: [4, 3, 3, 1],
-    14: [4, 3, 3, 1],
-    15: [4, 3, 3, 2],
-    16: [4, 3, 3, 2],
-    17: [4, 3, 3, 3, 1],
-    18: [4, 3, 3, 3, 1],
-    19: [4, 3, 3, 3, 2],
-    20: [4, 3, 3, 3, 2]
-  };
-  return Object.fromEntries(
-    (table[normalized] ?? table[1]!).map((slotCount, index) => {
-      const key = `level${index + 1}`;
-      return [key, { current: slotCount, max: slotCount, recovery: "long" }];
-    })
-  );
 }
 
 function averageHitDie(hitDieSize: string): number {
@@ -16973,10 +14863,19 @@ function conditionClearsOnRest(entry: RulesCompendiumEntry, restType: SystemRest
   return booleanValue(data.shortRestClears);
 }
 
+export function dnd5eSrdActionItem(actor: Actor, items: Item[], rollId: string): Item | undefined {
+  return actionItemForRoll(actor, items, rollId, ["spell", "item"]);
+}
+
 function actionItemForRoll(actor: Actor, items: Item[], rollId: string, prefixes: string[]): Item | undefined {
-  return items
-    .filter((item) => itemBelongsToActor(actor, item))
-    .find((item) => prefixes.some((prefix) => rollId.startsWith(`${prefix}-${item.id}-`)));
+  // Imported identifiers can contain dashes. A shorter prefix must not spend a different stack.
+  let matched: Item | undefined;
+  for (const item of items) {
+    if (matched && item.id.length <= matched.id.length) continue;
+    if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) continue;
+    if (prefixes.some((prefix) => rollId.startsWith(`${prefix}-${item.id}-`))) matched = item;
+  }
+  return matched;
 }
 
 function titleCaseWords(value: string): string {

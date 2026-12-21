@@ -91,13 +91,22 @@ export interface DamageDraft {
 }
 
 export function newDamageDraft(primaryId: string, prefill?: DamagePrefill): DamageDraft {
+  const strike = prefill?.kind === "legendary" ? prefill : undefined;
+  const mixed = strike && strike.components.length > 1;
+  const hazard = prefill?.kind === "environment" ? prefill : undefined;
+  const formula = hazard && !/^\d+$/.test(hazard.formula) ? hazard.formula : undefined;
   return {
-    mode: "amount", amount: String(prefill?.amount ?? 1), formula: "1d6", damageType: prefill ? "" : "fire", criticalHit: false,
-    components: [
+    mode: mixed ? "components" : formula ? "formula" : "amount",
+    amount: prefill?.kind === "environment" ? (formula ? "1" : prefill.formula) : String(prefill?.amount ?? 1),
+    formula: formula ?? "1d6",
+    damageType: hazard?.damageType ?? strike?.components[0]?.damageType ?? (prefill ? "" : "fire"),
+    criticalHit: !!strike?.criticalHit,
+    components: mixed ? strike.components.map((part, index) =>
+      ({ id: "strike-" + index, amount: String(part.amount), damageType: part.damageType })) : [
       { id: "first", amount: "1", damageType: "slashing" },
       { id: "second", amount: "1", damageType: "fire" },
     ],
-    recipients: prefill?.kind === "roll" ? [] : [primaryId], rulings: {}
+    recipients: prefill?.kind === "roll" || hazard ? [] : [primaryId], rulings: {}
   };
 }
 

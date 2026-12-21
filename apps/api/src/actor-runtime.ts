@@ -56,6 +56,19 @@ export function systemActionOptions(
 }
 
 export function systemCastingRequestError(systemId: string, body: Record<string, unknown>): string | undefined {
+  const smite = body.rollId === "feature-divine-smite-damage";
+  if (systemId === DND_5E_SRD_SYSTEM_ID && typeof body.rollId === "string" && (body.rollId.startsWith("spell-") || smite)) {
+    // Legacy formula-only rolls cap a high slot at 9. Never coerce an
+    // invalid payment, prepared action or applied effect into a legal one.
+    const slot = body.spellSlotLevel;
+    const formulaOnly = !smite && !body.consumeResources && !body.applyEffect && !body.prepare &&
+      body.preparedPreviewKey === undefined && body.weaponMastery === undefined && body.continuationId === undefined;
+    if (slot !== undefined && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || (slot > 9 && !formulaOnly))) {
+      return "Choose a whole spell slot level from 1 to 9.";
+    }
+    if (body.useFreeResource !== undefined && typeof body.useFreeResource !== "boolean") return "useFreeResource must be a boolean.";
+    if (slot !== undefined && body.useFreeResource) return "Choose one casting resource, either a slot or a free cast.";
+  }
   if (body.ritualCast === undefined && body.usePactSlot === undefined) return;
   if (systemId !== DND_5E_SRD_SYSTEM_ID) return "Ritual and Pact Magic casting require the D&D SRD system.";
   if (body.preparedPreviewKey !== undefined) return "Casting choices are already bound to the reviewed action.";

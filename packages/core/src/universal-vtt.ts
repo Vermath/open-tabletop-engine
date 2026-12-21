@@ -1,12 +1,6 @@
 import { gridMetrics, isGridType } from "./scene-grid.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS } from "./scene-vision-budget.js";
-import type { GridType, LightSource, PermissionName, UniversalVttImportOptions, VisionPoint, Wall } from "./types.js";
-
-/** In addition to scene creation, a private room key needs the same grants
- * as editing GM map pins and creating and reading their journal target. */
-export const roomKeyPermissions = [
-  "scene.update", "campaign.update", "token.reveal", "journal.create", "journal.read", "journal.readSecret",
-] as const satisfies readonly PermissionName[];
+import type { GridType, LightSource, UniversalVttImportOptions, VisionPoint, Wall } from "./types.js";
 
 /** Checked before image allocation or polyline expansion. */
 export const UNIVERSAL_VTT_LIMITS = {

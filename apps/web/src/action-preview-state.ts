@@ -1,4 +1,5 @@
-import type { Actor, Item } from "@open-tabletop/core";
+import type { Actor, Combat, Item } from "@open-tabletop/core";
+import { combatTurnCombatant } from "./combat-order.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 export interface ActionPreviewFingerprintInput extends ActorActionResourceInput {
@@ -300,14 +301,18 @@ export function actionPreviewContinuationMetadata(preview: unknown): ActionPrevi
 export function actionPreviewContinuationTickets(
   actorData: unknown,
   actorId: string,
-  combat: { id: string; round: number; turnIndex: number } | undefined,
+  combat: Combat | Pick<Combat, "id" | "round" | "turnIndex"> | undefined,
   rollId: string,
   targetActorIds: ReadonlyArray<string>
 ): ActionPreviewContinuationTicket[] {
   if (!combat || !actorId || !rollId) return [];
   const actionEconomy = record(record(actorData).rulesEngine).actionEconomy;
   const ledger = record(record(record(actionEconomy).continuations)[combat.id]);
-  if (finiteInteger(ledger.round) !== combat.round || finiteInteger(ledger.turnIndex) !== combat.turnIndex || nonEmptyString(ledger.actorId) !== actorId) return [];
+  if (finiteInteger(ledger.round) !== combat.round || nonEmptyString(ledger.actorId) !== actorId) return [];
+  // Initiative can reorder a roster mid-turn. When available, use the current
+  // actor as the server does. A real turn start clears that actor's tickets.
+  if ("combatants" in combat ? combatTurnCombatant(combat, "current")?.actorId !== actorId
+    : finiteInteger(ledger.turnIndex) !== combat.turnIndex) return [];
   const requestedTargets = [...new Set(targetActorIds.filter((targetId) => Boolean(targetId.trim())))];
   if (!Array.isArray(ledger.tickets)) return [];
   return ledger.tickets.flatMap((value): ActionPreviewContinuationTicket[] => {
@@ -320,6 +325,8 @@ export function actionPreviewContinuationTickets(
       : requestedTargets.length > 0 && requestedTargets.every((targetId) => storedTargets.includes(targetId));
     const allowance = allowances.find((entry) => nonEmptyString(entry.rollId) === rollId);
     if (!continuationId || !targetMatches || !allowance) return [];
+    if (allowance.singleTargetIds !== undefined &&
+        (requestedTargets.length !== 1 || !stringList(allowance.singleTargetIds).includes(requestedTargets[0]!))) return [];
     const level = finiteInteger(allowance.spellSlotLevel);
     const metadata = actionPreviewContinuationMetadata({ action: { metadata: ticket } });
     const requestedTargetSet = new Set(requestedTargets);

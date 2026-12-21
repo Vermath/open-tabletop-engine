@@ -5,6 +5,11 @@ import { ruleTime, type TableRuleControls } from "./table-rules-state.js";
 
 export function RuleEffects({ rule }: { rule: TableRule }) {
   return <div className="rule-effects">
+    {!!rule.preview.mechanics?.length && <div className="rule-wide">
+      <h4 className="rule-audience"><ShieldCheck size={14} aria-hidden="true" />Character effects</h4>
+      <ul className="rule-mechanics">{rule.preview.mechanics.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+      <p>Changes appear on the affected sheets. Only GMs see the rule and its dice.</p>
+    </div>}
     <div>
       <h4 className="rule-audience"><LockKeyhole size={14} aria-hidden="true" />GMs only</h4>
       <p>{rule.effects.notice ?? "Rule name, trigger and history"}</p>
@@ -31,6 +36,7 @@ export function RuleDecision({ rule, prompt, busy, send, stopped }: DecisionProp
       <time dateTime={prompt.occurredAt}>{ruleTime(prompt.occurredAt)}</time>
     </div>
     <p>{prompt.reason}</p>
+    {!!prompt.recipients?.length && <strong>Applies to {prompt.recipients.join(", ")}</strong>}
     <RuleEffects rule={rule} />
     {problem && <p className="table-danger">{problem}</p>}
     <div className="table-tools-buttons">

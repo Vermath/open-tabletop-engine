@@ -1,4 +1,9 @@
 import type { Combat, Dnd5eSrdAttackOutcome, Dnd5eSrdCriticalOutcome } from "@open-tabletop/api-contracts";
+import {
+  DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID,
+  DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID,
+  DND_5E_SRD_UNARMED_STRIKE_ROLL_ID
+} from "./dnd-roll-identifiers.js";
 export type { Dnd5eSrdAttackOutcome, Dnd5eSrdCriticalOutcome } from "@open-tabletop/api-contracts";
 
 type JsonRecord = Record<string, unknown>;
@@ -43,13 +48,21 @@ export function dnd5eSrdActionKind(roll: { id: string; formula: string; metadata
   if (metadata.reaction === true || activations.some((activation) => activation.includes("reaction")) || roll.id.includes("retaliation") || roll.id.includes("cutting-words")) return "reaction";
   if (activations.some((activation) => activation.includes("bonus"))) return "bonusAction";
   if (activations.some((activation) => activation === "free" || activation === "no action required" || activation === "no-action" || activation === "on-hit" || activation === "follow-up")) return "free";
-  if (roll.formula === "0" && activations.length === 0) return "free";
+  if (roll.formula === "0" && activations.length === 0 && roll.id !== DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) return "free";
   return "action";
 }
 
 export interface Dnd5eSrdTurnActionUse {
   rollId: string;
   usedAt: string;
+  /** One Attack action can be resolved over several reviewed rolls. */
+  attack?: {
+    limit: number;
+    used: number;
+    weapon?: true;
+    lightWeaponIds?: string[];
+    once?: string[];
+  };
 }
 
 /** Persisted per-combat, per-turn standard-Action ledger. */
@@ -61,15 +74,20 @@ export interface Dnd5eSrdTurnActionLedger {
   actionSurgeGrants: number;
   uses: Dnd5eSrdTurnActionUse[];
   actionSurgeUsedAt?: string;
+  magicActionUsed?: true;
+  spellSlotCast?: true;
+  lightExtraAttack?: "bonus" | "nick";
 }
 
 export interface Dnd5eSrdActionEconomyBlocked {
-  code: "action_out_of_turn" | "action_already_used" | "action_surge_out_of_turn" | "action_surge_already_used";
+  code: "action_out_of_turn" | "action_already_used" | "action_surge_out_of_turn" | "action_surge_already_used"
+    | "attack_limit" | "attack_once" | "magic_action_used" | "spell_slot_cast"
+    | "light_attack_required" | "light_attack_used";
   reason: string;
 }
 
 export interface Dnd5eSrdActionEconomyAuditEvent {
-  code: "action.used" | "action-surge.granted" | "continuation.armed" | "continuation.consumed";
+  code: "action.used" | "attack.continued" | "action-surge.granted" | "continuation.armed" | "continuation.consumed";
   actorId: string;
   rollId: string;
   message: string;
@@ -88,6 +106,9 @@ export interface Dnd5eSrdContinuationAllowance {
   exclusiveGroup?: string;
   spellSlotLevel?: number;
   oncePerTurn?: boolean;
+  /** Use this allowance against exactly one of these qualifying hits. */
+  singleTargetIds?: string[];
+  omitPositiveModifier?: true;
 }
 
 export interface Dnd5eSrdContinuationGrant {
@@ -108,6 +129,7 @@ export interface Dnd5eSrdContinuationResult {
   /** Targets whose follow-up damage must use the critical-hit formula. */
   criticalHitTargetActorIds?: string[];
   sourceDamageType?: string;
+  omitPositiveModifier?: true;
   auditEvents: Dnd5eSrdActionEconomyAuditEvent[];
 }
 
@@ -151,7 +173,28 @@ function currentActorId(combat: Pick<Combat, "turnIndex" | "combatants">): strin
   return combat.combatants[combat.turnIndex]?.actorId;
 }
 
-function storedLedger(data: JsonRecord, combat: Pick<Combat, "id" | "round" | "turnIndex">, actorId: string): Dnd5eSrdTurnActionLedger {
+function parsedUse(entry: unknown): Dnd5eSrdTurnActionUse[] {
+  const value = record(entry);
+  const rollId = text(value.rollId);
+  const usedAt = text(value.usedAt);
+  if (!rollId || !usedAt) return [];
+  const use: Dnd5eSrdTurnActionUse = { rollId, usedAt };
+  const attack = record(value.attack);
+  const limit = finiteInteger(attack.limit);
+  const used = finiteInteger(attack.used, -1);
+  // An older save records only the spent Action. Never infer unused attacks.
+  if (limit >= 1 && limit <= 4 && used >= 0 && used <= limit) {
+    use.attack = { limit, used };
+    if (attack.weapon === true) use.attack.weapon = true;
+    if (Array.isArray(attack.lightWeaponIds)) {
+      use.attack.lightWeaponIds = attack.lightWeaponIds.filter((id): id is string => Boolean(text(id)));
+    }
+    if (Array.isArray(attack.once)) use.attack.once = attack.once.filter((id): id is string => typeof id === "string");
+  }
+  return [use];
+}
+
+export function dnd5eSrdTurnActionLedger(data: JsonRecord, combat: Pick<Combat, "id" | "round" | "turnIndex">, actorId: string): Dnd5eSrdTurnActionLedger {
   const rules = record(data.rulesEngine);
   const economy = record(rules.actionEconomy);
   const actions = record(economy.standardActions);
@@ -163,14 +206,7 @@ function storedLedger(data: JsonRecord, combat: Pick<Combat, "id" | "round" | "t
   if (!sameTurn) {
     return { round: combat.round, turnIndex: combat.turnIndex, actorId, actionsUsed: 0, actionSurgeGrants: 0, uses: [] };
   }
-  const uses = Array.isArray(stored.uses)
-    ? stored.uses.flatMap((entry) => {
-        const value = record(entry);
-        const rollId = text(value.rollId);
-        const usedAt = text(value.usedAt);
-        return rollId && usedAt ? [{ rollId, usedAt }] : [];
-      })
-    : [];
+  const uses = Array.isArray(stored.uses) ? stored.uses.flatMap(parsedUse) : [];
   return {
     round: combat.round,
     turnIndex: combat.turnIndex,
@@ -178,6 +214,9 @@ function storedLedger(data: JsonRecord, combat: Pick<Combat, "id" | "round" | "t
     actionsUsed: finiteInteger(stored.actionsUsed),
     actionSurgeGrants: Math.min(1, finiteInteger(stored.actionSurgeGrants)),
     uses,
+    ...(stored.magicActionUsed === true || uses.some((use) => use.rollId.startsWith("spell-")) ? { magicActionUsed: true } : {}),
+    ...(stored.spellSlotCast === true ? { spellSlotCast: true } : {}),
+    ...(stored.lightExtraAttack === "bonus" || stored.lightExtraAttack === "nick" ? { lightExtraAttack: stored.lightExtraAttack } : {}),
     ...(text(stored.actionSurgeUsedAt) ? { actionSurgeUsedAt: text(stored.actionSurgeUsedAt) } : {})
   };
 }
@@ -255,13 +294,18 @@ export function consumeDnd5eSrdContinuation(
   const ledger = continuationLedger(data, combat, actorId);
   const tickets = Array.isArray(ledger.tickets) ? ledger.tickets.map(record) : [];
   const requestedTargets = [...new Set(targetActorIds)];
+  const matches = (allowance: JsonRecord) =>
+    text(allowance.rollId) === rollId
+    && (typeof allowance.spellSlotLevel !== "number" || allowance.spellSlotLevel === spellSlotLevel)
+    && (allowance.singleTargetIds === undefined || (Array.isArray(allowance.singleTargetIds)
+      && requestedTargets.length === 1 && allowance.singleTargetIds.includes(requestedTargets[0])));
   const matchingTicketIndexes: number[] = [];
   for (let index = tickets.length - 1; index >= 0; index -= 1) {
     const ticket = tickets[index]!;
     if (continuationId && text(ticket.continuationId) !== continuationId) continue;
     const storedTargets = Array.isArray(ticket.targetActorIds) ? ticket.targetActorIds.filter((value): value is string => typeof value === "string") : [];
     const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
-    if (allowances.some((allowance) => text(allowance.rollId) === rollId && (typeof allowance.spellSlotLevel !== "number" ? true : allowance.spellSlotLevel === spellSlotLevel))
+    if (allowances.some(matches)
       && (storedTargets.length === 0 ? requestedTargets.length === 0 : requestedTargets.length > 0 && requestedTargets.every((targetId) => storedTargets.includes(targetId)))) matchingTicketIndexes.push(index);
   }
   if (!continuationId && matchingTicketIndexes.length > 1) return { data, blocked: { code: "continuation_ambiguous", reason: `${rollId} matches more than one predecessor; choose the exact continuation.` }, auditEvents: [] };
@@ -270,7 +314,7 @@ export function consumeDnd5eSrdContinuation(
   const ticket = tickets[ticketIndex]!;
   const matchedContinuationId = text(ticket.continuationId);
   const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
-  const matched = allowances.find((allowance) => text(allowance.rollId) === rollId && (typeof allowance.spellSlotLevel !== "number" ? true : allowance.spellSlotLevel === spellSlotLevel))!;
+  const matched = allowances.find(matches)!;
   const exclusiveGroup = text(matched.exclusiveGroup);
   const remaining = allowances.filter((allowance) => exclusiveGroup ? text(allowance.exclusiveGroup) !== exclusiveGroup : text(allowance.rollId) !== rollId);
   if (remaining.length > 0) tickets[ticketIndex] = { ...ticket, allowances: remaining };
@@ -289,41 +333,121 @@ export function consumeDnd5eSrdContinuation(
     ...(Array.isArray(ticket.criticalOutcomes) ? { criticalOutcomes: parsedCriticalOutcomes(ticket.criticalOutcomes, requestedTargets) } : {}),
     ...(Array.isArray(ticket.criticalHitTargetActorIds) ? { criticalHitTargetActorIds: ticket.criticalHitTargetActorIds.filter((value): value is string => typeof value === "string" && requestedTargets.includes(value)) } : {}),
     ...(text(ticket.sourceDamageType) ? { sourceDamageType: text(ticket.sourceDamageType) } : {}),
+    ...(matched.omitPositiveModifier === true ? { omitPositiveModifier: true } : {}),
     auditEvents: [{ code: "continuation.consumed", actorId, rollId, message: "Action continuation consumed", data: { combatId: combat.id, continuationId: matchedContinuationId, sourceRollId: text(ticket.sourceRollId), targetActorIds: requestedTargets, criticalOutcomes: parsedCriticalOutcomes(ticket.criticalOutcomes, requestedTargets) } }]
   };
 }
 
-/** Consume one standard Action. Multiple rolls/targets inside this resolver transaction still consume only this one entry. */
+interface StandardActionCost {
+  /** Derived from class levels, equipped item and resolved targets, never request fields. */
+  attacksPerAction: number;
+  attempts: number;
+  weapon: boolean;
+  lightWeaponId?: string;
+  loading: boolean;
+  magic: boolean;
+}
+
+/** An earlier hit is unnecessary. Only a recorded attack with a different
+ * Light weapon qualifies, even when initiative or equipment later changes. */
+export function hasOtherLightAttack(ledger: Dnd5eSrdTurnActionLedger, weaponId: string): boolean {
+  return ledger.uses.some(({ attack }) => attack && attack.used > 0 && attack.lightWeaponIds?.some((id) => id !== weaponId));
+}
+
+export function applyLightExtraAttack(
+  data: JsonRecord, actorId: string, combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants">,
+  weaponId: string, method: "bonus" | "nick"
+): Dnd5eSrdActionEconomyResult {
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
+  if (currentActorId(combat) !== actorId || !hasOtherLightAttack(ledger, weaponId)) {
+    return { data, ledger, blocked: { code: "light_attack_required", reason: "Attack with a different Light weapon first on your turn." }, auditEvents: [] };
+  }
+  if (ledger.lightExtraAttack) {
+    return { data, ledger, blocked: { code: "light_attack_used", reason: "The Light extra attack was already used this turn." }, auditEvents: [] };
+  }
+  ledger.lightExtraAttack = method;
+  return { data: withLedger(data, combat.id, ledger), ledger, auditEvents: [] };
+}
+
+/** Only a spell cast on the actor's own turn can compete with a second cast.
+ * Other turns already allow at most one Reaction. Never store a hidden turn's identity. */
+export function applyDnd5eSrdSlotCast(
+  data: JsonRecord,
+  actorId: string,
+  combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants"> | undefined
+): Dnd5eSrdActionEconomyResult {
+  if (!combat || currentActorId(combat) !== actorId) return { data, auditEvents: [] };
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
+  if (ledger.spellSlotCast) {
+    return { data, ledger, blocked: { code: "spell_slot_cast", reason: "You already cast a spell with a slot this turn. Choose a cantrip or an available free cast, or wait until another turn." }, auditEvents: [] };
+  }
+  ledger.spellSlotCast = true;
+  return { data: withLedger(data, combat.id, ledger), ledger, auditEvents: [] };
+}
+
+/** Spend a standard Action or continue an Attack action that still has attacks. */
 export function applyDnd5eSrdStandardActionUse(
   data: JsonRecord,
   actorId: string,
   rollId: string,
   combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants"> | undefined,
-  now: string
+  now: string,
+  cost?: StandardActionCost
 ): Dnd5eSrdActionEconomyResult {
   if (!combat) return { data, auditEvents: [] };
   if (currentActorId(combat) !== actorId) {
     return { data, blocked: { code: "action_out_of_turn", reason: "A standard Action can be taken only on this actor's turn." }, auditEvents: [] };
   }
-  const ledger = storedLedger(data, combat, actorId);
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
   const maximumActions = 1 + ledger.actionSurgeGrants;
-  if (ledger.actionsUsed >= maximumActions) {
-    return { data, ledger, blocked: { code: "action_already_used", reason: "Standard Action already used on this turn." }, auditEvents: [] };
+  const deny = (code: Dnd5eSrdActionEconomyBlocked["code"], reason: string): Dnd5eSrdActionEconomyResult =>
+    ({ data, ledger, blocked: { code, reason }, auditEvents: [] });
+  const sacredWeapon = rollId === DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID;
+  const breath = rollId === DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID;
+  const attack = cost && (cost.weapon || rollId === DND_5E_SRD_UNARMED_STRIKE_ROLL_ID || breath || sacredWeapon);
+  const count = sacredWeapon ? 0 : breath ? 1 : cost?.attempts ?? 1;
+  const once = cost?.loading || breath || sacredWeapon;
+  const limit = cost?.attacksPerAction ?? 1;
+  if (attack && count > limit) return deny("attack_limit", `This Attack action allows ${limit} attack${limit === 1 ? "" : "s"}. Choose fewer targets.`);
+  if (cost?.loading && count > 1) return deny("attack_once", "A Loading weapon can fire only once per Attack action. Choose one target.");
+  // Keep separate allowances if Action Surge starts a second Attack action.
+  const available = attack && ledger.uses.find(({ attack }) => attack && attack.used < attack.limit &&
+    attack.used + count <= Math.min(limit, attack.limit) && !attack.once?.includes(rollId));
+  if (!available && ledger.actionsUsed >= maximumActions) {
+    if (attack && ledger.uses.some(({ attack }) => attack && attack.used < attack.limit)) {
+      if (once) return deny("attack_once", "You can use this only once per Attack action. Choose another weapon or an Unarmed Strike.");
+      return deny("attack_limit", "Too few attacks remain in this Attack action. Choose fewer targets.");
+    }
+    return deny("action_already_used", "Standard Action already used on this turn.");
   }
-  const nextLedger: Dnd5eSrdTurnActionLedger = {
-    ...ledger,
-    actionsUsed: ledger.actionsUsed + 1,
-    uses: [...ledger.uses, { rollId, usedAt: now }]
-  };
+  if (cost?.magic && ledger.magicActionUsed) {
+    return deny("magic_action_used", "Action Surge cannot grant a second Magic action. Choose a non-Magic action, such as Attack.");
+  }
+  const use: Dnd5eSrdTurnActionUse = available || { rollId, usedAt: now };
+  if (!available) {
+    ledger.actionsUsed += 1;
+    ledger.uses.push(use);
+  }
+  if (cost?.magic) ledger.magicActionUsed = true;
+  if (attack) {
+    use.attack ??= { limit, used: 0 };
+    use.attack.used += count;
+    if (cost.weapon) use.attack.weapon = true;
+    if (cost.weapon && cost.lightWeaponId && !use.attack.lightWeaponIds?.includes(cost.lightWeaponId)) {
+      (use.attack.lightWeaponIds ??= []).push(cost.lightWeaponId);
+    }
+    if (once) (use.attack.once ??= []).push(rollId);
+  }
   return {
-    data: withLedger(data, combat.id, nextLedger),
-    ledger: nextLedger,
+    data: withLedger(data, combat.id, ledger),
+    ledger,
     auditEvents: [{
-      code: "action.used",
+      code: available ? "attack.continued" : "action.used",
       actorId,
       rollId,
-      message: "Standard Action used",
-      data: { combatId: combat.id, round: combat.round, turnIndex: combat.turnIndex, actionsUsed: nextLedger.actionsUsed, maximumActions }
+      message: available ? "Attack action continued" : "Standard Action used",
+      data: { combatId: combat.id, round: combat.round, turnIndex: combat.turnIndex, actionsUsed: ledger.actionsUsed, maximumActions,
+        ...(use.attack ? { attacksUsed: use.attack.used, attacksPerAction: use.attack.limit } : {}) }
     }]
   };
 }
@@ -340,7 +464,7 @@ export function grantDnd5eSrdActionSurge(
   if (currentActorId(combat) !== actorId) {
     return { data, blocked: { code: "action_surge_out_of_turn", reason: "Action Surge can be used only on this actor's turn." }, auditEvents: [] };
   }
-  const ledger = storedLedger(data, combat, actorId);
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
   if (ledger.actionSurgeGrants >= 1) {
     return { data, ledger, blocked: { code: "action_surge_already_used", reason: "Action Surge already granted an additional Action on this turn." }, auditEvents: [] };
   }

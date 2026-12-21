@@ -1,11 +1,34 @@
 import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
-import { formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet-format.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
+import { weaponStrikeReceipt } from "./weapon-strike.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
+
+/** Read the recorded allowance. Never grant attacks from the sheet's total level. */
+export function turnAllowance(input: unknown) {
+  const ledger = recordValue(input);
+  const uses = Array.isArray(ledger.uses) ? ledger.uses : [];
+  const maximum = ledger.actionSurgeGrants === 1 ? 2 : 1;
+  const actions = Math.max(0, maximum - numericValue(ledger.actionsUsed, 0));
+  let attacks = 0;
+  for (const use of uses) {
+    const attack = recordValue(recordValue(use).attack);
+    const limit = numericValue(attack.limit, 0);
+    const used = numericValue(attack.used, -1);
+    if (limit >= 1 && limit <= 4 && used >= 0 && used <= limit) attacks += limit - used;
+  }
+  const attackLabel = attacks === 1 ? "1 attack left" : `${attacks} attacks left`;
+  return {
+    actions, maximum, attacks, attackLabel,
+    magicLimited: ledger.magicActionUsed === true && actions > 0,
+    slotSpent: ledger.spellSlotCast === true,
+    after: `${actions} Action${actions === 1 ? "" : "s"} left${attacks ? " · " + attackLabel : ""}`
+  };
+}
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
@@ -13,7 +36,13 @@ export interface ActorActionResolutionPreview {
     label: string;
     kind: "action" | "bonusAction" | "reaction" | "free";
     metadata?: Record<string, unknown>;
-    ledger?: { actionsUsed: number; actionSurgeGrants: number };
+    ledger?: {
+      actionsUsed: number;
+      actionSurgeGrants: number;
+      uses?: Array<{ rollId: string; attack?: { limit: number; used: number } }>;
+      spellSlotCast?: boolean;
+      magicActionUsed?: boolean;
+    };
   };
   blocked?: { reason: string; code: string; supportStatus?: "automated" | "manual" | "unsupported" };
   rolls?: Array<{ rollId: string; label: string; formula: string; d20Mode?: string; targetActorId?: string; advantageSources?: string[]; disadvantageSources?: string[] }>;
@@ -100,6 +129,10 @@ export function actorActionRequest(
     ...(options.resourceAmount !== undefined ? { resourceAmount: options.resourceAmount } : {}),
     ...(options.ritualCast !== undefined ? { ritualCast: options.ritualCast } : {}),
     ...(options.usePactSlot !== undefined ? { usePactSlot: options.usePactSlot } : {}),
+    ...(options.lightExtraAttack ? { lightExtraAttack: true } : {}),
+    ...(options.sneakAttackEligible !== undefined ? { sneakAttackEligible: options.sneakAttackEligible } : {}),
+    ...(options.weaponTargeting ? { weaponTargeting: options.weaponTargeting } : {}),
+    ...(options.strike ? { strike: true } : {}),
     applyEffect: options.applyEffect,
     targetActorId: options.targetActorId,
     visibility,
@@ -143,6 +176,8 @@ export function preparedActionIsRoutine(prepared: Pick<PreparedActorActionRespon
 
 /** The status line for a committed action. */
 export function committedActionStatus(actorName: string, used: CommittedActorActionResponse, describeDeathSave: (deathSave: NonNullable<ActorActionResolutionPreview["deathSave"]>) => string): string {
+  const strike = weaponStrikeReceipt(used.resolution);
+  if (strike) return actorName + " · " + strike.summary;
   const deathSave = used.resolution?.deathSave;
   if (deathSave) return `${actorName} Death Saving Throw: ${describeDeathSave(deathSave)}`;
   const spent = used.usage?.consumed?.map((item) => `${item.label} ${item.remaining}`).join(", ");
@@ -191,14 +226,23 @@ export function actorActionConsequenceReview(
   options: { actorNames?: ReadonlyMap<string, string>; boundary?: RulesSupportBoundary; applyEffect?: boolean; supportsEffect?: boolean } = {}
 ): ConsequenceReviewRequest {
   const resolution = prepared.resolution;
+  const strike = weaponStrikeReceipt(resolution);
   const boundary = options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false);
   const actorNameFor = (actorId: string) => options.actorNames?.get(actorId) ?? resolution.effects?.find((effect) => effect.targetActorId === actorId)?.targetActorName ?? actorId;
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
+    ...(strike ? [{ label: "Attack result", value: strike.outcome }] : []),
     { label: "Economy", value: titleCaseLabel(resolution.action.kind) },
-    ...(resolution.action.metadata?.ritualCast === true ? [{ label: "Ritual Adept", value: "Spellbook ritual · no slot" }] : []),
+    ...(resolution.action.metadata?.ritualCast === true ? [
+      resolution.action.metadata.ritualSource === "prepared"
+        ? { label: "Ritual", value: "Prepared ritual · no slot" }
+        : { label: "Ritual Adept", value: "Spellbook ritual · no slot" }
+    ] : []),
     ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
-    ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
+    ...(resolution.action.ledger ? [
+      { label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` },
+      { label: "After this action", value: turnAllowance(resolution.action.ledger).after }
+    ] : [])
   ] : [];
   const rollItems = (prepared.rolls ?? []).map((roll, index) => ({
     label: roll.label ?? resolution.rolls?.[index]?.label ?? `Roll ${index + 1}`,
@@ -231,6 +275,7 @@ export function actorActionConsequenceReview(
     detail: condition.reason
   }));
   const saveChoiceItems: ConsequenceReviewItem[] = [
+    ...(strike?.concentration ? [{ label: "Concentration check", value: strike.concentration }] : []),
     ...(resolution.pendingSaves ?? []).map((save) => ({ label: `${actorNameFor(save.actorId)} save`, value: `${save.ability}${save.dc !== undefined ? ` DC ${formatNumber(save.dc)}` : ""}`, detail: save.reason })),
     ...(resolution.pendingChoice ? [{ label: "Choice", value: resolution.pendingChoice.reason, detail: resolution.pendingChoice.options.join(", ") }] : []),
     ...(resolution.pendingReactions ?? []).map((reaction) => ({ label: `${actorNameFor(reaction.actorId)} reaction`, value: reaction.reason }))
@@ -275,6 +320,7 @@ export function actorActionConsequenceReview(
     summary: [
       resolution.action?.label ?? resolution.rolls?.[0]?.label ?? "Prepared action",
       targetSummary,
+      strike?.summary,
       ...(resolution.resourceConsumption ?? []).map((resource) => resource.label + " × " + formatNumber(resource.amount))
     ].filter(Boolean).join(" · "),
     source: actionRuleSource,

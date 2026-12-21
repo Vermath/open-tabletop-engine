@@ -1,0 +1,101 @@
+.sheet-spellbook .book-body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.sheet-spellbook .book-body > :not([hidden]) {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 10px;
+  line-height: 1.4;
+  padding: clamp(12px, 2vw, 18px);
+}
+.sheet-spellbook :is(h3, strong, small, p, input, label, select, button) { min-width: 0; }
+.sheet-spellbook :is(small, dt) { color: var(--muted); font-size: var(--type-small); }
+.sheet-spellbook .book-detail { background: var(--surface-0); border-inline-start: 1px solid var(--line); }
+.sheet-spellbook h3 {
+  margin: 0;
+  font-size: var(--type-title);
+  font-family: var(--font-display);
+  line-height: 1.1;
+  color: var(--accent-strong);
+}
+.sheet-spellbook .book-body :is(input, select, button) {
+  min-height: 40px;
+  max-width: 100%;
+  height: auto;
+  font-size: var(--type-body);
+  white-space: normal;
+  text-overflow: ellipsis;
+}
+.sheet-spellbook .book-body :is(input, select) { width: 100%; padding-inline: 8px; }
+.sheet-spellbook .book-body :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.sheet-spellbook button svg { flex: none; }
+.book-stats, .book-cast, .book-choices { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.book-stats {
+  font-size: var(--type-small);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  padding: 10px;
+}
+.book-stats > div, .book-count, .book-shortcuts, .book-actions, .book-find {
+  display: flex;
+  gap: 5px 9px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.book-stats strong { color: var(--accent-strong); }
+.book-stats .book-pool { white-space: nowrap; }
+.book-pool[data-empty] { color: var(--muted); }
+.book-find label { position: relative; flex: 3 1 8em; }
+.book-find select { flex: 2 1 7em; }
+.book-find svg { position: absolute; inset: 50% auto auto 9px; transform: translateY(-50%); color: var(--muted); }
+.sheet-spellbook .book-find input { padding-inline-start: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); }
+.book-count { justify-content: space-between; }
+.sheet-spellbook .book-count button { color: var(--accent-strong); }
+.sheet-spellbook .book-choices button {
+  text-align: left;
+  justify-content: space-between;
+  padding: 9px;
+  background: var(--surface-2);
+}
+.sheet-spellbook .book-choices button:is(:hover, [aria-pressed="true"]) {
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.book-choices button small { display: block; line-height: 1.45; font-weight: 500; }
+.book-choices .ghost-button > span { min-width: 0; }
+.book-choices button strong { overflow-wrap: anywhere; }
+.sheet-spellbook .book-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.6em), 1fr));
+  align-items: start;
+  gap: 10px;
+  padding-block: 12px;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.book-detail dd { margin: 0; font-weight: 650; }
+.sheet-spellbook .book-detail p { color: var(--paper); }
+.sheet-spellbook .book-cast p { color: var(--muted); font-size: var(--type-small); }
+.book-actions button, .book-shortcuts button { flex: 1 1 auto; justify-content: center; flex-wrap: wrap; }
+.book-actions button strong { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.book-actions button:only-child { opacity: 1; color: var(--paper); }
+.book-empty { justify-self: center; text-align: center; color: var(--accent-strong); }
+.sheet-spellbook .actor-action-cost { gap: 6px; }
+.sheet-spellbook .book-cast .book-upcast { color: var(--accent-strong); }
+@media (max-width: 680px) {
+  .sheet-spellbook .book-body { grid-template-columns: minmax(0, 1fr); }
+  .sheet-spellbook .book-detail { border-inline-start: none; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .sheet-spellbook .book-body :is(input, select, button) { min-height: 44px; }
+}

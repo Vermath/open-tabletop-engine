@@ -1,3 +1,4 @@
+import { tableRuleSpeedDelta } from "@open-tabletop/api-contracts/table-rules";
 import { MAX_MOVEMENT_GROUP, type Actor, type Scene, type Token, type TokenLayer, type VisionPoint, type VisionSnapshot } from "@open-tabletop/core";
 
 interface BoardAccess {
@@ -38,7 +39,8 @@ export function initialMovementBudget(scene: Scene, token: Token, actor?: Actor)
   const speed = actor?.data.effectiveSpeed ?? actor?.data.speed;
   const walk = speed && typeof speed === "object" && "walk" in speed ? speed.walk : speed;
   const number = typeof walk === "string" && walk.trim() ? Number(walk) : walk;
-  return typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : 30;
+  const base = typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : 30;
+  return actor && actor.data.effectiveSpeed == null ? Math.max(0, base + tableRuleSpeedDelta(actor.data)) : base;
 }
 
 /** Match keyboard steps, rotating each arrow to its actual on-screen direction. */

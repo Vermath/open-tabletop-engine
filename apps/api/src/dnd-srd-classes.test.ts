@@ -1610,6 +1610,6 @@ describe("D&D SRD class progression", () => {
     const arrowsPurchase = await srd.purchase(gearBuyer.json().actor.id, "arrows", 2);
     expect(arrowsPurchase.statusCode).toBe(200);
     expect(arrowsPurchase.json().purchase).toEqual(expect.objectContaining({ entryId: "arrows", quantity: 2, unitCostGp: 1, totalCostGp: 2, currency: { gp: 43, sp: 0, cp: 0 } }));
-    expect(arrowsPurchase.json().item).toEqual(expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 2, purchasedForGp: 2, ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" }) }));
+    expect(arrowsPurchase.json().item).toEqual(expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 40, weightLb: 0.05, purchasedForGp: 2, ammunition: "arrow", amountPerPurchase: 20, storage: "quiver" }) }));
   });
 });

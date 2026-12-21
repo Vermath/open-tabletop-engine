@@ -19,7 +19,7 @@ import { Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, Scro
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { workspaceSharePath } from "./workspace-route.js";
 import { localDraftKey } from "./local-draft-storage.js";

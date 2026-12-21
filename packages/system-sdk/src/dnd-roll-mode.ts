@@ -1,5 +1,17 @@
 export type Dnd5eSrdD20Mode = "normal" | "advantage" | "disadvantage";
 
+/** Trusted geometry for one target, derived by the host from a reviewed
+ * source and target. Raw action requests never supply these facts. */
+export interface Dnd5eSrdWeaponTargeting {
+  distanceFt: number;
+  coverBonus: 0 | 2 | 5;
+  sourceCanSeeTarget: boolean;
+  targetCanSeeSource: boolean;
+  longRange?: boolean;
+  threatened?: boolean;
+  ruling?: Dnd5eSrdD20Mode;
+}
+
 export interface Dnd5eSrdD20RollMode {
   mode: Dnd5eSrdD20Mode;
   d20: "1d20" | "2d20kh1" | "2d20kl1";
@@ -23,6 +35,7 @@ export interface Dnd5eSrdD20AutomationSources {
   conditionAdvantageSources: readonly string[];
   conditionDisadvantageSources: readonly string[];
   featureAdvantageSources?: readonly string[];
+  equipmentDisadvantageSources?: readonly string[];
   automaticFailureSources?: readonly string[];
   exhaustionLevel?: number;
 }
@@ -57,13 +70,34 @@ export function dnd5eSrdFormulaD20Mode(formula: string): Dnd5eSrdD20Mode | undef
   return /^1d20/i.test(formula) ? "normal" : undefined;
 }
 
+export function dnd5eSrdWeaponRollMode(
+  advantage: readonly string[], disadvantage: readonly string[], target: Dnd5eSrdWeaponTargeting, prone: boolean,
+): Dnd5eSrdD20RollMode {
+  if (target.ruling) return combineDnd5eSrdD20RollMode(
+    target.ruling === "advantage" ? ["GM ruling"] : [],
+    target.ruling === "disadvantage" ? ["GM ruling"] : [],
+  );
+  const high = [...advantage], low = [...disadvantage];
+  if (target.longRange) low.push("Long range");
+  if (target.threatened) low.push("Ranged attack in close combat");
+  if (!target.sourceCanSeeTarget) low.push("Unseen target");
+  if (!target.targetCanSeeSource) high.push("Unseen attacker");
+  // Prone depends on actual distance, even with a Reach weapon.
+  if (prone) {
+    if (target.distanceFt <= 5) high.push("Prone within 5 feet");
+    else low.push("Prone beyond 5 feet");
+  }
+  return combineDnd5eSrdD20RollMode(high, low);
+}
+
 /** Builds inspectable d20 automation without coupling the combiner to actor storage. */
 export function dnd5eSrdD20AutomationFromSources(input: Dnd5eSrdD20AutomationSources): Dnd5eSrdD20Automation {
   const features = uniqueSources(input.featureAdvantageSources ?? []);
   const failures = uniqueSources(input.automaticFailureSources ?? []);
   const exhaustionLevel = Math.max(0, Math.floor(input.exhaustionLevel ?? 0));
   const conditionMode = combineDnd5eSrdD20RollMode(input.conditionAdvantageSourceIds, input.conditionDisadvantageSourceIds);
-  const combined = combineDnd5eSrdD20RollMode([...features, ...input.conditionAdvantageSources], input.conditionDisadvantageSources);
+  const combined = combineDnd5eSrdD20RollMode([...features, ...input.conditionAdvantageSources],
+    [...input.conditionDisadvantageSources, ...(input.equipmentDisadvantageSources ?? [])]);
   const modifier = exhaustionLevel * -2;
   const metadata: Record<string, unknown> = {};
   const conditionSources = uniqueSources([...input.conditionAdvantageSourceIds, ...input.conditionDisadvantageSourceIds, ...failures, ...(exhaustionLevel > 0 ? ["exhaustion"] : [])]);

@@ -1,4 +1,5 @@
 import { browserUuid } from "./browser-uuid.js";
+import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
 import type {
   Actor,
   Dnd5eSrdSpellPreparationMutationResult,
@@ -7,11 +8,22 @@ import type {
   Item,
 } from "@open-tabletop/core";
 import { AlertTriangle, Check, Eye, WandSparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { apiPost } from "./api.js";
+import type { RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { errorMessage, recordValue } from "./sheet-format.js";
+import { ClassCapacity, LongRestChoices, type PendingSpell } from "./spellbook/prepare.js";
+import { compareSpells, futureSpell, outsideCapacity, ownedSpell, spellLevelLabel, spellSource } from "./spellbook/spells.js";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 
-export interface DndSpellPreparationPanelProps {
+export interface SpellPreparationOptions {
+  classes?: Dnd5eSrdSpellClass[];
+  catalog?: RulesCompendiumEntry[];
+  trigger?: HTMLButtonElement;
+  onFocused?(): void;
+}
+
+export interface DndSpellPreparationPanelProps extends SpellPreparationOptions {
   campaignId: string;
   actor: Actor;
   items: Item[];
@@ -28,13 +40,7 @@ type PendingOperation = "preview" | "apply";
 
 export function initialPreparedSpellIds(actor: Actor, items: Item[]): string[] {
   return items
-    .filter((item) =>
-      item.actorId === actor.id &&
-      item.type === "spell" &&
-      item.data.prepared === true &&
-      item.data.alwaysPrepared !== true &&
-      item.data.cantrip !== true
-    )
+    .filter((item) => ownedSpell(actor, item) && item.data.prepared === true && !outsideCapacity(item))
     .map((item) => item.id)
     .sort();
 }
@@ -42,7 +48,7 @@ export function initialPreparedSpellIds(actor: Actor, items: Item[]): string[] {
 export function spellItemRevisionMap(actor: Actor, items: Item[]): Record<string, string> {
   return Object.fromEntries(
     items
-      .filter((item) => item.actorId === actor.id && item.type === "spell")
+      .filter((item) => ownedSpell(actor, item))
       .map((item) => [item.id, item.updatedAt])
   );
 }
@@ -66,40 +72,65 @@ export function DndSpellPreparationPanel({
   actor,
   items,
   canUpdateActor,
+  classes = [],
+  catalog = [],
+  trigger,
+  onFocused,
   onApplied,
 }: DndSpellPreparationPanelProps) {
-  const actorSpells = items.filter((item) => item.actorId === actor.id && item.type === "spell");
-  const normalSpells = actorSpells.filter((item) => item.data.alwaysPrepared !== true && item.data.cantrip !== true);
-  const alwaysAvailableSpells = actorSpells.filter((item) => item.data.alwaysPrepared === true || item.data.cantrip === true);
+  const actorSpells = items.filter((item) => ownedSpell(actor, item)).sort(compareSpells);
+  const normalSpells = actorSpells.filter((item) => !outsideCapacity(item));
+  const alwaysAvailableSpells = actorSpells.filter(outsideCapacity);
   const revisionMap = spellItemRevisionMap(actor, items);
   const revisionFingerprint = JSON.stringify(revisionMap);
   const [selectedSpellIds, setSelectedSpellIds] = useState(() => initialPreparedSpellIds(actor, items));
-  const [timing, setTiming] = useState<Dnd5eSrdSpellPreparationTiming>(() => storedPreparationTiming(actor));
+  const [additions, setAdditions] = useState<PendingSpell[]>([]);
+  const [chosenTiming, setTiming] = useState<Dnd5eSrdSpellPreparationTiming>();
+  const timing = chosenTiming ?? (classes.length === 1 ? classes[0]!.timing : storedPreparationTiming(actor));
   const [preview, setPreview] = useState<Dnd5eSrdSpellPreparationPreviewResponse>();
+  const [appliedRevision, setAppliedRevision] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<PendingOperation>();
   const [failure, setFailure] = useState("");
   const previewAttemptRef = useRef<MutationAttempt | null>(null);
   const applyAttemptRef = useRef<MutationAttempt | null>(null);
   const previewControllerRef = useRef<AbortController | null>(null);
-  const activeActorIdRef = useRef(actor.id);
+  const activeActorIdRef = useRef<string | undefined>(actor.id);
+  const panel = useRef<HTMLElement>(null);
+  const review = useRef<HTMLDivElement>(null);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const focusAfterRender = useFocusAfterRender();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!trigger) return;
+    // Loadout can finish loading after the user moved on to another control.
+    if (trigger.isConnected && (document.activeElement === trigger || document.activeElement === document.body) && panel.current) {
+      panel.current.focus({ preventScroll: true });
+      panel.current.scrollIntoView({ block: "start" });
+    }
+    onFocused?.();
+  }, [trigger, onFocused]);
+
+  useLayoutEffect(() => {
     activeActorIdRef.current = actor.id;
-    previewControllerRef.current?.abort();
+    return () => { activeActorIdRef.current = undefined; };
+  }, [actor.id]);
+
+  useLayoutEffect(() => {
     setSelectedSpellIds(initialPreparedSpellIds(actor, items));
-    setTiming(storedPreparationTiming(actor));
-    setPreview(undefined);
-    setConfirmed(false);
-    setPending(undefined);
-    setFailure("");
-    previewAttemptRef.current = null;
-    applyAttemptRef.current = null;
+    setAdditions([]);
+    setTiming(undefined);
+  }, [actor.id, revisionFingerprint]);
+
+  useLayoutEffect(() => {
+    invalidatePreview();
+    setPending((operation) => operation === "apply" ? operation : undefined);
     return () => previewControllerRef.current?.abort();
-  }, [actor.id, actor.updatedAt, revisionFingerprint]);
+  }, [actor.id, actor.updatedAt, revisionFingerprint, canUpdateActor]);
 
   function invalidatePreview(): void {
     previewControllerRef.current?.abort();
+    previewControllerRef.current = null;
     setPreview(undefined);
     setConfirmed(false);
     setFailure("");
@@ -109,6 +140,7 @@ export function DndSpellPreparationPanel({
 
   function setSpellSelected(itemId: string, selected: boolean): void {
     invalidatePreview();
+    setAppliedRevision("");
     setSelectedSpellIds((current) => {
       const next = selected
         ? [...new Set([...current, itemId])]
@@ -118,13 +150,16 @@ export function DndSpellPreparationPanel({
   }
 
   async function previewPreparation(): Promise<void> {
+    if (!canUpdateActor || pending) return;
     const selected = [...selectedSpellIds].sort();
-    const fingerprint = JSON.stringify({
-      actorUpdatedAt: actor.updatedAt,
-      itemUpdatedAt: revisionMap,
+    const input = {
+      expectedActorUpdatedAt: actor.updatedAt,
+      expectedItemUpdatedAt: revisionMap,
       selectedSpellIds: selected,
+      ...(additions.length ? { newClassSpells: additions.map(({ className, compendiumEntryId }) => ({ className, compendiumEntryId })) } : {}),
       timing,
-    });
+    };
+    const fingerprint = JSON.stringify(input);
     const attempt = previewAttemptRef.current?.fingerprint === fingerprint
       ? previewAttemptRef.current
       : { fingerprint, idempotencyKey: preparationIdempotencyKey("preview") };
@@ -133,33 +168,30 @@ export function DndSpellPreparationPanel({
     const controller = new AbortController();
     previewControllerRef.current = controller;
     setPending("preview");
+    setAppliedRevision("");
     setFailure("");
     setConfirmed(false);
     try {
       const result = await apiPost<Dnd5eSrdSpellPreparationPreviewResponse>(
         `${encodedSpellPreparationPath(campaignId, actor.systemId, actor.id)}/preview`,
-        {
-          selectedSpellIds: selected,
-          timing,
-          expectedActorUpdatedAt: actor.updatedAt,
-          expectedItemUpdatedAt: revisionMap,
-        },
+        input,
         { idempotencyKey: attempt.idempotencyKey, signal: controller.signal }
       );
-      if (previewControllerRef.current !== controller) return;
+      if (controller.signal.aborted || previewControllerRef.current !== controller) return;
+      if (document.activeElement === previewButton.current || document.activeElement === document.body) focusAfterRender(() => review.current);
       setPreview(result);
       applyAttemptRef.current = null;
     } catch (error) {
       if ((error as { name?: string }).name === "AbortError") return;
-      if (previewControllerRef.current !== controller) return;
+      if (controller.signal.aborted || previewControllerRef.current !== controller) return;
       setFailure(errorMessage(error));
     } finally {
-      if (previewControllerRef.current === controller) setPending(undefined);
+      if (!controller.signal.aborted && previewControllerRef.current === controller) setPending(undefined);
     }
   }
 
   async function applyPreparation(): Promise<void> {
-    if (!preview || preview.status !== "ready" || !confirmed) return;
+    if (!canUpdateActor || pending || !preview || preview.status !== "ready" || !confirmed) return;
     const operationActorId = actor.id;
     const fingerprint = JSON.stringify({ preparedPreviewKey: preview.preparedPreviewKey, actorUpdatedAt: preview.actorUpdatedAt, itemUpdatedAt: preview.itemUpdatedAt });
     const attempt = applyAttemptRef.current?.fingerprint === fingerprint
@@ -178,6 +210,8 @@ export function DndSpellPreparationPanel({
         },
         { idempotencyKey: attempt.idempotencyKey }
       );
+      if (activeActorIdRef.current !== operationActorId) return;
+      setAppliedRevision(result.actor.updatedAt);
       onApplied(result);
     } catch (error) {
       if (activeActorIdRef.current === operationActorId) setFailure(errorMessage(error));
@@ -187,14 +221,15 @@ export function DndSpellPreparationPanel({
   }
 
   return (
-    <section className="operator-section" aria-label="D&D spell preparation" aria-busy={pending !== undefined}>
+    <section ref={panel} tabIndex={-1} className="operator-section spell-preparation" aria-label="D&D spell preparation" aria-busy={pending !== undefined}>
       <div className="operator-heading">
         <div className="section-title"><WandSparkles size={15} aria-hidden="true" /> Prepare spells</div>
-        <strong>{normalSpells.length} selectable</strong>
+        <strong>{selectedSpellIds.length + additions.length} selected</strong>
       </div>
-      <p className="admin-meta">
-        Review a server-calculated plan before changing prepared class spells. Legacy, homebrew, and later-level acquisition stay manual when legality cannot be proven.
-      </p>
+      <ClassCapacity classes={classes} additions={additions} selected={normalSpells.filter((item) => selectedSpellIds.includes(item.id))} />
+      <small>{canUpdateActor
+        ? "Choose when you earned the change. Preparing spells here won’t rest or level up your character."
+        : "You can view these spells. Only an editor can change preparation."}</small>
       <fieldset disabled={!canUpdateActor || pending !== undefined}>
         <legend>Allowed change timing</legend>
         <label className="inline-check">
@@ -203,7 +238,7 @@ export function DndSpellPreparationPanel({
             name={`spell-preparation-timing-${actor.id}`}
             value="long-rest"
             checked={timing === "long-rest"}
-            onChange={() => { invalidatePreview(); setTiming("long-rest"); }}
+            onChange={() => { invalidatePreview(); setAppliedRevision(""); setTiming("long-rest"); }}
           />
           <span>Finished a Long Rest</span>
         </label>
@@ -213,49 +248,51 @@ export function DndSpellPreparationPanel({
             name={`spell-preparation-timing-${actor.id}`}
             value="class-level"
             checked={timing === "class-level"}
-            onChange={() => { invalidatePreview(); setTiming("class-level"); }}
+            onChange={() => { invalidatePreview(); setAppliedRevision(""); setTiming("class-level"); }}
           />
           <span>Gained a class level</span>
         </label>
       </fieldset>
       <fieldset disabled={!canUpdateActor || pending !== undefined}>
-        <legend>Normal prepared spells</legend>
+        <legend>Prepared choices</legend>
         {normalSpells.length === 0 ? (
-          <div className="empty-state compact">No normal class spells are attached to this actor.</div>
+          <small>No selectable spells on the sheet yet.</small>
         ) : normalSpells.map((item) => (
           <label className="inline-check" key={item.id}>
             <input
               type="checkbox"
+              aria-label={spellSource(item) ? item.name + " · " + spellSource(item) : item.name}
               checked={selectedSpellIds.includes(item.id)}
               onChange={(event) => setSpellSelected(item.id, event.currentTarget.checked)}
             />
-            <span>{item.name}</span>
+            <span>{item.name}<small>{[spellSource(item), spellLevelLabel(item), item.data.ritual === true ? "Ritual" : ""].filter(Boolean).join(" · ")}</small></span>
           </label>
         ))}
+        {canUpdateActor && <LongRestChoices actor={actor} classes={classes} catalog={catalog} spells={actorSpells}
+          additions={additions} allowed={timing === "long-rest"}
+          onChange={(next) => { invalidatePreview(); setAppliedRevision(""); setAdditions(next); }} />}
       </fieldset>
       {alwaysAvailableSpells.length > 0 && (
-        <fieldset disabled>
-          <legend>Always available - excluded from capacity</legend>
-          {alwaysAvailableSpells.map((item) => (
-            <label className="inline-check" key={item.id}>
-              <input type="checkbox" checked readOnly />
-              <span>{item.name}</span>
-            </label>
-          ))}
-        </fieldset>
+        <details>
+          <summary>{alwaysAvailableSpells.length} outside capacity</summary>
+          {alwaysAvailableSpells.map((item) =>
+            <small key={item.id}>{item.name} · {futureSpell(actor, item) ? "Unlocks at level " + futureSpell(actor, item) : item.data.level === 0 ? "Cantrip" : "Always prepared"}</small>)}
+        </details>
       )}
       <div className="button-row">
-        <button className="ghost-button" type="button" disabled={!canUpdateActor || pending !== undefined} onClick={() => void previewPreparation()}>
+        <button ref={previewButton} className="ghost-button" type="button" disabled={!canUpdateActor || pending !== undefined} onClick={() => void previewPreparation()}>
           <Eye size={14} aria-hidden="true" /> {pending === "preview" ? "Previewing..." : "Preview preparation"}
         </button>
       </div>
+      {appliedRevision === actor.updatedAt && <strong role="status">Prepared spells updated.</strong>}
       {failure && <div className="import-status" role="alert"><strong>Spell preparation failed</strong><span>{failure}</span></div>}
       {preview && (
-        <div className="asset-pressure-list" aria-label="Spell preparation review">
+        <div ref={review} tabIndex={-1} className="asset-pressure-list" role="region" aria-label="Spell preparation review">
           <div className="admin-meta">
-            <span>Timing: {preview.requiredTiming === "long-rest" ? "Long Rest" : preview.requiredTiming === "class-level" ? "class level" : "manual review"}</span>
-            {preview.capacity && <span>Capacity: {preview.capacity.selected} / {preview.capacity.limit}</span>}
-            {preview.capacity && <span>Always available: {preview.capacity.alwaysPrepared}</span>}
+            <span>{preview.requiredTiming === "long-rest" ? "Long Rest" : preview.requiredTiming === "class-level" ? "Class level" : "Manual review"}</span>
+            {preview.capacity && <span>{preview.capacity.selected} / {preview.capacity.limit} selected</span>}
+            {preview.capacity && <span>{preview.capacity.alwaysPrepared} always prepared</span>}
+            {preview.capacity?.classes?.map((entry) => <span key={entry.className}>{entry.className} · {entry.selected} / {entry.limit}</span>)}
           </div>
           {preview.blockers.length > 0 && (
             <div className="import-status" role="alert">
@@ -269,9 +306,14 @@ export function DndSpellPreparationPanel({
               <div className="admin-meta">No item preparation flags will change.</div>
             ) : (
               <ul>
-                {preview.changes.map((change) => (
-                  <li key={change.itemId}>{change.toPrepared ? "Prepare" : "Unprepare"} {change.name}</li>
-                ))}
+                {preview.changes.map((change) => {
+                  const item = actorSpells.find((spell) => spell.id === change.itemId);
+                  const source = change.grant?.className ?? (item && spellSource(item));
+                  return <li key={change.itemId}>
+                    {change.grant ? "Add and prepare" : change.toPrepared ? "Prepare" : "Unprepare"} {change.name}
+                    {source && " · " + source}
+                  </li>;
+                })}
               </ul>
             )}
           </div>
@@ -280,7 +322,7 @@ export function DndSpellPreparationPanel({
             <input
               type="checkbox"
               checked={confirmed}
-              disabled={preview.status !== "ready" || pending !== undefined}
+              disabled={preview.status !== "ready" || !preview.changes.length || pending !== undefined}
               onChange={(event) => setConfirmed(event.currentTarget.checked)}
             />
             <span>I reviewed the timing, capacity, blockers, and exact changes.</span>
@@ -288,7 +330,7 @@ export function DndSpellPreparationPanel({
           <button
             className="primary-button"
             type="button"
-            disabled={!canUpdateActor || preview.status !== "ready" || !confirmed || pending !== undefined}
+            disabled={!canUpdateActor || preview.status !== "ready" || !preview.changes.length || !confirmed || pending !== undefined}
             onClick={() => void applyPreparation()}
           >
             <Check size={14} aria-hidden="true" /> {pending === "apply" ? "Applying..." : "Apply prepared spells"}

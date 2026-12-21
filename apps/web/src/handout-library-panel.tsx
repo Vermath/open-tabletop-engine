@@ -13,7 +13,7 @@ import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
 import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { MarkdownDocument } from "./markdown-document.js";

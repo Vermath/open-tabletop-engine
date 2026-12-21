@@ -1,7 +1,8 @@
-import type { Actor, Combat, CombatEnvironmentMechanic, DndRulesMutationUndoDescriptor, RulesEffectSchedule, RulesEffectScheduleEvent, RulesEffectScheduleTiming } from "@open-tabletop/core";
-import { Clock3, Sparkles, WandSparkles } from "lucide-react";
+import type { Actor, Combat, DndRulesMutationUndoDescriptor, RulesEffectSchedule, RulesEffectScheduleEvent, RulesEffectScheduleTiming } from "@open-tabletop/core";
+import { Clock3, WandSparkles } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import { apiDelete, apiPatch, apiPost } from "./api.js";
+import { apiPost } from "./api.js";
+import { CombatEnvironment, type EnvironmentControls } from "./combat-environment.js";
 import { errorMessage, formatNumber, recordValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 import { RulesSupportBoundaryNotice, rulesBoundaryFromSpell } from "./rules-support-boundary.js";
@@ -42,7 +43,7 @@ interface SpellHelperResult {
   source: { id: string; provenance: Record<string, unknown> };
 }
 
-export interface AdvancedCombatMechanicsProps {
+export interface AdvancedCombatMechanicsProps extends EnvironmentControls {
   campaignId: string;
   combat: Combat;
   actors: Actor[];
@@ -87,30 +88,11 @@ function scheduledEffectRows(actors: Actor[]): Array<{ actorId: string; actorNam
   });
 }
 
-function mechanicDue(mechanic: CombatEnvironmentMechanic, combat: Combat): boolean {
-  if (!mechanic.enabled || combat.round < mechanic.schedule.startsAtRound) return false;
-  if ((combat.round - mechanic.schedule.startsAtRound) % mechanic.schedule.intervalRounds !== 0) return false;
-  if (mechanic.lastTriggeredRound === combat.round) return false;
-  if (mechanic.schedule.timing === "manual") return false;
-  if (mechanic.schedule.timing === "round_start") return combat.turnIndex === 0;
-  if (mechanic.schedule.timing === "round_end") return combat.turnIndex === Math.max(0, combat.combatants.length - 1);
-  const current = combat.combatants[combat.turnIndex];
-  const previous = combat.turnIndex > 0 ? combat.combatants[combat.turnIndex - 1] : undefined;
-  const count = mechanic.schedule.initiativeCount;
-  return count !== undefined && Boolean(current) && current!.initiative <= count && (!previous || previous.initiative > count);
-}
-
 export function AdvancedCombatMechanics(props: AdvancedCombatMechanicsProps) {
   const fieldIdPrefix = `advanced-combat-mechanics-${props.combat.id}`;
   const consequenceReview = useConsequenceReview();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  const [kind, setKind] = useState<CombatEnvironmentMechanic["kind"]>("lair_action");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<CombatEnvironmentMechanic["visibility"]>("gm_only");
-  const [mechanicTiming, setMechanicTiming] = useState<CombatEnvironmentMechanic["schedule"]["timing"]>("initiative_count");
-  const [initiativeCount, setInitiativeCount] = useState(20);
   const [phase, setPhase] = useState<RulesEffectScheduleTiming>("end_turn");
   const [effectPreview, setEffectPreview] = useState<EffectScheduleEvaluation>();
   const [saveOutcomes, setSaveOutcomes] = useState<Record<string, "success" | "failure">>({});
@@ -120,13 +102,11 @@ export function AdvancedCombatMechanics(props: AdvancedCombatMechanicsProps) {
   const [targetActorIds, setTargetActorIds] = useState<string[]>([]);
   const [roundsHeld, setRoundsHeld] = useState(0);
   const [spellPreview, setSpellPreview] = useState<SpellHelperResult>();
-  const [mechanicsDrawerOpen, setMechanicsDrawerOpen] = useState((props.combat.environmentMechanics?.length ?? 0) > 0);
   const [effectsDrawerOpen, setEffectsDrawerOpen] = useState(false);
   const [spellDrawerOpen, setSpellDrawerOpen] = useState(false);
 
   const dndActors = useMemo(() => props.actors.filter((actor) => actor.systemId === "dnd-5e-srd"), [props.actors]);
   const effectRows = useMemo(() => scheduledEffectRows(dndActors), [dndActors]);
-  const mechanics = props.combat.environmentMechanics ?? [];
 
   async function run(label: string, task: () => Promise<void>) {
     if (pending) return;
@@ -147,69 +127,6 @@ export function AdvancedCombatMechanics(props: AdvancedCombatMechanicsProps) {
   function applyCombat(combat: Combat, message: string) {
     props.onCombatUpdated(combat);
     props.onStatus(message);
-  }
-
-  async function createMechanic(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!name.trim() || !description.trim()) return;
-    await run("mechanic:create", async () => {
-      const payload = {
-        kind,
-        name: name.trim(),
-        description: description.trim(),
-        visibility,
-        enabled: true,
-        schedule: {
-          timing: mechanicTiming,
-          ...(mechanicTiming === "initiative_count" ? { initiativeCount } : {}),
-          startsAtRound: props.combat.round,
-          intervalRounds: 1,
-        },
-        options: [],
-        expectedUpdatedAt: props.combat.updatedAt,
-      };
-      const combat = await apiPost<Combat>(`/api/v1/combats/${props.combat.id}/environment-mechanics`, payload, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat:mechanic:create:${props.combat.id}`, props.combat.updatedAt, payload)
-      });
-      setName("");
-      setDescription("");
-      applyCombat(combat, "Environment mechanic created");
-    });
-  }
-
-  async function updateMechanic(mechanic: CombatEnvironmentMechanic, patch: { enabled?: boolean; visibility?: CombatEnvironmentMechanic["visibility"] }) {
-    await run(`mechanic:update:${mechanic.id}`, async () => {
-      const payload = {
-        ...patch,
-        expectedUpdatedAt: props.combat.updatedAt,
-      };
-      const combat = await apiPatch<Combat>(`/api/v1/combats/${props.combat.id}/environment-mechanics/${mechanic.id}`, payload, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat:mechanic:update:${props.combat.id}:${mechanic.id}`, props.combat.updatedAt, payload)
-      });
-      applyCombat(combat, "Environment mechanic updated");
-    });
-  }
-
-  async function triggerMechanic(mechanic: CombatEnvironmentMechanic, optionId?: string) {
-    await run(`mechanic:trigger:${mechanic.id}`, async () => {
-      const payload = {
-        ...(optionId ? { optionId } : {}),
-        expectedUpdatedAt: props.combat.updatedAt,
-      };
-      const combat = await apiPost<Combat>(`/api/v1/combats/${props.combat.id}/environment-mechanics/${mechanic.id}/trigger`, payload, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat:mechanic:trigger:${props.combat.id}:${mechanic.id}`, props.combat.updatedAt, payload)
-      });
-      applyCombat(combat, `${mechanic.name} triggered`);
-    });
-  }
-
-  async function deleteMechanic(mechanic: CombatEnvironmentMechanic) {
-    await run(`mechanic:delete:${mechanic.id}`, async () => {
-      const combat = await apiDelete<Combat>(`/api/v1/combats/${props.combat.id}/environment-mechanics/${mechanic.id}?expectedUpdatedAt=${encodeURIComponent(props.combat.updatedAt)}`, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat:mechanic:delete:${props.combat.id}:${mechanic.id}`, props.combat.updatedAt, {}),
-      });
-      applyCombat(combat, "Environment mechanic deleted");
-    });
   }
 
   async function previewEffects() {
@@ -281,47 +198,7 @@ export function AdvancedCombatMechanics(props: AdvancedCombatMechanicsProps) {
       <div className="sr-only" aria-live="polite">{pending ? "Working" : error || "Ready"}</div>
       {error && <p className="field-error" role="alert">{error}</p>}
 
-      <details className="create-drawer" open={mechanicsDrawerOpen} onToggle={(event) => setMechanicsDrawerOpen(event.currentTarget.open)}>
-        <summary><Sparkles size={15} /> Lair &amp; regional mechanics <strong>{formatNumber(mechanics.length)}</strong></summary>
-        {mechanics.length === 0 ? <p className="empty-state compact">No environment prompts authored for this combat.</p> : (
-          <div className="admin-list">
-            {mechanics.map((mechanic) => (
-              <article className="operator-item admin-item" key={mechanic.id}>
-                <div className="combatant-header">
-                  <strong>{mechanic.name}</strong>
-                  <span className={`status-pill ${mechanicDue(mechanic, props.combat) ? "warning" : ""}`}>{mechanicDue(mechanic, props.combat) ? "due" : mechanic.enabled ? "ready" : "disabled"}</span>
-                </div>
-                <p>{mechanic.description}</p>
-                <div className="admin-meta">
-                  <span>{titleCaseLabel(mechanic.kind)}</span>
-                  <span>{titleCaseLabel(mechanic.schedule.timing)}</span>
-                  <span>{formatNumber(mechanic.triggerCount)} trigger{mechanic.triggerCount === 1 ? "" : "s"}</span>
-                  <span>{mechanic.visibility === "gm_only" ? "GM only" : "Public"}</span>
-                </div>
-                {props.canManage && (
-                  <div className="admin-actions">
-                    <button type="button" className="ghost-button small" disabled={Boolean(pending)} onClick={() => void updateMechanic(mechanic, { enabled: !mechanic.enabled })}>{mechanic.enabled ? "Disable" : "Enable"}</button>
-                    <button type="button" className="ghost-button small" disabled={Boolean(pending) || !mechanic.enabled} onClick={() => void triggerMechanic(mechanic)}>Trigger</button>
-                    {mechanic.options.map((option) => <button type="button" className="ghost-button small" disabled={Boolean(pending) || !mechanic.enabled} key={option.id} onClick={() => void triggerMechanic(mechanic, option.id)}>{option.name}</button>)}
-                    <button type="button" className="ghost-button small danger" disabled={Boolean(pending)} onClick={() => void deleteMechanic(mechanic)}>Delete</button>
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
-        {props.canManage && (
-          <form className="advanced-mechanics-form" onSubmit={(event) => void createMechanic(event)}>
-            <label htmlFor={`${fieldIdPrefix}-mechanic-kind`}><span>Kind</span><select id={`${fieldIdPrefix}-mechanic-kind`} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="lair_action">Lair action</option><option value="regional_effect">Regional effect</option></select></label>
-            <label htmlFor={`${fieldIdPrefix}-mechanic-name`}><span>Name</span><input id={`${fieldIdPrefix}-mechanic-name`} required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            <label className="wide" htmlFor={`${fieldIdPrefix}-mechanic-description`}><span>Description</span><textarea id={`${fieldIdPrefix}-mechanic-description`} required maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
-            <label htmlFor={`${fieldIdPrefix}-mechanic-visibility`}><span>Visibility</span><select id={`${fieldIdPrefix}-mechanic-visibility`} value={visibility} onChange={(event) => setVisibility(event.target.value as typeof visibility)}><option value="gm_only">GM only</option><option value="public">Public</option></select></label>
-            <label htmlFor={`${fieldIdPrefix}-mechanic-timing`}><span>Timing</span><select id={`${fieldIdPrefix}-mechanic-timing`} value={mechanicTiming} onChange={(event) => setMechanicTiming(event.target.value as typeof mechanicTiming)}><option value="initiative_count">Initiative count</option><option value="round_start">Round start</option><option value="round_end">Round end</option><option value="manual">Manual</option></select></label>
-            {mechanicTiming === "initiative_count" && <label htmlFor={`${fieldIdPrefix}-mechanic-initiative`}><span>Initiative</span><input id={`${fieldIdPrefix}-mechanic-initiative`} type="number" min={-1000} max={1000} value={initiativeCount} onChange={(event) => setInitiativeCount(Number(event.target.value))} /></label>}
-            <button className="primary-button" type="submit" disabled={Boolean(pending) || !name.trim() || !description.trim()}>Add mechanic</button>
-          </form>
-        )}
-      </details>
+      <CombatEnvironment {...props} />
 
       <details className="create-drawer" open={effectsDrawerOpen} onToggle={(event) => setEffectsDrawerOpen(event.currentTarget.open)}>
         <summary><Clock3 size={15} /> Scheduled effects <strong>{formatNumber(effectRows.length)}</strong></summary>

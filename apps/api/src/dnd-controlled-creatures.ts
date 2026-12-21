@@ -207,7 +207,12 @@ export function confirmDndControlledCreature(
   if (request.combatId) {
     const combat = state.combats.find((candidate) => candidate.id === request.combatId && candidate.campaignId === campaignId);
     if (!combat) throw new Error("Selected combat no longer exists.");
-    combat.combatants.push({
+    const roster = [...combat.combatants];
+    const initiative = request.initiative;
+    const insertAt = initiative.mode === "shared"
+      ? roster.findIndex((row) => row.actorId === initiative.sourceActorId) + 1
+      : roster.length;
+    roster.splice(insertAt, 0, {
       id: `cmbt_${token.id}`,
       tokenId: token.id,
       actorId: actor.id,
@@ -219,7 +224,7 @@ export function confirmDndControlledCreature(
       deathSaveSuccesses: 0,
       deathSaveFailures: 0,
     });
-    if (!combat.manualTurnOrder) combat.combatants.sort((left, right) => right.initiative - left.initiative || left.id.localeCompare(right.id));
+    setControlledRoster(combat, roster);
     combat.updatedAt = revisionAfter(combat.updatedAt, now);
     changedCombats.push(combat);
   }
@@ -295,7 +300,7 @@ export function endDndControlledCreatureRecord(
       const combatant = combat?.combatants.find((candidate) => candidate.id === combatSnapshot.combatantId);
       if (!combat || !combatant) throw new Error(`Transformation combatant is missing: ${combatSnapshot.combatantId}`);
       combatant.initiative = combatSnapshot.initiative;
-      if (!combat.manualTurnOrder) combat.combatants.sort((left, right) => right.initiative - left.initiative || left.id.localeCompare(right.id));
+      setControlledRoster(combat, [...combat.combatants]);
       combat.updatedAt = revisionAfter(combat.updatedAt, now);
       changedCombats.push(combat);
     }
@@ -306,13 +311,13 @@ export function endDndControlledCreatureRecord(
   const removedTokens = state.tokens.filter((token) => linkedTokenIds.has(token.id));
   state.tokens = state.tokens.filter((token) => !linkedTokenIds.has(token.id));
   state.tokenFaceSets = state.tokenFaceSets.filter((set) => !linkedTokenIds.has(set.tokenId));
+  state.detectionChecks = state.detectionChecks.filter((row) => !linkedTokenIds.has(row.tokenId));
   const changedCombats: Combat[] = [];
   for (const combat of state.combats) {
     if (combat.campaignId !== actor.campaignId) continue;
     const next = combat.combatants.filter((combatant) => !linkedTokenIds.has(combatant.tokenId) && combatant.actorId !== actor.id);
     if (next.length === combat.combatants.length) continue;
-    combat.combatants = next;
-    combat.turnIndex = Math.max(0, Math.min(combat.turnIndex, Math.max(0, next.length - 1)));
+    setControlledRoster(combat, next);
     combat.updatedAt = revisionAfter(combat.updatedAt, now);
     changedCombats.push(combat);
   }
@@ -391,7 +396,7 @@ function applyTransformation(
       combatant.initiative = controlledInitiative(request, combat);
     }
     if (changedCombatants.length > 0) {
-      if (!combat.manualTurnOrder) combat.combatants.sort((left, right) => right.initiative - left.initiative || left.id.localeCompare(right.id));
+      setControlledRoster(combat, [...combat.combatants]);
       combat.updatedAt = revisionAfter(combat.updatedAt, now);
       changedCombats.push(combat);
     }
@@ -443,6 +448,22 @@ function applyTransformation(
     item.updatedAt = revisionAfter(item.updatedAt, now);
   }
   return mutationResult("transformed", [record], [actor], [], changedCombats);
+}
+
+/** Adding, dismissing or transforming a creature is a roster edit, never a turn advance.
+ * Preserve equal-initiative order and the current combatant as in a manual roster edit. */
+function setControlledRoster(combat: Combat, next: Combat["combatants"]): void {
+  const prior = combat.combatants;
+  const activeId = prior[combat.turnIndex]?.id;
+  if (!combat.manualTurnOrder) next.sort((left, right) => right.initiative - left.initiative);
+  const preserved = next.findIndex((row) => row.id === activeId);
+  const turnIndex = preserved >= 0 ? preserved : Math.min(combat.turnIndex, Math.max(0, next.length - 1));
+  if (combat.legendaryActionPrompts?.length && (
+    turnIndex !== combat.turnIndex || next[turnIndex]?.id !== activeId ||
+    combat.legendaryActionPrompts.some(({ afterTurnIndex }) => next[afterTurnIndex]?.id !== prior[afterTurnIndex]?.id)
+  )) combat.legendaryActionPrompts = [];
+  combat.combatants = next;
+  combat.turnIndex = turnIndex;
 }
 
 function controlledInitiative(request: DndControlledCreatureCreateRequest, combat: Combat): number {

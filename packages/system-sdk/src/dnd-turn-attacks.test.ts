@@ -1,0 +1,348 @@
+import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
+import { describe, expect, it } from "vitest";
+import {
+  advanceDnd5eSrdCombatRules,
+  dnd5eGearStack,
+  dnd5eInventoryApplyPatch,
+  dnd5eInventoryMetadata,
+  dnd5eSrdCompendiumEntry,
+  dnd5eSrdActionFormula,
+  dnd5eSrdQuickRolls,
+  resolveDnd5eSrdAction,
+  type Dnd5eSrdActionResolutionInput,
+  type RulesActionResolutionResult
+} from "./index.js";
+import { timestampedFixture } from "./test-fixtures.js";
+
+const campaignId = "camp-turn";
+const systemId = "dnd-5e-srd";
+const hero: Actor = timestampedFixture({
+  id: "hero", type: "character", name: "Hero", permissions: {}, campaignId, systemId,
+  data: {
+    class: "Fighter", level: 5, hp: { max: 40, current: 40 },
+    attributes: { strength: 16, dexterity: 14, intelligence: 14 },
+    resources: { actionSurge: { current: 1, max: 1, recovery: "short" } }
+  }
+});
+const foe: Actor = { ...hero, id: "foe", name: "Foe" };
+const combat: Combat = timestampedFixture({
+  id: "combat", campaignId, active: true, round: 1, turnIndex: 0,
+  combatants: [hero, foe].map(({ id, name }, index) => ({
+    id: "turn-" + id, actorId: id, name, tokenId: "token-" + id, initiative: 20 - index, defeated: false
+  }))
+});
+const shifted = { ...combat, combatants: [...combat.combatants].reverse(), turnIndex: 1 };
+
+function gear(id: string): Item {
+  const entry = dnd5eSrdCompendiumEntry(id)!;
+  return timestampedFixture({ id, type: "item", name: entry.name, actorId: hero.id, systemId, campaignId,
+    data: { ...dnd5eGearStack(entry.data, 1), compendiumId: id } });
+}
+
+function after(actor: Actor, result: RulesActionResolutionResult) {
+  expect(result.blocked).toBeUndefined();
+  return { ...actor, data: result.actorUpdates.find((update) => update.actorId === actor.id)!.after };
+}
+
+const sword = gear("longsword");
+const rolls = dnd5eSrdQuickRolls(hero, [sword]);
+const attack = rolls.find((roll) => roll.id === "item-longsword-attack")!;
+const damage = rolls.find((roll) => roll.id === "item-longsword-damage")!;
+const surge = rolls.find((roll) => roll.id === "feature-action-surge")!;
+const hit = { actor: foe, rollTotal: 25, naturalD20: 18 };
+const strike = (actor: Actor, override: Partial<Dnd5eSrdActionResolutionInput> = {}) =>
+  resolveDnd5eSrdAction({ actor, combat, items: [sword], roll: attack, targets: [hit], ...override });
+
+describe("Attack actions across separate transactions", () => {
+  it("keeps two hits on one target distinct, including critical damage and reordering", () => {
+    const first = strike(hero, { targets: [{ ...hit, naturalD20: 20 }] });
+    const second = strike(after(hero, first), { combat: shifted });
+    const spent = after(after(hero, first), second);
+    expect(first.action.ledger?.uses[0]?.attack).toMatchObject({ used: 1, limit: 2 });
+    expect(second.action.ledger).toMatchObject({ actionsUsed: 1, uses: [{ attack: { used: 2, limit: 2 } }] });
+    expect(second.auditEvents).toContainEqual(expect.objectContaining({ code: "attack.continued" }));
+    expect(strike(spent).blocked?.code).toBe("action_already_used");
+    const criticalId = String(first.action.metadata.continuationId);
+    const ordinaryId = String(second.action.metadata.continuationId);
+    expect(ordinaryId).not.toBe(criticalId);
+    expect(strike(spent, { roll: damage }).blocked?.code).toBe("continuation_ambiguous");
+    const ordinary = strike(spent, { roll: damage, options: { continuationId: ordinaryId } });
+    expect(ordinary.rolls[0]?.formula).toBe("1d8+3");
+    const remaining = after(spent, ordinary);
+    expect(strike(remaining, { roll: damage, options: { continuationId: ordinaryId } }).blocked?.code).toBe("continuation_missing");
+    expect(strike(remaining, { roll: damage, options: { continuationId: criticalId } }).rolls[0]?.formula).toBe("2d8+3");
+  });
+
+  it.each([[4, 1], [5, 2], [11, 3], [20, 4]])("derives a level %i fighter's full Attack allowance twice with Action Surge", (level, limit) => {
+    let actor: Actor = { ...hero, data: { ...hero.data, level } };
+    for (let action = 1; action <= 2; action++) {
+      if (action === 2) actor = after(actor, strike(actor, { roll: surge, targets: [], options: { consumeResources: true } }));
+      for (let index = 0; index < limit; index++) {
+        const result = strike(actor, { targets: index % 2 ? [{ actor: { ...foe, id: "another" }, naturalD20: 1, rollTotal: 1 }] : [] });
+        actor = after(actor, result);
+        expect(result.action.ledger?.actionsUsed).toBe(action);
+      }
+      expect(strike(actor).blocked?.code).toBe("action_already_used");
+    }
+  });
+
+  it("reserves one attack for each attempted target and never trusts supplied attack metadata", () => {
+    const actor = { ...hero, data: { ...hero.data, classes: [{ className: "Fighter", level: 4 }, { className: "Wizard", level: 1 }] } };
+    const targets = [hit, { actor: { ...foe, id: "another" } }];
+    expect(strike(actor, { targets }).blocked?.code).toBe("attack_limit");
+    expect(strike(after(hero, strike(hero)), { targets }).blocked?.code).toBe("attack_limit");
+    const reaction = { ...attack, metadata: { ...attack.metadata, activation: "reaction" } };
+    const reacted = strike(hero, { roll: reaction, combat: { ...combat, turnIndex: 1 } });
+    expect(reacted.action.ledger).toBeUndefined();
+    expect(strike(after(hero, reacted)).action.ledger?.uses[0]?.attack?.used).toBe(1);
+    expect(strike(hero, { roll: reaction, targets }).blocked?.code).toBe("attack_limit");
+    expect(strike(hero, { combat: undefined, targets }).action.ledger).toBeUndefined();
+  });
+
+  it("spends linked ammunition per d20 and protects a Loading weapon's one shot per action", () => {
+    const arrows = gear("arrows");
+    const bow = dnd5eInventoryApplyPatch(gear("shortbow"), { ammunitionSourceItemId: arrows.id });
+    const items = [bow, arrows];
+    const roll = dnd5eSrdQuickRolls(hero, items).find((roll) => roll.id === "item-shortbow-attack")!;
+    const attempt = { items, roll, targets: [hit, { actor: { ...foe, id: "another" } }], options: { consumeResources: true } };
+    const grouped = strike(hero, attempt);
+    expect(grouped.blocked).toBeUndefined();
+    expect(grouped.resourceConsumption).toMatchObject([{ amount: 2, remaining: 18 }]);
+    expect(dnd5eInventoryMetadata(grouped.itemUpdates[0]!)).toMatchObject({ quantity: 18, ammunitionSpent: 2 });
+    const short = strike(hero, { ...attempt, items: [bow, dnd5eInventoryApplyPatch(arrows, { quantity: 1 })] });
+    expect(short.blocked?.code).toBe("resource_unavailable");
+    expect(short.itemUpdates).toEqual([]);
+    expect(short.actorUpdates).toEqual([]);
+    const loading = { ...bow, data: { ...bow.data, properties: ["Ammunition", "Loading"] } };
+    const shot = { roll, items: [loading, arrows], options: { consumeResources: true } };
+    expect(strike(hero, { ...attempt, ...shot }).blocked?.code).toBe("attack_once");
+    const once = after(hero, strike(hero, shot));
+    expect(strike(once, shot).blocked?.code).toBe("attack_once");
+    expect(strike(once).blocked).toBeUndefined();
+  });
+
+  it("treats Sacred Weapon as part of Attack and area Breath Weapon as one replacement", () => {
+    const sacred = { ...attack, id: "feature-devotion-sacred-weapon", formula: "0", metadata: { action: "part of the Attack action" } };
+    const breath = { ...attack, id: "species-dragonborn-breath-weapon", formula: "2d10", metadata: { action: "replace one attack from the Attack action" } };
+    const started = after(hero, strike(hero, { roll: sacred }));
+    expect(strike(started, { roll: sacred }).blocked?.code).toBe("attack_once");
+    const breathed = after(started, strike(started, { roll: breath, targets: [hit, { actor: hero }] }));
+    expect(strike(breathed, { roll: breath }).blocked?.code).toBe("attack_once");
+    const unarmed = rolls.find((roll) => roll.id === "unarmed-strike")!;
+    expect(strike(breathed, { roll: unarmed }).action.ledger?.uses[0]?.attack?.used).toBe(2);
+  });
+});
+
+describe("Magic on the current turn", () => {
+  const caster: Actor = { ...hero, data: { ...hero.data, spellSlots: { level1: { current: 4, max: 4, recovery: "long" } } } };
+  function cast(actor: Actor, action: string, current = combat, level = 1) {
+    const spell: Item = { ...sword, id: "bolt", type: "spell", name: "Bolt",
+      data: { action, level, spellAttack: true, prepared: true, damageFormula: "1d6", damageType: "force" } };
+    const roll = dnd5eSrdQuickRolls(actor, [spell]).find((roll) => roll.id === "spell-bolt-attack")!;
+    return strike(actor, { roll, items: [spell], options: { consumeResources: true }, combat: current });
+  }
+
+  it("distinguishes the turn's slotted cast from an Action, a free cantrip and a later Reaction", () => {
+    const spent = after(caster, cast(caster, "Bonus Action"));
+    for (const action of ["Action", "Reaction"]) {
+      const denied = cast(spent, action, shifted);
+      expect(denied.blocked?.code).toBe("spell_slot_cast");
+      expect(denied.actorUpdates).toEqual([]);
+      expect(denied.resourceConsumption).toEqual([]);
+    }
+    const active = after(spent, cast(spent, "Action", shifted, 0));
+    expect(active.data.spellSlots).toMatchObject({ level1: { current: 3 } });
+    const reacted = after(active, cast(active, "Reaction", { ...combat, turnIndex: 1 }));
+    expect(cast(reacted, "Reaction", { ...combat, turnIndex: 1, round: 2 }).blocked?.code).toBe("reaction_already_used");
+    const reset = advanceDnd5eSrdCombatRules({ actors: [reacted], combat, phase: "start_turn", now: hero.createdAt });
+    const ready = { ...reacted, data: reset.actorUpdates[0]!.after };
+    expect(cast(ready, "Reaction").blocked).toBeUndefined();
+    expect(cast(ready, "Action").blocked).toBeUndefined();
+  });
+
+  it("permits Attack and Magic in either order but never two Magic actions via Action Surge", () => {
+    const empowered = after(caster, strike(caster, { roll: surge, options: { consumeResources: true }, targets: [] }));
+    const firstMagic = after(empowered, cast(empowered, "Action", combat, 0));
+    expect(cast(firstMagic, "Action").blocked?.code).toBe("magic_action_used");
+    expect(strike(firstMagic).blocked).toBeUndefined();
+    const firstAttack = after(empowered, strike(empowered));
+    const thenMagic = after(firstAttack, cast(firstAttack, "Action"));
+    expect(strike(thenMagic).blocked).toBeUndefined();
+  });
+});
+
+describe("hit-bound class features", () => {
+  const dagger = gear("dagger");
+  const rogue: Actor = { ...hero, data: { ...hero.data, level: 8,
+    classes: [{ className: "Fighter", level: 5 }, { className: "Rogue", level: 3 }] } };
+  const knife = dnd5eSrdQuickRolls(rogue, [dagger]);
+  const stab = knife.find(({ id }) => id === "item-dagger-attack")!;
+  const sneak = knife.find(({ id }) => id === "feature-sneak-attack-damage")!;
+  const restrained: Actor = { ...foe, id: "restrained", data: { ...foe.data, conditions: [{ id: "restrained" }] } };
+  const exposed = { ...hit, actor: restrained, naturalD20: 20 };
+
+  it("restricts Sneak Attack to a qualifying target while keeping both ordinary hits", () => {
+    expect(stab.metadata?.sneakAttackWeapon).toBe(true);
+    const items = [dagger];
+    const first = strike(rogue, { roll: stab, items, targets: [hit, exposed] });
+    expect(first.rolls.map((row) => row.d20Mode)).toEqual(["normal", "advantage"]);
+    const armed = after(rogue, first);
+    expect(strike(armed, { roll: sneak, items }).blocked?.code).toBe("continuation_missing");
+    expect(strike(armed, { roll: sneak, items, targets: [hit, exposed] }).blocked?.code).toBe("single_hit_required");
+    const extra = strike(armed, { roll: sneak, items, targets: [exposed], options: { applyEffect: true } });
+    expect(extra.rolls[0]?.formula).toBe("4d6"); // Rogue 3, critical hit.
+    expect(extra.effects[0]).toMatchObject({ damageType: "piercing", targetActorId: restrained.id });
+    const blade = knife.find(({ id }) => id === "item-dagger-damage")!;
+    const ordinary = strike(after(armed, extra), { roll: blade, items, targets: [hit, exposed] });
+    expect(ordinary.blocked).toBeUndefined();
+    expect(ordinary.rolls.map((row) => row.targetActorId)).toEqual([foe.id, restrained.id]);
+  });
+
+  it("checks the ally ruling on the primary target only, after Advantage and Disadvantage cancel", () => {
+    const items = [dagger];
+    const poisoned = { ...rogue, data: { ...rogue.data, conditions: [{ id: "poisoned" }] } };
+    const poison = strike(poisoned, { roll: stab, items, targets: [hit, exposed], options: { sneakAttackEligible: true } });
+    expect(poison.rolls.map((row) => row.d20Mode)).toEqual(["disadvantage", "normal"]);
+    const spent = after(poisoned, poison);
+    for (const target of [hit, exposed]) {
+      expect(strike(spent, { roll: sneak, items, targets: [target] }).blocked?.code).toBe("continuation_missing");
+    }
+    const allied = strike(poisoned, { roll: stab, items, targets: [exposed], options: { sneakAttackEligible: true } });
+    expect(strike(after(poisoned, allied), { roll: sneak, items, targets: [exposed] }).blocked).toBeUndefined();
+    const missed = strike(rogue, { roll: stab, items, targets: [{ ...exposed, naturalD20: 1 }] });
+    expect(strike(after(rogue, missed), { roll: sneak, items, targets: [exposed] }).blocked?.code).toBe("continuation_missing");
+  });
+
+  const paladin: Actor = { ...hero, data: { ...hero.data, class: "Paladin", level: 8,
+    classes: [{ className: "Paladin", level: 5 }, { className: "Warlock", level: 3 }],
+    resources: { paladinsSmite: { current: 1, max: 1, recovery: "long" } },
+    spellSlots: { level1: { current: 4, max: 4 }, level2: { current: 2, max: 2 } },
+    pactSlots: { level2: { current: 2, max: 2, recovery: "short" } } } };
+  const spell = { ...gear("divine-smite"), type: "spell" };
+  const items = [sword, spell];
+  const smites = dnd5eSrdQuickRolls(paladin, items);
+  const smite = smites.find(({ id }) => id === "feature-divine-smite-damage")!;
+
+  it.each(["feature-divine-smite-damage", "spell-divine-smite-damage"])("binds %s to a melee hit and spends a Pact slot for a critical hit against Undead", (id) => {
+    const options = { consumeResources: true, usePactSlot: true, applyEffect: true };
+    const formula = dnd5eSrdActionFormula(paladin, items, id, options)!;
+    const roll = { ...smites.find((candidate) => candidate.id === id)!, formula };
+    const undead = { ...exposed, actor: { ...foe, data: { ...foe.data, monster: { statBlock: { creatureType: "Undead" } } } } };
+    const targets = [undead];
+    expect(strike(paladin, { items, roll, options, targets }).blocked?.code).toBe("continuation_missing");
+    const hitActor = after(paladin, strike(paladin, { items, targets }));
+    const cast = strike(hitActor, { items, roll, options, targets });
+    expect(cast.blocked).toBeUndefined();
+    expect(cast.action).toMatchObject({ kind: "bonusAction", ledger: { spellSlotCast: true } });
+    expect(cast.rolls[0]?.formula).toBe(id === "feature-divine-smite-damage" ? "6d8+2d8" : "4d8+2d8+2d8");
+    expect(cast.effects[0]).toMatchObject({ damageType: "radiant" });
+    expect(cast.resourceConsumption).toMatchObject([{ type: "pactSlot", key: "level2", remaining: 1 }]);
+    const spent = after(hitActor, cast);
+    expect(spent.data.spellSlots).toEqual(paladin.data.spellSlots);
+    expect(strike(spent, { items, roll, options, targets }).blocked?.code).toBe("continuation_missing");
+  });
+
+  it("limits the free Divine Smite to base level, consumes a Bonus Action and preserves the slotted spell allowance", () => {
+    const armed = after(paladin, strike(paladin, { items }));
+    const apply = { items, roll: smite, options: { applyEffect: true } };
+    expect(strike(armed, apply).blocked?.code).toBe("divine_smite_spend_required");
+    const options = { ...apply.options, consumeResources: true, useFreeResource: true };
+    expect(strike(armed, { ...apply, options: { ...options, spellSlotLevel: 2 } }).blocked?.code).toBe("casting_choice_invalid");
+    const cast = strike(armed, { ...apply, options });
+    expect(cast.blocked).toBeUndefined();
+    expect(cast.rolls[0]?.formula).toBe("2d8");
+    expect(cast.resourceConsumption).toMatchObject([{ key: "paladinsSmite", remaining: 0 }]);
+    expect(cast.action.ledger?.spellSlotCast).toBeUndefined();
+    const fiend = { ...hit, actor: { ...foe, data: { ...foe.data, creatureType: "fiend" } } };
+    expect(strike(armed, { ...apply, options, targets: [fiend] }).rolls[0]?.formula).toBe("2d8+1d8");
+    expect(strike(armed, { ...apply, options, targets: [hit, exposed] }).blocked?.code).toBe("single_hit_required");
+    const other = smites.find((roll) => roll.id === "spell-divine-smite-damage")!;
+    expect(strike(after(armed, cast), { items, roll: other, options: { consumeResources: true } }).blocked?.code).toBe("bonus_action_already_used");
+  });
+
+  it("prevents free or misdirected Second Wind healing and empty Action Surge uses", () => {
+    const roll = rolls.find((candidate) => candidate.id === "feature-second-wind-healing")!;
+    const options = { consumeResources: true, applyEffect: true };
+    const target = { ...hit, actor: hero };
+    expect(strike(hero, { roll, options }).blocked?.code).toBe("second_wind_self");
+    expect(strike(hero, { roll, options, targets: [target, hit] }).blocked?.code).toBe("second_wind_self");
+    expect(strike(hero, { roll, targets: [target], options: { applyEffect: true } }).blocked?.code).toBe("second_wind_spend_required");
+    expect(strike(hero, { roll, targets: [target], options }).resourceConsumption).toMatchObject([{ key: "secondWind" }]);
+    expect(strike(hero, { roll: surge }).blocked?.code).toBe("action_surge_spend_required");
+  });
+});
+
+describe("Light weapons", () => {
+  const dagger = gear("dagger");
+  const shortsword = gear("shortsword");
+  const items = [dagger, shortsword, sword];
+  const wielder = { ...hero, data: { ...hero.data, weaponMasteries: [{ weaponId: dagger.id }] } };
+  const light = { lightExtraAttack: true };
+  const nick = { weaponMastery: { use: true, nickExtraAttack: true } };
+  const use = (actor: Actor, id: string, input: Partial<Dnd5eSrdActionResolutionInput> = {}) =>
+    strike(actor, { items, roll: dnd5eSrdQuickRolls(actor, items).find((row) => row.id === "item-" + id)!, ...input });
+  function opening(actor: Actor) {
+    return after(actor, use(actor, "shortsword-attack", { targets: [{ ...hit, naturalD20: 1, rollTotal: 1 }] }));
+  }
+
+  it("requires another Light weapon in this Attack action, even on a miss, and spends only one extra attack", () => {
+    expect(use(wielder, "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_required");
+    expect(use(after(wielder, strike(wielder)), "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_required");
+    const actor = opening(wielder);
+    const same = use(actor, "shortsword-attack", { options: light });
+    expect(same.blocked?.code).toBe("light_attack_required");
+    expect(same.actorUpdates).toEqual([]);
+    expect(use(actor, "longsword-attack", { options: light }).blocked?.code).toBe("light_attack_unavailable");
+    expect(use(actor, "dagger-attack", { options: { ...nick, ...light } }).blocked?.code).toBe("light_attack_choice");
+    expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, round: 2 } }).blocked?.code).toBe("light_attack_required");
+    expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, turnIndex: 1 } }).blocked?.code).toBe("bonus_action_out_of_turn");
+    const bonus = use(actor, "dagger-attack", { options: light, combat: shifted });
+    expect(bonus.action).toMatchObject({ kind: "bonusAction", ledger: { lightExtraAttack: "bonus", actionsUsed: 1 } });
+    const spent = after(actor, bonus);
+    expect(use(spent, "dagger-attack", { options: nick }).blocked?.code).toBe("weapon_mastery_nick_already_used");
+    expect(use(spent, "dagger-attack", { options: light }).blocked?.code).toBe("bonus_action_already_used");
+    expect(use(spent, "dagger-attack").action.ledger?.uses[0]?.attack?.used).toBe(2);
+
+    const folded = use(actor, "dagger-attack", { options: nick });
+    expect(folded.action).toMatchObject({ kind: "action", ledger: { lightExtraAttack: "nick", actionsUsed: 1 } });
+    const used = after(actor, folded);
+    expect(use(used, "dagger-attack", { options: light }).blocked?.code).toBe("light_attack_used");
+    expect(use(used, "dagger-damage").rolls[0]?.formula).toBe("1d4");
+  });
+
+  it("binds omission to the exact triggering hit and retains critical dice", () => {
+    const actor = opening(wielder);
+    const ordinary = use(actor, "dagger-attack");
+    const pending = after(actor, ordinary);
+    const bonus = use(pending, "dagger-attack", { options: light, targets: [{ ...hit, naturalD20: 20 }] });
+    const spent = after(pending, bonus);
+    expect(use(spent, "dagger-damage").blocked?.code).toBe("continuation_ambiguous");
+    const critical = use(spent, "dagger-damage", { options: { continuationId: String(bonus.action.metadata.continuationId) } });
+    expect(critical.rolls[0]?.formula).toBe("2d4");
+    expect(use(after(spent, critical), "dagger-damage").rolls[0]?.formula).toBe("1d4+2");
+  });
+
+  it.each([
+    { dexterity: 8, style: false, formula: "1d4-1" },
+    { dexterity: 14, style: true, formula: "1d4+2" },
+    { dexterity: 14, style: false, formula: "1d4" }
+  ])("preserves negative modifiers and Two-Weapon Fighting ($formula)", ({ dexterity, style, formula }) => {
+    const actor = opening({ ...wielder, data: { ...wielder.data, attributes: { dexterity },
+      levelOneChoices: style ? { fightingStyle: { id: "two-weapon-fighting" } } : {} } });
+    const extra = use(actor, "dagger-attack", { options: light });
+    expect(use(after(actor, extra), "dagger-damage").rolls[0]?.formula).toBe(formula);
+  });
+
+  it("keeps a Monk's attack on a d20 and applies the same ability to normal damage, keeping item bonuses on the extra attack", () => {
+    const actor = opening({ ...hero, data: { ...hero.data, class: "Monk", level: 1, attributes: { strength: 8, dexterity: 16 } } });
+    const weapon = { ...dagger, data: { ...dagger.data, ability: "strength", damageBonus: 1 } };
+    const options = dnd5eSrdQuickRolls(actor, [weapon]);
+    const stab = options.find((row) => row.id === "item-dagger-attack")!;
+    expect(dnd5eSrdActionFormula(actor, [weapon], stab.id)).toBe(stab.formula);
+    expect(stab.formula).toContain("d20");
+    expect(dnd5eSrdActionFormula(actor, [weapon], "item-dagger-damage")).toBe("1d6+4");
+    const extra = strike(actor, { items: [weapon], roll: stab, options: light });
+    const follow = options.find((row) => row.id === "item-dagger-damage")!;
+    expect(strike(after(actor, extra), { items: [weapon], roll: follow }).rolls[0]?.formula).toBe("1d6+1");
+  });
+});

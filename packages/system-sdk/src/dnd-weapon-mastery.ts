@@ -1,4 +1,5 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
+import { dnd5eSrdTurnActionLedger, hasOtherLightAttack, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import type { Dnd5eSrdConcentrationCleanup } from "./dnd-resolution-types.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -183,15 +184,7 @@ export interface Dnd5eSrdWeaponMasteryLifecycleResult {
   auditEvents: Dnd5eSrdWeaponMasteryAuditEvent[];
   concentrationCleanups: Dnd5eSrdConcentrationCleanup[];
   warnings: string[];
-  actionLedger?: {
-    round: number;
-    turnIndex: number;
-    actorId: string;
-    actionsUsed: number;
-    actionSurgeGrants: number;
-    uses: Array<{ rollId: string; usedAt: string }>;
-    actionSurgeUsedAt?: string;
-  };
+  actionLedger?: Dnd5eSrdTurnActionLedger;
   blocked?: Dnd5eSrdWeaponMasteryBlocked;
   resolution?: Dnd5eSrdWeaponMasteryResolution;
 }
@@ -358,12 +351,6 @@ function withTurnUse(data: JsonRecord, actorId: string, combat: Pick<Combat, "id
   return { ...data, rulesEngine: rules };
 }
 
-function standardActionLedger(data: JsonRecord, actorId: string, combat: Pick<Combat, "id" | "round" | "turnIndex">): JsonRecord | undefined {
-  const stored = record(record(record(data.rulesEngine).actionEconomy).standardActions)[combat.id];
-  const value = record(stored);
-  return integer(value.round, -1) === combat.round && text(value.actorId) === actorId ? value : undefined;
-}
-
 function nextTurnRound(combat: Pick<Combat, "round" | "turnIndex" | "combatants">, actorId: string): number {
   const actorIndex = combat.combatants.findIndex((combatant) => combatant.actorId === actorId);
   return combat.round + (actorIndex < 0 || actorIndex <= combat.turnIndex ? 1 : 0);
@@ -467,15 +454,14 @@ export function dnd5eSrdWeaponMasteryPreflight(input: {
   if (!input.roll.id.endsWith("-attack") || text(metadata.attackType) !== "weapon") return { code: "weapon_mastery_attack_required", reason: `${property} can be used only through the selected weapon's ordinary attack action.` };
   if (property !== "nick" && use.nickExtraAttack) return { code: "weapon_mastery_nick_unavailable", reason: "Nick extra-attack mode requires a selected Nick weapon." };
   if (property === "nick") {
-    if (!use.nickExtraAttack) return { code: "weapon_mastery_nick_choice_required", reason: "Declare this roll as Nick's Light extra attack, or roll it as an ordinary Attack action." };
+    if (!use.use || !use.nickExtraAttack) return { code: "weapon_mastery_nick_choice_required", reason: "Declare this roll as Nick's Light extra attack, or roll it as an ordinary Attack action." };
     const properties = stringArray(record(input.item?.data).properties).map((value) => value.toLowerCase());
     if (!properties.includes("light")) return { code: "weapon_mastery_nick_light_required", reason: "Nick requires a weapon with the Light property." };
     if (!input.combat) return { code: "weapon_mastery_nick_combat_required", reason: "Nick's once-per-turn Attack-action integration requires an active combat turn.", supportStatus: "manual" };
     if (currentActorId(input.combat) !== input.actor.id) return { code: "weapon_mastery_nick_out_of_turn", reason: "Nick's extra attack can be made only during this actor's turn." };
-    const action = standardActionLedger(input.data, input.actor.id, input.combat);
-    const actionUses = Array.isArray(action?.uses) ? action!.uses.map(record) : [];
-    if (!action || !actionUses.some((entry) => text(entry.rollId)?.endsWith("-attack"))) return { code: "weapon_mastery_nick_attack_action_required", reason: "Use an ordinary weapon Attack action before making Nick's Light extra attack." };
-    if (turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "nick")) return { code: "weapon_mastery_nick_already_used", reason: "Nick's Light extra attack was already used on this turn." };
+    const action = dnd5eSrdTurnActionLedger(input.data, input.combat, input.actor.id);
+    if (!input.item || !hasOtherLightAttack(action, input.item.id)) return { code: "weapon_mastery_nick_attack_action_required", reason: "Attack with a different Light weapon before making Nick's extra attack." };
+    if (action.lightExtraAttack || turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "nick")) return { code: "weapon_mastery_nick_already_used", reason: "Nick's Light extra attack was already used on this turn." };
   }
   if (property === "cleave" && input.combat && turnLedger(input.data, input.actor.id, input.combat).uses.some((entry) => entry.property === "cleave")) {
     return { code: "weapon_mastery_cleave_already_used", reason: "Cleave was already used on this turn." };
@@ -590,16 +576,7 @@ export function resolveDnd5eSrdWeaponMastery(input: {
 
   if (property === "nick") {
     if (!input.combat) return notTriggered("Nick requires an active combat turn for exact once-per-turn accounting.");
-    const action = standardActionLedger(result.data, input.actor.id, input.combat)!;
-    result.actionLedger = {
-      round: input.combat.round,
-      turnIndex: input.combat.turnIndex,
-      actorId: input.actor.id,
-      actionsUsed: integer(action.actionsUsed),
-      actionSurgeGrants: integer(action.actionSurgeGrants),
-      uses: Array.isArray(action.uses) ? action.uses.flatMap((raw) => { const value = record(raw); const rollId = text(value.rollId); const usedAt = text(value.usedAt); return rollId && usedAt ? [{ rollId, usedAt }] : []; }) : [],
-      ...(text(action.actionSurgeUsedAt) ? { actionSurgeUsedAt: text(action.actionSurgeUsedAt) } : {})
-    };
+    result.actionLedger = dnd5eSrdTurnActionLedger(result.data, input.combat, input.actor.id);
     result.data = withTurnUse(result.data, input.actor.id, input.combat, "nick", input.roll.id, input.now);
     applied("Nick folded this Light extra attack into the current Attack action without consuming another Action or Bonus Action.");
     return result;

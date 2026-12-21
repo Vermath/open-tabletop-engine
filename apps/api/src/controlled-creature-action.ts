@@ -100,6 +100,7 @@ export function applyPreparedControlledCreatureAction(
     saveOutcomes: actionBody.saveOutcomes,
     reactionUse: actionBody.reactionUse,
     sneakAttackEligible: actionBody.sneakAttackEligible,
+    lightExtraAttack: actionBody.lightExtraAttack,
     rechargeCheck: actionBody.rechargeCheck,
     weaponMastery: masteryInput.value,
   };

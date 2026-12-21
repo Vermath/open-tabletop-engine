@@ -260,7 +260,7 @@ describe("Weapon Mastery prepared-action API", () => {
 
   it("routes a player-owned Sap consequence on an unowned target through GM confirmation", async () => {
     const store = new MemoryStateStore();
-    const { source, target, weapons, combat } = fixtures(store, ["sap"]);
+    const { source, target, secondary, weapons, combat } = fixtures(store, ["sap"]);
     source.ownerUserId = "usr_demo_player";
     const targetBefore = structuredClone(target.data);
     const app = await buildApp({ store });
@@ -271,7 +271,29 @@ describe("Weapon Mastery prepared-action API", () => {
       expect(committed.statusCode, committed.body).toBe(200);
       expect(committed.json().combatAction).toMatchObject({ status: "pending_gm", requestedByUserId: "usr_demo_player", targetActorIds: [target.id], applyEffect: true });
       expect(store.state.actors.find((candidate) => candidate.id === target.id)!.data).toEqual(targetBefore);
-      expect(store.state.combats.find((candidate) => candidate.id === combat.id)!.actions).toContainEqual(expect.objectContaining({ status: "pending_gm", requestedByUserId: "usr_demo_player" }));
+      const current = store.state.combats.find((candidate) => candidate.id === combat.id)!;
+      expect(current.actions).toContainEqual(expect.objectContaining({ status: "pending_gm", requestedByUserId: "usr_demo_player" }));
+      const readHero = () => store.state.actors.find((candidate) => candidate.id === source.id)!;
+      expect(readHero().data).not.toHaveProperty("rulesEngine.actionEconomy.standardActions");
+      const pending = current.actions![0]!;
+      const confirm = () => app.inject({
+        method: "POST", url: `/api/v1/combats/${combat.id}/actions/${pending.id}/confirm`,
+        headers: { ...gm, "idempotency-key": "mastery:sap:confirm" },
+        payload: { expectedUpdatedAt: pending.expectedCombatUpdatedAt, expectedActorUpdatedAt: pending.expectedActorUpdatedAt, expectedItemUpdatedAt: pending.expectedItemUpdatedAt },
+      });
+      const approved = await confirm();
+      expect(approved.statusCode, approved.body).toBe(200);
+      expect((await confirm()).headers["idempotency-replayed"]).toBe("true");
+      expect(readHero().data).toMatchObject({ rulesEngine: { actionEconomy: { standardActions: {
+        [combat.id]: { actionsUsed: 1, uses: [{ attack: { limit: 2, used: 1 } }] },
+      } } } });
+      const followUp = await app.inject({
+        method: "POST", url: route(source), headers: { ...player, "idempotency-key": "mastery:sap:next" },
+        payload: { rollId: `item-${weapons.get("sap")!.id}-attack`, targetActorId: secondary.id, prepare: true, expectedUpdatedAt: readHero().updatedAt },
+      });
+      expect(followUp.statusCode, followUp.body).toBe(200);
+      expect(followUp.json().resolution.action.ledger).toMatchObject({ actionsUsed: 1, uses: [{ attack: { limit: 2, used: 2 } }] });
+      expect((await commit(app, readHero(), "mastery:sap:next", followUp.json(), player)).statusCode).toBe(200);
     } finally {
       await app.close();
     }

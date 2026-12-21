@@ -11,10 +11,27 @@ import type {
   Item,
 } from "@open-tabletop/api-contracts";
 
-export const DND5E_INVENTORY_MAX_CONTAINER_DEPTH = 5;
-export const DND5E_PARTY_STASH_ITEM_TYPE = "dnd5e-party-stash";
-export const DND5E_MERCHANT_ITEM_TYPE = "dnd5e-merchant";
-export const DND5E_INVENTORY_METADATA_KEY = "dnd5eInventory";
+import {
+  type Dnd5eInventoryPatchInput,
+  DND5E_INVENTORY_MAX_CONTAINER_DEPTH,
+  DND5E_PARTY_STASH_ITEM_TYPE,
+  DND5E_MERCHANT_ITEM_TYPE,
+  DND5E_INVENTORY_METADATA_KEY,
+  dnd5eAmmunitionBundle,
+  dnd5eAmmunitionCapacity,
+  dnd5eAmmunitionFits,
+  dnd5eGearUses,
+  dnd5eInventoryCanSupply,
+  dnd5eInventoryItem,
+  dnd5eInventoryItemsForOwner,
+  dnd5eInventoryMetadata,
+  dnd5eInventoryOwner,
+  dnd5eInventoryWeapon,
+  dnd5eInventorySameOwner as sameOwner
+} from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eSrdCarryingCapacity, dnd5eSrdCountsAsLarger } from "./dnd-exploration-math.js";
+
+export * from "@open-tabletop/api-contracts/dnd-gear";
 export const DND5E_PARTY_STASH_DATA_KEY = "dnd5ePartyStash";
 export const DND5E_MERCHANT_DATA_KEY = "dnd5eMerchant";
 export const DND5E_LOOT_DATA_KEY = "dnd5eLoot";
@@ -30,18 +47,10 @@ export interface Dnd5eInventoryGraphIssue {
     | "container_depth"
     | "missing_ammunition"
     | "foreign_ammunition"
-    | "ammunition_mismatch";
+    | "ammunition_mismatch"
+    | "ammunition_capacity";
   itemId: string;
   message: string;
-}
-
-export interface Dnd5eInventoryPatchInput {
-  quantity?: number;
-  weightLb?: number;
-  parentItemId?: string | null;
-  containerCapacityLb?: number | null;
-  extradimensional?: boolean;
-  ammunitionSourceItemId?: string | null;
 }
 
 export interface Dnd5eInventoryTransferPlan {
@@ -74,58 +83,85 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function sameOwner(left: Dnd5eInventoryOwnerRef | undefined, right: Dnd5eInventoryOwnerRef | undefined): boolean {
-  if (!left || !right || left.kind !== right.kind) return false;
-  return left.kind === "actor"
-    ? left.actorId === (right as Extract<Dnd5eInventoryOwnerRef, { kind: "actor" }>).actorId
-    : left.stashId === (right as Extract<Dnd5eInventoryOwnerRef, { kind: "party_stash" }>).stashId;
-}
-
-function inventoryRecord(item: Item): Record<string, unknown> {
-  return recordValue(item.data[DND5E_INVENTORY_METADATA_KEY]);
-}
-
-export function dnd5eInventoryOwner(item: Item): Dnd5eInventoryOwnerRef | undefined {
-  if (item.actorId) return { kind: "actor", actorId: item.actorId };
-  const storage = recordValue(inventoryRecord(item).storage);
-  const stashId = storage.kind === "party_stash" ? nonEmptyString(storage.stashId) : undefined;
-  return stashId ? { kind: "party_stash", stashId } : undefined;
-}
-
-export function dnd5eInventoryMetadata(item: Item): Dnd5eInventoryMetadata {
-  const source = inventoryRecord(item);
-  const storage = recordValue(source.storage);
-  const stashId = storage.kind === "party_stash" ? nonEmptyString(storage.stashId) : undefined;
-  const parentItemId = nonEmptyString(source.parentItemId);
-  const ammunitionSourceItemId = nonEmptyString(source.ammunitionSourceItemId);
-  const sourceContainer = recordValue(source.container);
-  const legacyCapacity = positiveNumber(item.data.capacityLb);
-  const capacityLb = positiveNumber(sourceContainer.capacityLb) ?? legacyCapacity;
-  const quantity = Math.max(0, Math.floor(nonNegativeNumber(source.quantity) ?? nonNegativeNumber(item.data.quantity) ?? 1));
-  const weightLb = nonNegativeNumber(source.weightLb) ?? nonNegativeNumber(item.data.weightLb) ?? 0;
-  return {
-    version: 1,
-    quantity,
-    weightLb,
-    ...(stashId ? { storage: { kind: "party_stash", stashId } as const } : {}),
-    ...(parentItemId ? { parentItemId } : {}),
-    ...(capacityLb !== undefined ? { container: { capacityLb, ...(sourceContainer.extradimensional === true || item.data.extradimensionalStorage === true ? { extradimensional: true } : {}) } } : {}),
-    ...(ammunitionSourceItemId ? { ammunitionSourceItemId } : {})
-  };
-}
-
 export function dnd5eInventoryItemData(item: Item, metadata: Dnd5eInventoryMetadata): Record<string, unknown> {
-  return {
+  const data: Record<string, unknown> = {
     ...item.data,
     quantity: metadata.quantity,
-    weightLb: metadata.weightLb,
+    ...(metadata.weightLb || "weightLb" in item.data ? { weightLb: metadata.weightLb } : {}),
     [DND5E_INVENTORY_METADATA_KEY]: metadata
   };
+  // A cleared nested value must not fall back to an old catalog property.
+  if ("capacityLb" in data) {
+    if (metadata.container) data.capacityLb = metadata.container.capacityLb;
+    else delete data.capacityLb;
+  }
+  if ("extradimensionalStorage" in data) data.extradimensionalStorage = metadata.container?.extradimensional === true;
+  return data;
+}
+
+/** Catalog prices and weights are per bundle. Import quantities already count individual shots. */
+export function dnd5eGearStack(data: Record<string, unknown>, quantity: number, units: "bundles" | "items" = "bundles") {
+  const bundle = dnd5eAmmunitionBundle(data);
+  const weight = nonNegativeNumber(data.weightLb);
+  return {
+    ...data,
+    quantity: units === "bundles" ? quantity * bundle : quantity,
+    ...(bundle > 1 && weight !== undefined ? { weightLb: weight / bundle } : {})
+  };
+}
+
+/** Link only unambiguous starting grants, after the host has assigned item IDs. */
+export function dnd5eStartingInventory(items: Item[]): Item[] {
+  const grants = items.filter((item) => item.data.startingEquipment && item.data.ammunition);
+  if (!grants.length) return items;
+  return items.map((item) => {
+    if (!item.data.startingEquipment || !item.data.ammunition) return item;
+    const source = recordValue(item.data.startingEquipment);
+    const matchingGrants = grants.filter((candidate) => {
+      const grant = recordValue(candidate.data.startingEquipment);
+      return source.kind === grant.kind && source.sourceId === grant.sourceId && source.packageId === grant.packageId;
+    });
+    if (dnd5eInventoryWeapon(item)) {
+      const stacks = matchingGrants.filter((candidate) => dnd5eInventoryCanSupply(item, candidate));
+      if (stacks.length === 1) return dnd5eInventoryApplyPatch(item, { ammunitionSourceItemId: stacks[0]!.id });
+    } else if (dnd5eAmmunitionBundle(item.data) > 1) {
+      const cases = matchingGrants.filter((candidate) => dnd5eAmmunitionCapacity(candidate) && dnd5eAmmunitionFits(candidate, item));
+      const carrier = cases.length === 1 ? cases[0] : undefined;
+      if (carrier && dnd5eInventoryMetadata(item).quantity <= dnd5eAmmunitionCapacity(carrier)! &&
+          matchingGrants.filter((candidate) => dnd5eAmmunitionFits(carrier, candidate)).length === 1) {
+        return dnd5eInventoryApplyPatch(item, { parentItemId: carrier.id });
+      }
+    }
+    return item;
+  });
+}
+
+/** Spend one linked projectile per attack attempt. Damage and follow-up rolls are independent. */
+export function dnd5eAttackAmmunition(weapon: Item, items: Item[], amount = 1): Item | undefined {
+  const link = dnd5eInventoryMetadata(weapon).ammunitionSourceItemId;
+  if (!link) return undefined;
+  const stack = items.find((candidate) => candidate.id === link);
+  if (!stack || !dnd5eInventoryCanSupply(weapon, stack)) {
+    throw new Error(`${weapon.name} needs a matching ammunition stack in this inventory`);
+  }
+  const { quantity, ammunitionSpent = 0 } = dnd5eInventoryMetadata(stack);
+  if (!quantity) throw new Error(`${stack.name} is empty. Restock or choose another stack for ${weapon.name}`);
+  if (!Number.isInteger(amount) || amount < 1 || amount > quantity) throw new Error("Not enough matching ammunition");
+  if (ammunitionSpent + amount > 999_999) throw new Error("Resolve ammunition recovery before spending more shots");
+  const metadata = { ...dnd5eInventoryMetadata(stack), quantity: quantity - amount, ammunitionSpent: ammunitionSpent + amount };
+  return { ...stack, data: dnd5eInventoryItemData(stack, metadata) };
 }
 
 export function dnd5eInventoryApplyPatch(item: Item, input: Dnd5eInventoryPatchInput): Item {
   const current = dnd5eInventoryMetadata(item);
-  const quantity = input.quantity === undefined ? current.quantity : input.quantity;
+  let quantity = input.quantity === undefined ? current.quantity : input.quantity;
+  if (input.ammunitionRecovery !== undefined) {
+    if (input.ammunitionRecovery !== "recover" && input.ammunitionRecovery !== "forfeit") throw new Error("Choose recover or forfeit");
+    if (input.quantity !== undefined || input.adjustUses !== undefined) throw new Error("Resolve ammunition recovery separately");
+    if (!current.ammunitionSpent || !item.actorId) throw new Error("There are no recorded shots to resolve on this actor");
+    if (input.ammunitionRecovery === "recover") quantity += Math.floor(current.ammunitionSpent / 2);
+    delete current.ammunitionSpent;
+  }
   const weightLb = input.weightLb === undefined ? current.weightLb : input.weightLb;
   if (!Number.isInteger(quantity) || quantity < 0 || quantity > 999_999) throw new Error("quantity must be an integer from 0 to 999999");
   if (!Number.isFinite(weightLb) || weightLb < 0 || weightLb > 1_000_000) throw new Error("weightLb must be from 0 to 1000000");
@@ -140,11 +176,27 @@ export function dnd5eInventoryApplyPatch(item: Item, input: Dnd5eInventoryPatchI
     version: 1,
     quantity,
     weightLb,
+    ...(current.ammunitionSpent ? { ammunitionSpent: current.ammunitionSpent } : {}),
+    ...(current.useLimit ? { useLimit: current.useLimit } : {}),
     ...(current.storage ? { storage: current.storage } : {}),
     ...(parentItemId ? { parentItemId } : {}),
     ...(capacityLb !== undefined ? { container: { capacityLb, ...(input.extradimensional ?? current.container?.extradimensional ? { extradimensional: true } : {}) } } : {}),
     ...(ammunitionSourceItemId ? { ammunitionSourceItemId } : {})
   };
+  if (input.adjustUses !== undefined) {
+    if (!Number.isInteger(input.adjustUses) || !input.adjustUses || Math.abs(input.adjustUses) > 999_999 || input.quantity !== undefined) {
+      throw new Error("Adjust uses separately with a nonzero whole number");
+    }
+    const counter = dnd5eGearUses(item);
+    if (!item.actorId || !current.quantity || !counter) throw new Error("This item has no available counter");
+    const remaining = counter.current + input.adjustUses;
+    if (remaining < 0 || remaining > counter.max) throw new Error(`${item.name} must have 0 to ${counter.max} ${counter.kind}`);
+    if (counter.kind === "uses") metadata.useLimit = counter.max;
+    const data = dnd5eInventoryItemData(item, metadata);
+    if (counter.kind === "uses") data.uses = remaining;
+    else data.charges = { ...recordValue(item.data.charges), current: remaining };
+    return { ...item, data };
+  }
   return { ...item, data: dnd5eInventoryItemData(item, metadata) };
 }
 
@@ -160,15 +212,6 @@ export function dnd5eInventoryWithOwner(item: Item, owner: Dnd5eInventoryOwnerRe
     actorId: owner.kind === "actor" ? owner.actorId : undefined,
     data: dnd5eInventoryItemData(item, metadata)
   };
-}
-
-export function dnd5eInventoryItemsForOwner(items: Item[], owner: Dnd5eInventoryOwnerRef): Item[] {
-  const nonInventoryTypes = new Set(["spell", "feat", "feature", "class-feature", "condition", "talent", "ritual", "clue", DND5E_PARTY_STASH_ITEM_TYPE, DND5E_MERCHANT_ITEM_TYPE]);
-  return items.filter((item) => item.systemId === DND5E_SYSTEM_ID && !nonInventoryTypes.has(item.type) && sameOwner(dnd5eInventoryOwner(item), owner));
-}
-
-function ammunitionKind(item: Item): string | undefined {
-  return nonEmptyString(item.data.ammunition);
 }
 
 interface InventoryEntry {
@@ -201,16 +244,22 @@ function inspectInventory(
   const entries = items.map((item) => ({ item, metadata: dnd5eInventoryMetadata(item), owner: dnd5eInventoryOwner(item) }));
   const byId = new Map(entries.map((entry) => [entry.item.id, entry]));
   const issues: Dnd5eInventoryGraphIssue[] = [];
+  const missileCounts = new Map<string, number>();
   for (const entry of entries) {
     const { item, metadata, owner } = entry;
     if (metadata.parentItemId) {
       const parent = byId.get(metadata.parentItemId);
       if (!parent) {
         issues.push({ code: "missing_parent", itemId: item.id, message: `${item.name} references a missing parent container` });
-      } else if (!sameOwner(owner, parent.owner)) {
+      } else if (item.campaignId !== parent.item.campaignId || !sameOwner(owner, parent.owner)) {
         issues.push({ code: "foreign_parent", itemId: item.id, message: `${item.name} and its parent container must share an inventory owner` });
-      } else if (!parent.metadata.container) {
+      } else if (!parent.metadata.quantity || (!parent.metadata.container && !dnd5eAmmunitionCapacity(parent.item))) {
         issues.push({ code: "parent_not_container", itemId: item.id, message: `${parent.item.name} is not a container` });
+      } else if (dnd5eAmmunitionCapacity(parent.item)) {
+        if (!dnd5eAmmunitionFits(parent.item, item)) {
+          issues.push({ code: "ammunition_mismatch", itemId: item.id, message: `${item.name} does not fit ${parent.item.name}` });
+        }
+        missileCounts.set(parent.item.id, (missileCounts.get(parent.item.id) ?? 0) + metadata.quantity);
       }
     }
     const { parents, cycle } = containerPath(entry, byId);
@@ -225,14 +274,19 @@ function inspectInventory(
       } else if (!sameOwner(owner, ammunition.owner)) {
         issues.push({ code: "foreign_ammunition", itemId: item.id, message: `${item.name} and its ammunition must share an inventory owner` });
       } else {
-        const requiredKind = ammunitionKind(item);
-        const suppliedKind = ammunitionKind(ammunition.item);
-        if (!requiredKind || suppliedKind !== requiredKind) {
+        if (!dnd5eInventoryCanSupply(item, ammunition.item)) {
           issues.push({ code: "ammunition_mismatch", itemId: item.id, message: `${ammunition.item.name} does not match ${item.name}'s ammunition type` });
         }
       }
     }
     visit?.(entry, parents);
+  }
+  for (const [id, count] of missileCounts) {
+    const { item, metadata } = byId.get(id)!;
+    const capacity = dnd5eAmmunitionCapacity(item)! * metadata.quantity;
+    if (count > capacity) {
+      issues.push({ code: "ammunition_capacity", itemId: id, message: `${item.name} holds ${capacity} shots. Move a stack out or reduce its quantity first` });
+    }
   }
   const seen = new Set<string>();
   return issues.filter(({ code, itemId }) => {
@@ -255,32 +309,46 @@ function assertValidInventory(issues: Dnd5eInventoryGraphIssue[]): void {
   if (issues[0]) throw new Error(issues[0].message);
 }
 
-function actorCapacity(actor: Actor | undefined): { capacityLb?: number; warnings: string[] } {
+function actorCapacity(actor: Actor | undefined, gear: Item[], active: readonly string[]): { capacityLb?: number; pushDragLiftLb?: number; warnings: string[] } {
   if (!actor) return { warnings: ["Carrying capacity needs an actor or a manual capacity"] };
   const override = positiveNumber(actor.data.carryingCapacityLb);
   if (override !== undefined) return { capacityLb: override, warnings: ["Carrying capacity uses the actor's manual override"] };
   const attributes = recordValue(actor.data.attributes);
-  const strength = positiveNumber(attributes.strength);
+  let strength = positiveNumber(attributes.strength);
   if (strength === undefined) return { warnings: ["Strength is missing, so carrying capacity requires manual review"] };
-  const size = (nonEmptyString(actor.data.size) ?? nonEmptyString(recordValue(actor.data.species).size) ?? "medium").toLowerCase();
-  const sizeMultiplier = size === "tiny" ? 0.5 : size === "large" ? 2 : size === "huge" ? 4 : size === "gargantuan" ? 8 : 1;
-  const countsAsLarger = actor.data.countsAsOneSizeLargerForCarrying === true;
-  return {
-    capacityLb: strength * 15 * sizeMultiplier * (countsAsLarger ? 2 : 1),
-    warnings: countsAsLarger ? ["Carrying capacity includes the actor's one-size-larger carrying trait"] : []
-  };
+  const warnings: string[] = [];
+  for (const item of gear) {
+    const score = positiveNumber(recordValue(item.data.abilityScoreSet).strength);
+    if (!score || score <= strength || item.data.equipped === false || item.data.consumable || !dnd5eInventoryMetadata(item).quantity) continue;
+    if ((item.data.requiresAttunement || item.data.attunementRequirement) && !active.includes(item.id)) continue;
+    strength = score;
+  }
+  if (strength !== attributes.strength) warnings.push(`Equipped gear sets carrying Strength to ${strength}`);
+  if (dnd5eSrdCountsAsLarger(actor)) warnings.push("Carrying capacity includes the actor's one-size-larger carrying trait");
+  const capacity = dnd5eSrdCarryingCapacity({ ...actor, data: { ...actor.data, attributes: { ...attributes, strength } } });
+  return { capacityLb: capacity.carryPounds, pushDragLiftLb: capacity.dragPounds, warnings };
+}
+
+function coinWeight(currency: unknown): number {
+  const purse = recordValue(currency);
+  return ["pp", "gp", "ep", "sp", "cp"].reduce((sum, coin) => sum + Math.floor(nonNegativeNumber(purse[coin]) ?? 0), 0) / 50;
+}
+
+function pounds(weight: number): number {
+  return Number(weight.toFixed(8));
 }
 
 export function dnd5eInventorySummary(
   owner: Dnd5eInventoryOwnerRef,
   items: Item[],
-  options: { actor?: Actor; capacityLb?: number } = {}
+  options: { actor?: Actor; capacityLb?: number; activeAttunedItemIds?: readonly string[]; currency?: unknown } = {}
 ): Dnd5eCarryingSummary {
   const owned = dnd5eInventoryItemsForOwner(items, owner);
   const contents = new Map<string, number>();
   const storage: { item: Item; container: NonNullable<Dnd5eInventoryMetadata["container"]>; depth: number }[] = [];
   let totalQuantity = 0;
-  let carriedWeightLb = 0;
+  const coinWeightLb = coinWeight(options.currency ?? options.actor?.data.currency);
+  let carriedWeightLb = coinWeightLb;
   const graphIssues = inspectInventory(owned, ({ item, metadata }, parents) => {
     const weight = metadata.quantity * metadata.weightLb;
     totalQuantity += metadata.quantity;
@@ -293,9 +361,10 @@ export function dnd5eInventorySummary(
     if (carried) carriedWeightLb += weight;
     if (metadata.container) storage.push({ item, container: metadata.container, depth: parents.length });
   });
+  carriedWeightLb = pounds(carriedWeightLb);
   const containers: Dnd5eContainerSummary[] = storage.map(({ item, container, depth }) => {
-    const contentsWeightLb = contents.get(item.id) ?? 0;
-    const remaining = container.capacityLb - contentsWeightLb;
+    const contentsWeightLb = pounds(contents.get(item.id) ?? 0);
+    const remaining = pounds(container.capacityLb - contentsWeightLb);
     return {
       itemId: item.id,
       name: item.name,
@@ -307,9 +376,11 @@ export function dnd5eInventorySummary(
       extradimensional: container.extradimensional === true
     };
   });
-  const derivedCapacity = owner.kind === "actor" ? actorCapacity(options.actor) : { capacityLb: options.capacityLb, warnings: [] as string[] };
+  const derivedCapacity = owner.kind === "actor"
+    ? actorCapacity(options.actor, owned, options.activeAttunedItemIds ?? [])
+    : { capacityLb: options.capacityLb, warnings: [] as string[] };
   const capacityLb = options.capacityLb ?? derivedCapacity.capacityLb;
-  const remaining = capacityLb === undefined ? undefined : capacityLb - carriedWeightLb;
+  const remaining = capacityLb === undefined ? undefined : pounds(capacityLb - carriedWeightLb);
   const warnings = [
     ...graphIssues.map((issue) => issue.message),
     ...derivedCapacity.warnings,
@@ -321,6 +392,8 @@ export function dnd5eInventorySummary(
     itemCount: owned.length,
     totalQuantity,
     carriedWeightLb,
+    ...(coinWeightLb ? { coinWeightLb } : {}),
+    ...(derivedCapacity.pushDragLiftLb !== undefined && options.capacityLb === undefined ? { pushDragLiftLb: derivedCapacity.pushDragLiftLb } : {}),
     ...(capacityLb !== undefined ? { capacityLb, remainingCapacityLb: Math.max(0, remaining ?? 0) } : {}),
     overCapacityByLb: Math.max(0, -(remaining ?? 0)),
     status: capacityLb === undefined || graphIssues.length > 0 ? "manual_review" : (remaining ?? 0) < 0 ? "over_capacity" : "within_capacity",
@@ -334,23 +407,32 @@ export function dnd5eInventoryTransferPlan(
   itemId: string,
   quantity: number,
   destinationOwner: Dnd5eInventoryOwnerRef,
-  create: { id: string; createdAt: string; updatedAt: string }
+  create: { id: string; createdAt: string; updatedAt: string },
+  destinationParentItemId?: string | null,
 ): Dnd5eInventoryTransferPlan {
   const item = items.find((candidate) => candidate.id === itemId);
-  if (!item) throw new Error("Inventory item not found");
+  if (!item || !dnd5eInventoryItem(item)) throw new Error("Inventory item not found");
   const sourceOwner = dnd5eInventoryOwner(item);
   if (!sourceOwner) throw new Error("Item is not in an actor inventory or party stash");
-  if (sameOwner(sourceOwner, destinationOwner)) throw new Error("Source and destination inventories must differ");
   const metadata = dnd5eInventoryMetadata(item);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity) throw new Error(`quantity must be from 1 to ${metadata.quantity}`);
+  const splittingHere = sameOwner(sourceOwner, destinationOwner);
+  if (splittingHere) {
+    if (sourceOwner.kind !== "actor" || destinationParentItemId === undefined || quantity === metadata.quantity) {
+      throw new Error("To split a stack here, choose a destination and leave at least one item in the original stack");
+    }
+  } else if (destinationParentItemId !== undefined) throw new Error("Pack items after moving them to the new owner");
   const sourceItems = dnd5eInventoryItemsForOwner(items, sourceOwner);
   const childItems: Item[] = [];
   const issues = inspectInventory(sourceItems, (entry, parents) => {
     if (parents.some((parent) => parent.item.id === item.id)) childItems.push(entry.item);
   });
   assertValidInventory(issues);
-  if (quantity < metadata.quantity && (metadata.container || childItems.length > 0)) throw new Error("Containers can only be transferred with their full quantity and contents");
+  if (quantity < metadata.quantity && (metadata.container || dnd5eAmmunitionCapacity(item) || childItems.length > 0)) throw new Error("Containers can only be transferred with their full quantity and contents");
   if (quantity === metadata.quantity) {
+    if ([item, ...childItems].some((candidate) => dnd5eInventoryMetadata(candidate).ammunitionSpent)) {
+      throw new Error("Resolve ammunition recovery before moving the whole stack");
+    }
     const moved = [item, ...childItems].map((candidate) => dnd5eInventoryWithOwner(candidate, destinationOwner, { clearParent: candidate.id === item.id }));
     const replacements = new Map<string, Item>();
     for (const replacement of moved) {
@@ -362,8 +444,11 @@ export function dnd5eInventoryTransferPlan(
     return { sourceOwner, destinationOwner, updatedItems: moved, movedItemIds: moved.map((candidate) => candidate.id) };
   }
   const updatedSource = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
-  const splitMetadata: Dnd5eInventoryMetadata = { ...metadata, quantity, parentItemId: undefined, ammunitionSourceItemId: undefined };
-  const createdItem = dnd5eInventoryWithOwner({ ...item, id: create.id, createdAt: create.createdAt, updatedAt: create.updatedAt, data: dnd5eInventoryItemData(item, splitMetadata) }, destinationOwner, { clearParent: true });
+  if (dnd5eGearUses(item)) throw new Error("Transfer the whole stack to keep its use counter intact");
+  const splitMetadata: Dnd5eInventoryMetadata = { ...metadata, quantity, parentItemId: undefined, ammunitionSourceItemId: undefined, ammunitionSpent: undefined };
+  if (destinationParentItemId) splitMetadata.parentItemId = destinationParentItemId;
+  const createdItem = dnd5eInventoryWithOwner({ ...item, id: create.id, createdAt: create.createdAt, updatedAt: create.updatedAt, data: dnd5eInventoryItemData(item, splitMetadata) }, destinationOwner);
+  if (splittingHere) dnd5eInventoryAssertGraph([...sourceItems.map((entry) => entry.id === item.id ? updatedSource : entry), createdItem]);
   return { sourceOwner, destinationOwner, updatedItems: [updatedSource], createdItem, movedItemIds: [createdItem.id] };
 }
 

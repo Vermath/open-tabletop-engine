@@ -39,7 +39,7 @@ const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/handouts\/:[^/]+\/read$/, reason: "per-user acknowledgement implemented as a naturally repeatable set insertion" },
   { pattern: /^\/api\/v1\/combats\/:[^/]+\/effects\/preview$/, reason: "non-mutating effect preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/spell-helper\/preview$/, reason: "non-mutating spell preview" },
-  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/custom-content\/preview$/, reason: "non-mutating custom-content validation preview" },
+  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/custom-content\/(?:characters\/)?preview$/, reason: "non-mutating custom-content validation preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/monster-templates\/preview$/, reason: "non-mutating monster-template validation preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/dnd\/monster-variants\/preview$/, reason: "non-mutating immutable-base variant preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/controlled-creatures\/preview$/, reason: "non-mutating controlled-creature preview" },
@@ -132,6 +132,10 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
 ];
 
 const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; evidence: readonly string[] }> = [
+  {
+    pattern: /^POST \/api\/v1\/campaigns\/:campaignId\/tokens\/:tokenId\/detection$/,
+    evidence: ["idempotency-key", "resolve(request, reply)", "review.revision !== command.revision", "nextRevisionTimestamp"]
+  },
   {
     pattern: /^POST \/api\/v1\/campaigns\/:[^/]+\/party-roll-requests\/:[^/]+\/actors\/:[^/]+\/roll$/,
     evidence: ["currentPlayerCharacter", "if (row.result) return", "row.result =", "changed(entry)"]
@@ -227,7 +231,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(285);
+    expect(routes).toHaveLength(296);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

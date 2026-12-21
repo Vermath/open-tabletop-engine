@@ -430,7 +430,10 @@ export default defineConfig(({ mode, command }) => {
         output: {
           codeSplitting: {
             groups: [
-              { debugName: "libraries", name: webManualChunk },
+              // Keep icons unique to one editor with its code. Shared tabletop
+              // icons still use a single request, including in bundled development.
+              { debugName: "libraries", name: webManualChunk, test: (id) => webManualChunk(id) !== "table-icons" },
+              { debugName: "common-icons", name: "table-icons", test: (id) => webManualChunk(id) === "table-icons", minShareCount: 2 },
               // Pulling in transitive dependencies would also load the board
               // in the offline notebook, which shares some of those helpers.
               { debugName: "table", name: sharedTableChunk, minShareCount: 2, includeDependenciesRecursively: false }

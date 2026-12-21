@@ -6,6 +6,11 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
+export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
+import type { AdvancementCantrips, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
+import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
+export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
@@ -16,7 +21,20 @@ import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contrac
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
 export type { AmbientLayer, MapAmbience, SceneMixLayer, SceneSoundZone, ZoneSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+import type { CharacterChoices, CharacterPlan, CharacterPlanCommand, CharacterPreviewDetails } from "@open-tabletop/api-contracts";
+export type { CharacterChoices, CharacterPlan, CharacterPlanChoices, CharacterPlanCommand } from "@open-tabletop/api-contracts";
+export type { CharacterScores, CharacterScoreRoll, CharacterPreviewDetails } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+import type { CharacterAdvancementHistory, UndoCharacterAdvancement, CharacterDuplicatePreview, DuplicateCharacter, CharacterChangeReceipt } from "@open-tabletop/api-contracts";
+import type { DetectionReview, DetectionCommand } from "@open-tabletop/api-contracts";
+import type { PartyRest, PartyRestCommand } from "@open-tabletop/api-contracts";
+export type { PartyRest, PartyRestCommand, PartyRestChoice, PartyRestParticipant, PartyRestTarget, PartyRestKind, PartyRestRecovery } from "@open-tabletop/api-contracts";
+export type { DetectionReview, DetectionCommand, DetectionObserver, DetectionResult, DetectionPassive, DetectionCheck } from "@open-tabletop/api-contracts";
+export type { CharacterAdvancementEntry, CharacterAdvancementHistory, UndoCharacterAdvancement, CharacterDuplicatePreview, DuplicateCharacter, CharacterChangeReceipt } from "@open-tabletop/api-contracts";
+export type { EncounterRewardCommand, EncounterRewardPreview, EncounterTreasure, EncounterSplit } from "@open-tabletop/api-contracts";
+export type { CombatZone, CombatZoneCommand, CombatZoneReceipt } from "@open-tabletop/api-contracts";
+export type { AreaSpell, AreaSpellAim, AreaSpellCommand, AreaSpellReceipt, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellResult } from "@open-tabletop/api-contracts";
+export type { OpportunityAttack, OpportunityCommand, OpportunityMode, OpportunityOption, OpportunityReceipt, OpportunityReview, OpportunityResult, OpportunityPass } from "@open-tabletop/api-contracts";
 export type { PartyRollChallenge, PartyRollChoice, PartyRollClose, PartyRollCreate, PartyRollRequest } from "@open-tabletop/api-contracts";
 import type {
   Actor,
@@ -35,6 +53,9 @@ import type {
   CampaignPresence,
   CampaignMember,
   CampaignSession,
+  EncounterRewardCommand, EncounterRewardPreview,
+  AreaSpell, AreaSpellCommand, AreaSpellReceipt, CombatZone, CombatZoneCommand, CombatZoneReceipt,
+  OpportunityAttack, OpportunityCommand, OpportunityReceipt,
   PartyRollRequest,
   PartyRollChoice,
   PartyRollCreate,
@@ -77,13 +98,13 @@ import type {
   Dnd5eSrdLegendaryActionSpendRequest,
   Dnd5eSrdLegendaryActionSpendResult,
   Dnd5eAbility,
-  Dnd5eAbilityScoreMethod,
   Dnd5eStandardArrayAssignment,
   Dnd5eSrdPendingAdvancement,
   Dnd5eSrdPendingAdvancementCancelRequest,
   Dnd5eSrdPendingAdvancementCancelResult,
   Dnd5eSrdPreparedActionCommitRequest,
   Dnd5eSrdSpellPreparationApplyRequest,
+  Dnd5eSrdSpellClass,
   Dnd5eSrdSpellPreparationMutationResult,
   Dnd5eSrdSpellPreparationPreviewRequest,
   Dnd5eSrdSpellPreparationPreviewResponse,
@@ -690,6 +711,10 @@ export interface CampaignSnapshot {
   members: CampaignSnapshotMember[];
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
+  partyRest?: PartyRest;
+  areaSpells?: AreaSpell[];
+  combatZones?: CombatZone[];
+  opportunityAttacks?: OpportunityAttack[];
   tableRules?: TableRules;
   tokenFaceSets?: TokenFaceSet[];
   tableTools?: TableTools;
@@ -706,6 +731,7 @@ export interface CampaignSnapshot {
   assets: MapAsset[];
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
+  characterPlans?: CharacterPlan[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   journals: JournalEntry[];
@@ -1049,7 +1075,7 @@ export interface CampaignSystemBindingResult {
   binding: SystemManifestIdentity;
 }
 
-export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined; actorUpdatedAt?: string }) | DeclarativeActorSheet;
+export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined; actorUpdatedAt?: string; spellClasses?: Dnd5eSrdSpellClass[] }) | DeclarativeActorSheet;
 
 export interface DeclarativeActionResult {
   roll: DiceRoll;
@@ -1153,7 +1179,7 @@ export interface CombatEnvironmentMechanicWriteInput {
   visibility?: CombatEnvironmentMechanic["visibility"];
   enabled?: boolean;
   schedule?: CombatEnvironmentMechanic["schedule"];
-  options?: Array<{ id?: string; name: string; description: string }>;
+  options?: Array<Omit<CombatEnvironmentMechanic["options"][number], "id"> & { id?: string }>;
   expectedUpdatedAt: string;
 }
 
@@ -1540,52 +1566,12 @@ export interface Dnd5eSrdCharacterOriginsInfo {
   [key: string]: unknown;
 }
 
-export interface SystemCharacterCreateInput {
+export interface SystemCharacterCreateInput extends CharacterChoices {
   creationMode?: "level-one-srd";
   templateId?: string;
   name?: string;
   ownerUserId?: string;
-  backgroundId?: string;
-  speciesId?: string;
-  abilityScoreMethod?: Dnd5eAbilityScoreMethod;
-  standardArrayAssignment?: Dnd5eStandardArrayAssignment;
-  abilityScoreIncreases?: Record<string, number>;
-  classSkillProficiencies?: string[];
-  originLanguageChoices?: string[];
-  classLanguageChoices?: string[];
-  draconicAncestry?: string;
-  giantAncestry?: string;
-  skillProficiency?: string;
-  originFeat?: string;
-  elfLineage?: string;
-  elfCantrip?: string;
-  gnomeLineage?: string;
-  tieflingLegacy?: string;
-  speciesSpellcastingAbility?: string;
-  classEquipmentPackageId?: string;
-  backgroundEquipmentPackageId?: string;
-  classEquipmentChoices?: Record<string, string>;
-  backgroundEquipmentChoices?: Record<string, string>;
-  classToolProficiencyChoices?: string[];
-  backgroundToolProficiencyChoice?: string;
-  weaponMasteryChoices?: string[];
-  classCantripChoices?: string[];
-  classPreparedSpellChoices?: string[];
-  wizardSpellbookChoices?: string[];
-  backgroundMagicInitiateCantrips?: string[];
-  backgroundMagicInitiateSpell?: string;
-  backgroundMagicInitiateAbility?: string;
-  originFeatMagicInitiateCantrips?: string[];
-  originFeatMagicInitiateSpell?: string;
-  originFeatMagicInitiateAbility?: string;
-  skilledProficiencyChoices?: string[];
-  fightingStyle?: string;
-  divineOrder?: string;
-  primalOrder?: string;
-  rogueExpertiseChoices?: string[];
-  eldritchInvocation?: string;
-  pactTomeCantripChoices?: string[];
-  pactTomeRitualChoices?: string[];
+  sourcePlanId?: string;
   /** Forward-compatible strict creator choices published by character-origins. */
   [key: string]: unknown;
 }
@@ -1607,6 +1593,7 @@ export interface SystemCharacterPreviewResult {
     proposedItems?: SystemCharacterTemplateItem[];
     derived?: {
       abilityScores: Dnd5eStandardArrayAssignment;
+      details?: CharacterPreviewDetails;
       abilityModifiers: Record<Dnd5eAbility, number>;
       savingThrows: Record<Dnd5eAbility, number>;
       armorClass: number;
@@ -1655,16 +1642,6 @@ export interface SystemCompendiumQuery {
   type?: string;
   types?: string[];
 }
-
-export type DndCustomContentKind =
-  | "monster"
-  | "spell"
-  | "item"
-  | "feat"
-  | "species"
-  | "background"
-  | "subclass"
-  | "condition";
 
 export interface DndCustomContentDraft {
   kind: DndCustomContentKind;
@@ -1835,6 +1812,8 @@ export interface DndInventoryItemPatchInput {
   containerCapacityLb?: number | null;
   extradimensional?: boolean;
   ammunitionSourceItemId?: string | null;
+  ammunitionRecovery?: "recover" | "forfeit";
+  adjustUses?: number;
   expectedUpdatedAt: string;
   expectedOwnerUpdatedAt: string;
 }
@@ -1842,6 +1821,8 @@ export interface DndInventoryItemPatchInput {
 export interface DndInventoryTransferInput {
   quantity: number;
   destination: Dnd5eInventoryOwnerRef;
+  /** Set only for a split on the same actor. Null creates a directly carried stack. */
+  destinationParentItemId?: string | null;
   expectedUpdatedAt: string;
   expectedSourceUpdatedAt: string;
   expectedDestinationUpdatedAt: string;
@@ -2018,6 +1999,7 @@ export type Dnd5eSrdRestCommitInput = SystemActorRestInput & {
 export interface SystemActorAdvancementInfo {
   actorId: string;
   options: unknown[];
+  progression?: CharacterProgression;
   pendingAdvancement?: Dnd5eSrdPendingAdvancement;
   xp?: Record<string, unknown>;
   advancementClassName?: string;
@@ -2027,7 +2009,7 @@ export interface SystemActorAdvancementInfo {
   subclassOptions?: Dnd5eSrdAdvancementSubclassOptionInfo[];
   feats?: Array<Record<string, unknown>>;
   weaponMastery?: SystemActorAdvancementWeaponMasteryInfo;
-  multiclassOptions?: Array<Record<string, unknown> & { requiresSubclass?: boolean; weaponMastery?: SystemActorAdvancementWeaponMasteryInfo }>;
+  multiclassOptions?: Array<Record<string, unknown> & { requiresSubclass?: boolean; training?: AdvancementTraining; feats?: Array<Record<string, unknown>>; weaponMastery?: SystemActorAdvancementWeaponMasteryInfo }>;
   spellAdvancement?: {
     paths: Dnd5eSrdSpellAdvancementPathInfo[];
   };
@@ -2044,7 +2026,11 @@ export interface Dnd5eSrdAdvancementSubclassOptionInfo {
 }
 
 export interface Dnd5eSrdSpellAdvancementPathInfo {
+  cantrips?: AdvancementCantrips;
   className: string;
+  currentPreparedSpellIds?: string[];
+  alwaysPreparedSpellIds?: string[];
+  replacementLimit?: number;
   nextClassLevel: number;
   spellcastingAbility: "intelligence" | "wisdom" | "charisma";
   acquisitionMode: "prepared-class-level" | "prepared-long-rest" | "spellbook";
@@ -2091,8 +2077,11 @@ export interface SystemActorRollInput {
   effectChoice?: string;
   saveOutcomes?: Record<string, "success" | "failure">;
   weaponMastery?: Dnd5eSrdWeaponMasteryUseInput;
+  weaponTargeting?: DndWeaponTargetingInput;
   reactionUse?: boolean;
   sneakAttackEligible?: boolean;
+  lightExtraAttack?: boolean;
+  strike?: boolean;
   rechargeCheck?: number;
   commit?: boolean;
   preview?: boolean;
@@ -2128,7 +2117,7 @@ export interface Dnd5eSrdRageActionPreviewInput {
 }
 
 export type Dnd5eSrdPreparedActionPreviewInput = SystemActorRollInput &
-  ({ consumeResources: true } | { applyEffect: true } | { weaponMastery: Dnd5eSrdWeaponMasteryUseInput & { use: true } } | { controlledCreature: DndControlledCreatureActionContext }) & {
+  ({ consumeResources: true } | { applyEffect: true } | { strike: true } | { weaponMastery: Dnd5eSrdWeaponMasteryUseInput & { use: true } } | { controlledCreature: DndControlledCreatureActionContext }) & {
     prepare: true;
     preparedPreviewKey?: never;
   };
@@ -2223,6 +2212,7 @@ export interface SystemActorConditionMutationResult {
 export interface Dnd5eSrdAttunementInput {
   itemId: string;
   attuned: boolean;
+  expectedItemUpdatedAt?: string;
   expectedUpdatedAt: string;
   overrideReason?: string;
   breakCurse?: boolean;
@@ -2236,7 +2226,7 @@ export interface Dnd5eSrdAttunementResult {
   sheet?: Record<string, unknown>;
 }
 
-type Dnd5eSrdAdvancementPreviewInput = {
+type Dnd5eSrdAdvancementPreviewInput = AdvancementTrainingSelection & {
   operation: "advancement";
   optionId?: string;
   className?: string;
@@ -2246,7 +2236,9 @@ type Dnd5eSrdAdvancementPreviewInput = {
   hitPointMode?: "fixed" | "roll";
   hitPointRoll?: number;
   abilityChoices?: Record<string, number>;
-  /** Two canonical Wizard spells added to the spellbook at this Wizard level. */
+  /** New class cantrips gained on this level only, separate from prepared spells. */
+  classCantripChoices?: string[];
+  /** Six canonical spells on entering Wizard, then two at each later Wizard level. */
   wizardSpellbookAdditions?: string[];
   /** Complete normal prepared-spell list for the advanced class after advancement. */
   classPreparedSpellChoices?: string[];
@@ -2374,6 +2366,7 @@ export interface Dnd5eSrdRulesPreviewResult {
       maxSpellLevel: number;
       preparedSpellCapacity: number;
       preparedSpellIds: string[];
+      cantripIds?: string[];
       wizardSpellbookAdditions: string[];
       resultingSpellbookSpellIds: string[];
       materializedSpellIds: string[];
@@ -2836,6 +2829,11 @@ export class OpenTabletopClient {
     return this.post(routes.characterClaim(campaignId, actorId), input, { "Idempotency-Key": idempotencyKey });
   }
 
+  /** Read the private campaign snapshot for the current choices after a write. */
+  async updateCharacterPlan(campaignId: string, command: CharacterPlanCommand, idempotencyKey: string): Promise<{ updated: true }> {
+    return this.post(routes.characterPlans(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
   async characterTransfers(campaignId: string): Promise<CharacterTransfer[]> {
     return this.get(routes.characterTransfers(campaignId));
   }
@@ -3096,6 +3094,22 @@ export class OpenTabletopClient {
       undefined,
       { "Idempotency-Key": idempotencyKey },
     );
+  }
+
+  async encounterRewards(combatId: string, command: EncounterRewardCommand, idempotencyKey: string): Promise<EncounterRewardPreview> {
+    return this.post(routes.encounterRewards(combatId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async combatZone(campaignId: string, command: CombatZoneCommand, idempotencyKey: string): Promise<CombatZoneReceipt> {
+    return this.post(routes.combatZones(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async areaSpell(campaignId: string, command: AreaSpellCommand, idempotencyKey: string): Promise<AreaSpellReceipt> {
+    return this.post(routes.areaSpells(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async opportunityAttack(campaignId: string, command: OpportunityCommand, idempotencyKey: string): Promise<OpportunityReceipt> {
+    return this.post(routes.opportunityAttacks(campaignId), command, { "Idempotency-Key": idempotencyKey });
   }
 
   async partyRollChoices(campaignId: string): Promise<PartyRollChoice[]> {
@@ -5168,6 +5182,35 @@ export class OpenTabletopClient {
     return this.get(routes.systemCharacterExport(campaignId, systemId, actorId));
   }
 
+  async tokenDetection(campaignId: string, tokenId: string): Promise<DetectionReview> {
+    return this.get(routes.tokenDetection(campaignId, tokenId));
+  }
+
+  /** After a write, read the campaign snapshot for the caller's latest review. */
+  async updatePartyRest(campaignId: string, command: PartyRestCommand, idempotencyKey: string): Promise<{ updated: true }> {
+    return this.post(routes.partyRest(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async updateTokenDetection(campaignId: string, tokenId: string, input: DetectionCommand, idempotencyKey: string): Promise<{ updated: true }> {
+    return this.post(routes.tokenDetection(campaignId, tokenId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async characterAdvancementHistory(campaignId: string, systemId: string, actorId: string): Promise<CharacterAdvancementHistory> {
+    return this.get(routes.systemCharacterHistory(campaignId, systemId, actorId));
+  }
+
+  async undoCharacterAdvancement(campaignId: string, systemId: string, actorId: string, input: UndoCharacterAdvancement, idempotencyKey: string): Promise<CharacterChangeReceipt> {
+    return this.post(routes.systemCharacterUndo(campaignId, systemId, actorId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async previewCharacterDuplicate(campaignId: string, systemId: string, actorId: string): Promise<CharacterDuplicatePreview> {
+    return this.get(routes.systemCharacterDuplicate(campaignId, systemId, actorId));
+  }
+
+  async duplicateCharacter(campaignId: string, systemId: string, actorId: string, input: DuplicateCharacter, idempotencyKey: string): Promise<CharacterChangeReceipt> {
+    return this.post(routes.systemCharacterDuplicate(campaignId, systemId, actorId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
   async importSystemCharacter(
     campaignId: string,
     systemId: string,
@@ -5223,6 +5266,14 @@ export class OpenTabletopClient {
     campaignId: string,
   ): Promise<DndCustomContentResult[]> {
     return this.get(routes.dndCustomContent(campaignId));
+  }
+
+  async previewDndHomebrew(campaignId: string, input: DndHomebrewInput): Promise<DndHomebrewPreview> {
+    return this.post(routes.dndHomebrewPreview(campaignId), input);
+  }
+
+  async applyDndHomebrew(campaignId: string, input: DndHomebrewApply, idempotencyKey: string): Promise<DndHomebrewReceipt> {
+    return this.post(routes.dndHomebrewApply(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async previewDndCustomContent(
@@ -5449,6 +5500,7 @@ export class OpenTabletopClient {
   ): Promise<{
     sourceOwner: Dnd5eInventoryOwnerRef;
     destinationOwner: Dnd5eInventoryOwnerRef;
+    remainingItem?: Item;
     movedItems: Item[];
     source: Actor | Item;
     destination: Actor | Item;
@@ -5600,10 +5652,10 @@ export class OpenTabletopClient {
     campaignId: string,
     systemId: string,
     actorId: string,
+    options?: { include?: "progression" },
   ): Promise<SystemActorAdvancementInfo> {
-    return this.get(
-      routes.systemActorAdvancement(campaignId, systemId, actorId),
-    );
+    const path = routes.systemActorAdvancement(campaignId, systemId, actorId);
+    return this.get(options?.include === "progression" ? `${path}?include=progression` : path);
   }
 
   async cancelDnd5eSrdPendingAdvancement(
@@ -6092,7 +6144,7 @@ export class OpenTabletopClient {
     if (systemId === "dnd-5e-srd") {
       const preparedCommit = Boolean(input.preparedPreviewKey);
       const consequential =
-        input.consumeResources === true || input.applyEffect === true || input.weaponMastery?.use === true || input.controlledCreature !== undefined;
+        input.consumeResources === true || input.applyEffect === true || input.strike === true || input.weaponMastery?.use === true || input.controlledCreature !== undefined;
       if (input.prepare === true && !options.idempotencyKey?.trim()) {
         throw new Error(
           "Prepared D&D action previews require an Idempotency-Key",

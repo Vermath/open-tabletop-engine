@@ -3,7 +3,9 @@ import type { DiceRollVerification } from "./api.js";
 
 export type HpReduction = { kind: "hp"; from: number; amount: number; revision: number; viewerId: string };
 export type RollTotal = { kind: "roll"; amount: number; formula: string; rollId: string };
-export type DamagePrefill = HpReduction | RollTotal;
+export type LegendaryHit = { kind: "legendary"; amount: number; criticalHit: boolean; components: { amount: number; damageType: string }[] };
+type EnvironmentHit = { kind: "environment"; formula: string; damageType: string };
+export type DamagePrefill = HpReduction | RollTotal | LegendaryHit | EnvironmentHit;
 
 /** Only standalone public dice can become damage. A sheet action may already
  * have changed HP. Never infer a total or an audience from the chat text. */

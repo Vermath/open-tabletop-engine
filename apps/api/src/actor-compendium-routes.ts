@@ -15,7 +15,10 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import {
   createTimestamped, type Actor, type Item, type CompendiumCatalogEntry, type CompendiumConflict, type CompendiumConflictChoice,
 } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdEquipmentPurchase } from "@open-tabletop/system-sdk";
+import {
+  DND_5E_SRD_SYSTEM_ID, dnd5eAmmunitionBundle, dnd5eGearStack, dnd5eInventoryApplyPatch,
+  dnd5eInventoryAssertGraph, dnd5eInventoryItemsForOwner, dnd5eInventoryMetadata, dnd5eSrdEquipmentPurchase
+} from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { isBundledSystem } from "./registries.js";
 import type { StateStore } from "./store.js";
@@ -103,9 +106,28 @@ function applyCompendiumItem(
   existingItem: Item | undefined,
   changedAt: string,
   overrides?: { quantity: number; purchasedForGp: number },
-): Item {
-  const data = compendiumItemData(entry, existingItem, overrides);
+): Item | { error: string } {
+  let data = compendiumItemData(entry, existingItem, overrides, actor);
   const { type, name } = entry;
+  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
+    const bundle = dnd5eAmmunitionBundle(entry.data);
+    const quantity = overrides?.quantity ?? (existingItem ? dnd5eInventoryMetadata(existingItem).quantity : bundle);
+    if (quantity > 999_999) return { error: "This purchase would exceed the maximum stack size" };
+    if (bundle > 1) data = dnd5eGearStack(data, quantity, "items");
+    if (existingItem?.data.dnd5eInventory) {
+      // Preserve a live stack's container, links and spent-shot tally when restocking.
+      try {
+        const updated = dnd5eInventoryApplyPatch({
+          ...existingItem, type, name, data: { ...data, dnd5eInventory: existingItem.data.dnd5eInventory }
+        }, { quantity });
+        const owned = dnd5eInventoryItemsForOwner(store.state.items, { kind: "actor", actorId: actor.id });
+        dnd5eInventoryAssertGraph(owned.map((item) => item.id === existingItem.id ? updated : item));
+        data = updated.data;
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : "Cannot restock this item" };
+      }
+    }
+  }
   if (existingItem) {
     existingItem.type = type;
     existingItem.name = name;
@@ -156,6 +178,7 @@ export function registerActorCompendiumRoutes(app: FastifyInstance, dependencies
         return { entry, resolution: entryConflict ? "replaced_existing" : "added", ...actorChangePayload(store, editor) };
       }
       const item = applyCompendiumItem(store, actor, entry, existingItem, changedAt);
+      if ("error" in item) return conflict(reply, editor.privateDataVisible ? item.error : "Inventory needs review");
       actor.updatedAt = changedAt;
       saveActorChange(
         dependencies,
@@ -225,21 +248,19 @@ export function registerActorCompendiumRoutes(app: FastifyInstance, dependencies
       }
       const reviewedUpdatedAt = actor.updatedAt;
       const changedAt = nextRevisionTimestamp(actor.updatedAt);
-      actor.data = purchase.data;
-      actor.updatedAt = changedAt;
-      const currentQuantity =
-        existingItem && typeof existingItem.data.quantity === "number" && Number.isFinite(existingItem.data.quantity)
-          ? Math.max(0, Math.floor(existingItem.data.quantity))
-          : 0;
+      const currentQuantity = existingItem ? dnd5eInventoryMetadata(existingItem).quantity : 0;
       const currentPurchasedForGp =
         existingItem && typeof existingItem.data.purchasedForGp === "number" && Number.isFinite(existingItem.data.purchasedForGp)
           ? Math.max(0, existingItem.data.purchasedForGp)
           : 0;
       const replace = requestedChoice === "replace_existing";
       const item = applyCompendiumItem(store, actor, entry, existingItem, changedAt, {
-        quantity: (replace ? 0 : currentQuantity) + purchase.quantity,
+        quantity: (replace ? 0 : currentQuantity) + purchase.quantity * dnd5eAmmunitionBundle(entry.data),
         purchasedForGp: (replace ? 0 : currentPurchasedForGp) + purchase.totalCostGp,
       });
+      if ("error" in item) return conflict(reply, privateDataVisible ? item.error : "Inventory needs review");
+      actor.data = purchase.data;
+      actor.updatedAt = changedAt;
       saveActorChange(
         dependencies,
         editor,

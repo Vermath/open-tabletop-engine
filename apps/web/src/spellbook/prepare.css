@@ -1,0 +1,65 @@
+.operator-section.spell-preparation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 9px;
+  scroll-margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.spell-preparation:focus-visible, .spell-preparation :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.spell-preparation .operator-heading { flex-wrap: wrap; }
+.spell-preparation :is(fieldset, .prepare-classes, .class-catalog > div) {
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.spell-preparation fieldset {
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+.spell-preparation legend { font-size: var(--type-small); color: var(--muted); padding-inline: 5px; }
+.spell-preparation .inline-check {
+  gap: 8px;
+  padding-block: 5px;
+  min-height: 35px;
+  color: var(--paper);
+  font-size: var(--type-body);
+  line-height: 1.35;
+}
+.spell-preparation .inline-check input { width: 17px; height: 17px; flex: none; margin: 0; }
+.spell-preparation small { display: block; font-size: var(--type-small); color: var(--muted); }
+.spell-preparation .prepare-classes > div {
+  background: var(--surface-2);
+  padding: 8px;
+  border-radius: var(--radius-s);
+}
+.spell-preparation :is(.prepare-classes > div > div, .prepare-new) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--accent-strong);
+  white-space: normal;
+  text-align: start;
+}
+.spell-preparation .prepare-new svg { flex: none; }
+.prepare-classes > div > div { flex-wrap: wrap; }
+.spell-preparation .class-catalog summary { color: var(--accent-strong); }
+.spell-preparation summary {
+  line-height: 1.4;
+  padding-block: 8px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.class-catalog :is(input[type=search], select) { min-width: 0; width: 100%; padding: 6px; }
+.spell-preparation .class-catalog .inline-check { border-top: 1px solid var(--line); }
+.spell-preparation .class-catalog .inline-check:has(:checked) { color: var(--accent-strong); }
+.spell-preparation .asset-pressure-list ul { margin: 5px 0; padding-inline-start: 18px; }
+.spell-preparation .asset-pressure-list .admin-meta { flex-wrap: wrap; }
+.spell-preparation :is(button, li, .inline-check) { white-space: normal; min-width: 0; }
+@media (max-width: 680px), (pointer: coarse) {
+  .spell-preparation :is(button, summary, .inline-check, input[type=search], select) { min-height: 44px; }
+}

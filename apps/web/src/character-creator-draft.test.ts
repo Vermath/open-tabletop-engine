@@ -11,6 +11,7 @@ import {
   type StoredCharacterCreatorDraft
 } from "./character-creator-dialog.js";
 import { characterDraftKey, characterDraftStore } from "./character-draft-store.js";
+import { initialScoreChoices, manualScore, selectedScores, swapCreatorScore } from "./character-score-state.js";
 import { localDraftKey, readLocalDraft } from "./local-draft-storage.js";
 
 const member: CampaignMemberInfo = {
@@ -54,6 +55,35 @@ const validDraft = {
 describe("character creator draft recovery", () => {
   it("deeply accepts a safe character draft", () => {
     expect(storedCharacterCreatorDraft(validDraft)).toEqual(validDraft);
+  });
+
+  it("recovers unfinished manual and rolled choices only as editable drafts", () => {
+    const scoreChoices = initialScoreChoices();
+    scoreChoices.manual.wisdom = "16";
+    scoreChoices.manual.charisma = "1";
+    for (const abilityScoreMethod of ["manual", "rolled"] as const) {
+      const draft = { ...validDraft, input: { ...validDraft.input, abilityScoreMethod }, scoreChoices };
+      const restored = storedCharacterCreatorDraft(JSON.parse(JSON.stringify(draft)))!;
+      expect(initialScoreChoices(restored.input, restored.scoreChoices)).toEqual(scoreChoices);
+      expect(selectedScores(abilityScoreMethod, scoreChoices)).toBeUndefined();
+      expect(storedCharacterCreatorDraft({ ...draft, pending: {
+        systemId: fighterTemplate.systemId, idempotencyKey: "create:dfb7a503-96ad-4b82-9c76-a8cf6d5e8d5c"
+      } })).toBeUndefined();
+    }
+    for (const bad of ["-3", "", "2", "19", "4.2", "1e1", "5x"]) expect(manualScore(bad)).toBeUndefined();
+    expect(manualScore("18")).toBe(18);
+  });
+
+  it("keeps a tied roll when assigning twice and rejects corrupt inactive choices", () => {
+    const dice = [[5, 5, 5, 2], [5, 5, 5, 5], [5, 5, 3, 2], [4, 4, 4, 4], [3, 4, 3, 2], [2, 4, 2, 1]];
+    const rolled = { strength: 15, dexterity: 15, constitution: 13, intelligence: 12, wisdom: 10, charisma: 8 };
+    const swapped = swapCreatorScore(swapCreatorScore(rolled, "wisdom", 15), "charisma", 15);
+    expect(swapped).toMatchObject({ wisdom: 15, charisma: 15, strength: 10, dexterity: 8 });
+    const scoreChoices = initialScoreChoices({ abilityScoreMethod: "rolled", abilityScores: swapped, scoreRoll: { rollId: "roll", dice } });
+    const draft = { ...validDraft, scoreChoices };
+    expect(storedCharacterCreatorDraft(draft)).toMatchObject({ scoreChoices });
+    dice[1]![0] = 6;
+    expect(storedCharacterCreatorDraft(draft)).toBeUndefined();
   });
 
   it.each([

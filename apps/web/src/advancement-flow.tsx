@@ -1,4 +1,9 @@
-import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
+import type { AdvancementTraining, AdvancementTrainingSelection, ProgressionFeat } from "@open-tabletop/api-contracts/character-progression";
+import { CharacterPlanner } from "./character-planner.js";
+import type { PlannedStep } from "./advancement-plan.js";
+import { MulticlassTraining, missingTraining } from "./advancement-training.js";
+import { abilityAllocationStatus } from "./advancement-ability.js";
+export type { AdvancementAbilityAllocationStatus } from "./advancement-ability.js";
 import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { ChevronLeft, Eye, RefreshCw } from "lucide-react";
@@ -18,11 +23,14 @@ export interface AdvancementFeatInfo {
   abilityPoints: number;
   abilityChoices: string[];
   maximumScore: number;
+  source?: ProgressionFeat["source"];
 }
 
 export interface AdvancementMulticlassOption {
   className: string;
   eligible: boolean;
+  training?: AdvancementTraining;
+  feats?: AdvancementFeatInfo[];
   reasons: string[];
   nextClassLevel: number;
   grantsFeat: boolean;
@@ -55,7 +63,7 @@ export interface AdvancementSubclassOption {
   alwaysPreparedSpells?: string[];
 }
 
-export interface AdvancementChoicePayload {
+export interface AdvancementChoicePayload extends AdvancementTrainingSelection {
   featId?: string;
   abilityChoices?: Record<string, number>;
   multiclassInto?: string;
@@ -64,6 +72,7 @@ export interface AdvancementChoicePayload {
   weaponMasteryChoices?: string[];
   wizardSpellbookAdditions?: string[];
   classPreparedSpellChoices?: string[];
+  classCantripChoices?: string[];
   /** Durable server-side preview selected by the player. */
   preparedPreviewKey?: string;
   /** Stable retry key for the final commit. */
@@ -104,6 +113,7 @@ export interface AdvancementPreviewEnvelope {
       preparedSpellCapacity: number;
       preparedSpellIds: string[];
       wizardSpellbookAdditions: string[];
+      cantripIds?: string[];
       resultingSpellbookSpellIds: string[];
       materializedSpellIds: string[];
     };
@@ -112,6 +122,7 @@ export interface AdvancementPreviewEnvelope {
 }
 
 export type AdvancementFlowProps = {
+  planner?: { storageKey: string; canUseNext: boolean };
   advancementOptions: AdvancementOptionInfo[];
   advancementGrantsFeat: boolean;
   advancementFeats: AdvancementFeatInfo[];
@@ -135,16 +146,12 @@ export type AdvancementFlowProps = {
 };
 
 const dndSpellcastingClasses = new Set(["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard"]);
-const emptyAdvancementSpellChoices = { preparedSpellIds: [] as string[], wizardSpellbookAdditions: [] as string[] };
-
-export interface AdvancementAbilityAllocationStatus {
-  allowedAbilities: string[];
-  abilityPoints: number;
-  pointsSpent: number;
-  maximumScore: number;
-  complete: boolean;
-  error?: string;
+interface AdvancementSpellChoicesState {
+  preparedSpellIds: string[];
+  wizardSpellbookAdditions: string[];
+  cantripIds: string[];
 }
+const emptyAdvancementSpellChoices: AdvancementSpellChoicesState = { preparedSpellIds: [], wizardSpellbookAdditions: [], cantripIds: [] };
 
 export interface AdvancementWeaponMasterySelectionStatus {
   complete: boolean;
@@ -169,53 +176,15 @@ export function advancementWeaponMasterySelectionStatus(info: AdvancementWeaponM
   };
 }
 
-export function advancementAbilityAllocationStatus(actor: Actor, feat: AdvancementFeatInfo, allocations: Record<string, number>): AdvancementAbilityAllocationStatus {
-  const abilityPoints = Math.max(0, Math.floor(numericValue(feat.abilityPoints, 0)));
-  const maximumScore = Math.max(1, Math.floor(numericValue(feat.maximumScore, 20)));
-  const allowedAbilities = feat.abilityChoices.length > 0 ? [...feat.abilityChoices] : [...dnd5eAbilities];
-  const attributes = recordValue(actor.data.attributes);
-  let pointsSpent = 0;
-  let allocationError: string | undefined;
-
-  for (const [ability, amount] of Object.entries(allocations)) {
-    if (!Number.isInteger(amount) || amount <= 0) {
-      allocationError = `${titleCaseLabel(ability)} must use positive whole points.`;
-      break;
-    }
-    if (!allowedAbilities.includes(ability)) {
-      allocationError = `${feat.name} cannot increase ${titleCaseLabel(ability)}.`;
-      break;
-    }
-    pointsSpent += amount;
-    const currentScore = numericValue(attributes[ability], 10);
-    if (currentScore + amount > maximumScore) {
-      allocationError = `${titleCaseLabel(ability)} cannot exceed ${formatNumber(maximumScore)} with ${feat.name}.`;
-      break;
-    }
-  }
-
-  if (!allocationError && pointsSpent > abilityPoints) {
-    allocationError = `${feat.name} grants only ${formatNumber(abilityPoints)} ability point${abilityPoints === 1 ? "" : "s"}.`;
-  }
-  if (!allocationError && pointsSpent < abilityPoints) {
-    const remaining = abilityPoints - pointsSpent;
-    allocationError = `Allocate ${formatNumber(remaining)} more ability point${remaining === 1 ? "" : "s"}.`;
-  }
-
-  return {
-    allowedAbilities,
-    abilityPoints,
-    pointsSpent,
-    maximumScore,
-    complete: !allocationError && pointsSpent === abilityPoints,
-    ...(allocationError ? { error: allocationError } : {})
-  };
+export function advancementAbilityAllocationStatus(actor: Actor, feat: AdvancementFeatInfo, allocations: Record<string, number>) {
+  return abilityAllocationStatus(recordValue(actor.data.attributes), feat, allocations);
 }
 
-export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions";
+export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "cantrips";
 
 export function advancementChoiceFieldForPath(path: string): AdvancementChoiceField | undefined {
   const normalized = path.toLowerCase();
+  if (normalized.includes("classcantripchoices")) return "cantrips";
   if (normalized.includes("wizardspellbookadditions")) return "spellbookAdditions";
   if (normalized.includes("classpreparedspellchoices")) return "preparedSpells";
   if (normalized.includes("weaponmastery")) return "weaponMastery";
@@ -232,18 +201,37 @@ export function invalidatedAdvancementChoiceFields(blockers: AdvancementPreviewE
   return [...new Set(blockers.flatMap((blocker) => advancementChoiceFieldForPath(blocker.path) ?? []))];
 }
 
+interface PlannedAdvancement {
+  step: PlannedStep;
+  className: string;
+}
+
 export function AdvancementFlow(props: AdvancementFlowProps) {
+  const [seed, setSeed] = useState<PlannedAdvancement>();
+  if (props.planner && !seed && props.actor && props.canAdvanceActor) {
+    return <CharacterPlanner {...props.planner} actor={props.actor} pending={!!props.pendingAdvancement}
+      onRefreshActor={props.onRefreshActor} onUse={(step, className) => setSeed({ step, className })} />;
+  }
+  return <AdvancementEditor key={props.actor?.id} {...props} seed={seed} />;
+}
+
+const noMasteries: string[] = [];
+
+function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvancement }) {
+  const initial = props.seed;
+  const initialClass = initial && initial.className !== props.advancementClassName ? initial.className : "";
   const [advancementOptionId, setAdvancementOptionId] = useState("");
   const [advancementStep, setAdvancementStep] = useState<"choose" | "review">("choose");
   const [advancementConfirmed, setAdvancementConfirmed] = useState(false);
-  const [advancementMode, setAdvancementMode] = useState<"level" | "multiclass">("level");
-  const [selectedFeatId, setSelectedFeatId] = useState("");
-  const [selectedMulticlass, setSelectedMulticlass] = useState("");
-  const [selectedSubclassId, setSelectedSubclassId] = useState("");
-  const [hitPointMode, setHitPointMode] = useState<AdvancementHitPointMode | "">("");
-  const [abilityAllocations, setAbilityAllocations] = useState<Record<string, number>>({});
-  const [weaponMasteryChoices, setWeaponMasteryChoices] = useState<string[]>([]);
-  const [spellChoicesByPath, setSpellChoicesByPath] = useState<Record<string, { preparedSpellIds: string[]; wizardSpellbookAdditions: string[] }>>({});
+  const [advancementMode, setAdvancementMode] = useState<"level" | "multiclass">(initialClass ? "multiclass" : "level");
+  const [selectedFeatId, setSelectedFeatId] = useState(initial?.step.featId ?? "");
+  const [selectedMulticlass, setSelectedMulticlass] = useState(initialClass);
+  const [selectedSubclassId, setSelectedSubclassId] = useState(initial?.step.subclassId ?? "");
+  const [hitPointMode, setHitPointMode] = useState<AdvancementHitPointMode | "">(initial ? "fixed" : "");
+  const [abilityAllocations, setAbilityAllocations] = useState<Record<string, number>>(initial?.step.abilityChoices ?? {});
+  const [trainingChoices, setTrainingChoices] = useState<AdvancementTrainingSelection>({});
+  const [masteryChoices, setWeaponMasteryChoices] = useState<string[]>();
+  const [spellChoicesByPath, setSpellChoicesByPath] = useState<Record<string, AdvancementSpellChoicesState>>({});
   const [advancementError, setAdvancementError] = useState("");
   const [advancementPreview, setAdvancementPreview] = useState<AdvancementPreviewEnvelope>();
   const [previewing, setPreviewing] = useState(false);
@@ -262,8 +250,10 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   const weaponMasteryRef = useRef<HTMLInputElement | null>(null);
   const featRef = useRef<HTMLSelectElement | null>(null);
   const abilityChoicesRef = useRef<HTMLInputElement | null>(null);
+  const cantripsRef = useRef<HTMLInputElement | null>(null);
   const preparedSpellsRef = useRef<HTMLInputElement | null>(null);
   const spellbookAdditionsRef = useRef<HTMLInputElement | null>(null);
+  const canEdit = props.canAdvanceActor && !previewing && !advancing && !cancellingPending;
   const advancementLabel = systemAdvancementLabel(props.actor?.systemId);
   const selectedAdvancementOption = props.advancementOptions.find((option) => option.id === advancementOptionId) ?? props.advancementOptions[0];
   const selectedMulticlassOption = props.multiclassOptions.find((option) => option.className === selectedMulticlass);
@@ -272,7 +262,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   const actorSubclasses = recordValue(props.actor?.data.subclasses);
   const existingSubclass = Object.entries(actorSubclasses).find(([className]) => className.toLowerCase() === activeClassName.toLowerCase())?.[1]
     ?? (activeClassName && activeClassName.toLowerCase() === stringValue(props.actor?.data.class)?.toLowerCase() ? props.actor?.data.subclass : undefined);
-  const activeSubclassOptions = props.subclassOptions.filter((option) => option.className.toLowerCase() === activeClassName.toLowerCase());
+  const activeSubclassOptions = props.subclassOptions.filter((option) => option.className.toLowerCase() === activeClassName.toLowerCase() && (!activeNextClassLevel || option.selectionLevel <= activeNextClassLevel));
   const derivedRequiresSubclass = Boolean(!existingSubclass && activeNextClassLevel && activeSubclassOptions.some((option) => activeNextClassLevel >= option.selectionLevel));
   const pathRequiresSubclass = advancementMode === "multiclass" ? selectedMulticlassOption?.requiresSubclass ?? derivedRequiresSubclass : props.requiresSubclass ?? derivedRequiresSubclass;
   const selectedSubclass = activeSubclassOptions.find((option) => option.id === selectedSubclassId);
@@ -282,12 +272,16 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   const actorSpellcasting = recordValue(props.actor?.data.spellcasting);
   const existingSpellbookIds = stringArrayValue(actorSpellcasting.spellbookSpells) ?? [];
   const alwaysPreparedSpellIds = [...new Set([...(stringArrayValue(actorSpellcasting.alwaysPreparedSpells) ?? []), ...(selectedSubclass?.alwaysPreparedSpells ?? [])])];
-  const spellSelectionStatus = advancementSpellSelectionStatus(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, existingSpellbookIds, alwaysPreparedSpellIds);
+  const spellSelectionStatus = advancementSpellSelectionStatus(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, existingSpellbookIds, alwaysPreparedSpellIds, activeSpellChoices.cantripIds);
   const spellProfileMissing = Boolean(activeClassName && activeNextClassLevel && dndSpellcastingClasses.has(activeClassName.toLowerCase()) && !activeSpellPath);
   const pathGrantsFeat = advancementMode === "multiclass" ? selectedMulticlassOption?.grantsFeat ?? false : props.advancementGrantsFeat;
   const weaponMastery = advancementMode === "multiclass" ? selectedMulticlassOption?.weaponMastery : props.weaponMastery;
+  const training = advancementMode === "multiclass" ? selectedMulticlassOption?.training : undefined;
+  const trainingError = missingTraining(training, trainingChoices);
+  const weaponMasteryChoices = masteryChoices ?? (weaponMastery?.requiresSelection ? weaponMastery.selectedWeaponIds : noMasteries);
   const weaponMasteryStatus = advancementWeaponMasterySelectionStatus(weaponMastery, weaponMasteryChoices);
-  const selectedFeat = props.advancementFeats.find((feat) => feat.id === selectedFeatId);
+  const activeFeats = advancementMode === "multiclass" ? selectedMulticlassOption?.feats ?? props.advancementFeats : props.advancementFeats;
+  const selectedFeat = pathGrantsFeat ? activeFeats.find((feat) => feat.id === selectedFeatId) : undefined;
   const allocationStatus = props.actor && selectedFeat ? advancementAbilityAllocationStatus(props.actor, selectedFeat, abilityAllocations) : undefined;
   const requiresHitPointMode = props.actor?.systemId === "dnd-5e-srd";
   const advancementBlockingMessage = !selectedAdvancementOption
@@ -298,6 +292,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
         ? "Select a class for this level."
       : advancementMode === "multiclass" && selectedMulticlassOption?.eligible !== true
           ? selectedMulticlassOption?.reasons[0] ?? "That multiclass path is not eligible."
+        : trainingError ? trainingError
         : pathRequiresSubclass && activeSubclassOptions.length === 0
           ? `No subclass choices are available for ${activeClassName || "this class"}; refresh the advancement catalog.`
         : pathRequiresSubclass && !selectedSubclass
@@ -342,24 +337,6 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   }, [selectedAdvancementOption?.id]);
 
   useEffect(() => {
-    setAdvancementMode("level");
-    setSelectedFeatId("");
-    setSelectedMulticlass("");
-    setSelectedSubclassId("");
-    setHitPointMode("");
-    setAbilityAllocations({});
-    setWeaponMasteryChoices([]);
-    setSpellChoicesByPath({});
-    setAdvancementError("");
-    setInvalidatedChoiceMessages([]);
-    setAdvancementPreview(undefined);
-    previewAttemptKeyRef.current = "";
-    commitAttemptKeyRef.current = "";
-    setAdvancementStep("choose");
-    setAdvancementConfirmed(false);
-  }, [props.actor?.id]);
-
-  useEffect(() => {
     setAdvancementStep("choose");
     setAdvancementConfirmed(false);
     setAdvancementPreview(undefined);
@@ -367,19 +344,20 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     commitAttemptKeyRef.current = "";
   }, [advancementMode, selectedFeatId, selectedMulticlass, selectedSubclassId]);
 
-  useEffect(() => {
+  // Reset dependent choices on explicit path changes. Restoring a saved
+  // review sets all fields together and must not wipe its selections.
+  const choosePath = (mode: "level" | "multiclass", className = "") => {
+    if (mode === advancementMode && className === selectedMulticlass) return;
+    setAdvancementMode(mode);
+    setSelectedMulticlass(className);
     setSelectedFeatId("");
     setSelectedSubclassId("");
     setAbilityAllocations({});
-  }, [advancementMode, selectedMulticlass]);
-
-  useEffect(() => {
-    setWeaponMasteryChoices(weaponMastery?.requiresSelection ? [...weaponMastery.selectedWeaponIds] : []);
-  }, [props.actor?.id, weaponMastery]);
-
-  useEffect(() => {
-    setAbilityAllocations({});
-  }, [selectedFeatId]);
+    setTrainingChoices({});
+    setWeaponMasteryChoices(undefined);
+    setInvalidatedChoiceMessages([]);
+    setAdvancementError("");
+  };
 
   useEffect(() => {
     setAdvancementStep("choose");
@@ -387,7 +365,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     setAdvancementPreview(undefined);
     previewAttemptKeyRef.current = "";
     commitAttemptKeyRef.current = "";
-  }, [hitPointMode, abilityAllocations, weaponMasteryChoices, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions]);
+  }, [hitPointMode, trainingChoices, abilityAllocations, weaponMasteryChoices, activeSpellChoices]);
 
   const setAbilityAllocation = (ability: string, rawAmount: string) => {
     const amount = Math.max(0, Math.floor(Number(rawAmount) || 0));
@@ -400,14 +378,15 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   };
 
   const toggleWeaponMastery = (weaponId: string, selected: boolean) => {
-    setWeaponMasteryChoices((current) => {
+    setWeaponMasteryChoices((previous) => {
+      const current = previous ?? weaponMasteryChoices;
       if (!selected) return current.filter((candidate) => candidate !== weaponId);
       if (current.includes(weaponId) || current.length >= (weaponMastery?.requiredCount ?? 0)) return current;
       return [...current, weaponId];
     });
   };
 
-  const setActiveSpellChoices = (next: { preparedSpellIds?: string[]; wizardSpellbookAdditions?: string[] }) => {
+  const setActiveSpellChoices = (next: Partial<AdvancementSpellChoicesState>) => {
     if (!activeSpellPathKey) return;
     setSpellChoicesByPath((current) => ({
       ...current,
@@ -417,11 +396,11 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
 
   const selectedChoices = (): AdvancementChoicePayload => ({
     ...(requiresHitPointMode && hitPointMode ? { hitPointMode } : {}),
-    ...(advancementMode === "multiclass" ? { multiclassInto: selectedMulticlass } : {}),
+    ...(advancementMode === "multiclass" ? { multiclassInto: selectedMulticlass, ...trainingChoices } : {}),
     ...(selectedSubclass ? { subclassId: selectedSubclass.id } : {}),
     ...(weaponMastery?.requiresSelection ? { weaponMasteryChoices: [...weaponMasteryChoices] } : {}),
     ...(selectedFeat ? { featId: selectedFeat.id, abilityChoices: { ...abilityAllocations } } : {}),
-    ...advancementSpellChoicePayload(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions)
+    ...advancementSpellChoicePayload(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, activeSpellChoices.cantripIds)
   });
 
   const focusChoiceField = (field: AdvancementChoiceField | undefined) => {
@@ -432,6 +411,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
             : field === "weaponMastery" ? weaponMasteryRef.current
               : field === "feat" ? featRef.current
                 : field === "abilityChoices" ? abilityChoicesRef.current
+                  : field === "cantrips" ? cantripsRef.current
                   : field === "preparedSpells" ? preparedSpellsRef.current
                     : field === "spellbookAdditions" ? spellbookAdditionsRef.current
                   : undefined;
@@ -441,11 +421,12 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
   const clearInvalidatedChoices = (fields: AdvancementChoiceField[]) => {
     if (fields.includes("option")) setAdvancementOptionId(props.advancementOptions[0]?.id ?? "");
     if (fields.includes("hitPoints")) setHitPointMode("");
-    if (fields.includes("multiclass")) setSelectedMulticlass("");
+    if (fields.includes("multiclass")) choosePath("multiclass");
     if (fields.includes("subclass")) setSelectedSubclassId("");
     if (fields.includes("weaponMastery")) setWeaponMasteryChoices([]);
     if (fields.includes("feat")) setSelectedFeatId("");
     if (fields.includes("abilityChoices") || fields.includes("feat")) setAbilityAllocations({});
+    if (fields.includes("cantrips")) setActiveSpellChoices({ cantripIds: [] });
     if (fields.includes("preparedSpells")) setActiveSpellChoices({ preparedSpellIds: [] });
     if (fields.includes("spellbookAdditions")) setActiveSpellChoices({ preparedSpellIds: [], wizardSpellbookAdditions: [] });
   };
@@ -456,12 +437,17 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     const request = recordValue(pending.request);
     const requestedOptionId = stringValue(request.optionId) ?? props.advancementOptions[0]?.id ?? "";
     const requestedClassName = stringValue(request.className) ?? "";
+    const requestedTraining: AdvancementTrainingSelection = {
+      multiclassSkillId: stringValue(request.multiclassSkillId),
+      multiclassToolId: stringValue(request.multiclassToolId),
+    };
     const requestedFeatId = stringValue(request.featId) ?? "";
     const requestedSubclassId = stringValue(request.subclassId) ?? "";
     const requestedHitPointMode = request.hitPointMode === "fixed" || request.hitPointMode === "roll" ? request.hitPointMode : "";
     const requestedWeaponMasteryChoices = Array.isArray(request.weaponMasteryChoices)
       ? request.weaponMasteryChoices.filter((weaponId): weaponId is string => typeof weaponId === "string" && Boolean(weaponId.trim()))
       : [];
+    const requestedCantripIds = stringArrayValue(request.classCantripChoices) ?? [];
     const requestedPreparedSpellChoices = stringArrayValue(request.classPreparedSpellChoices) ?? [];
     const requestedWizardSpellbookAdditions = stringArrayValue(request.wizardSpellbookAdditions) ?? [];
     const requestedSpellClassName = requestedClassName || props.advancementClassName || "";
@@ -481,9 +467,10 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
     setSelectedSubclassId(requestedSubclassId);
     setHitPointMode(requestedHitPointMode);
     setAbilityAllocations(requestedAbilityChoices);
-    setWeaponMasteryChoices(requestedWeaponMasteryChoices);
+    setTrainingChoices(requestedTraining);
+    setWeaponMasteryChoices(requestedWeaponMasteryChoices.length ? requestedWeaponMasteryChoices : undefined);
     if (requestedSpellPath) {
-      setSpellChoicesByPath((current) => ({ ...current, [advancementSpellPathKey(requestedSpellPath)]: { preparedSpellIds: requestedPreparedSpellChoices, wizardSpellbookAdditions: requestedWizardSpellbookAdditions } }));
+      setSpellChoicesByPath((current) => ({ ...current, [advancementSpellPathKey(requestedSpellPath)]: { preparedSpellIds: requestedPreparedSpellChoices, wizardSpellbookAdditions: requestedWizardSpellbookAdditions, cantripIds: requestedCantripIds } }));
     }
     setAdvancementError("");
     setAdvancementConfirmed(false);
@@ -498,11 +485,11 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
       const preview = await props.onPreviewActor(requestedOptionId || undefined, {
         ...(requestedFeatId ? { featId: requestedFeatId } : {}),
         ...(Object.keys(requestedAbilityChoices).length > 0 ? { abilityChoices: requestedAbilityChoices } : {}),
-        ...(requestedClassName ? { multiclassInto: requestedClassName } : {}),
+        ...(requestedClassName ? { multiclassInto: requestedClassName, ...requestedTraining } : {}),
         ...(requestedSubclassId ? { subclassId: requestedSubclassId } : {}),
         ...(requestedWeaponMasteryChoices.length > 0 ? { weaponMasteryChoices: requestedWeaponMasteryChoices } : {}),
         ...(requestedHitPointMode ? { hitPointMode: requestedHitPointMode } : {}),
-        ...advancementSpellChoicePayload(requestedSpellPath, requestedPreparedSpellChoices, requestedWizardSpellbookAdditions)
+        ...advancementSpellChoicePayload(requestedSpellPath, requestedPreparedSpellChoices, requestedWizardSpellbookAdditions, requestedCantripIds)
       }, pending.preparedPreviewKey);
       if (generation !== requestGenerationRef.current) return;
       setAdvancementPreview(preview);
@@ -630,7 +617,8 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
       setSelectedSubclassId("");
       setHitPointMode("");
       setAbilityAllocations({});
-      setWeaponMasteryChoices([]);
+      setWeaponMasteryChoices(undefined);
+      setTrainingChoices({});
       setSpellChoicesByPath({});
       setAdvancementPreview(undefined);
       previewAttemptKeyRef.current = "";
@@ -679,6 +667,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
           <div className="section-title">Advancement</div>
           <strong>{formatNumber(props.advancementOptions.length)} choices</strong>
         </div>
+        {initial && <p className="creator-note">From your plan · {initial.className} with fixed Hit Points. Complete any remaining choices, then review the exact changes.</p>}
         {props.loadError && (
           <div className="lore-load-state error" role="alert" aria-label="Advancement load failed">
             <strong>Advancement could not be refreshed</strong>
@@ -691,11 +680,11 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
             <strong>{props.pendingAdvancement.status === "ready" ? "Saved advancement ready for review" : "Saved advancement draft"}</strong>
             <p>{props.pendingAdvancement.status === "ready" ? "Resume the exact server-prepared result before committing it." : "Resume your saved choices and finish the missing decisions."}</p>
             <div className="admin-actions">
-              <button className="ghost-button small" type="button" disabled={previewing || cancellingPending} onClick={() => void resumePendingAdvancement()}>
+              <button className="ghost-button small" type="button" disabled={!canEdit} onClick={() => void resumePendingAdvancement()}>
                 {previewing ? "Resuming..." : "Resume saved advancement"}
               </button>
               {props.onCancelPendingAdvancement && (
-                <button className="ghost-button small danger" type="button" disabled={previewing || cancellingPending} onClick={() => void cancelPendingAdvancement()}>
+                <button className="ghost-button small danger" type="button" disabled={!canEdit} onClick={() => void cancelPendingAdvancement()}>
                   {cancellingPending ? "Cancelling..." : "Cancel saved advancement"}
                 </button>
               )}
@@ -708,7 +697,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
           <>
             <label>
               <span>Choice</span>
-              <select ref={optionRef} aria-label="Advancement option" aria-invalid={invalidFields.includes("option")} aria-describedby={invalidFields.includes("option") ? "advancement-error" : undefined} value={selectedAdvancementOption?.id ?? ""} disabled={!props.canAdvanceActor} onChange={(event) => { setAdvancementOptionId(event.target.value); setInvalidatedChoiceMessages([]); }}>
+              <select ref={optionRef} aria-label="Advancement option" aria-invalid={invalidFields.includes("option")} aria-describedby={invalidFields.includes("option") ? "advancement-error" : undefined} value={selectedAdvancementOption?.id ?? ""} disabled={!canEdit} onChange={(event) => { setAdvancementOptionId(event.target.value); setInvalidatedChoiceMessages([]); }}>
                 {props.advancementOptions.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.name}
@@ -722,14 +711,14 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
             </div>
             {props.multiclassOptions.length > 0 && (
               <div className="segmented-control" role="group" aria-label="Advancement type">
-                <button className={advancementMode === "level" ? "active" : ""} type="button" onClick={() => setAdvancementMode("level")}>Level up class</button>
-                <button className={advancementMode === "multiclass" ? "active" : ""} type="button" onClick={() => setAdvancementMode("multiclass")}>Multiclass</button>
+                <button className={advancementMode === "level" ? "active" : ""} type="button" disabled={!canEdit} onClick={() => choosePath("level")}>Level up class</button>
+                <button className={advancementMode === "multiclass" ? "active" : ""} type="button" disabled={!canEdit} onClick={() => choosePath("multiclass", selectedMulticlass)}>Multiclass</button>
               </div>
             )}
             {advancementMode === "multiclass" && (
               <label>
                 <span>Add a level in</span>
-                <select ref={multiclassRef} aria-label="Multiclass into" aria-invalid={invalidFields.includes("multiclass")} aria-describedby={invalidFields.includes("multiclass") ? "advancement-error" : undefined} value={selectedMulticlass} disabled={!props.canAdvanceActor} onChange={(event) => { setSelectedMulticlass(event.target.value); setInvalidatedChoiceMessages([]); }}>
+                <select ref={multiclassRef} aria-label="Multiclass into" aria-invalid={invalidFields.includes("multiclass")} aria-describedby={invalidFields.includes("multiclass") ? "advancement-error" : undefined} value={selectedMulticlass} disabled={!canEdit} onChange={(event) => choosePath("multiclass", event.target.value)}>
                   <option value="">Select a class</option>
                   {props.multiclassOptions.map((option) => (
                     <option key={option.className} value={option.className} disabled={!option.eligible}>
@@ -739,15 +728,25 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
                 </select>
               </label>
             )}
+            {advancementMode === "multiclass" && props.multiclassOptions.some((option) => !option.eligible) && (
+              <details>
+                <summary>Multiclass requirements</summary>
+                {props.multiclassOptions.filter((option) => !option.eligible).map((option) => (
+                  <p key={option.className}><strong>{option.className}</strong> · {option.reasons.join(" ")}</p>
+                ))}
+                <small>Continue a class you already hold, or raise the required scores before adding a new class.</small>
+              </details>
+            )}
             {advancementMode === "multiclass" && selectedMulticlass && (
               <div className="admin-meta">
-                <span>{selectedMulticlassOption?.eligible ? `Adds ${selectedMulticlass} level ${formatNumber(selectedMulticlassOption.nextClassLevel)} using the shared multiclass spell-slot table.` : selectedMulticlassOption?.reasons[0] ?? "Ineligible"}</span>
+                <span>{selectedMulticlassOption?.eligible ? `Adds ${selectedMulticlass} level ${formatNumber(selectedMulticlassOption.nextClassLevel)}. Proficiency uses your total level.` : selectedMulticlassOption?.reasons[0] ?? "Ineligible"}</span>
               </div>
             )}
+            {training && <MulticlassTraining training={training} selection={trainingChoices} disabled={!canEdit} onChange={setTrainingChoices} />}
             {pathRequiresSubclass && (
               <label className="advancement-subclass-choice">
                 <span>Subclass for {activeClassName}</span>
-                <select ref={subclassRef} aria-label="Advancement subclass" aria-invalid={invalidFields.includes("subclass")} aria-describedby={invalidFields.includes("subclass") ? "advancement-error" : undefined} value={selectedSubclassId} disabled={!props.canAdvanceActor || activeSubclassOptions.length === 0} onChange={(event) => { setSelectedSubclassId(event.target.value); setInvalidatedChoiceMessages([]); }}>
+                <select ref={subclassRef} aria-label="Advancement subclass" aria-invalid={invalidFields.includes("subclass")} aria-describedby={invalidFields.includes("subclass") ? "advancement-error" : undefined} value={selectedSubclassId} disabled={!canEdit || activeSubclassOptions.length === 0} onChange={(event) => { setSelectedSubclassId(event.target.value); setInvalidatedChoiceMessages([]); }}>
                   <option value="">Select a subclass</option>
                   {activeSubclassOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                 </select>
@@ -765,11 +764,15 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
               <AdvancementSpellChoices
                 key={activeSpellPathKey}
                 path={activeSpellPath}
+                cantripIds={activeSpellChoices.cantripIds}
+                firstCantripRef={cantripsRef}
+                invalidCantrips={invalidFields.includes("cantrips")}
+                onCantripIdsChange={(cantripIds) => { setActiveSpellChoices({ cantripIds }); setInvalidatedChoiceMessages([]); }}
                 preparedSpellIds={activeSpellChoices.preparedSpellIds}
                 wizardSpellbookAdditions={activeSpellChoices.wizardSpellbookAdditions}
                 existingSpellbookIds={existingSpellbookIds}
                 alwaysPreparedSpellIds={alwaysPreparedSpellIds}
-                canChoose={props.canAdvanceActor}
+                canChoose={canEdit}
                 invalidPrepared={invalidFields.includes("preparedSpells")}
                 invalidSpellbook={invalidFields.includes("spellbookAdditions")}
                 firstPreparedRef={preparedSpellsRef}
@@ -786,11 +789,11 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
               <fieldset className="advancement-choice-fieldset">
                 <legend>Hit point increase</legend>
                 <label>
-                  <input ref={hitPointsRef} aria-invalid={invalidFields.includes("hitPoints")} aria-describedby={invalidFields.includes("hitPoints") ? "advancement-error" : undefined} type="radio" name="advancement-hit-point-mode" value="fixed" checked={hitPointMode === "fixed"} disabled={!props.canAdvanceActor} onChange={() => { setHitPointMode("fixed"); setInvalidatedChoiceMessages([]); }} />
+                  <input ref={hitPointsRef} aria-invalid={invalidFields.includes("hitPoints")} aria-describedby={invalidFields.includes("hitPoints") ? "advancement-error" : undefined} type="radio" name="advancement-hit-point-mode" value="fixed" checked={hitPointMode === "fixed"} disabled={!canEdit} onChange={() => { setHitPointMode("fixed"); setInvalidatedChoiceMessages([]); }} />
                   <span><strong>Fixed average</strong><small>Use the class's reliable fixed increase.</small></span>
                 </label>
                 <label>
-                  <input type="radio" name="advancement-hit-point-mode" value="roll" checked={hitPointMode === "roll"} disabled={!props.canAdvanceActor} onChange={() => { setHitPointMode("roll"); setInvalidatedChoiceMessages([]); }} />
+                  <input type="radio" name="advancement-hit-point-mode" value="roll" checked={hitPointMode === "roll"} disabled={!canEdit} onChange={() => { setHitPointMode("roll"); setInvalidatedChoiceMessages([]); }} />
                   <span><strong>Roll on server</strong><small>Roll the class hit die authoritatively when submitted.</small></span>
                 </label>
               </fieldset>
@@ -810,7 +813,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
                           aria-describedby={invalidFields.includes("weaponMastery") ? "advancement-error" : undefined}
                           type="checkbox"
                           checked={selected}
-                          disabled={!props.canAdvanceActor || (!selected && weaponMasteryChoices.length >= weaponMastery.requiredCount)}
+                          disabled={!canEdit || (!selected && weaponMasteryChoices.length >= weaponMastery.requiredCount)}
                           onChange={(event) => { toggleWeaponMastery(option.id, event.target.checked); setInvalidatedChoiceMessages([]); }}
                         />
                         <span>{option.name} <small>{titleCaseLabel(option.mastery)}</small></span>
@@ -828,10 +831,10 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
             {pathGrantsFeat && (
               <label>
                 <span>Feat or Ability Score Improvement</span>
-                <select ref={featRef} aria-label="Advancement feat" aria-invalid={invalidFields.includes("feat")} aria-describedby={invalidFields.includes("feat") ? "advancement-error" : undefined} value={selectedFeatId} disabled={!props.canAdvanceActor || props.advancementFeats.length === 0} onChange={(event) => { setSelectedFeatId(event.target.value); setInvalidatedChoiceMessages([]); }}>
+                <select ref={featRef} aria-label="Advancement feat" aria-invalid={invalidFields.includes("feat")} aria-describedby={invalidFields.includes("feat") ? "advancement-error" : undefined} value={selectedFeatId} disabled={!canEdit || activeFeats.length === 0} onChange={(event) => { setSelectedFeatId(event.target.value); setAbilityAllocations({}); setInvalidatedChoiceMessages([]); }}>
                   <option value="">Select a feat or ASI</option>
-                  {props.advancementFeats.map((feat) => (
-                    <option key={feat.id} value={feat.id}>{feat.name}</option>
+                  {activeFeats.map((feat) => (
+                    <option key={feat.id} value={feat.id}>{feat.name}{feat.source && feat.source !== "SRD 5.2.1" ? ` · ${feat.source}` : ""}</option>
                   ))}
                 </select>
               </label>
@@ -852,7 +855,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
                     return (
                       <label key={ability}>
                         <span>{titleCaseLabel(ability)} <small>{formatNumber(currentScore)} / {formatNumber(allocationStatus.maximumScore)}</small></span>
-                        <input ref={abilityIndex === 0 ? abilityChoicesRef : undefined} aria-label={`${titleCaseLabel(ability)} ability points`} aria-invalid={invalidFields.includes("abilityChoices")} aria-describedby={invalidFields.includes("abilityChoices") ? "advancement-error" : undefined} type="number" inputMode="numeric" min={0} max={availableIncrease} step={1} value={abilityAllocations[ability] ?? 0} disabled={!props.canAdvanceActor || availableIncrease === 0} onChange={(event) => { setAbilityAllocation(ability, event.target.value); setInvalidatedChoiceMessages([]); }} />
+                        <input ref={abilityIndex === 0 ? abilityChoicesRef : undefined} aria-label={`${titleCaseLabel(ability)} ability points`} aria-invalid={invalidFields.includes("abilityChoices")} aria-describedby={invalidFields.includes("abilityChoices") ? "advancement-error" : undefined} type="number" inputMode="numeric" min={0} max={availableIncrease} step={1} value={abilityAllocations[ability] ?? 0} disabled={!canEdit || availableIncrease === 0} onChange={(event) => { setAbilityAllocation(ability, event.target.value); setInvalidatedChoiceMessages([]); }} />
                       </label>
                     );
                   })}
@@ -866,11 +869,11 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
             {invalidatedChoiceMessages.length > 0 && <div className="lore-load-state error" role="alert" aria-label="Invalidated advancement choices"><strong>Choices changed</strong><ul>{invalidatedChoiceMessages.map((message) => <li key={message}>{message}</li>)}</ul></div>}
             {advancementError && <div id="advancement-error" className="lore-load-state error" role="alert">{advancementError}</div>}
             <div className="button-row">
-              <button className="ghost-button" type="button" disabled={!advancementReadyToReview || previewing} onClick={() => void reviewAdvancement()}>
+              <button className="ghost-button" type="button" disabled={!advancementReadyToReview || !canEdit} onClick={() => void reviewAdvancement()}>
                 <Eye size={14} /> {previewing ? "Preparing review..." : advancementError ? "Retry advancement review" : "Review advancement"}
               </button>
               {props.actor?.systemId === "dnd-5e-srd" && props.onPreviewActor && advancementBlockingMessage && (
-                <button className="ghost-button" type="button" disabled={!props.canAdvanceActor || !selectedAdvancementOption || previewing} onClick={() => void saveAdvancementDraft()}>
+                <button className="ghost-button" type="button" disabled={!canEdit || !selectedAdvancementOption} onClick={() => void saveAdvancementDraft()}>
                   {previewing ? "Saving draft..." : "Save advancement draft"}
                 </button>
               )}
@@ -900,6 +903,12 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
                     <strong>{hitPointMode === "roll" ? "Server roll" : "Fixed average"}</strong>
                   </div>
                 )}
+                {training && (trainingChoices.multiclassSkillId || trainingChoices.multiclassToolId) && (
+                  <div className="operator-row tool-call-row">
+                    <span>New proficiencies</span>
+                    <strong>{[trainingChoices.multiclassSkillId, trainingChoices.multiclassToolId].filter((id): id is string => !!id).map(titleCaseLabel).join(", ")}</strong>
+                  </div>
+                )}
                 {weaponMastery?.requiresSelection && (
                   <div className="operator-row tool-call-row">
                     <span>Weapon Mastery</span>
@@ -922,6 +931,12 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
                   <div className="operator-row tool-call-row">
                     <span>{activeSpellPath.className} spell choices</span>
                     <strong>{formatNumber(activeSpellChoices.preparedSpellIds.length)}/{formatNumber(activeSpellPath.preparedSpellCapacity)} prepared{activeSpellPath.spellbookAdditions > 0 ? ` · ${formatNumber(activeSpellChoices.wizardSpellbookAdditions.length)}/${formatNumber(activeSpellPath.spellbookAdditions)} spellbook additions` : ""}</strong>
+                  </div>
+                )}
+                {activeSpellPath?.cantrips && (
+                  <div className="operator-row tool-call-row">
+                    <span>New cantrips</span>
+                    <strong>{activeSpellChoices.cantripIds.map((id) => activeSpellPath.cantrips?.options.find((option) => option.id === id)?.name ?? id).join(", ") || "None selected · GM to handle"}</strong>
                   </div>
                 )}
                 {reviewedSpellPlan && (
@@ -978,7 +993,7 @@ export function AdvancementFlow(props: AdvancementFlowProps) {
           </>
         )}
       </section>
-      <button className="ghost-button wide" onClick={() => void submitAdvancement()} disabled={!advancementReadyToReview || props.advancementOptions.length === 0 || advancementStep !== "review" || !advancementConfirmed || advancing}>
+      <button className="ghost-button wide" onClick={() => void submitAdvancement()} disabled={!advancementReadyToReview || props.advancementOptions.length === 0 || advancementStep !== "review" || !advancementConfirmed || !canEdit}>
         <RefreshCw size={16} /> {advancing ? "Advancing..." : advancementMode === "multiclass" ? "Multiclass" : advancementLabel}
       </button>
     </>

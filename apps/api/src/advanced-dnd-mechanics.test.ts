@@ -151,6 +151,89 @@ describe("advanced D&D combat mechanics API", () => {
     }
   });
 
+  it("prepares option damage without changing sheets or exposing a private trigger in history", async () => {
+    const store = new MemoryStateStore();
+    for (const current of store.state.combats) current.active = false;
+    const { combat, actor } = addAdvancedMechanicsFixtures(store);
+    const app = await buildApp({ store });
+    const base = "/api/v1/combats/" + combat.id;
+    const route = base + "/environment-mechanics";
+    const option = {
+      name: "Flash flood", description: "Check footing in the shallows.",
+      damage: { formula: "2d6+3", damageType: "cold" },
+    };
+    const input = {
+      kind: "lair_action", name: "Secret cistern", description: "Water rises.", visibility: "gm_only",
+      schedule: { timing: "round_start", startsAtRound: 1, intervalRounds: 2 },
+      options: [option], expectedUpdatedAt: combat.updatedAt,
+    };
+    const before = structuredClone(actor);
+    const read = async (url: string) => {
+      const response = await app.inject({ method: "GET", url, headers: playerHeaders });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json();
+    };
+    const playerView = async () => (await read("/api/v1/campaigns/camp_demo/combats") as Combat[]).find((item) => item.id === combat.id)!;
+    try {
+      for (const damage of [
+        { formula: "1d6", damageType: "magma" }, { formula: "@actor.hp", damageType: "fire" },
+        { formula: "-2d6", damageType: "cold" }, { formula: "bad", damageType: "cold" },
+      ]) {
+        const rejected = await app.inject({ method: "POST", url: route, headers: gmHeaders,
+          payload: { ...input, options: [{ ...option, damage }] } });
+        expect(rejected.statusCode).toBe(400);
+      }
+      const created = await app.inject({ method: "POST", url: route, headers: gmHeaders, payload: input });
+      expect(created.statusCode, created.body).toBe(200);
+      const mechanic = (created.json() as Combat).environmentMechanics![0]!;
+      const choice = mechanic.options[0]!;
+      expect(choice).toMatchObject(option);
+      expect(created.json().turnPresentation.environmentActions).toEqual([{ mechanicId: mechanic.id, when: "before" }]);
+      const url = route + "/" + mechanic.id;
+      const duplicate = await app.inject({ method: "PATCH", url, headers: gmHeaders,
+        payload: { options: [choice, choice], expectedUpdatedAt: created.json().updatedAt } });
+      expect(duplicate.statusCode).toBe(400);
+
+      const trigger = async (expectedUpdatedAt: string) => {
+        const response = await app.inject({ method: "POST", url: url + "/trigger", headers: gmHeaders,
+          payload: { optionId: choice.id, expectedUpdatedAt } });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json() as Combat;
+      };
+      const privateUse = await trigger(created.json().updatedAt);
+      expect(privateUse.turnPresentation).not.toHaveProperty("environmentActions");
+      expect(privateUse.environmentMechanicTriggers![0]).toMatchObject({ optionId: choice.id, damage: option.damage });
+      expect((await playerView()).turnPresentation).not.toHaveProperty("environmentActions");
+      expect(await read(base + "/audit")).toEqual([]);
+      const snapshot = await read("/api/v1/campaigns/camp_demo/snapshot");
+      expect(snapshot.bundled.combatAudit).toEqual([]);
+      expect(JSON.stringify(snapshot)).not.toContain("Secret cistern");
+
+      const changed = await app.inject({ method: "PATCH", url, headers: gmHeaders, payload: {
+        name: "Public fountain", visibility: "public", expectedUpdatedAt: privateUse.updatedAt,
+        options: [{ ...choice, damage: { formula: "1d4", damageType: "force" } }],
+      } });
+      expect(changed.statusCode, changed.body).toBe(200);
+      expect(await read(base + "/audit")).toEqual([]);
+      const published = await playerView();
+      expect(published.environmentMechanicTriggers).toEqual([]);
+      expect(published.environmentMechanics![0]).toMatchObject({ name: "Public fountain", triggerCount: 0 });
+      expect(published.environmentMechanics![0]).not.toHaveProperty("lastOptionId");
+      const publicUse = await trigger(changed.json().updatedAt);
+      expect(publicUse.environmentMechanicTriggers![0]!.damage).toEqual(option.damage);
+      const visible = await playerView();
+      expect(visible.environmentMechanicTriggers).toEqual([expect.objectContaining({
+        mechanicName: "Public fountain", optionId: choice.id, damage: { formula: "1d4", damageType: "force" },
+      })]);
+      expect(visible.environmentMechanics![0]!.triggerCount).toBe(1);
+      expect(await read(base + "/audit")).toEqual([expect.objectContaining({ action: "combat.environmentMechanicTriggered" })]);
+      expect(store.state.actors.find((item) => item.id === actor.id)).toEqual(before);
+      expect(store.state.combats.find((item) => item.id === combat.id)).not.toHaveProperty("turnPresentation");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("previews required saves and applies only reviewed deterministic effect outcomes", async () => {
     const store = new MemoryStateStore();
     const { actor, combat } = addAdvancedMechanicsFixtures(store);

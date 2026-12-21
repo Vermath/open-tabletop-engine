@@ -1,19 +1,29 @@
 import { advancementOptionsForActor } from "./system-catalog.js";
-import { isRecord, normalizeNonEmptyString, stringArrayValue } from "./route-input.js";
+import { isRecord, normalizeNonEmptyString } from "./route-input.js";
+import { actorSpellItems, spellCompendiumId } from "./actor-spells.js";
 import type { Actor } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
-  DND_5E_SRD_ABILITIES,
   DND_5E_SRD_SYSTEM_ID,
+  dnd5eSrdAdvancementCantrips,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
   dnd5eSrdAdvancementFeatGrant,
   dnd5eSrdCanMulticlassInto,
   dnd5eSrdClassHitDieSize,
   dnd5eSrdSubclassOptionsForActor,
-  dnd5eSrdGeneralFeats,
+  dnd5eSrdCharacterLevel,
+  dnd5eSrdCharacterProgression,
+  dnd5eSrdClassAdvancementProfile,
+  dnd5eSrdClassLevel,
+  dnd5eSrdClassProfilesForActor,
+  dnd5eSrdMulticlassTraining,
+  dnd5eSrdPreparedSpellIdsForClass,
+  dnd5eSrdProgressionFeat,
+  dnd5eSrdSpellReplacementLimit,
+  dnd5eSrdStoredSubclassId,
+  dnd5eSrdStoredWeaponMasteryIds,
   dnd5eSrdHitDicePools,
-  dnd5eSrdMulticlassPrerequisites,
   dnd5eSrdWeaponMasteryChoiceCount,
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   dnd5eSrdXpProgress,
@@ -24,50 +34,25 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 
-function dnd5eSrdActorClassLevel(actor: Actor, className: string): number {
-  if (Array.isArray(actor.data.classes)) {
-    for (const value of actor.data.classes) {
-      const entry = isRecord(value) ? value : {};
-      const entryClassName = normalizeNonEmptyString(entry.className) ?? normalizeNonEmptyString(entry.class);
-      if (entryClassName?.toLowerCase() !== className.toLowerCase()) continue;
-      return Math.max(0, Math.floor(dnd5eSrdNumber(entry.level, 0)));
-    }
-  }
-  return normalizeNonEmptyString(actor.data.class)?.toLowerCase() === className.toLowerCase()
-    ? Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1)))
-    : 0;
+/** A future lineage grant is free only when this advancement unlocks it. */
+export function alwaysPreparedAtNextLevel(store: StateStore, actor: Actor): string[] {
+  const level = dnd5eSrdCharacterLevel(actor) + 1;
+  return actorSpellItems(store, actor).flatMap((item) => {
+    const { minimumCharacterLevel, alwaysPrepared } = item.data;
+    if (alwaysPrepared !== true || (typeof minimumCharacterLevel === "number" && Number.isInteger(minimumCharacterLevel) && minimumCharacterLevel > level)) return [];
+    const entryId = spellCompendiumId(item);
+    return entryId ? [entryId.toLowerCase()] : [];
+  });
 }
 
 export function dnd5eSrdAdvancementPath(
   actor: Actor,
   requestedClassName?: string,
 ): { className: string; nextClassLevel: number; grantsFeat: boolean } {
-  const className = requestedClassName ?? dnd5eSrdAdvancementClassName(actor);
-  const nextClassLevel = dnd5eSrdActorClassLevel(actor, className) + 1;
+  const target = requestedClassName?.trim() || dnd5eSrdAdvancementClassName(actor);
+  const className = dnd5eSrdClassAdvancementProfile(actor, target)?.name ?? target;
+  const nextClassLevel = dnd5eSrdClassLevel(actor, className) + 1;
   return { className, nextClassLevel, grantsFeat: dnd5eSrdAdvancementFeatGrant(className, nextClassLevel, actor) !== undefined };
-}
-
-function dnd5eSrdStoredWeaponMasteryIds(actor: Actor, className: string): string[] {
-  const ids = new Set<string>();
-  const storedByClass = isRecord(actor.data.weaponMasteriesByClass) ? actor.data.weaponMasteriesByClass : {};
-  const storedClassKey = Object.keys(storedByClass).find((candidate) => candidate.toLowerCase() === className.toLowerCase());
-  const byClass = storedClassKey ? storedByClass[storedClassKey] : undefined;
-  if (Array.isArray(byClass)) {
-    for (const raw of byClass) {
-      const weaponId = normalizeNonEmptyString(isRecord(raw) ? raw.weaponId : undefined);
-      if (weaponId) ids.add(weaponId);
-    }
-  }
-  const primaryClass = normalizeNonEmptyString(actor.data.class);
-  if (Array.isArray(actor.data.weaponMasteries)) {
-    for (const raw of actor.data.weaponMasteries) {
-      const entry = isRecord(raw) ? raw : {};
-      const entryClassName = normalizeNonEmptyString(entry.className) ?? primaryClass;
-      const weaponId = normalizeNonEmptyString(entry.weaponId);
-      if (weaponId && entryClassName?.toLowerCase() === className.toLowerCase()) ids.add(weaponId);
-    }
-  }
-  return [...ids];
 }
 
 type WeaponOption = { id: string; name: string; mastery: string };
@@ -75,7 +60,7 @@ type WeaponOption = { id: string; name: string; mastery: string };
 function dnd5eSrdAdvancementWeaponMasteryInfo(actor: Actor, className: string, nextClassLevel: number, weapons: Map<string, WeaponOption>) {
   const requiredCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel);
   const priorCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel - 1);
-  const selectedWeaponIds = dnd5eSrdStoredWeaponMasteryIds(actor, className);
+  const selectedWeaponIds = requiredCount ? dnd5eSrdStoredWeaponMasteryIds(actor, className) : [];
   const requiresSelection = requiredCount > 0 && (requiredCount !== priorCount || selectedWeaponIds.length !== requiredCount);
   const eligibleWeaponIds = dnd5eSrdWeaponMasteryEligibleWeaponIds(className);
   const options = eligibleWeaponIds.flatMap((id) => {
@@ -90,43 +75,29 @@ function dnd5eSrdAdvancementWeaponMasteryInfo(actor: Actor, className: string, n
   return { className, nextClassLevel, requiredCount, requiresSelection, selectedWeaponIds, options };
 }
 
-function dnd5eSrdAdvancementFeatInfo(feat: ReturnType<typeof dnd5eSrdGeneralFeats>[number]) {
-  const abilityPoints = Math.max(0, Math.floor(dnd5eSrdNumber(feat.data.abilityPoints, dnd5eSrdNumber(feat.data.abilityIncrease, 0))));
-  const configuredChoices = stringArrayValue(feat.data.abilityChoices);
-  return {
-    id: feat.id,
-    name: feat.name,
-    category: feat.category,
-    summary: feat.summary,
-    abilityPoints,
-    abilityChoices:
-      abilityPoints > 0 && configuredChoices.length === 0
-        ? [...DND_5E_SRD_ABILITIES]
-        : configuredChoices,
-    maximumScore: Math.max(1, Math.floor(dnd5eSrdNumber(feat.data.maximumScore, 20))),
-  };
-}
-
-export function dnd5eSrdNumber(value: unknown, fallback: number): number {
+function dnd5eSrdNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
-  if (!Array.isArray(selections) || selections.length > 20) throw new Error("A Short Rest can spend at most 20 Hit Dice at once");
+export function availableRestHitDice(actor: Actor) {
   const storedPools = dnd5eSrdHitDicePools(actor);
   const primaryClassName = dnd5eSrdAdvancementClassName(actor);
   const aggregate = isRecord(actor.data.hitDice) ? actor.data.hitDice : {};
-  const pools =
-    storedPools.length > 0
+  return storedPools.length > 0
       ? storedPools
       : [
           {
             className: primaryClassName,
-            size: normalizeNonEmptyString(aggregate.size) ?? dnd5eSrdClassHitDieSize(primaryClassName),
+            size: normalizeNonEmptyString(aggregate.size) ?? dnd5eSrdClassHitDieSize(primaryClassName, actor),
             current: Math.max(0, Math.floor(dnd5eSrdNumber(aggregate.current, dnd5eSrdNumber(aggregate.max, 0)))),
             max: Math.max(0, Math.floor(dnd5eSrdNumber(aggregate.max, 0))),
           },
         ];
+}
+
+export function planRestHitDice(actor: Actor, selections: Array<{ className?: string }>) {
+  if (!Array.isArray(selections) || selections.length > 20) throw new Error("A Short Rest can spend at most 20 Hit Dice at once");
+  const pools = availableRestHitDice(actor);
   const selectedCountByClass = new Map<string, number>();
   return selections.map((selection) => {
     if (!isRecord(selection)) throw new Error("Each Hit Die selection must be an object");
@@ -137,36 +108,29 @@ export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ clas
     const selectedCount = (selectedCountByClass.get(pool.className) ?? 0) + 1;
     if (selectedCount > pool.current) throw new Error(`${pool.className} has only ${pool.current} Hit Point Dice remaining`);
     selectedCountByClass.set(pool.className, selectedCount);
-    return { className: pool.className, roll: rollFormula(`1${pool.size}`).total };
+    return { className: pool.className, formula: `1${pool.size}` };
   });
 }
 
-/** Preserve catalog order and precedence, including colliding custom names. */
-function firstByName<T>(values: readonly T[], name: (value: T) => string): T[] {
-  const first = new Map<string, T>();
-  for (const value of values) {
-    const key = name(value).toLowerCase();
-    if (!first.has(key)) first.set(key, value);
-  }
-  return [...first.values()];
+export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
+  return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: rollFormula(formula).total }));
 }
 
-export function actorAdvancementInfo(store: StateStore, actor: Actor) {
+export function actorAdvancementInfo(store: StateStore, actor: Actor, includeProgression = false) {
   const options = advancementOptionsForActor(actor);
   if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return { actorId: actor.id, options };
   const pendingAdvancement = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
-  const primaryPath = dnd5eSrdAdvancementPath(actor);
-  const featContext = {
-    nextClassLevel: primaryPath.nextClassLevel,
-    nextCharacterLevel: Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1))) + 1,
+  const summary = {
+    actorId: actor.id,
+    options,
+    xp: dnd5eSrdXpProgress(actor),
+    ...(pendingAdvancement ? { pendingAdvancement: structuredClone(pendingAdvancement) } : {}),
+    ...(includeProgression ? { progression: dnd5eSrdCharacterProgression(actor) } : {}),
   };
+  if (summary.xp.level >= 20) return summary;
+  const primaryPath = dnd5eSrdAdvancementPath(actor);
+  const nextCharacterLevel = summary.xp.level + 1;
   const weapons = new Map<string, WeaponOption>();
-  const selected = new Map<string, unknown>();
-  if (isRecord(actor.data.subclasses)) {
-    for (const [name, value] of Object.entries(actor.data.subclasses)) {
-      if (!selected.has(name.toLowerCase())) selected.set(name.toLowerCase(), value);
-    }
-  }
   const candidates = new Map<string, ReturnType<typeof dnd5eSrdSubclassOptionsForActor>>();
   function subclasses(className: string) {
     const stored = candidates.get(className);
@@ -175,35 +139,33 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor) {
     candidates.set(className, options);
     return options;
   }
-  function needsSubclass(path: ReturnType<typeof dnd5eSrdAdvancementPath>, offered?: readonly { className: string; selectionLevel: number }[]) {
-    const key = path.className.toLowerCase();
-    const existing =
-      selected.get(key) ?? ((normalizeNonEmptyString(actor.data.class)?.toLowerCase() ?? "") === key ? actor.data.subclass : undefined);
-    return !normalizeNonEmptyString(existing) && (offered ?? subclasses(path.className)).some(
-      (option) => option.className.toLowerCase() === key && path.nextClassLevel >= option.selectionLevel,
-    );
-  }
-  const multiclassOptions = Object.keys(dnd5eSrdMulticlassPrerequisites).map((className) => {
-    const eligibility = dnd5eSrdCanMulticlassInto(actor, className);
-    const path = dnd5eSrdAdvancementPath(actor, className);
-    const requiresSubclass = needsSubclass(path);
+  const multiclassOptions = dnd5eSrdClassProfilesForActor(actor).map((profile) => {
+    const path = dnd5eSrdAdvancementPath(actor, profile.name);
+    const { className, nextClassLevel, grantsFeat } = path;
+    const { reasons } = dnd5eSrdCanMulticlassInto(actor, className);
+    const requiresSubclass = nextClassLevel >= profile.subclassSelectionLevel && !dnd5eSrdStoredSubclassId(actor, className);
+    if (requiresSubclass && !subclasses(className).some((option) => option.selectionLevel <= nextClassLevel)) {
+      reasons.push(`Attach a ${className} subclass for class level ${nextClassLevel} before advancing.`);
+    }
+    const training = dnd5eSrdMulticlassTraining(actor, className);
+    const feats = grantsFeat
+      ? dnd5eSrdAdvancementEligibleFeats(actor, { nextClassLevel, nextCharacterLevel }).map((feat) => dnd5eSrdProgressionFeat(actor, feat))
+      : [];
     return {
-      className,
-      eligible: eligibility.eligible,
-      reasons: eligibility.reasons,
-      nextClassLevel: path.nextClassLevel,
-      grantsFeat: path.grantsFeat,
+      ...path,
+      eligible: reasons.length === 0,
+      reasons,
       requiresSubclass,
-      weaponMastery: dnd5eSrdAdvancementWeaponMasteryInfo(actor, path.className, path.nextClassLevel, weapons),
+      ...(training ? { training } : {}),
+      ...(grantsFeat ? { feats } : {}),
+      weaponMastery: dnd5eSrdAdvancementWeaponMasteryInfo(actor, className, nextClassLevel, weapons),
     };
   });
-  const advancementPaths = firstByName([
-    { className: primaryPath.className, nextClassLevel: primaryPath.nextClassLevel },
-    ...multiclassOptions.filter((option) => option.eligible).map(({ className, nextClassLevel }) => ({ className, nextClassLevel })),
-  ], (path) => path.className);
+  const primary = multiclassOptions.find((option) => option.className === primaryPath.className);
+  const advancementPaths = multiclassOptions.filter((option) => option.eligible || option === primary);
   const subclassOptions = advancementPaths
     .flatMap((path) =>
-      firstByName(subclasses(path.className), (option) => option.id).map((option) => ({
+      subclasses(path.className).map((option) => ({
         id: option.id,
         name: option.name,
         className: option.className,
@@ -213,35 +175,37 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor) {
         ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {}),
       })),
     );
-  const requiresSubclass = needsSubclass(primaryPath, subclassOptions);
+  const alwaysPreparedSpellIds = alwaysPreparedAtNextLevel(store, actor);
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
-    return [
-      {
-        className: profile.className,
-        nextClassLevel: profile.classLevel,
-        spellcastingAbility: profile.spellcastingAbility,
-        acquisitionMode: profile.acquisitionMode,
-        maxSpellLevel: profile.maxSpellLevel,
-        preparedSpellCapacity: profile.preparedSpellCapacity,
-        spellbookAdditions: profile.spellbookAdditions,
-        eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel),
-      },
-    ];
+    const cantrips = dnd5eSrdAdvancementCantrips(actor, profile.className, profile.classLevel, alwaysPreparedSpellIds);
+    const replacementLimit = profile.classLevel > 1
+      ? dnd5eSrdSpellReplacementLimit(profile.className) : undefined;
+    return [{
+      className: profile.className,
+      nextClassLevel: profile.classLevel,
+      spellcastingAbility: profile.spellcastingAbility,
+      acquisitionMode: profile.acquisitionMode,
+      maxSpellLevel: profile.maxSpellLevel,
+      preparedSpellCapacity: profile.preparedSpellCapacity,
+      spellbookAdditions: profile.spellbookAdditions,
+      ...(cantrips ? { cantrips } : {}),
+      currentPreparedSpellIds: dnd5eSrdPreparedSpellIdsForClass(actor, profile.className).filter((id) => !alwaysPreparedSpellIds.includes(id)),
+      ...(typeof replacementLimit === "number" ? { replacementLimit } : {}),
+      ...(alwaysPreparedSpellIds.length ? { alwaysPreparedSpellIds } : {}),
+      eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel),
+    }];
   });
   return {
-    actorId: actor.id,
-    options,
-    xp: dnd5eSrdXpProgress(actor),
+    ...summary,
     advancementClassName: primaryPath.className,
     nextClassLevel: primaryPath.nextClassLevel,
     grantsFeat: primaryPath.grantsFeat,
-    requiresSubclass,
+    requiresSubclass: primary?.requiresSubclass ?? false,
     subclassOptions,
-    weaponMastery: dnd5eSrdAdvancementWeaponMasteryInfo(actor, primaryPath.className, primaryPath.nextClassLevel, weapons),
-    ...(pendingAdvancement ? { pendingAdvancement: structuredClone(pendingAdvancement) } : {}),
-    feats: primaryPath.grantsFeat ? dnd5eSrdAdvancementEligibleFeats(actor, featContext).map(dnd5eSrdAdvancementFeatInfo) : [],
+    weaponMastery: primary?.weaponMastery,
+    feats: primary?.feats ?? [],
     multiclassOptions,
     ...(spellAdvancementPaths.length > 0 ? { spellAdvancement: { paths: spellAdvancementPaths } } : {}),
   };

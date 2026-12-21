@@ -57,7 +57,9 @@ function masteryInput(property: Property, source: Actor, current: TurnCombat) {
 }
 
 function takeAttack(source: Actor, current: TurnCombat): Actor {
-  const result = applyDnd5eSrdStandardActionUse(source.data, source.id, "item-vex-weapon-attack", current, now);
+  const result = applyDnd5eSrdStandardActionUse(source.data, source.id, "item-vex-weapon-attack", current, now, {
+    attempts: 1, attacksPerAction: 1, weapon: true, loading: false, magic: false, lightWeaponId: "vex-weapon"
+  });
   expect(result.blocked).toBeUndefined();
   return { ...source, data: result.data };
 }

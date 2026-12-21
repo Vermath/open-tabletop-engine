@@ -11,9 +11,11 @@ import type {
   DndControlledCreatureRevisionSet,
   Item,
   Scene,
+  Token,
 } from "@open-tabletop/core";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { adjacentPlacement, CompanionFields, companionChoice, companionRequest } from "./controlled-companion.js";
 import { ApiError, apiGet, apiPost } from "./api.js";
 import { clearControlledCreatureHandoff, loadControlledCreatureHandoff, sameControlledCreatureHandoff, saveControlledCreatureHandoff } from "./controlled-creature-handoff-state.js";
 
@@ -33,6 +35,10 @@ interface ControlledCreaturesPanelProps {
   scenes: Scene[];
   combats: Combat[];
   canPrepare: boolean;
+  tokens?: Token[];
+  canPlace?: boolean;
+  canManageCombat?: boolean;
+  onDraftRequest?(text: string): boolean;
   handoff?: DndControlledCreatureActionHandoff;
   onHandoffConsumed?(outcome: "confirmed" | "cancelled"): void;
   onChanged(): void;
@@ -95,7 +101,7 @@ export function controlledCreatureDurationLabel(record: DndControlledCreatureRec
   return "until dismissed";
 }
 
-export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, items, scenes, combats, canPrepare, handoff, onHandoffConsumed, onChanged, onStatus }: ControlledCreaturesPanelProps) {
+export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, items, scenes, combats, canPrepare, tokens = [], canPlace = canPrepare, canManageCombat = canPrepare, onDraftRequest, handoff, onHandoffConsumed, onChanged, onStatus }: ControlledCreaturesPanelProps) {
   const headingId = useId();
   const [initialHandoffState] = useState(() => {
     const storage = browserSessionStorage();
@@ -120,6 +126,22 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
   const [commandNotes, setCommandNotes] = useState<Record<string, string>>({});
   const latestIncomingHandoff = useRef(handoff);
   const effectiveHandoff = handoff ?? activeHandoff;
+  const reviewRef = useRef<HTMLElement>(null);
+  const lifecycleChanges = actors.filter((actor) => actor.campaignId === campaignId && actor.data?.dnd5eControlledCreature)
+    .map((actor) => actor.id + "/" + actor.updatedAt).join(",");
+  const locks = (field: string) => handoffFieldLocked(effectiveHandoff, field);
+  const forms = effectiveHandoff?.forms;
+  const sourceName = actors.find((actor) => actor.id === draft.sourceActorId)?.name;
+  const requestOnly = (draft.kind !== "transformation" && !canPlace) || (Boolean(draft.combatId) && !canManageCombat);
+  const chosen = forms && companionChoice(forms, draft);
+  const scene = draft.sceneId ? scenes.find((row) => row.id === draft.sceneId) : scenes.find((row) => row.active);
+  const adjacent = scene && chosen && !requestOnly && !locks("token") && adjacentPlacement(
+    scene, tokens, draft.sourceActorId, scene.gridSize * (draft.actorData.familiarCannotAttack ? 1 : 2),
+  );
+
+  useEffect(() => {
+    if (handoff) reviewRef.current?.focus();
+  }, [handoff]);
 
   useEffect(() => {
     if (!handoff) return;
@@ -157,10 +179,10 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
         setLoadError(errorMessage(error, "Controlled creatures could not be loaded."));
       });
     return () => controller.abort();
-  }, [campaignId, reloadVersion]);
+  }, [campaignId, reloadVersion, lifecycleChanges]);
 
   const dndActors = useMemo(
-    () => actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === DND_SYSTEM_ID),
+    () => actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === DND_SYSTEM_ID && !("redacted" in actor && actor.redacted)),
     [actors, campaignId],
   );
   const sourceItems = useMemo(
@@ -268,7 +290,18 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
     };
   }
 
+  function draftPlacementRequest() {
+    if (!effectiveHandoff || !sourceName || !requestOnly) return;
+    const message = companionRequest(sourceName, effectiveHandoff.prefill.source.name, draft, chosen, effectiveHandoff.action.payment);
+    if (onDraftRequest?.(message)) {
+      consumeHandoff("cancelled");
+      setDraft(defaultLifecycleDraft());
+      onStatus("Review the draft to your GM. Nothing has been sent or spent.");
+    }
+  }
+
   async function previewLifecycle(): Promise<void> {
+    if (requestOnly) return;
     const request = requestFromDraft();
     if (!request) return;
     setPending("preview");
@@ -286,6 +319,7 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
   }
 
   async function confirmLifecycle(): Promise<void> {
+    if (requestOnly) return;
     const request = requestFromDraft();
     if (!request || !preview?.ready) return;
     setPending("confirm");
@@ -444,50 +478,61 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
       )}
 
       {effectiveHandoff && (
-        <article className="proposal-card controlled-creature-review" aria-live="polite">
+        <article className="proposal-card controlled-creature-review" aria-live="polite" ref={reviewRef} tabIndex={-1}>
           <strong>Prepared from {effectiveHandoff.action.label}</strong>
+          {effectiveHandoff.action.payment && <p>{sourceName} · {effectiveHandoff.action.payment}</p>}
+          {forms ? <p>{requestOnly ? "Your GM places this creature. Pick a form and draft a private request. Your GM will review the same action on your sheet before spending anything."
+            : "Check form and placement before spending the action. " + (effectiveHandoff.prefill.ownerUserId === currentUserId
+              ? "You will control the creature." : "The caster’s player will control the creature.")}</p> : <>
           <p>This action is not spent yet. Review the prefilled lifecycle, fill only the listed human choices, then confirm once or cancel with no state change.</p>
           <small>Source-locked fields: {effectiveHandoff.sourcedFields.join(", ")}</small>
           {effectiveHandoff.manualChoices.length > 0
             ? <ul>{effectiveHandoff.manualChoices.map((choice) => <li key={choice.field}><strong>{choice.field}:</strong> {choice.reason}</li>)}</ul>
             : <p>No additional rules details need manual entry.</p>}
           {effectiveHandoff.status === "manual_required" && <p className="inline-error">This legacy action has no complete typed mapping. The listed rules details remain manual and must be reviewed with the DM.</p>}
+          </>}
         </article>
       )}
 
       {canPrepare ? <form className="controlled-creature-form" onSubmit={(event) => { event.preventDefault(); void previewLifecycle(); }}>
         <fieldset disabled={Boolean(pending)}>
-          <legend>Prepare a reviewed lifecycle</legend>
-          <div className="form-grid two-column">
-            <Select label="Lifecycle" value={draft.kind} onChange={(value) => updateDraft({ kind: value as LifecycleDraft["kind"], durationMode: value === "persistent_companion" ? "persistent" : "until_dismissed", actorType: value === "transformation" ? "transformed" : value })} options={[{ value: "summon", label: "Summon" }, { value: "transformation", label: "Transformation" }, { value: "persistent_companion", label: "Persistent companion" }]} />
+          <legend>{forms ? "Review companion" : "Prepare a reviewed lifecycle"}</legend>
+          {forms && <CompanionFields forms={forms} draft={draft} change={updateDraft} />}
+          {adjacent && scene && <button className="ghost-button small" type="button" onClick={() => updateDraft(adjacent)}>
+            Set position beside {sourceName} on {scene.name}
+          </button>}
+          {!(requestOnly && effectiveHandoff) && <div className="form-grid two-column">
+            <Select label="Lifecycle" disabled={locks("kind")} value={draft.kind} onChange={(value) => updateDraft({ kind: value as LifecycleDraft["kind"], durationMode: value === "persistent_companion" ? "persistent" : "until_dismissed", actorType: value === "transformation" ? "transformed" : value })} options={[{ value: "summon", label: "Summon" }, { value: "transformation", label: "Transformation" }, { value: "persistent_companion", label: "Persistent companion" }]} />
             {effectiveHandoff
               ? <div className="compact-field"><span>Originating action</span><strong>{effectiveHandoff.prefill.source.name}</strong><small>{effectiveHandoff.prefill.source.kind} from {dndActors.find((actor) => actor.id === effectiveHandoff.prefill.source.actorId)?.name ?? effectiveHandoff.prefill.source.actorId}</small></div>
               : <><Select label="Source actor" value={draft.sourceActorId} onChange={(value) => updateDraft({ sourceActorId: value, sourceItemId: "" })} options={[{ value: "", label: "Choose actor" }, ...dndActors.map((actor) => ({ value: actor.id, label: actor.name }))]} /><Select label="Source spell or feature" value={draft.sourceItemId} onChange={selectSourceItem} options={[{ value: "", label: "Choose source" }, ...sourceItems.map((item) => ({ value: item.id, label: `${item.name} (${sourceKind(item)})` }))]} /></>}
-            <TextField label="Rules/content version" value={draft.rulesVersion} onChange={(value) => updateDraft({ rulesVersion: value })} required />
+            <TextField label="Rules/content version" disabled={locks("actor.data.rulesVersion") || locks("actor.data")} value={draft.rulesVersion} onChange={(value) => updateDraft({ rulesVersion: value })} required />
             {draft.kind === "transformation" ? (
-              <Select label="Transformation target" value={draft.targetActorId} onChange={(value) => updateDraft({ targetActorId: value })} options={[{ value: "", label: "Choose target" }, ...dndActors.map((actor) => ({ value: actor.id, label: actor.name }))]} />
+              <Select label="Transformation target" disabled={locks("targetActorId")} value={draft.targetActorId} onChange={(value) => updateDraft({ targetActorId: value })} options={[{ value: "", label: "Choose target" }, ...dndActors.map((actor) => ({ value: actor.id, label: actor.name }))]} />
             ) : (
-              <Select label="Token scene" value={draft.sceneId} onChange={(value) => updateDraft({ sceneId: value })} options={[{ value: "", label: "Choose scene" }, ...scenes.map((scene) => ({ value: scene.id, label: scene.name }))]} />
+              <Select label="Token scene" disabled={locks("sceneId")} value={draft.sceneId} onChange={(value) => updateDraft({ sceneId: value })} options={[{ value: "", label: "Choose scene" }, ...scenes.map((scene) => ({ value: scene.id, label: scene.name }))]} />
             )}
-            <TextField label="Reviewed form name" value={draft.name} onChange={(value) => updateDraft({ name: value })} required />
-            <TextField label="Actor type" value={draft.actorType} onChange={(value) => updateDraft({ actorType: value })} required />
-            <NumberField label="Current HP" value={draft.hpCurrent} min={0} onChange={(value) => updateDraft({ hpCurrent: value })} />
-            <NumberField label="Maximum HP" value={draft.hpMax} min={1} onChange={(value) => updateDraft({ hpMax: value })} />
-            <Select label="Combat (optional)" value={draft.combatId} onChange={(value) => updateDraft({ combatId: value })} options={[{ value: "", label: "Not in combat" }, ...combats.map((combat) => ({ value: combat.id, label: `Round ${combat.round}${combat.active ? " (active)" : ""}` }))]} />
-            {draft.kind !== "persistent_companion" && <Select label="Duration" value={draft.durationMode} onChange={(value) => updateDraft({ durationMode: value as LifecycleDraft["durationMode"] })} options={[{ value: "until_dismissed", label: "Until dismissed" }, { value: "rounds", label: "Through a combat round" }, { value: "until_time", label: "Until a date and time" }]} />}
-            {draft.durationMode === "rounds" && <NumberField label="Expires at round" value={draft.expiresAtRound} min={1} onChange={(value) => updateDraft({ expiresAtRound: value })} />}
-            {draft.durationMode === "until_time" && <TextField label="Expires at" value={draft.expiresAt} onChange={(value) => updateDraft({ expiresAt: value })} type="datetime-local" required />}
-            {draft.kind !== "persistent_companion" && <TextField label="Concentration group (optional)" value={draft.concentrationGroupId} onChange={(value) => updateDraft({ concentrationGroupId: value })} />}
-            <Select label="Initiative" value={draft.initiativeMode} onChange={(value) => updateDraft({ initiativeMode: value as LifecycleDraft["initiativeMode"] })} options={[{ value: "independent", label: "Independent" }, { value: "shared", label: "Share source actor" }]} />
-            {draft.initiativeMode === "independent" && draft.combatId && <NumberField label="Initiative value" value={draft.initiativeValue} onChange={(value) => updateDraft({ initiativeValue: value })} />}
-            <Select label="Command cost" value={draft.commandRequired ? draft.commandAction : "none"} onChange={(value) => updateDraft({ commandRequired: value !== "none", commandAction: value as LifecycleDraft["commandAction"] })} options={[{ value: "none", label: "No command required" }, { value: "action", label: "Action" }, { value: "bonus_action", label: "Bonus action" }, { value: "reaction", label: "Reaction" }, { value: "free", label: "Free command" }]} />
-            {draft.kind === "transformation" && <Select label="Hit-point carryover" value={draft.hpCarryover} onChange={(value) => updateDraft({ hpCarryover: value as LifecycleDraft["hpCarryover"] })} options={[{ value: "preserve", label: "Preserve current HP" }, { value: "replace", label: "Use form HP" }]} />}
-            {draft.kind === "transformation" && <Select label="Equipment carryover" value={draft.equipmentCarryover} onChange={(value) => updateDraft({ equipmentCarryover: value as LifecycleDraft["equipmentCarryover"] })} options={[{ value: "suppress", label: "Suppress equipment" }, { value: "preserve", label: "Keep equipment active" }]} />}
-            {draft.kind !== "transformation" && <NumberField label="Token X" value={draft.tokenX} onChange={(value) => updateDraft({ tokenX: value })} />}
-            {draft.kind !== "transformation" && <NumberField label="Token Y" value={draft.tokenY} onChange={(value) => updateDraft({ tokenY: value })} />}
-            {draft.kind !== "transformation" && <NumberField label="Token size" value={draft.tokenSize} min={1} onChange={(value) => updateDraft({ tokenSize: value })} />}
-            {draft.kind !== "transformation" && <Select label="Disposition" value={draft.disposition} onChange={(value) => updateDraft({ disposition: value as LifecycleDraft["disposition"] })} options={[{ value: "friendly", label: "Friendly" }, { value: "neutral", label: "Neutral" }, { value: "hostile", label: "Hostile" }]} />}
-          </div>
+            {!forms && <><TextField label="Reviewed form name" disabled={locks("actor.name")} value={draft.name} onChange={(value) => updateDraft({ name: value })} required />
+            <TextField label="Actor type" disabled={locks("actor.type")} value={draft.actorType} onChange={(value) => updateDraft({ actorType: value })} required />
+            <NumberField label="Current HP" disabled={locks("actor.data.hp") || locks("actor.data")} value={draft.hpCurrent} min={0} onChange={(value) => updateDraft({ hpCurrent: value })} />
+            <NumberField label="Maximum HP" disabled={locks("actor.data.hp") || locks("actor.data")} value={draft.hpMax} min={1} onChange={(value) => updateDraft({ hpMax: value })} /></>}
+            <Select label="Combat (optional)" disabled={locks("combatId")} value={draft.combatId} onChange={(value) => updateDraft({ combatId: value })} options={[{ value: "", label: "Not in combat" }, ...combats.filter((combat) => combat.active || combat.id === draft.combatId).map((combat) => ({ value: combat.id, label: `Round ${combat.round}${combat.active ? " (active)" : ""}` }))]} />
+            {draft.kind !== "persistent_companion" && <Select label="Duration" disabled={locks("duration")} value={draft.durationMode} onChange={(value) => updateDraft({ durationMode: value as LifecycleDraft["durationMode"] })} options={[{ value: "until_dismissed", label: "Until dismissed" }, { value: "rounds", label: "Through a combat round" }, { value: "until_time", label: "Until a date and time" }]} />}
+            {draft.durationMode === "rounds" && <NumberField label="Expires at round" disabled={locks("duration")} value={draft.expiresAtRound} min={1} onChange={(value) => updateDraft({ expiresAtRound: value })} />}
+            {draft.durationMode === "until_time" && <TextField label="Expires at" disabled={locks("duration")} value={draft.expiresAt} onChange={(value) => updateDraft({ expiresAt: value })} type="datetime-local" required />}
+            {draft.kind !== "persistent_companion" && <TextField label="Concentration group (optional)" disabled={locks("concentration")} value={draft.concentrationGroupId} onChange={(value) => updateDraft({ concentrationGroupId: value })} />}
+            <Select label="Initiative" disabled={locks("initiative") || locks("initiative.mode")} value={draft.initiativeMode} onChange={(value) => updateDraft({ initiativeMode: value as LifecycleDraft["initiativeMode"] })} options={[{ value: "independent", label: "Independent" }, { value: "shared", label: "Share source actor" }]} />
+            {draft.initiativeMode === "independent" && draft.combatId && <NumberField label="Initiative value" disabled={locks("initiative")} value={draft.initiativeValue} onChange={(value) => updateDraft({ initiativeValue: value })} />}
+            <Select label="Command cost" disabled={locks("command")} value={draft.commandRequired ? draft.commandAction : "none"} onChange={(value) => updateDraft({ commandRequired: value !== "none", commandAction: value as LifecycleDraft["commandAction"] })} options={[{ value: "none", label: "No command required" }, { value: "action", label: "Action" }, { value: "bonus_action", label: "Bonus action" }, { value: "reaction", label: "Reaction" }, { value: "free", label: "Free command" }]} />
+            {draft.kind === "transformation" && <Select label="Hit-point carryover" disabled={locks("transformation.hpCarryover")} value={draft.hpCarryover} onChange={(value) => updateDraft({ hpCarryover: value as LifecycleDraft["hpCarryover"] })} options={[{ value: "preserve", label: "Preserve current HP" }, { value: "replace", label: "Use form HP" }]} />}
+            {draft.kind === "transformation" && <Select label="Equipment carryover" disabled={locks("transformation.equipmentCarryover")} value={draft.equipmentCarryover} onChange={(value) => updateDraft({ equipmentCarryover: value as LifecycleDraft["equipmentCarryover"] })} options={[{ value: "suppress", label: "Suppress equipment" }, { value: "preserve", label: "Keep equipment active" }]} />}
+            {draft.kind !== "transformation" && <NumberField label="Token X" disabled={locks("token")} value={draft.tokenX} onChange={(value) => updateDraft({ tokenX: value })} />}
+            {draft.kind !== "transformation" && <NumberField label="Token Y" disabled={locks("token")} value={draft.tokenY} onChange={(value) => updateDraft({ tokenY: value })} />}
+            {draft.kind !== "transformation" && <NumberField label="Token size" disabled={locks("token")} value={draft.tokenSize} min={1} onChange={(value) => updateDraft({ tokenSize: value })} />}
+            {draft.kind !== "transformation" && <Select label="Disposition" disabled={locks("token")} value={draft.disposition} onChange={(value) => updateDraft({ disposition: value as LifecycleDraft["disposition"] })} options={[{ value: "friendly", label: "Friendly" }, { value: "neutral", label: "Neutral" }, { value: "hostile", label: "Hostile" }]} />}
+          </div>}
+          {chosen && !requestOnly && <small>Check range and obstacles. Positions use map pixels from the top left.
+            {draft.combatId && draft.initiativeMode === "independent" && " Enter the familiar’s own initiative roll."}</small>}
         </fieldset>
 
         {formError && <div className="inline-error" role="alert">{formError}</div>}
@@ -506,8 +551,11 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
           </article>
         )}
         <div className="row-actions">
-          <button className="ghost-button" type="submit" disabled={Boolean(pending)}>{pending === "preview" ? "Previewing..." : manualReviewConfirmed ? "Preview reviewed choices" : "Preview lifecycle"}</button>
-          <button className="primary-button" type="button" disabled={Boolean(pending) || !preview?.ready} onClick={() => void confirmLifecycle()}>{pending === "confirm" ? "Confirming..." : "Confirm reviewed lifecycle"}</button>
+          {requestOnly ? effectiveHandoff && onDraftRequest
+            ? <button type="button" className="primary-button" disabled={Boolean(pending) || !sourceName} onClick={draftPlacementRequest}>Draft request to GM</button>
+            : <p>A GM must place a token or change the combat roster.</p>
+            : <><button className="ghost-button" type="submit" disabled={Boolean(pending)}>{pending === "preview" ? "Previewing..." : manualReviewConfirmed ? "Preview reviewed choices" : "Preview lifecycle"}</button>
+          <button className="primary-button" type="button" disabled={Boolean(pending) || !preview?.ready} onClick={() => void confirmLifecycle()}>{pending === "confirm" ? "Confirming..." : "Confirm reviewed lifecycle"}</button></>}
           {effectiveHandoff && <button className="danger-button" type="button" disabled={Boolean(pending)} onClick={cancelHandoff}>Cancel prepared action</button>}
         </div>
       </form> : <p className="empty-state compact">You can review and command linked creatures here. Creating or transforming one requires actor-update permissions.</p>}
@@ -608,14 +656,14 @@ function actionLabel(action: DndControlledCreatureRecord["command"]["action"]): 
   return action.replaceAll("_", " ");
 }
 
-function Select({ label, value, options, onChange }: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange(value: string): void }) {
-  return <label className="compact-field"><span>{label}</span><select value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>;
+function Select({ disabled, label, value, options, onChange }: { disabled?: boolean; label: string; value: string; options: Array<{ value: string; label: string }>; onChange(value: string): void }) {
+  return <label className="compact-field"><span>{label}</span><select disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>;
 }
 
-function TextField({ label, value, onChange, required = false, type = "text" }: { label: string; value: string; onChange(value: string): void; required?: boolean; type?: string }) {
-  return <label className="compact-field"><span>{label}</span><input type={type} value={value} required={required} onChange={(event) => onChange(event.target.value)} /></label>;
+function TextField({ disabled, label, value, onChange, required = false, type = "text" }: { disabled?: boolean; label: string; value: string; onChange(value: string): void; required?: boolean; type?: string }) {
+  return <label className="compact-field"><span>{label}</span><input disabled={disabled} type={type} value={value} required={required} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-function NumberField({ label, value, onChange, min }: { label: string; value: number; onChange(value: number): void; min?: number }) {
-  return <label className="compact-field"><span>{label}</span><input type="number" value={value} min={min} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+function NumberField({ disabled, label, value, onChange, min }: { disabled?: boolean; label: string; value: number; onChange(value: number): void; min?: number }) {
+  return <label className="compact-field"><span>{label}</span><input disabled={disabled} type="number" value={value} min={min} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }

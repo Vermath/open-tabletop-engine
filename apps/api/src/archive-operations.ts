@@ -1,9 +1,11 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { historiesMatchActors, importedCharacterHistory } from "./character-history-archive.js";
 import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { audioAssetId } from "./audio-cue-plan.js";
 import { sceneMixTrackIds } from "./scene-mix.js";
 import { restoreCardDeck } from "./card-deck.js";
+import { linkedRuleItem, linkedRuleRecords, scopedRuleActors } from "./table-rule-archive.js";
 import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
@@ -264,6 +266,8 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     pluginStorage: "pluginStorage"
   };
 
+  const linked = linkedRuleRecords(source, data.tableRules);
+  for (const collection of ["actors", "items", "tableClocks", "scenes"] as const) add(collection, linked[collection]);
   let changed = true;
   while (changed) {
     changed = false;
@@ -322,6 +326,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     ].filter((id): id is string => Boolean(id));
     changed = add("actors", actorIds) || changed;
     const selectedActorIds = new Set(data.actors.map((actor) => actor.id));
+    data.characterHistories = source.characterHistories.filter((row) => selectedActorIds.has(row.actorId));
     const calculationOverrideIds = source.calculationOverrides.filter((override) => selectedActorIds.has(override.actorId)).map((override) => override.id);
     changed = add("calculationOverrides", calculationOverrideIds) || changed;
 
@@ -397,6 +402,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
   }
   // Selecting a map includes its audio files without starting the source table's mix on import.
   data.audioTracks = data.audioTracks.map((track) => explicitTracks.has(track.id) ? track : quietTrack(track));
+  data.actors = scopedRuleActors(data);
   data.rollableTables = scopedRollableTables(data);
   return addedCollections;
 }
@@ -1013,6 +1019,7 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   for (const transfer of state.characterTransfers.filter((transfer) => transfer.campaignId === campaignId)) addDependency("actors", transfer.actorId, "characterTransfers", transfer.id, "actorId");
   for (const override of state.calculationOverrides.filter((override) => override.campaignId === campaignId)) addDependency("actors", override.actorId, "calculationOverrides", override.id, "actorId");
   for (const advancement of state.pendingAdvancements.filter((advancement) => advancement.campaignId === campaignId)) addDependency("actors", advancement.actorId, "pendingAdvancements", advancement.id, "actorId");
+  for (const row of state.characterHistories.filter((row) => row.campaignId === campaignId)) addDependency("actors", row.actorId, "characterHistories", row.id, "actorId");
   for (const mutation of state.dndRulesMutations.filter((mutation) => mutation.campaignId === campaignId)) {
     for (const root of mutation.roots.actors) addDependency("actors", root.actorId, "dndRulesMutations", mutation.id, "roots.actors.actorId");
     for (const root of mutation.roots.items) addDependency("items", root.itemId, "dndRulesMutations", mutation.id, "roots.items.itemId");
@@ -1195,6 +1202,7 @@ export function normalizeArchiveImportCollections(scope: "all" | "assets_only" |
 export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "selected_collections", collections: OperatorSelectableArchiveCollection[], archive: CampaignArchive): string[] {
   if (scope !== "selected_collections") return [];
   const selected = new Set<OperatorSelectableArchiveCollection>(collections);
+  const linked = linkedRuleRecords(archive.data, archive.data.tableRules);
   const dependencies: Partial<Record<OperatorSelectableArchiveCollection, OperatorSelectableArchiveCollection[]>> = {
     worlds: ["worldRecords", "scenes", "actors", "items", "journals", "handouts", "encounters"],
     worldRecords: ["worlds", "worldRelations"],
@@ -1210,7 +1218,7 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
       ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
-    tableRules: ["scenes", "tableClocks"],
+    tableRules: (["scenes", "tableClocks", "actors", "items"] as const).filter((collection) => linked[collection].size > 0),
     combats: ["actors", "tokens", "scenes"],
     contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
@@ -1230,6 +1238,8 @@ export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "
   }
   const includeAssetFiles = collections.includes("assets");
   if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
+  if (collections.includes("actors")) data.characterHistories = archive.data.characterHistories;
+  data.actors = scopedRuleActors(data);
   data.rollableTables = scopedRollableTables(data);
   return {
     ...archive,
@@ -1249,6 +1259,7 @@ export const regeneratableArchiveCollections = [
   "tokens",
   "tokenFaceSets",
   "actors",
+  "characterHistories",
   "calculationOverrides",
   "items",
   "journals",
@@ -1287,6 +1298,7 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   tokens: "tok",
   tokenFaceSets: "tface",
   actors: "act",
+  characterHistories: "career",
   calculationOverrides: "calcovr",
   items: "item",
   journals: "jnl",
@@ -1359,6 +1371,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // Advancement summaries contain prose, never references or portable undo state.
+  for (const [index, history] of data.characterHistories.entries()) {
+    remappedData.characterHistories[index]!.entries = history.entries;
+  }
   // Keep pack identities available for dependency checks. The import policy
   // still strips server-global compendia before merging a campaign.
   remappedData.compendia = clonePlain(archive.data.compendia ?? []);
@@ -1385,8 +1401,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
       if (message.tableDraws) copy.tableDraws = message.tableDraws.map((draw) => ({ ...draw, tableId: copiedTableId(draw.tableId) }));
     }
   }
+  remappedData.actors = scopedRuleActors(remappedData, { ids: idMap, source: data });
   for (const [index, board] of data.tableRules.entries()) {
-    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
+    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap,
+      (trigger) => linkedRuleItem(data, board.campaignId, trigger)?.id);
   }
   for (const [index, clock] of data.tableClocks.entries()) {
     Object.assign(remappedData.tableClocks[index]!, { label: clock.label, color: clock.color });
@@ -1697,6 +1715,8 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
   }
   const skippedTokens = conflictsByCollection.get("tokens");
   if (skippedTokens) data.tokenFaceSets = data.tokenFaceSets.filter((set) => !skippedTokens.has(set.tokenId));
+  const skippedActors = conflictsByCollection.get("actors");
+  if (skippedActors) data.characterHistories = data.characterHistories.filter((row) => !skippedActors.has(row.actorId));
   const importedAssetIds = new Set(data.assets.map((asset) => asset.id));
   return {
     ...archive,
@@ -1767,6 +1787,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     tokenFaceSets: upsertRecords(state.tokenFaceSets, archive.data.tokenFaceSets),
     actors: upsertRecords(state.actors, archive.data.actors),
     calculationOverrides: upsertRecords(state.calculationOverrides, archive.data.calculationOverrides ?? []),
+    characterPlans: 0,
     characterTransfers: upsertRecords(state.characterTransfers, archive.data.characterTransfers ?? []),
     items: upsertRecords(state.items, archive.data.items),
     journals: upsertRecords(state.journals, archive.data.journals),
@@ -1789,6 +1810,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     auditLogs: upsertRecords(state.auditLogs, archive.data.auditLogs),
     dndRulesMutations: upsertRecords(state.dndRulesMutations, archive.data.dndRulesMutations ?? []),
     pendingAdvancements: upsertRecords(state.pendingAdvancements, archive.data.pendingAdvancements ?? []),
+    characterHistories: upsertRecords(state.characterHistories, (archive.data.characterHistories ?? []).map(importedCharacterHistory)),
     permissionGrants: upsertRecords(state.permissionGrants, archive.data.permissionGrants),
     systemInstallations: 0,
     pluginStorage: upsertRecords(state.pluginStorage, archive.data.pluginStorage ?? []),
@@ -1798,6 +1820,11 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
+    partyRests: 0,
+    detectionChecks: 0,
+    areaSpells: 0,
+    combatZones: 0,
+    opportunityAttacks: 0,
     tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
     tableTools: 0,
     sceneMemories: 0,
@@ -2042,6 +2069,7 @@ export function archiveReferenceProtection(
       validateReference(actor.campaignId, "assets", actor.imageAssetId, `Actor ${actor.id}`);
     if (error) return { ok: false, error };
   }
+  if (!historiesMatchActors(state, archive.data)) return { ok: false, error: "An advancement history must accompany its own character in the same campaign" };
   for (const transfer of archive.data.characterTransfers ?? []) {
     const error = validateReference(transfer.campaignId, "actors", transfer.actorId, `Character transfer ${transfer.id}`);
     if (error) return { ok: false, error };

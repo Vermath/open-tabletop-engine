@@ -336,7 +336,8 @@ describe("server-owned D&D standard Action ledger", () => {
       name: "Spiritual Weapon",
       data: { level: 2, action: "bonus", damageFormula: "1d8+@spellcasting", damageType: "force", spellAttack: true, spellcastingAbility: "wisdom", prepared: true },
     }) satisfies Item;
-    store.state.items.push(spell);
+    const actionSpell = { ...spell, id: "itm_ledger_second_spell", data: { ...spell.data, action: "Action" } };
+    store.state.items.push(spell, actionSpell);
     const app = await buildApp({ store });
     const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
 
@@ -363,6 +364,9 @@ describe("server-owned D&D standard Action ledger", () => {
       expect(damageReplay.statusCode).toBe(409);
       expect(damageReplay.json().message).toContain("unused matching predecessor");
 
+      const secondSpell = await prepare(app, route, "spell-economy-second-slot", { rollId: `spell-${actionSpell.id}-attack`, consumeResources: true });
+      expect(secondSpell.statusCode).toBe(409);
+      expect(secondSpell.json().message).toContain("already cast a spell with a slot");
       const ordinaryAttack = await prepare(app, route, "spell-economy-ordinary-attack", { rollId: attackRollId });
       expect(ordinaryAttack.statusCode).toBe(200);
       expect(ordinaryAttack.json().resolution.action).toMatchObject({ kind: "action", ledger: { actionsUsed: 1 } });
@@ -433,6 +437,16 @@ describe("server-owned D&D standard Action ledger", () => {
       expect(firstReplay.headers["idempotency-replayed"]).toBe("true");
       expect(store.state.actors.find((candidate) => candidate.id === actor.id)!.updatedAt).toBe(firstRevision);
 
+      // At level five a second weapon roll continues the Attack action. Two stale
+      // previews cannot both commit that final attack.
+      const second = await prepare(app, route, "action-ledger-second", { rollId: attackRollId });
+      const concurrent = await prepare(app, route, "action-ledger-tab", { rollId: attackRollId });
+      expect(second.statusCode, second.body).toBe(200);
+      expect(concurrent.statusCode, concurrent.body).toBe(200);
+      expect(second.json().resolution.action.ledger).toMatchObject({ actionsUsed: 1, uses: [{ attack: { used: 2, limit: 2 } }] });
+      expect((await commit(app, route, "action-ledger-second", second.json())).statusCode).toBe(200);
+      expect((await commit(app, route, "action-ledger-tab", concurrent.json())).statusCode).toBe(409);
+
       const exhausted = await prepare(app, route, "action-ledger-exhausted", { rollId: attackRollId });
       expect(exhausted.statusCode).toBe(409);
       expect(exhausted.json().message).toContain("Standard Action already used");
@@ -451,6 +465,13 @@ describe("server-owned D&D standard Action ledger", () => {
       const extraCommitted = await commit(app, route, "action-ledger-extra", extraPrepared.json() as PreparedActionBody);
       expect(extraCommitted.statusCode).toBe(200);
 
+      const fourthAttack = await prepare(app, route, "action-ledger-fourth", { rollId: attackRollId });
+      expect(fourthAttack.statusCode, fourthAttack.body).toBe(200);
+      expect(fourthAttack.json().resolution.action.ledger).toMatchObject({
+        actionsUsed: 2, actionSurgeGrants: 1, uses: [{ attack: { used: 2, limit: 2 } }, { attack: { used: 2, limit: 2 } }],
+      });
+      expect((await commit(app, route, "action-ledger-fourth", fourthAttack.json())).statusCode).toBe(200);
+
       const third = await prepare(app, route, "action-ledger-third", { rollId: attackRollId });
       expect(third.statusCode).toBe(409);
       expect(third.json().message).toContain("Standard Action already used");
@@ -465,6 +486,63 @@ describe("server-owned D&D standard Action ledger", () => {
       const afterReset = await prepare(app, route, "action-ledger-next-turn", { rollId: attackRollId });
       expect(afterReset.statusCode).toBe(200);
       expect(afterReset.json().resolution.action.ledger).toMatchObject({ round: 2, actionsUsed: 1, actionSurgeGrants: 0 });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe("reviewed class actions", () => {
+  it("rejects redirecting Second Wind or applying healing without spending the use", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const healing = { rollId: "feature-second-wind-healing", applyEffect: true };
+      const other = await prepare(app, route, "wind-other", { ...healing, consumeResources: true, targetActorId: "act_valen" });
+      expect(other.statusCode).toBe(409);
+      expect(other.json().message).toContain("only heal you");
+      const unspent = await prepare(app, route, "wind-unspent", { ...healing, targetActorId: actor.id });
+      expect(unspent.statusCode).toBe(409);
+      expect(unspent.json().message).toContain("spend one use");
+      expect(actor.data.resources.secondWind.current).toBe(2);
+      expect(actor.data).not.toHaveProperty("rulesEngine");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("previews and spends the same upcast Smite on one confirmed hit against a Fiend, even on retry", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const fiend = { ...actor, id: "target-fiend", name: "Fiend", data: { ...actor.data, creatureType: "Fiend" } };
+    store.state.actors.push(fiend);
+    Object.assign(actor.data, { class: "Paladin", spellSlots: { level2: { current: 2, max: 2, recovery: "long" } } });
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const smite = { rollId: "feature-divine-smite-damage", consumeResources: true, applyEffect: true, spellSlotLevel: 2, targetActorId: fiend.id };
+      const without = await prepare(app, route, "smite-missing-hit", smite);
+      expect(without.statusCode).toBe(409);
+      expect(without.json().message).toContain("unused matching predecessor");
+      const unarmed = await prepare(app, route, "unarmed-hit", { rollId: "unarmed-strike", targetActorId: fiend.id });
+      expect(unarmed.statusCode).toBe(200);
+      const hit = await commit(app, route, "unarmed-hit", unarmed.json());
+      expect(hit.statusCode).toBe(200);
+      const continuationId = hit.json().resolution.action.metadata.continuationId;
+      expect(continuationId).toBeTruthy();
+      const prepared = await prepare(app, route, "smite", { ...smite, continuationId });
+      expect(prepared.statusCode).toBe(200);
+      expect(prepared.json().resolution.rolls[0].formula).toBe("3d8+1d8");
+      expect(prepared.json().resolution.action.kind).toBe("bonusAction");
+      expect(fiend.data.hp.current).toBe(44);
+      const used = await commit(app, route, "smite", prepared.json());
+      expect(used.statusCode).toBe(200);
+      expect(used.json().resolution.effects[0]).toMatchObject({ damageType: "radiant", amount: prepared.json().rolls[0].total });
+      expect((await commit(app, route, "smite", prepared.json())).statusCode).toBe(200);
+      expect(store.state.actors.find((row) => row.id === actor.id)?.data).toMatchObject({ spellSlots: { level2: { current: 1 } } });
+      expect(store.state.actors.find((row) => row.id === fiend.id)?.data).toMatchObject({ hp: { current: 44 - prepared.json().rolls[0].total } });
     } finally {
       await app.close();
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, Campaign, DndCharacterReviewState, Item } from "@open-tabletop/core";
 import {
+  dnd5eInventoryApplyPatch,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdCharacterTemplate,
   type Dnd5eSrdCharacterOriginOptions,
@@ -109,6 +110,87 @@ describe("D&D character review evidence", () => {
     const redefinedItem = structuredClone(reviewedItem);
     redefinedItem.data.damage = "1d10";
     expect(dndCharacterReviewFingerprint(reviewedActor, [redefinedItem])).not.toBe(initial);
+  });
+
+  it("retains approval for ordinary preparation without masking spellbook, capacity, provenance or item changes", () => {
+    const casting = { spellbookSpells: ["alarm", "detect-magic"], preparedSpellCapacity: 4 };
+    const hero = actor({ level: 1, spellcasting: { ...casting, preparedSpells: ["alarm"] } });
+    const alarm = { ...item({ prepared: true, ritual: true, compendiumId: "alarm" }), type: "spell", name: "Alarm" };
+    const detect = { ...alarm, id: "detect", name: "Detect Magic", data: { prepared: false, compendiumId: "detect-magic" } };
+    const fingerprint = dndCharacterReviewFingerprint(hero, [alarm, detect]);
+    const last = { timing: "long-rest", appliedAt: now, appliedByUserId: "usr_player" };
+    const prepared = { ...casting, preparedSpells: ["detect-magic"], preparedSpellsByClass: { Wizard: ["detect-magic"] }, lastPreparation: last };
+    hero.data[DND_CHARACTER_REVIEW_DATA_KEY] = { id: "approved", version: 1, status: "approved", fingerprint, validation: {} };
+    hero.data.spellcasting = prepared;
+    alarm.data.prepared = false;
+    detect.data.prepared = true;
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(true);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm])).toBe(false);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect, { ...detect, id: "new" }])).toBe(false);
+    for (const change of [
+      { spellbookSpells: ["alarm"] }, { preparedSpellCapacity: 6 }, { lastPreparation: { ...last, extra: 1 } },
+      { nested: { preparedSpells: [] } }, { preparedSpellsByClass: { Wizard: [{ bonus: 3 }] } },
+    ]) {
+      hero.data.spellcasting = { ...prepared, ...change };
+      expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(false);
+    }
+    hero.data.spellcasting = prepared;
+    hero.data.dnd5eCharacterCreation = { options: { classPreparedSpellChoices: ["detect-magic"] } };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(false);
+  });
+
+  it("honors an exact previous-format approval without silently changing its scope", () => {
+    const casting = { preparedSpells: ["alarm"], spellbookSpells: ["alarm", "detect-magic"], preparedSpellCapacity: 4 };
+    const hero = actor({ level: 1, spellcasting: casting, [DND_CHARACTER_REVIEW_DATA_KEY]: {
+      id: "old", version: 1, status: "approved", validation: {},
+      fingerprint: "sha256:82a64d289884bb0d0dcb4351073c45da3249aae6219768204559a3d9622b4c45"
+    } });
+    const before = structuredClone(hero);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(true);
+    expect(hero).toEqual(before);
+    hero.data.spellcasting = { ...casting, preparedSpellCapacity: 5 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(false);
+    hero.data.spellcasting = { ...casting, preparedSpells: ["detect-magic"] };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(false);
+  });
+
+  it("keeps packing, spending and recovery volatile without masking changed item definitions or maximums", () => {
+    const hero = actor({ level: 1, attunedItemIds: ["ring"] });
+    const initial = item({ quantity: 5, weightLb: 1, capacityLb: 10, charges: { current: 2, max: 3 } });
+    const digest = (gear: Item) => dndCharacterReviewFingerprint(hero, [gear]);
+    const baseline = digest(initial);
+    const afterUse = dnd5eInventoryApplyPatch(initial, { adjustUses: -1 });
+    expect(afterUse.data.charges).toEqual({ current: 1, max: 3 });
+    expect(digest(afterUse)).toBe(baseline);
+    hero.data.attunedItemIds = [];
+    const packed = dnd5eInventoryApplyPatch(afterUse, { parentItemId: "pack", ammunitionSourceItemId: "stack" });
+    expect(digest(packed)).toBe(baseline);
+    const inventory = packed.data.dnd5eInventory as Record<string, unknown>;
+    inventory.ammunitionSpent = 3;
+    expect(digest(packed)).toBe(baseline);
+    expect(digest(dnd5eInventoryApplyPatch(packed, { ammunitionRecovery: "recover" }))).toBe(baseline);
+    expect(digest(dnd5eInventoryApplyPatch(packed, { containerCapacityLb: 12 }))).not.toBe(baseline);
+    expect(digest(dnd5eInventoryApplyPatch(packed, { weightLb: 2 }))).not.toBe(baseline);
+    for (const change of [{ weightLb: 2 }, { nested: { ammunitionSpent: 3 } }, { container: { capacityLb: 11 } }]) {
+      expect(digest(item({ ...packed.data, dnd5eInventory: { ...inventory, ...change } }))).not.toBe(baseline);
+    }
+    expect(digest(item({ ...packed.data, charges: { current: 1, max: 4 } }))).not.toBe(baseline);
+
+    const kit = item({ uses: 10 });
+    const after = dnd5eInventoryApplyPatch(kit, { adjustUses: -1 });
+    expect(digest(after)).toBe(digest(kit));
+    expect(digest(item({ ...after.data, dnd5eInventory: { useLimit: 11 } }))).not.toBe(digest(kit));
+  });
+
+  it("recognizes the prior nested-inventory fingerprint after a shot, never after a definition change", () => {
+    const hero = actor({ level: 1, [DND_CHARACTER_REVIEW_DATA_KEY]: {
+      version: 1, id: "old", status: "approved", validation: {},
+      fingerprint: "sha256:f9414cc2394bfd65a5c1cf27d6c30b482f520be9aad772745c99a3659bb5248c",
+    } });
+    const gear = item({ weightLb: 1, dnd5eInventory: { version: 1, weightLb: 1, quantity: 2, ammunitionSpent: 1 } });
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(true);
+    gear.data.damageFormula = "1d8";
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(false);
   });
 
   it("replays strict guided choices, catches forged options, and ignores absent legacy provenance", () => {

@@ -1,4 +1,4 @@
-import { createEvent, type Actor, type EngineEvent } from "@open-tabletop/core";
+import { createEvent, type Actor, type EngineEvent, type Item } from "@open-tabletop/core";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
 
@@ -26,4 +26,10 @@ export function saveCampaignRecord(
 
 export function broadcastActorUpdated(broadcast: (event: EngineEvent) => void, actor: Actor): void {
   broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }));
+}
+
+export function broadcastItemsUpdated(broadcast: (event: EngineEvent) => void, actorUserId: string, items: readonly Item[]): void {
+  for (const item of items) {
+    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId, targetId: item.id, payload: item }));
+  }
 }

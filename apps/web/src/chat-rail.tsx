@@ -15,7 +15,7 @@ import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";

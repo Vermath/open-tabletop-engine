@@ -1,4 +1,5 @@
-import { createId, nowIso } from "./ids.js";
+import { nowIso } from "./ids.js";
+export { createTimestamped } from "./ids.js";
 import type { Actor, AiCampaignPolicy, AiMemoryFact, AiMemoryFactStatus, AiMemoryFactType, Campaign, CampaignArchive, CampaignMember, DiceMacro, EngineState, Handout, JournalEntry, OrganizationMember, Scene, Token, User } from "./types.js";
 
 export function emptyState(): EngineState {
@@ -25,14 +26,21 @@ export function emptyState(): EngineState {
     tokenFaceSets: [],
     actors: [],
     calculationOverrides: [],
+    characterPlans: [],
     characterTransfers: [],
     items: [],
     dndRulesMutations: [],
     pendingAdvancements: [],
+    characterHistories: [],
+    partyRests: [],
+    detectionChecks: [],
     journals: [],
     handouts: [],
     chat: [],
     partyRollRequests: [],
+    areaSpells: [],
+    combatZones: [],
+    opportunityAttacks: [],
     tableRules: [],
     tableTools: [],
     sceneMemories: [],
@@ -333,15 +341,25 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     tokenFaceSets: state.tokenFaceSets.filter((item) => item.campaignId === campaignId),
     actors: state.actors.filter((item) => item.campaignId === campaignId),
     calculationOverrides: state.calculationOverrides.filter((item) => item.campaignId === campaignId),
+    // Active proposals and private feedback stay with their original seats.
+    characterPlans: [],
     characterTransfers: state.characterTransfers.filter((item) => item.campaignId === campaignId),
     items: state.items.filter((item) => item.campaignId === campaignId),
     dndRulesMutations: state.dndRulesMutations.filter((item) => item.campaignId === campaignId),
     pendingAdvancements: state.pendingAdvancements.filter((item) => item.campaignId === campaignId),
+    // A summary can travel, but never an inverse capable of rewriting a sheet.
+    characterHistories: state.characterHistories.filter((item) => item.campaignId === campaignId)
+      .map(({ checkpoint: _checkpoint, ...history }) => history),
     journals: state.journals.filter((item) => item.campaignId === campaignId),
     handouts: state.handouts.filter((item) => item.campaignId === campaignId),
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
+    partyRests: [],
+    detectionChecks: [],
     partyRollRequests: [],
+    areaSpells: [],
+    combatZones: [],
+    opportunityAttacks: [],
     // Rules travel as paused drafts. An import must never run an action as the source GM.
     tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
       ...row, paused: true, pending: [], history: [], receipts: [],
@@ -648,9 +666,4 @@ function normalizeStoredAiCampaignPolicy(policy: AiCampaignPolicy | undefined): 
     contextScopes,
     providerTransmissionDisclosure: policy.providerTransmissionDisclosure.trim().slice(0, 1000)
   };
-}
-
-export function createTimestamped<T extends object>(prefix: string, data: T): T & { id: string; createdAt: string; updatedAt: string } {
-  const now = nowIso();
-  return { id: createId(prefix), createdAt: now, updatedAt: now, ...data };
 }

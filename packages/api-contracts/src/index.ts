@@ -2,14 +2,36 @@ import { tableRuleSchemas } from "./table-rules.js";
 import { pluginLifecycleSchemas } from "./plugin-lifecycle.js";
 export type * from "./plugin-lifecycle.js";
 import { tableToolsSchemas } from "./table-tools.js";
+import { encounterRewardSchemas } from "./encounter-rewards.js";
+export type * from "./encounter-rewards.js";
+import { areaSpellSchemas } from "./area-spells.js";
+export type * from "./area-spells.js";
+import { combatZoneSchemas } from "./combat-zones.js";
+export type * from "./combat-zones.js";
+import { opportunitySchemas } from "./opportunity-attacks.js";
+export type * from "./opportunity-attacks.js";
 import { audioCueSchemas, sceneMixSchema, soundZonesSchema } from "./audio-cue.js";
 export { validSceneMix, type SceneMixLayer } from "./audio-cue.js";
 export { zoneSounds, mapLayerLimit, soundZoneLimit, type ZoneSound, type AmbientLayer, type SceneSoundZone, type MapAmbience } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
+import { characterManagementSchemas } from "./character-management.js";
+export type * from "./character-management.js";
+import { detectionSchemas } from "./detection.js";
+export type * from "./detection.js";
+import { partyRestSchemas } from "./party-rest.js";
+export type * from "./party-rest.js";
+import { dndHomebrewSchemas } from "./dnd-homebrew.js";
+import { dndCustomContentKinds } from "./domain-types.js";
+export type * from "./dnd-homebrew.js";
+import { characterChoiceProperties, characterPlanSchemas } from "./character-plans.js";
+export type * from "./character-plans.js";
+export type * from "./character-scores.js";
+import { characterProgressionSchema } from "./character-progression.js";
+export type * from "./character-progression.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
-import { dnd5eAbilities, dnd5eStandardArray, terrainSurfaces } from "./domain-types.js";
+import { dnd5eAbilities, terrainSurfaces } from "./domain-types.js";
 export { terrainSurfaces };
 import { pageClipSchemas } from "./page-clip.js";
 export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
@@ -128,11 +150,17 @@ export const routes = {
   characterClaimOffer: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim-offer`,
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
+  tokenDetection: (campaignId: string, tokenId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/tokens/${pathPart(tokenId)}/detection`,
+  partyRest: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-rest`,
+  combatZones: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/combat-zones`,
+  areaSpells: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/area-spells`,
+  opportunityAttacks: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/opportunity-attacks`,
   tableRules: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-rules`,
   tableTools: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-tools`,
   partyRollChoices: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/choices`,
   answerPartyRoll: (campaignId: string, requestId: string, actorId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/${pathPart(requestId)}/actors/${pathPart(actorId)}/roll`,
+  characterPlans: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/character-plans`,
   characterTransfers: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/character-transfers`,
   characterTransferCreate: (campaignId: string, actorId: string) =>
@@ -339,6 +367,7 @@ export const routes = {
     `/api/v1/combats/${pathPart(combatId)}/combatants/${pathPart(combatantId)}`,
   combatAudit: (combatId: string) =>
     `/api/v1/combats/${pathPart(combatId)}/audit`,
+  encounterRewards: (combatId: string) => `/api/v1/combats/${pathPart(combatId)}/dnd/settlement`,
   combatRewards: (combatId: string) =>
     `/api/v1/combats/${pathPart(combatId)}/rewards`,
   combatEnvironmentMechanics: (combatId: string) =>
@@ -433,6 +462,12 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import/preview`,
   systemCharacterExport: (campaignId: string, systemId: string, actorId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/character-export`,
+  systemCharacterHistory: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/advancement/history`,
+  systemCharacterUndo: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/advancement/undo`,
+  systemCharacterDuplicate: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/duplicate`,
   systemEncounterThreats: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/encounter-threats`,
   systemEncounterPlan: (campaignId: string, systemId: string) =>
@@ -449,6 +484,10 @@ export const routes = {
   },
   dndCustomContent: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content`,
+  dndHomebrewPreview: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/characters/preview`,
+  dndHomebrewApply: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/characters/apply`,
   dndCustomContentPreview: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content/preview`,
   dndCustomContentItem: (campaignId: string, itemId: string) =>
@@ -842,12 +881,19 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim-offer"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim"],
   ["GET", "/api/v1/campaigns/{campaignId}/party-roll-requests/choices"],
+  ["GET", "/api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection"],
+  ["POST", "/api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection"],
+  ["POST", "/api/v1/campaigns/{campaignId}/party-rest"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-rules"],
   ["POST", "/api/v1/campaigns/{campaignId}/table-rules"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests"],
+  ["POST", "/api/v1/campaigns/{campaignId}/area-spells"],
+  ["POST", "/api/v1/campaigns/{campaignId}/combat-zones"],
+  ["POST", "/api/v1/campaigns/{campaignId}/opportunity-attacks"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll"],
+  ["POST", "/api/v1/campaigns/{campaignId}/character-plans"],
   ["GET", "/api/v1/campaigns/{campaignId}/character-transfers"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/transfers"],
   ["POST", "/api/v1/campaigns/{campaignId}/character-transfers/{transferId}/accept"],
@@ -1023,6 +1069,7 @@ const endpointSpecs = [
   ["PATCH", "/api/v1/encounters/{encounterId}"],
   ["DELETE", "/api/v1/encounters/{encounterId}"],
   ["GET", "/api/v1/combats/{combatId}/audit"],
+  ["POST", "/api/v1/combats/{combatId}/dnd/settlement"],
   ["POST", "/api/v1/combats/{combatId}/rewards"],
   ["POST", "/api/v1/combats/{combatId}/environment-mechanics"],
   ["PATCH", "/api/v1/combats/{combatId}/environment-mechanics/{mechanicId}"],
@@ -1096,6 +1143,10 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
   ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/history"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/undo"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/monsters"],
   [
     "POST",
@@ -1109,6 +1160,8 @@ const endpointSpecs = [
   ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/compendium"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/spell-helper/preview"],
   ["GET", "/api/v1/campaigns/{campaignId}/dnd/custom-content"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/apply"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content/preview"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/custom-content"],
   ["PATCH", "/api/v1/campaigns/{campaignId}/dnd/custom-content/{itemId}"],
@@ -1723,7 +1776,16 @@ const componentSchemas = {
   ...tableRuleSchemas,
   ...pluginLifecycleSchemas,
   ...tableToolsSchemas,
+  ...encounterRewardSchemas,
+  ...areaSpellSchemas,
+  ...combatZoneSchemas,
+  ...opportunitySchemas,
   ...characterPortabilitySchemas,
+  ...characterPlanSchemas,
+  ...characterManagementSchemas,
+  ...detectionSchemas,
+  ...partyRestSchemas,
+  ...dndHomebrewSchemas,
   ...sceneLevelSchemas,
   ErrorResponse: {
     type: "object",
@@ -5459,9 +5521,14 @@ const componentSchemas = {
       actors: arrayOf(schemaRef("Actor")),
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
+      partyRest: schemaRef("PartyRest"),
+      areaSpells: arrayOf(schemaRef("AreaSpell")),
+      combatZones: arrayOf(schemaRef("CombatZone")),
+      opportunityAttacks: arrayOf(schemaRef("OpportunityAttack")),
       tokenFaceSets: arrayOf(schemaRef("TokenFaceSet")),
       tableRules: schemaRef("TableRules"),
       tableTools: schemaRef("TableTools"),
+      characterPlans: arrayOf(schemaRef("CharacterPlan")),
       characterTransfers: arrayOf(schemaRef("CharacterTransfer")),
       items: arrayOf(schemaRef("Item")),
       journals: arrayOf(schemaRef("JournalEntry")),
@@ -8309,6 +8376,15 @@ const componentSchemas = {
       intervalRounds: { type: "integer", minimum: 1, maximum: 1_000_000 },
     },
   },
+  CombatEnvironmentDamage: {
+    type: "object",
+    additionalProperties: false,
+    required: ["formula", "damageType"],
+    properties: {
+      formula: { type: "string", minLength: 1, maxLength: 500, description: "Positive damage dice and constants, e.g. 2d6+3. Reviewed separately after triggering." },
+      damageType: { type: "string", minLength: 1, maxLength: 16, description: "One standard D&D damage type, e.g. cold." },
+    },
+  },
   CombatEnvironmentMechanicOption: {
     type: "object",
     additionalProperties: false,
@@ -8317,6 +8393,7 @@ const componentSchemas = {
       id: idSchema,
       name: { type: "string", minLength: 1, maxLength: 120 },
       description: { type: "string", minLength: 1, maxLength: 1_000 },
+      damage: schemaRef("CombatEnvironmentDamage"),
     },
   },
   CombatEnvironmentMechanic: {
@@ -8351,6 +8428,7 @@ const componentSchemas = {
       turnIndex: { type: "integer", minimum: 0 },
       optionId: idSchema,
       optionName: { type: "string", minLength: 1, maxLength: 120 },
+      damage: schemaRef("CombatEnvironmentDamage"),
       summary: { type: "string", minLength: 1, maxLength: 1_000 },
       visibility: { type: "string", enum: ["public", "gm_only"] },
       triggeredByUserId: idSchema,
@@ -8395,6 +8473,7 @@ const componentSchemas = {
           properties: {
             id: idSchema,
             name: { type: "string", minLength: 1, maxLength: 120 },
+            damage: schemaRef("CombatEnvironmentDamage"),
             description: { type: "string", minLength: 1, maxLength: 1_000 },
           },
         },
@@ -8555,6 +8634,36 @@ const componentSchemas = {
       },
     },
   },
+  DndLegendaryStrike: {
+    type: "object", additionalProperties: false,
+    required: ["optionName", "name", "attackBonus", "range", "reminder", "components"],
+    properties: {
+      optionName: stringSchema, name: stringSchema, attackBonus: { type: "integer" }, range: stringSchema, reminder: stringSchema,
+      components: arrayOf({ type: "object", required: ["formula", "damageType"], additionalProperties: false,
+        properties: { formula: stringSchema, damageType: stringSchema } }),
+    },
+  },
+  DndLegendaryTarget: {
+    type: "object", additionalProperties: false,
+    required: ["name", "targetActorId", "expectedTargetUpdatedAt", "mode"],
+    properties: {
+      name: stringSchema, targetActorId: idSchema, expectedTargetUpdatedAt: { type: "string", format: "date-time" },
+      mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+    },
+  },
+  DndLegendaryStrikeResult: {
+    type: "object", additionalProperties: false,
+    required: ["name", "targetActorId", "expectedTargetUpdatedAt", "mode", "dice", "attackBonus", "total", "armorClass", "hit", "criticalHit", "components"],
+    properties: {
+      name: stringSchema, targetActorId: idSchema, expectedTargetUpdatedAt: { type: "string", format: "date-time" },
+      mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+      dice: { type: "array", minItems: 1, maxItems: 2, items: { type: "integer", minimum: 1, maximum: 20 } },
+      attackBonus: { type: "integer" }, total: { type: "integer" }, armorClass: { type: "number" },
+      hit: { type: "boolean" }, criticalHit: { type: "boolean" },
+      components: arrayOf({ type: "object", required: ["formula", "damageType", "amount"], additionalProperties: false,
+        properties: { formula: stringSchema, damageType: stringSchema, amount: { type: "integer", minimum: 0 } } }),
+    },
+  },
   CombatLegendaryActionPrompt: {
     type: "object",
     additionalProperties: false,
@@ -8569,6 +8678,9 @@ const componentSchemas = {
       remainingUses: { type: "integer", minimum: 0 },
       maximumUses: { type: "integer", minimum: 1 },
       options: arrayOf(stringSchema),
+      atTurnEnd: { type: "boolean" }, spentOption: stringSchema,
+      inLairUses: { type: "integer", minimum: 1 },
+      strikes: arrayOf(schemaRef("DndLegendaryStrike")),
       resolution: { type: "string", enum: ["reviewed-manual"] },
     },
   },
@@ -8578,6 +8690,8 @@ const componentSchemas = {
     required: ["promptId", "optionName", "cost", "expectedActorUpdatedAt", "expectedCombatUpdatedAt"],
     properties: {
       promptId: idSchema,
+      inLair: { type: "boolean" },
+      strike: schemaRef("DndLegendaryTarget"),
       optionName: { type: "string", minLength: 1, maxLength: 120 },
       cost: { type: "integer", minimum: 1 },
       expectedActorUpdatedAt: { type: "string", format: "date-time" },
@@ -8599,6 +8713,7 @@ const componentSchemas = {
       maximumUses: { type: "integer", minimum: 1 },
       usedAt: { type: "string", format: "date-time" },
       usedByUserId: idSchema,
+      strike: schemaRef("DndLegendaryStrikeResult"),
     },
   },
   Dnd5eLegendaryActionSpendResponse: {
@@ -8628,6 +8743,14 @@ const componentSchemas = {
       round: { type: "integer", minimum: 1 },
       turnIndex: { type: "integer", minimum: 0 },
       manualTurnOrder: { type: "boolean" },
+      turnPresentation: { type: "object", additionalProperties: false, properties: {
+        currentCombatantId: idSchema, nextCombatantId: idSchema, legendaryAction: schemaRef("CombatLegendaryActionPrompt"),
+        environmentActions: {
+          type: "array",
+          items: { type: "object", additionalProperties: false, required: ["mechanicId", "when"],
+            properties: { mechanicId: idSchema, when: { type: "string", enum: ["before", "after"] } } },
+        },
+      } },
       combatants: arrayOf(schemaRef("Combatant")),
       actions: arrayOf(schemaRef("CombatAction")),
       rewards: arrayOf(schemaRef("CombatReward")),
@@ -8669,6 +8792,7 @@ const componentSchemas = {
       gpPerActor: { type: "integer", minimum: 0 },
       unallocatedGp: { type: "integer", minimum: 0 },
       loot: arrayOf(stringSchema),
+      settlement: { type: "boolean" },
       lootItemIds: arrayOf(idSchema),
       note: stringSchema,
     },
@@ -8896,6 +9020,21 @@ const componentSchemas = {
       actor: schemaRef("Actor"),
       actorItems: arrayOf(schemaRef("Item")),
       actorSummary: { type: "object", additionalProperties: true },
+      attunement: {
+        type: "object",
+        additionalProperties: false,
+        required: ["limit", "activeAttunedItemIds", "inactiveAttunedItemIds", "restrictions"],
+        properties: {
+          limit: { type: "integer", minimum: 0 },
+          activeAttunedItemIds: arrayOf(idSchema),
+          inactiveAttunedItemIds: arrayOf(idSchema),
+          overrideReason: { type: "string" },
+          restrictions: arrayOf({
+            type: "object", additionalProperties: false, required: ["itemId", "reason"],
+            properties: { itemId: idSchema, reason: { type: "string" } },
+          }),
+        },
+      },
       partyStash: schemaRef("Item"),
       partyStashItems: arrayOf(schemaRef("Item")),
       partyStashSummary: { type: "object", additionalProperties: true },
@@ -8953,6 +9092,8 @@ const componentSchemas = {
       containerCapacityLb: { anyOf: [{ type: "number", exclusiveMinimum: 0, maximum: 1_000_000 }, { type: "null" }] },
       extradimensional: { type: "boolean" },
       ammunitionSourceItemId: { anyOf: [idSchema, { type: "null" }] },
+      ammunitionRecovery: { type: "string", enum: ["recover", "forfeit"] },
+      adjustUses: { type: "integer", minimum: -999_999, maximum: 999_999, not: { const: 0 } },
       expectedUpdatedAt: { type: "string", format: "date-time" },
       expectedOwnerUpdatedAt: { type: "string", format: "date-time" },
     },
@@ -8964,6 +9105,10 @@ const componentSchemas = {
     properties: {
       quantity: { type: "integer", minimum: 1, maximum: 999_999 },
       destination: schemaRef("DndInventoryOwnerRef"),
+      destinationParentItemId: {
+        description: "Split within one actor's inventory. Use a container ID or null for direct carry. Omit when changing owners.",
+        anyOf: [idSchema, { type: "null" }],
+      },
       expectedUpdatedAt: { type: "string", format: "date-time" },
       expectedSourceUpdatedAt: { type: "string", format: "date-time" },
       expectedDestinationUpdatedAt: { type: "string", format: "date-time" },
@@ -10686,7 +10831,10 @@ const componentSchemas = {
   },
   SystemActorSheet: {
     anyOf: [
-      { type: "object", additionalProperties: true, properties: { kind: { not: { enum: ["declarative-v1"] } }, actorUpdatedAt: dateTimeSchema } },
+      { type: "object", additionalProperties: true, properties: {
+        kind: { not: { enum: ["declarative-v1"] } }, actorUpdatedAt: dateTimeSchema,
+        spellClasses: arrayOf(schemaRef("Dnd5eSrdSpellClass")),
+      } },
       schemaRef("DeclarativeActorSheet"),
     ],
   },
@@ -10916,8 +11064,13 @@ const componentSchemas = {
     properties: {
       version: { type: "integer", enum: [1] },
       status: { type: "string", enum: ["supported", "manual_required"] },
-      action: { type: "object", additionalProperties: false, required: ["actorId", "rollId", "label"], properties: { actorId: idSchema, rollId: stringSchema, label: stringSchema, preparedPreviewKey: stringSchema, resolutionHash: stringSchema } },
+      action: { type: "object", additionalProperties: false, required: ["actorId", "rollId", "label"], properties: { actorId: idSchema, rollId: stringSchema, label: stringSchema, preparedPreviewKey: stringSchema, resolutionHash: stringSchema, payment: stringSchema } },
       prefill: schemaRef("DndControlledCreatureCreatePrefill"),
+      forms: arrayOf({
+        type: "object", additionalProperties: false, required: ["id", "name", "summary", "types", "data"],
+        description: "Choose a listed monster.statBlock.creatureType and preserve all other stat block data. The player may name the creature.",
+        properties: { id: idSchema, name: stringSchema, summary: stringSchema, types: arrayOf(stringSchema), data: { type: "object", additionalProperties: true } },
+      }),
       sourcedFields: arrayOf(stringSchema),
       manualChoices: arrayOf({
         type: "object",
@@ -11245,58 +11398,11 @@ const componentSchemas = {
     additionalProperties: true,
     properties: {
       creationMode: { type: "string", enum: ["level-one-srd"] },
-      abilityScoreMethod: { type: "string", enum: ["standard-array"] },
+      ...characterChoiceProperties,
       templateId: idSchema,
       name: stringSchema,
       ownerUserId: idSchema,
-      backgroundId: idSchema,
-      speciesId: idSchema,
-      standardArrayAssignment: {
-        type: "object",
-        additionalProperties: false,
-        required: [...dnd5eAbilities],
-        properties: Object.fromEntries(dnd5eAbilities.map((ability) => [ability, { type: "integer", enum: [...dnd5eStandardArray] }])),
-      },
-      abilityScoreIncreases: {
-        type: "object",
-        additionalProperties: { type: "integer", minimum: 1, maximum: 2 },
-      },
-      classSkillProficiencies: arrayOf(idSchema),
-      originLanguageChoices: arrayOf(idSchema),
-      classLanguageChoices: arrayOf(idSchema),
-      draconicAncestry: idSchema,
-      giantAncestry: idSchema,
-      skillProficiency: idSchema,
-      originFeat: stringSchema,
-      elfLineage: idSchema,
-      elfCantrip: idSchema,
-      gnomeLineage: idSchema,
-      tieflingLegacy: idSchema,
-      speciesSpellcastingAbility: idSchema,
-      classEquipmentPackageId: idSchema,
-      backgroundEquipmentPackageId: idSchema,
-      classEquipmentChoices: { type: "object", additionalProperties: idSchema },
-      backgroundEquipmentChoices: { type: "object", additionalProperties: idSchema },
-      classToolProficiencyChoices: arrayOf(idSchema),
-      backgroundToolProficiencyChoice: idSchema,
-      weaponMasteryChoices: arrayOf(idSchema),
-      classCantripChoices: arrayOf(idSchema),
-      classPreparedSpellChoices: arrayOf(idSchema),
-      wizardSpellbookChoices: arrayOf(idSchema),
-      backgroundMagicInitiateCantrips: arrayOf(idSchema),
-      backgroundMagicInitiateSpell: idSchema,
-      backgroundMagicInitiateAbility: idSchema,
-      originFeatMagicInitiateCantrips: arrayOf(idSchema),
-      originFeatMagicInitiateSpell: idSchema,
-      originFeatMagicInitiateAbility: idSchema,
-      skilledProficiencyChoices: arrayOf(idSchema),
-      fightingStyle: idSchema,
-      divineOrder: idSchema,
-      primalOrder: idSchema,
-      rogueExpertiseChoices: arrayOf(idSchema),
-      eldritchInvocation: idSchema,
-      pactTomeCantripChoices: arrayOf(idSchema),
-      pactTomeRitualChoices: arrayOf(idSchema),
+      sourcePlanId: { ...idSchema, description: "GM review only. Consumes this exact pending plan on creation for its active sender." },
     },
   },
   SystemCharacterCreateResponse: {
@@ -11631,6 +11737,20 @@ const componentSchemas = {
       reviewHash: { type: "string", description: "For reviewed imports, send the same CharacterImportDraft with this preview hash. Legacy direct imports omit it." },
     },
   },
+  DndWeaponTargetingInput: {
+    type: "object",
+    additionalProperties: false,
+    description: "Review one weapon attack from the selected map tokens. A GM ruling overrides range and cover, setting final roll mode against base AC.",
+    required: ["sceneId", "sourceTokenId", "targetTokenId", "expectedSceneUpdatedAt", "expectedSourceUpdatedAt", "expectedTargetUpdatedAt"],
+    properties: {
+      sceneId: { ...idSchema, maxLength: 256 }, sourceTokenId: { ...idSchema, maxLength: 256 }, targetTokenId: { ...idSchema, maxLength: 256 },
+      expectedSceneUpdatedAt: { type: "string", format: "date-time" },
+      expectedSourceUpdatedAt: { type: "string", format: "date-time" },
+      expectedTargetUpdatedAt: { type: "string", format: "date-time" },
+      mode: { type: "string", enum: ["melee", "ranged", "thrown"] },
+      ruling: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+    },
+  },
   Dnd5eSrdWeaponMasteryUse: {
     type: "object",
     additionalProperties: false,
@@ -11669,7 +11789,7 @@ const componentSchemas = {
       spellSlotLevel: { type: "number" },
       resourceAmount: { type: "number" },
       useFreeResource: { type: "boolean" },
-      ritualCast: { type: "boolean", description: "Cast an eligible Wizard spellbook ritual at its base level without a slot. Incompatible with other casting resources." },
+      ritualCast: { type: "boolean", description: "Cast a prepared ritual or an eligible Wizard spellbook ritual at its base level without a slot. Incompatible with other casting resources." },
       usePactSlot: { type: "boolean", description: "Use a Warlock Pact Magic slot at its fixed level. Incompatible with other casting resources." },
       effectChoice: stringSchema,
       saveOutcomes: {
@@ -11677,8 +11797,11 @@ const componentSchemas = {
         additionalProperties: { type: "string", enum: ["success", "failure"] },
       },
       weaponMastery: schemaRef("Dnd5eSrdWeaponMasteryUse"),
+      weaponTargeting: schemaRef("DndWeaponTargetingInput"),
       reactionUse: { type: "boolean" },
-      sneakAttackEligible: { type: "boolean" },
+      sneakAttackEligible: { type: "boolean", description: "Confirm a non-Incapacitated ally within 5 feet of the primary target of a Rogue attack." },
+      lightExtraAttack: { type: "boolean", description: "Use a Bonus Action for the Light extra attack after attacking with a different Light weapon this turn. Cannot be combined with Nick." },
+      strike: { type: "boolean", description: "Resolve a targeted combat weapon attack and roll its damage only on a hit." },
       rechargeCheck: { type: "number" },
       commit: { type: "boolean" },
       preview: { type: "boolean" },
@@ -11707,6 +11830,7 @@ const componentSchemas = {
       alwaysPreparedSpells: arrayOf(idSchema),
     },
   },
+  CharacterProgression: characterProgressionSchema,
   SystemActorAdvancementInfo: {
     type: "object",
     additionalProperties: true,
@@ -11715,6 +11839,7 @@ const componentSchemas = {
       actorId: idSchema,
       options: arrayOf({ type: "object", additionalProperties: true }),
       advancementClassName: stringSchema,
+      progression: schemaRef("CharacterProgression"),
       nextClassLevel: { type: "integer", minimum: 1, maximum: 20 },
       grantsFeat: { type: "boolean" },
       requiresSubclass: { type: "boolean" },
@@ -11980,11 +12105,21 @@ const componentSchemas = {
           optionId: idSchema,
           className: stringSchema,
           subclassId: idSchema,
+          multiclassSkillId: idSchema,
+          multiclassToolId: idSchema,
           weaponMasteryChoices: {
             type: "array",
             maxItems: 10,
             uniqueItems: true,
             items: { type: "string", minLength: 1, maxLength: 80 },
+          },
+          classCantripChoices: {
+            type: "array",
+            description: "Optional new class cantrips only. If supplied choose the exact gain at this class level.",
+            maxItems: 4,
+            minItems: 1,
+            uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: 120 },
           },
           wizardSpellbookAdditions: {
             type: "array",
@@ -12147,6 +12282,18 @@ const componentSchemas = {
       }),
     },
   },
+  Dnd5eSrdSpellClass: {
+    type: "object", additionalProperties: false,
+    required: ["className", "classLevel", "ability", "attackBonus", "saveDc", "maxSpellLevel", "capacity", "timing", "replacements", "canChooseClassSpells"],
+    properties: {
+      className: stringSchema, classLevel: { type: "integer", minimum: 1, maximum: 20 },
+      ability: stringSchema, attackBonus: { type: "number" }, saveDc: { type: "number" },
+      maxSpellLevel: { type: "integer", minimum: 1, maximum: 9 }, capacity: { type: "integer", minimum: 0 },
+      timing: { type: "string", enum: ["long-rest", "class-level"] },
+      replacements: { oneOf: [{ type: "integer", minimum: 0 }, { type: "string", enum: ["any"] }] },
+      canChooseClassSpells: { type: "boolean" },
+    },
+  },
   Dnd5eSrdSpellPreparationChange: {
     type: "object",
     additionalProperties: false,
@@ -12155,6 +12302,10 @@ const componentSchemas = {
       itemId: idSchema,
       name: stringSchema,
       compendiumEntryId: idSchema,
+      grant: {
+        type: "object", additionalProperties: false, required: ["className", "level", "contentVersion"],
+        properties: { className: stringSchema, level: { type: "integer", minimum: 1, maximum: 9 }, contentVersion: stringSchema },
+      },
       fromPrepared: { type: "boolean" },
       toPrepared: { type: "boolean" },
     },
@@ -12185,6 +12336,13 @@ const componentSchemas = {
     required: ["selectedSpellIds", "timing", "expectedActorUpdatedAt", "expectedItemUpdatedAt"],
     properties: {
       selectedSpellIds: arrayOf(idSchema),
+      newClassSpells: {
+        type: "array", maxItems: 64,
+        items: {
+          type: "object", additionalProperties: false, required: ["className", "compendiumEntryId"],
+          properties: { className: stringSchema, compendiumEntryId: idSchema },
+        },
+      },
       timing: { type: "string", enum: ["long-rest", "class-level"] },
       expectedActorUpdatedAt: { type: "string", format: "date-time" },
       expectedItemUpdatedAt: { type: "object", additionalProperties: { type: "string", format: "date-time" } },
@@ -12830,7 +12988,7 @@ const componentSchemas = {
     additionalProperties: false,
     required: ["kind", "name", "summary", "sourceName", "sourceVersion", "contentVersion", "license", "data"],
     properties: {
-      kind: { type: "string", enum: ["monster", "spell", "item", "feat", "species", "background", "subclass", "condition"] },
+      kind: { type: "string", enum: dndCustomContentKinds },
       name: { type: "string", minLength: 1, maxLength: 120 },
       summary: { type: "string", minLength: 1, maxLength: 600 },
       sourceName: { type: "string", minLength: 1, maxLength: 160 },
@@ -14950,6 +15108,25 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "GET /api/v1/campaigns/{campaignId}/party-roll-requests/choices": {
     responses: { "200": jsonResponse("Player characters and available sheet checks", arrayOf(schemaRef("PartyRollChoice"))) },
   },
+  "GET /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection": {
+    responses: { "200": jsonResponse("Private Hide and Search checks with GM-only comparisons", schemaRef("DetectionReview")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DetectionCommand")),
+    responses: {
+      "200": jsonResponse("Check recorded. Read the current private review.", { type: "object", required: ["updated"], properties: { updated: { type: "boolean" } } }),
+      "409": jsonResponse("Check or source changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/party-rest": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("PartyRestCommand")),
+    responses: {
+      "200": jsonResponse("Rest updated. Read the current private campaign snapshot.", { type: "object", required: ["updated"], properties: { updated: { type: "boolean" } } }),
+      "409": jsonResponse("Rest, permission or character changed", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/table-rules": {
     responses: { "200": jsonResponse("GM rule previews, pending decisions and recent outcomes", schemaRef("TableRules")) },
   },
@@ -14974,6 +15151,33 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("Stale revision, unavailable action or reused key", schemaRef("ErrorResponse")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/combat-zones": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("CombatZoneCommand")),
+    responses: {
+      "200": jsonResponse("GM receipt for an active combat area or its consequences.", schemaRef("CombatZoneReceipt")),
+      "403": jsonResponse("GM review required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Map, combat, sheets or zone changed. Check the latest review.", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/area-spells": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AreaSpellCommand")),
+    responses: {
+      "200": jsonResponse("Area spell receipt. The campaign snapshot contains only this seat's pending actions.", schemaRef("AreaSpellReceipt")),
+      "403": jsonResponse("Action unavailable to this seat", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Spell, map, combat, sheet or seat changed. Review the aim again.", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/opportunity-attacks": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("OpportunityCommand")),
+    responses: {
+      "200": jsonResponse("Opportunity review receipt. Moving the piece is always a separate command.", schemaRef("OpportunityReceipt")),
+      "403": jsonResponse("Action unavailable to this seat", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Turn, route or review changed. Check the latest campaign snapshot.", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/party-roll-requests": {
     parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1, maxLength: 160 } }],
     requestBody: jsonRequestBody({ oneOf: [schemaRef("PartyRollCreate"), schemaRef("PartyRollClose")] }),
@@ -14987,6 +15191,16 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Recorded roll ID, including on retry", schemaRef("PartyRollReceipt")),
       "409": jsonResponse("This request is closed or unavailable on the current sheet", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/character-plans": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("CharacterPlanCommand")),
+    responses: {
+      "200": jsonResponse("Plan updated. Read the current private campaign snapshot.", { type: "object", required: ["updated"], properties: { updated: { type: "boolean" } } }),
+      "400": jsonResponse("Invalid choices or feedback", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Plan unavailable to this seat", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Plan or sender changed", schemaRef("ErrorResponse")),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/character-transfers": {
@@ -16263,6 +16477,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       }),
     },
   },
+  "POST /api/v1/combats/{combatId}/dnd/settlement": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("EncounterRewardCommand")),
+    responses: {
+      "200": jsonResponse("Private encounter split, including the confirmed record ID on distribution.", schemaRef("EncounterRewardPreview")),
+      "403": jsonResponse("Game master permissions required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Review this encounter again. A participant, reward or inventory changed.", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/combats/{combatId}/rewards": {
     parameters: [
       {
@@ -17037,6 +17260,37 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "422": unsupportedSystemCapabilityResponse,
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/history": {
+    responses: {
+      "200": jsonResponse("Private advancement summaries, newest first", schemaRef("CharacterAdvancementHistory")),
+      "403": jsonResponse("Private actor data required", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement/undo": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("UndoCharacterAdvancement")),
+    responses: {
+      "200": jsonResponse("Advancement undone and inventory restored", schemaRef("CharacterChangeReceipt")),
+      "403": jsonResponse("Actor update and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("The sheet or its history changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate": {
+    responses: {
+      "200": jsonResponse("Review a copy at the same table", schemaRef("CharacterDuplicatePreview")),
+      "403": jsonResponse("Actor creation and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Character cannot be copied in its current state", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/duplicate": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DuplicateCharacter")),
+    responses: {
+      "201": jsonResponse("Independent character created", schemaRef("CharacterChangeReceipt")),
+      "403": jsonResponse("Actor creation and private access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Source or proposed name changed", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-threats": {
     responses: {
       "200": jsonResponse(
@@ -17075,6 +17329,23 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Campaign D&D custom content editable by a GM or campaign editor", arrayOf(schemaRef("DndCustomContentResponse"))),
       "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview": {
+    requestBody: jsonRequestBody(schemaRef("DndHomebrewInput")),
+    responses: {
+      "200": jsonResponse("Review campaign homebrew on a new or existing character without saving", schemaRef("DndHomebrewPreview")),
+      "403": jsonResponse("Campaign editor and character access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("A reviewed record changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/apply": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DndHomebrewApply")),
+    responses: {
+      "200": jsonResponse("Applied the reviewed choices to the character", schemaRef("DndHomebrewReceipt")),
+      "403": jsonResponse("Campaign editor and character access required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Review the latest character and library before applying", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/dnd/custom-content/preview": {
@@ -17488,6 +17759,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         properties: {
           itemId: idSchema,
           attuned: { type: "boolean" },
+          expectedItemUpdatedAt: { type: "string", format: "date-time" },
           expectedUpdatedAt: { type: "string", format: "date-time" },
           overrideReason: stringSchema,
           breakCurse: { type: "boolean" },
@@ -17511,6 +17783,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement":
     {
+      parameters: [{ in: "query", name: "include", schema: { type: "string", enum: ["progression"] }, description: "Add private class and character milestones for local D&D build planning." }],
       responses: {
         "200": jsonResponse("System actor advancement options", schemaRef("SystemActorAdvancementInfo")),
         "422": unsupportedSystemCapabilityResponse,
@@ -18485,6 +18758,7 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (path === "/api/v1/admin/users/{userId}/password-reset") return false;
   if (
     path === "/api/v1/campaigns/{campaignId}/dnd/custom-content/preview" ||
+    path === "/api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview" ||
     path === "/api/v1/campaigns/{campaignId}/dnd/monster-templates/preview" ||
     path === "/api/v1/campaigns/{campaignId}/dnd/monster-variants/preview"
   ) return false;

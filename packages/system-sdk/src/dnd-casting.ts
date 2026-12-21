@@ -1,6 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
+import { DND_5E_SRD_DIVINE_SMITE_ROLL_ID } from "./dnd-roll-identifiers.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
-import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdRitualSource } from "./dnd-spell-preparation.js";
 import type { QuickRoll, SystemActionUseOptions } from "./index.js";
 
 export function dnd5eSrdWarlockPactMagicSlotLevel(level: number): number {
@@ -33,19 +34,22 @@ function canSpendPact(item: Item, level: number): boolean {
 export function dnd5eSrdCastingRolls(actor: Actor, items: Item[], rolls: QuickRoll[]): QuickRoll[] {
   const pact = dnd5eSrdPactLevel(actor);
   const spells = new Map(items.filter((item) => validSpell(actor, item)).map((item) => [item.id, item]));
-  if (!spells.size) return rolls;
+  if (!spells.size && !pact) return rolls;
   return rolls.map((roll) => {
+    if (pact && roll.id === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) {
+      return { ...roll, metadata: { ...roll.metadata, pactSlotLevel: pact } };
+    }
     if (!roll.id.startsWith("spell-")) return roll;
     const source = roll.id.endsWith("-attack")
       ? roll.id.slice("spell-".length, -"-attack".length) : roll.metadata?.sourceItemId;
     if (typeof source !== "string") return roll;
     const item = spells.get(source);
     if (!item) return roll;
-    const ritual = dnd5eSrdWizardRitualSpellAvailable(actor, item);
+    const ritual = dnd5eSrdRitualSource(actor, item);
     const slot = pact && canSpendPact(item, pact) ? pact : undefined;
     if (!ritual && !slot) return roll;
     return { ...roll, metadata: {
-      ...roll.metadata, ...(ritual ? { ritualCastable: true } : {}), ...(slot ? { pactSlotLevel: slot } : {})
+      ...roll.metadata, ...(ritual ? { ritualCastable: true, ritualSource: ritual } : {}), ...(slot ? { pactSlotLevel: slot } : {})
     } };
   });
 }
@@ -68,6 +72,15 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
   const invalid = (reason: string) => ({ code: "casting_choice_invalid", reason });
   const error = dnd5eSrdCastingRequestError(options);
   if (error) return invalid(error);
+  if (rollId === DND_5E_SRD_DIVINE_SMITE_ROLL_ID) {
+    if (options.usePactSlot && !dnd5eSrdPactLevel(actor)) return invalid(actor.name + " has no Pact Magic slots.");
+    if (options.ritualCast || options.resourceAmount !== undefined ||
+        (options.spellSlotLevel !== undefined && (options.useFreeResource || !Number.isInteger(options.spellSlotLevel) ||
+          options.spellSlotLevel < 1 || options.spellSlotLevel > 9))) {
+      return invalid("Choose one spell slot or the free base-level Divine Smite cast.");
+    }
+    return;
+  }
   if (item?.type === "spell") {
     const current = dnd5eSrdCurrentSpellGrant(actor, item);
     if (typeof current.data.minimumCharacterLevel === "number" && current.data.minimumCharacterLevel > dnd5eSrdCharacterLevel(actor)) {
@@ -75,6 +88,18 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
     }
     if (options.useFreeResource && item.data.speciesSpellResource && !current.data.speciesSpellResource && !current.data.freeCastResource) {
       return invalid(item.name + " has no free lineage cast at this character level.");
+    }
+    if (options.resourceAmount !== undefined) return invalid("Choose a single casting resource.");
+    const base = current.data.level;
+    if (options.useFreeResource && (!current.data.freeCastResource && !current.data.speciesSpellResource ||
+        options.spellSlotLevel !== undefined || base === 0)) {
+      return invalid("Choose a free cast offered for this spell at its base level, without a slot.");
+    }
+    if (options.spellSlotLevel !== undefined && (!Number.isInteger(options.spellSlotLevel) ||
+        options.spellSlotLevel < 1 || options.spellSlotLevel > 9 || typeof base !== "number" || base <= 0 ||
+        options.spellSlotLevel < base || ((current.data.atWill === true || current.data.noSpellSlotRequired === true) &&
+          options.spellSlotLevel > base))) {
+      return invalid("Choose an available slot at or above the spell’s level. Cantrips and at-will spells cannot be upcast.");
     }
     if (current.data.prepared === false && !options.ritualCast) {
       return { code: "spell_not_prepared", reason: item.name + " must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used." };
@@ -86,8 +111,8 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
     return invalid("Choose a leveled spell available to this character.");
   }
   if (options.ritualCast) {
-    if (!dnd5eSrdWizardRitualSpellAvailable(actor, item)) {
-      return { code: "ritual_cast_unavailable", reason: item.name + " is not an eligible Wizard ritual in this actor's stored spellbook." };
+    if (!dnd5eSrdRitualSource(actor, item)) {
+      return { code: "ritual_cast_unavailable", reason: item.name + " must be a prepared ritual or a ritual in this Wizard’s spellbook." };
     }
     return;
   }

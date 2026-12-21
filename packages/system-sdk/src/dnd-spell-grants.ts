@@ -28,7 +28,7 @@ export interface Dnd5eSrdSpellcastingClassProfile {
 export interface Dnd5eSrdClassSpellGrantSource {
   kind: "class";
   className: Dnd5eSrdSpellcastingClassName;
-  selection: "prepared" | "spellbook";
+  selection: "prepared" | "spellbook" | "cantrip";
   selectedAtLevel: number;
   spellcastingAbility: Dnd5eSrdSpellcastingAbility;
   acquisitionMode: Dnd5eSrdSpellAcquisitionMode;
@@ -77,6 +77,7 @@ export function dnd5eSrdClassSpellGrantData(input: {
   selectedAtLevel: number;
   prepared: boolean;
   alwaysPrepared?: boolean;
+  cantrip?: boolean;
   inSpellbook?: boolean;
 }): {
   compendiumId: string;
@@ -88,14 +89,18 @@ export function dnd5eSrdClassSpellGrantData(input: {
   prepared: boolean;
   alwaysPrepared: boolean;
   inSpellbook: boolean;
+  cantrip?: true;
+  known?: true;
+  preparationMode?: "known";
   spellSources: Dnd5eSrdClassSpellGrantSource[];
 } {
   const profile = dnd5eSrdSpellcastingClassProfile(input.className, input.selectedAtLevel);
   if (!profile) throw new Error(`${input.className} level ${input.selectedAtLevel} is not a supported SRD spellcasting grant source`);
   const compendiumEntryId = input.compendiumEntryId.trim().toLowerCase();
   if (!compendiumEntryId) throw new Error("Class spell grant requires a compendium entry id");
-  const inSpellbook = profile.className === "Wizard" ? input.inSpellbook === true : false;
-  if (profile.className === "Wizard" && !inSpellbook) throw new Error("A Wizard class-spell grant must be recorded in the spellbook");
+  const cantrip = input.cantrip === true;
+  const inSpellbook = !cantrip && profile.className === "Wizard" && input.inSpellbook === true;
+  if (!cantrip && profile.className === "Wizard" && !inSpellbook) throw new Error("A Wizard class-spell grant must be recorded in the spellbook");
   return {
     compendiumId: compendiumEntryId,
     classSpell: true,
@@ -103,13 +108,14 @@ export function dnd5eSrdClassSpellGrantData(input: {
     spellcastingAbility: profile.spellcastingAbility,
     acquisitionMode: profile.acquisitionMode,
     preparedForClass: profile.className,
-    prepared: input.prepared,
-    alwaysPrepared: input.alwaysPrepared === true,
+    prepared: cantrip || input.prepared,
+    alwaysPrepared: cantrip || input.alwaysPrepared === true,
+    ...(cantrip ? { cantrip: true, known: true, preparationMode: "known" } : {}),
     inSpellbook,
     spellSources: [{
       kind: "class",
       className: profile.className,
-      selection: profile.className === "Wizard" ? "spellbook" : "prepared",
+      selection: cantrip ? "cantrip" : profile.className === "Wizard" ? "spellbook" : "prepared",
       selectedAtLevel: profile.classLevel,
       spellcastingAbility: profile.spellcastingAbility,
       acquisitionMode: profile.acquisitionMode

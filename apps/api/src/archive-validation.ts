@@ -7,6 +7,7 @@ import { archivedMixSourcesMatch } from "./scene-mix.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
+import { validArchivedHistory } from "./character-history-archive.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
@@ -131,6 +132,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
     object("metadata")
   ],
   actors: [id("campaignId"), id("systemId"), name("type"), name("name"), object("data"), object("permissions")],
+  characterHistories: [id("campaignId"), id("actorId"), id("systemId")],
   characterTransfers: [
     id("campaignId"),
     id("actorId"),
@@ -333,8 +335,26 @@ export function validateCampaignArchiveShape(
     const records = data[collection];
     if (records === undefined) continue;
     if (!Array.isArray(records)) return { ok: false, error: `Campaign archive ${collection} must be an array` };
+    if (collection === "characterPlans" && records.length > 0) {
+      return { ok: false, error: "Private character plans belong to the original table" };
+    }
+    if (collection === "partyRests" && records.length > 0) {
+      return { ok: false, error: "Live party rests belong to the original table" };
+    }
+    if (collection === "detectionChecks" && records.length > 0) {
+      return { ok: false, error: "Private detection checks belong to the original table" };
+    }
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
+    }
+    if (collection === "combatZones" && records.length > 0) {
+      return { ok: false, error: "Armed areas and pending saves belong to the original combat" };
+    }
+    if (collection === "areaSpells" && records.length > 0) {
+      return { ok: false, error: "Pending area spells belong to the original table" };
+    }
+    if (collection === "opportunityAttacks" && records.length > 0) {
+      return { ok: false, error: "Pending opportunity attacks belong to the original table" };
     }
     if (collection === "tableTools" && records.length > 0) {
       return { ok: false, error: "Live table tools and ballots belong to the original table" };
@@ -543,6 +563,7 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
   if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";
+  if (collection === "characterHistories" && !validArchivedHistory(record)) return "Invalid advancement history. Only summaries can be imported.";
   if (collection === "chat" && record.rollableTableId !== undefined && !nonEmptyString(record.rollableTableId)) return "rollableTableId must be an identifier";
   if (collection === "chat" && record.tableDraws !== undefined && !validTableDraws(record)) return "Invalid rollable table draw receipts";
   if (collection === "journals") {

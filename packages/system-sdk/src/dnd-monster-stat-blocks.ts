@@ -61,7 +61,7 @@ export interface Dnd5eSrdMonsterStatBlock {
  * option names must not depend on parsing the human-readable action summary.
  */
 const DND_5E_SRD_LEGENDARY_ACTION_PROFILES = {
-  aboleth: { uses: 3, options: ["Lash", "Psychic Drain"], resolution: "reviewed-manual" },
+  aboleth: { uses: 3, inLairUses: 4, options: ["Lash", "Psychic Drain"], resolution: "reviewed-manual" },
   "adult-gold-dragon": { uses: 3, inLairUses: 4, options: ["Banish", "Guiding Light", "Pounce"], resolution: "reviewed-manual" },
   "ancient-gold-dragon": { uses: 3, inLairUses: 4, options: ["Banish", "Guiding Light", "Pounce"], resolution: "reviewed-manual" },
   "sphinx-of-lore": { uses: 3, inLairUses: 4, options: ["Arcane Prowl", "Weight of Years"], resolution: "reviewed-manual" },
@@ -76,9 +76,10 @@ const DND_5E_SRD_LEGENDARY_ACTION_PROFILES = {
   "ancient-silver-dragon": { uses: 3, inLairUses: 4, options: ["Chill", "Cold Gale", "Pounce"], resolution: "reviewed-manual" },
   solar: { uses: 3, options: ["Blinding Gaze", "Radiant Teleport"], resolution: "reviewed-manual" },
   kraken: { uses: 3, inLairUses: 4, options: ["Storm Bolt", "Toxic Ink"], resolution: "reviewed-manual" },
-  "mummy-lord": { uses: 3, inLairUses: 4, options: ["Dread Command", "Necrotic Strike"], resolution: "reviewed-manual" },
+  "mummy-lord": { uses: 3, inLairUses: 4, options: ["Dread Command", "Glare", "Necrotic Strike"], resolution: "reviewed-manual" },
   lich: { uses: 3, inLairUses: 4, options: ["Deathly Teleport", "Disrupt Life", "Frightening Gaze"], resolution: "reviewed-manual" },
   vampire: { uses: 3, inLairUses: 4, options: ["Beguile", "Deathless Strike"], resolution: "reviewed-manual" },
+  "adult-red-dragon": { uses: 3, inLairUses: 4, options: ["Commanding Presence", "Fiery Rays", "Pounce"], resolution: "reviewed-manual" },
   "ancient-red-dragon": { uses: 3, inLairUses: 4, options: ["Commanding Presence", "Fiery Rays", "Pounce"], resolution: "reviewed-manual" },
   "adult-blue-dragon": { uses: 3, inLairUses: 4, options: ["Cloaked Flight", "Sonic Boom", "Tail Swipe"], resolution: "reviewed-manual" },
   "ancient-blue-dragon": { uses: 3, inLairUses: 4, options: ["Cloaked Flight", "Sonic Boom", "Tail Swipe"], resolution: "reviewed-manual" },
@@ -7540,7 +7541,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Scorching Ray." },
       { name: "Rend", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "1d10+8+2d4", damageType: "slashing/fire" },
       { name: "Fire Breath", kind: "action", range: "60-foot cone", damageFormula: "17d6", damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" },
-      { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Command, Detect Magic, Scorching Ray, and Fireball once per day." }
+      { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Command, Detect Magic, Scorching Ray, and Fireball once per day." },
+      { name: "Legendary Actions", kind: "action", summary: "Commanding Presence, Fiery Rays or Pounce. Three uses, four in the lair.", summaryMetadata: true }
     ]
   },
   "ancient-red-dragon": {

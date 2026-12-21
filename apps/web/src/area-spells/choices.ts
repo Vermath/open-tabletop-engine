@@ -1,0 +1,106 @@
+import type {
+  AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
+} from "@open-tabletop/api-contracts";
+import type { Actor, Item } from "@open-tabletop/core";
+import { actorActionResourcePlan } from "../actor-action-resources.js";
+import type { SpellLaunch } from "./launcher.js";
+
+export type Automation = "review" | "fast" | "manual";
+
+export function isAutomation(value: unknown): value is Automation {
+  return value === "review" || value === "fast" || value === "manual";
+}
+
+export const coverLabel: Record<AreaSpellCover, string> = {
+  "none": "Clear", "half": "Half cover", "three-quarters": "¾ cover", "total": "Total cover",
+};
+
+export function slotLabel(slot: AreaSpellSlot) {
+  return slot === "pact" ? "Pact Magic" : slot ? "Level " + slot + " slot" : "Cantrip · no slot";
+}
+
+export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
+  if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
+  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + "-damage", true, undefined, undefined, launch.quickRoll);
+  if (plan.control?.kind !== "cast") return [];
+  return plan.control.choices.flatMap(({ value, label, pool }): Array<{ slot: AreaSpellSlot; label: string; empty: boolean }> => {
+    if (value !== "pact" && !/^[1-9]$/.test(value)) return [];
+    return [{
+      slot: value === "pact" ? value : Number(value), empty: pool?.current === 0,
+      label: label + (pool ? " · " + pool.current + "/" + pool.max + " left" : " · check on cast"),
+    }];
+  });
+}
+
+export function blockedPoint(review: AreaSpellReview) {
+  return review.blocked || review.distance > review.range + 1e-7;
+}
+
+export function skippedTarget(target: Pick<AreaSpellTarget, "cover">, choice: AreaSpellTargetRuling) {
+  return choice.exclude || (choice.cover ?? target.cover) === "total";
+}
+
+export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellTarget, "actorId" | "cover">, change: Partial<AreaSpellTargetRuling>) {
+  const actorId = target.actorId;
+  const next = { actorId, ...current.targets?.find(row => row.actorId === actorId), ...change };
+  const targets = current.targets?.filter(row => row.actorId !== actorId) ?? [];
+  if (skippedTarget(target, next)) {
+    delete next.damage;
+    delete next.save;
+    delete next.concentration;
+  }
+  if (next.save === "sculpt") {
+    delete next.damage;
+    delete next.concentration;
+  }
+  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.concentration) targets.push(next);
+  return { ...current, targets };
+}
+
+export type Counter = NonNullable<AreaSpellRulings["counters"]>[number];
+
+/** Accept new player replies without resetting other characters' choices.
+ * An explicit skip wins, even if another player answers in the meantime. */
+export function chosenCounters(offers: AreaSpellOffer[], explicit: Counter[], skipped: string[]) {
+  const result = explicit.slice();
+  for (const row of offers) {
+    if (row.choice === undefined || row.choice === "pass" || skipped.includes(row.actorId) ||
+        explicit.some(choice => choice.actorId === row.actorId)) continue;
+    result.push({ actorId: row.actorId, slot: row.choice });
+  }
+  return result;
+}
+
+export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings, mode: Automation) {
+  if (review.manualReason) return review.manualReason;
+  if (blockedPoint(review) && !rulings.allowPosition) return "Allow this point with a GM ruling or cancel and aim again.";
+  const targets = rulings.targets ?? [];
+  const counters = rulings.counters ?? [];
+  if (targets.filter(row => row.save === "sculpt").length > review.level + 1) {
+    return "Sculpt Spells can protect up to " + (review.level + 1) + " creatures.";
+  }
+  if (mode === "manual") {
+    if (counters.some(row => !row.save)) return "Enter the caster’s Constitution save against each chosen reaction.";
+    if (!counters.some(row => row.save === "failure")) {
+      if (rulings.damage === undefined) return "Enter shared damage from your dice.";
+      if (review.targets.some(target => {
+        const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
+        return !target.automaticFailure && !skippedTarget(target, row) && !row.save;
+      })) return "Choose a save outcome for every affected creature.";
+    }
+  }
+  if (rulings.note?.trim()) return;
+  if (review.counters.some(row => row.player && row.choice !== "pass" && !counters.some(reaction => reaction.actorId === row.actorId))) {
+    return "Ask eligible players, wait for a reply or explain any skipped reactions in a GM note.";
+  }
+  return rulingProblem(rulings);
+}
+
+export function rulingProblem(rulings: AreaSpellRulings) {
+  if (rulings.note?.trim()) return;
+  const targets = rulings.targets ?? [];
+  if (rulings.allowPosition || rulings.damage !== undefined || rulings.counters?.some(choice => choice.save) ||
+      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration)) {
+    return "Record a short GM note for manual rolls or rulings.";
+  }
+}

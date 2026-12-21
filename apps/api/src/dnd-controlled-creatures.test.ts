@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createEvent, createTimestamped, makeArchive, type Actor, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type DndControlledCreatureRevisionSet, type Item, type UserSession } from "@open-tabletop/core";
+import { createEvent, createTimestamped, makeArchive, type Actor, type Combat, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type DndControlledCreatureRevisionSet, type Item, type UserSession } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { inventoryEventForUser } from "./campaign-record-access.js";
@@ -149,6 +149,83 @@ function transformationFixture() {
 }
 
 describe("D&D controlled-creature API", () => {
+  it.each(["independent", "shared", "manual"])("keeps the same turn for %s initiative and returns only the controller’s visible roster", async (mode) => {
+    const store = new MemoryStateStore();
+    const source = addDndSource(store);
+    const combat: Combat = createTimestamped("cmb", {
+      campaignId: source.actor.campaignId, active: true, round: 2, turnIndex: 2, manualTurnOrder: mode === "manual",
+      combatants: [
+        { id: "z", name: "Keeper", tokenId: "keeper", actorId: source.actor.id, initiative: 19, defeated: false },
+        { id: "a", name: "Secret watcher", tokenId: "watcher", initiative: 19, defeated: false, hidden: true },
+        { id: "b", name: "Active hero", tokenId: "hero", initiative: 6, defeated: false },
+      ],
+      environmentMechanics: [createTimestamped("mech", {
+        kind: "lair_action" as const, name: "Secret lair", description: "Hidden spikes", visibility: "gm_only" as const,
+        enabled: true, schedule: { timing: "round_start" as const, startsAtRound: 1, intervalRounds: 1 },
+        options: [], triggerCount: 0,
+      })],
+    });
+    store.state.combats = [combat];
+    const request = requestFor(source);
+    request.combatId = combat.id;
+    request.controllerUserId = "usr_demo_player";
+    request.initiative = mode === "independent" ? { mode: "independent", value: 23 } : { mode: "shared", sourceActorId: source.actor.id };
+    const app = await buildApp({ store });
+    try {
+      const initial = await preview(app, request);
+      expect(initial.ready, initial.summary).toBe(true);
+      const created = await app.inject({
+        method: "POST", url: base, headers: { ...headers, "idempotency-key": "caster-summon" },
+        payload: { request, previewToken: initial.previewToken, expectedUpdatedAt: initial.requiredRevisions },
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const actorId = created.json().records[0].linkedActorId as string;
+      const roster = created.json().combats[0] as Combat;
+      expect(roster.turnPresentation?.currentCombatantId).toBe("b");
+      expect(roster.combatants.map((row) => row.name)).toEqual(mode === "independent"
+        ? ["Reviewed Spirit", "Keeper", "Secret watcher", "Active hero"]
+        : ["Keeper", "Reviewed Spirit", "Secret watcher", "Active hero"]);
+      const controller = { "x-user-id": request.controllerUserId };
+      const list = await app.inject({ method: "GET", url: base, headers: controller });
+      const entry = list.json().records.find((candidate: { actor: Actor }) => candidate.actor.id === actorId);
+      const end = () => app.inject({
+        method: "POST", url: `${base}/${actorId}/end`, headers: { ...controller, "idempotency-key": "controller-dismiss" },
+        payload: { reason: "dismissed", expectedUpdatedAt: entry.requiredRevisions },
+      });
+      const first = await end();
+      const replay = await end();
+      for (const response of [first, replay]) {
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.body).not.toContain("Secret");
+        expect(response.json().combats[0]).toMatchObject({ round: 2, turnIndex: 1, turnPresentation: { currentCombatantId: "b" } });
+      }
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(store.state.combats[0]).toMatchObject({ turnIndex: 2, combatants: combat.combatants, environmentMechanics: combat.environmentMechanics });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rechecks the assigned controller’s workspace membership after review", async () => {
+    const store = new MemoryStateStore();
+    const request = requestFor(addDndSource(store));
+    request.controllerUserId = "usr_demo_player";
+    const app = await buildApp({ store });
+    try {
+      const initial = await preview(app, request);
+      store.state.organizationMembers = store.state.organizationMembers.filter((row) => row.userId !== request.controllerUserId);
+      const created = await app.inject({
+        method: "POST", url: base, headers: { ...headers, "idempotency-key": "lost-control" },
+        payload: { request, previewToken: initial.previewToken, expectedUpdatedAt: initial.requiredRevisions },
+      });
+      expect(created.statusCode).toBe(403);
+      expect(created.json().message).toContain("active campaign members");
+      expect(store.state.actors.some((actor) => actor.name === "Reviewed Spirit")).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns revision metadata when a controller is allowed to act but not to read the underlying records", async () => {
     const store = new MemoryStateStore();
     const source = addDndSource(store);

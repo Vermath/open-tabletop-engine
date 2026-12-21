@@ -1,4 +1,5 @@
 import type { Actor } from "@open-tabletop/api-contracts";
+import { dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdXpThresholds } from "./dnd-static-content.js";
 
 type Dnd5eSrdUtilityRoll = {
@@ -20,12 +21,21 @@ function abilityScore(actor: Actor, ability: string): number {
   return number(record(actor.data.attributes)[ability], 10);
 }
 
-const SIZE_CARRY_MULTIPLIERS: Readonly<Record<string, number>> = Object.freeze({ tiny: 0.5, small: 1, medium: 1, large: 2, huge: 4, gargantuan: 8 });
+const CARRY_SIZES = ["tiny", "small", "medium", "large", "huge", "gargantuan"];
+const SIZE_CARRY_MULTIPLIERS = [0.5, 1, 1, 2, 4, 8];
+
+export function dnd5eSrdCountsAsLarger(actor: Actor): boolean {
+  if (typeof actor.data.countsAsOneSizeLargerForCarrying === "boolean") return actor.data.countsAsOneSizeLargerForCarrying;
+  const traits = actor.data.features;
+  return record(actor.data.origin).speciesId === "goliath" || (Array.isArray(traits) && traits.includes("Powerful Build"));
+}
 
 export function dnd5eSrdCarryingCapacity(actor: Actor): { carryPounds: number; dragPounds: number; sizeMultiplier: number } {
   const strengthScore = abilityScore(actor, "strength");
-  const size = (typeof actor.data.size === "string" ? actor.data.size : "medium").toLowerCase();
-  const sizeMultiplier = SIZE_CARRY_MULTIPLIERS[size] ?? 1;
+  const size = actor.data.size ?? record(actor.data.species).size;
+  const index = typeof size === "string" ? CARRY_SIZES.indexOf(size.trim().toLowerCase()) : -1;
+  const carryingSize = (index < 0 ? 2 : index) + (dnd5eSrdCountsAsLarger(actor) ? 1 : 0);
+  const sizeMultiplier = SIZE_CARRY_MULTIPLIERS[Math.min(carryingSize, CARRY_SIZES.length - 1)]!;
   return {
     carryPounds: Math.floor(strengthScore * 15 * sizeMultiplier),
     dragPounds: Math.floor(strengthScore * 30 * sizeMultiplier),
@@ -86,7 +96,7 @@ export interface Dnd5eSrdXpProgress {
 
 export function dnd5eSrdXpProgress(actor: Actor): Dnd5eSrdXpProgress {
   const xp = Math.max(0, Math.floor(number(actor.data.xp, 0)));
-  const level = Math.max(1, Math.min(20, Math.floor(number(actor.data.level, 1))));
+  const level = Math.min(20, dnd5eSrdCharacterLevel(actor));
   const levelForXp = dnd5eSrdLevelForXp(xp);
   const nextLevelXp = level >= 20 ? undefined : dnd5eSrdXpThresholds[level];
   const previousLevelXp = dnd5eSrdXpThresholds[level - 1] ?? 0;

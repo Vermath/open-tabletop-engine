@@ -14,6 +14,12 @@ describe("D&D spell-preparation API contract", () => {
   });
 
   it("documents rules blockers, revisions, and replay-safe preview/apply", () => {
+    const schemas = openApiSpec.components.schemas;
+    expect(schemas.Dnd5eSrdSpellPreparationPreviewRequest.properties.newClassSpells.items.required)
+      .toEqual(["className", "compendiumEntryId"]);
+    expect(schemas.Dnd5eSrdSpellPreparationApplyRequest.properties).not.toHaveProperty("newClassSpells");
+    expect(schemas.Dnd5eSrdSpellPreparationChange.properties.grant.required).toContain("contentVersion");
+    expect(schemas.Dnd5eSrdSpellClass.required).toEqual(expect.arrayContaining(["maxSpellLevel", "capacity", "timing", "replacements"]));
     expect(openApiSpec.components.schemas.Dnd5eSrdSpellPreparationPreviewRequest.required).toEqual([
       "selectedSpellIds",
       "timing",

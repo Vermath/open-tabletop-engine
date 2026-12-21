@@ -19,6 +19,7 @@ vi.mock("react", async () => {
   return {
     ...actual,
     useId: () => "draft-input",
+    useContext: () => undefined, // Standalone editor with no pending opportunity review.
     useCallback: <T,>(fn: T) => fn,
     useEffectEvent: <T,>(fn: T) => fn,
     useLayoutEffect: () => undefined,
@@ -614,9 +615,14 @@ describe("discarding unpublished builder content", () => {
     call(field(view(), "Character creator"), "onChange");
     const discard = button(view(), "Discard draft");
     const prior = window.localStorage.getItem(key);
+    call(discard, "onClick");
+    const confirm = find(view(), (node) => !!node.props?.onDiscard);
+    expect(confirm.props.step).toBe("choose");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(key)).toBe(prior);
     if (reason === "conflict") writeLocalDraft(key, "Other tab");
     else blockNextRemoval();
-    call(discard, "onClick");
+    call(confirm, "onDiscard");
     if (reason === "empty") {
       expect(prior).toBeNull();
       expect(window.localStorage.removeItem).not.toHaveBeenCalled();

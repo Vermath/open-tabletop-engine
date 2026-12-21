@@ -122,6 +122,10 @@ async function createPlayerBard(page: Page, input: { characterName: string; play
   await dialog.getByRole("button", { name: /Next/ }).click();
 
   await dialog.getByRole("radio").filter({ hasText: "Soldier" }).click();
+  // Assign Charisma 15 for two Inspiration uses and keep Dexterity 14
+  // or higher so Dagger damage always changes the GM's target sheet.
+  await dialog.getByLabel("Charisma standard array score").selectOption("15");
+  await dialog.getByLabel("Dexterity standard array score").selectOption("14");
   await checkCreatorChoice(dialog, "Dancing Lights");
   await checkCreatorChoice(dialog, "Vicious Mockery");
   await checkCreatorChoice(dialog, "Healing Word");
@@ -300,7 +304,7 @@ async function exercisePlayerSheetBeforeCombat(page: Page, characterName: string
   if (!(await consumeResources.isChecked())) await consumeResources.check();
   const inspiration = actionSheet.locator("article", { hasText: "Bardic Inspiration" }).first();
   const inspirationResource = actorPanel.getByLabel("Bardic Inspiration resource current");
-  await expect(inspirationResource).toHaveValue("3");
+  await expect(inspirationResource).toHaveValue("2");
   await clickAndReviewPreparedDndAction(inspiration.getByRole("button", { name: "Continue to final review" }), {
     cancelFirst: true,
     expectedSupport: "Automated",
@@ -308,8 +312,7 @@ async function exercisePlayerSheetBeforeCombat(page: Page, characterName: string
     unchangedInput: inspirationResource,
   });
   await expect(statusMessage(page, new RegExp(`${characterName} used action: Bardic Inspiration \\d+`))).toBeVisible();
-
-
+  await expect(inspirationResource).toHaveValue("1");
   if (!(await applyEffect.isChecked())) await applyEffect.check();
   if (!(await consumeResources.isChecked())) await consumeResources.check();
   const healingWord = actionSheet.locator("article", { hasText: "Healing Word Healing" }).first();
@@ -333,7 +336,7 @@ async function exercisePlayerSheetBeforeCombat(page: Page, characterName: string
   await restReview.getByLabel("Confirm exact rest review").check();
   await restReview.getByRole("button", { name: "Apply long rest" }).click();
   await expect(restReview).toBeHidden();
-  await expect(actorPanel.getByRole("region", { name: "Actor at a glance" })).toContainText("Bardic Inspiration 3/3");
+  await expect(actorPanel.getByRole("region", { name: "Actor at a glance" })).toContainText("Bardic Inspiration 2/2");
 
   await actorPanel.getByRole("tab", { name: "Actions" }).click();
   if (await applyEffect.isChecked()) await applyEffect.uncheck();
@@ -579,8 +582,10 @@ async function exercisePlayerCombatAction(playerPage: Page, gmPage: Page, charac
   }
   expect(continuationArmed, "a committed weapon hit should arm the matching damage continuation").toBe(true);
 
-  await applyEffect.check();
   const damage = actionSheet.locator("article").filter({ hasText: /(?:Dagger|Rapier|Shortsword) Damage/ }).first();
+  const damageName = await damage.locator("strong").first().innerText();
+  await actorPanel.getByLabel("Choose an action", { exact: true }).selectOption({ label: damageName });
+  await applyEffect.check();
   await expect(damage).toContainText("effect supported");
   await damage.getByRole("button", { name: "Preview" }).click();
   await expect(resolutionPreview.locator(".operator-row", { hasText: "Previewed action" })).toContainText("Damage");

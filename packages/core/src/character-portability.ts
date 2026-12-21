@@ -41,6 +41,90 @@ function boundedArray(value: unknown, limit: number, label: string): unknown[] {
   return value;
 }
 
+// Files can refer only to built-in classes. Never forward local compendium
+// records or campaign identifiers in a class, subclass or spell grant.
+const srdClasses = ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"];
+function srdName(value: unknown) {
+  const name = string(value)?.toLowerCase();
+  return srdClasses.find((entry) => entry.toLowerCase() === name);
+}
+
+function portableTraining(raw: Fields, data: Fields, known: Set<string>, omitted: Set<string>) {
+  const rows = boundedArray(raw.classes, 12, "Classes");
+  const classes = new Map<string, number>();
+  if (rows.length) {
+    known.add("classes");
+    data.classes = rows.map((value) => {
+      const row = record(value);
+      const className = srdName(row.className ?? row.class);
+      const level = number(row.level);
+      if (!className) throw new Error("This class list needs campaign rules. Use a campaign archive to keep them with the character.");
+      if (classes.has(className) || !level || !Number.isInteger(level) || level < 1 || level > 20) {
+        throw new Error("Use each class once with a whole level from 1 to 20.");
+      }
+      classes.set(className, level);
+      return { className, level };
+    });
+    const total = [...classes.values()].reduce((sum, level) => sum + level, 0);
+    if (total > 20 || (raw.level !== undefined && data.level !== total)) throw new Error("Class levels must add up to the character level, at most 20.");
+    const primary = srdName(data.class);
+    if (data.class && (!primary || !classes.has(primary))) throw new Error("Include the primary class in the class list.");
+    data.class = primary ?? [...classes.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+    data.level = total;
+  } else {
+    const primary = srdName(data.class);
+    if (primary) classes.set(primary, number(data.level) ?? 1);
+  }
+
+  if (Array.isArray(raw.hitDicePools) && classes.size) {
+    known.add("hitDicePools");
+    const seen = new Set<string>();
+    const pools = boundedArray(raw.hitDicePools, 12, "Hit dice pools").map((value) => {
+      const row = record(value);
+      const className = srdName(row.className);
+      const current = number(row.current);
+      const max = className && classes.get(className);
+      if (!className || !max || seen.has(className) || current === undefined || !Number.isInteger(current) || current < 0 || current > max) {
+        throw new Error("Each Hit Point Die pool needs a matching class and a valid number of remaining dice.");
+      }
+      seen.add(className);
+      return { className, current };
+    });
+    if (pools.length && pools.length !== classes.size) throw new Error("Include a Hit Point Die pool for each class.");
+    if (pools.length) data.hitDicePools = pools;
+  }
+  const subclasses: Record<string, string> = {};
+  const masteries = new Map<string, Set<string>>();
+  function addWeapon(name: string | undefined, value: unknown) {
+    const weapon = reference(record(value).weaponId ?? value);
+    if (!name || !classes.has(name) || !weapon) {
+      omitted.add("weapon masteries");
+      return;
+    }
+    const ids = masteries.get(name) ?? new Set<string>();
+    ids.add(weapon);
+    masteries.set(name, ids);
+  }
+  for (const [className, selection] of Object.entries(record(raw.subclasses))) {
+    const name = srdName(className);
+    const id = reference(selection);
+    if (name && classes.has(name) && id) subclasses[name] = id;
+    else omitted.add("subclasses");
+  }
+  const primary = srdName(data.class);
+  const legacy = reference(raw.subclass);
+  if (primary && legacy) subclasses[primary] ??= legacy;
+  if (Object.keys(subclasses).length) data.subclasses = subclasses;
+  for (const [className, entries] of Object.entries(record(raw.weaponMasteriesByClass))) {
+    for (const entry of boundedArray(entries, 20, "Weapon masteries")) addWeapon(srdName(className), entry);
+  }
+  for (const entry of boundedArray(raw.weaponMasteries, 20, "Weapon masteries")) {
+    addWeapon(srdName(record(entry).className ?? primary), entry);
+  }
+  if (masteries.size) data.weaponMasteriesByClass = Object.fromEntries(Array.from(masteries, ([name, ids]) => [name, [...ids]]));
+  for (const key of ["subclass", "subclasses", "weaponMasteriesByClass", "weaponMasteries"]) known.add(key);
+}
+
 /**
  * The browser filters untrusted files before sending a draft. The server repeats
  * the projection independently and also uses it to export stored characters.
@@ -96,7 +180,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
     const entries = Object.entries(record(raw[key]));
     if (entries.length > 64) throw new Error(`Use at most 64 pools in ${key}.`);
     for (const [id, value] of entries) {
-      if (!/^[a-z0-9][a-z0-9 _-]{0,47}$/i.test(id) || id in Object.prototype || (key === "spellSlots" && !/^(level)?[1-9]$/i.test(id))) {
+      if (!/^[a-z0-9][a-z0-9 _-]{0,47}$/i.test(id) || id in Object.prototype || (key !== "resources" && !/^(level)?[1-9]$/i.test(id))) {
         omitted.add(key);
         continue;
       }
@@ -154,8 +238,10 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
 
   if (systemId === "dnd-5e-srd") {
     field("xp", number(raw.xp));
+    pools("pactSlots");
+    portableTraining(raw, data, known, omitted);
     for (const key of ["species", "background"]) field(key, string(raw[key]));
-    for (const key of ["saveProficiencies", "skillProficiencies", "skillExpertise", "toolProficiencies", "toolExpertise", "feats"]) list(key);
+    for (const key of ["saveProficiencies", "skillProficiencies", "skillExpertise", "toolProficiencies", "toolExpertise", "feats", "languages", "armorTraining", "weaponProficiencies"]) list(key);
     if (number(raw.currency) !== undefined) field("currency", number(raw.currency));
     else scores("currency", ["pp", "gp", "ep", "sp", "cp"]);
     known.add("spellcasting");
@@ -174,7 +260,9 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
 
   for (const key of Object.keys(raw)) if (!known.has(key)) omitted.add(key);
 
-  const items = boundedArray(source.items ?? raw.items, 256, "Items").flatMap((item) => {
+  const positions = new Map<number, number>();
+  const sourceItems = boundedArray(source.items ?? raw.items, 256, "Items");
+  const items: CharacterImportDraft["items"] = sourceItems.flatMap((item, position) => {
     const entryId = reference(item);
     const row = record(item);
     const details = record(row.data);
@@ -185,8 +273,26 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
     }
     const equipped = row.equipped ?? details.equipped;
     if (row.attuned || details.attuned || row.charges || details.charges || row.uses || details.uses) omitted.add("item attunement and uses");
+    positions.set(position, positions.size);
     return [{ entryId, quantity, ...(typeof equipped === "boolean" ? { equipped } : {}) }];
   });
+  if (systemId === "dnd-5e-srd") {
+    for (const [position, index] of positions) {
+      const rawItem = record(sourceItems[position]);
+      const item = items[index]!;
+      const casting = srdName(rawItem.spellcastingClass);
+      if (casting) item.spellcastingClass = casting;
+      else if (rawItem.spellcastingClass !== undefined) omitted.add("casting class");
+      if (typeof rawItem.prepared === "boolean") item.prepared = rawItem.prepared;
+      for (const key of ["parentIndex", "ammunitionIndex"] as const) {
+        const target = rawItem[key];
+        if (target === undefined) continue;
+        const mapped = typeof target === "number" ? positions.get(target) : undefined;
+        if (mapped !== undefined && mapped !== index) item[key] = mapped;
+        else omitted.add("inventory links");
+      }
+    }
+  }
   const conditions = boundedArray(source.conditions ?? raw.conditions, 64, "Conditions").flatMap((value) => {
     const id = reference(value);
     if ((number(record(value).level) ?? 0) > 1) omitted.add("condition levels");

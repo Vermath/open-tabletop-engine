@@ -1,6 +1,8 @@
+import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "./dnd-class-levels.js";
+import { eligibleRitual } from "./spellbook/spells.js";
 import { numericValue, recordValue, slugId, stringValue, titleCaseLabel } from "./sheet-format.js";
 
 function tokenLayer(token?: Pick<Token, "layer">): Token["layer"] {
@@ -331,6 +333,9 @@ export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[];
     .filter((roll) => roll.id.startsWith("skill-"))
     .map((roll) => ({ ...actorCoreStatisticRoll(roll), label: roll.label.replace(/ Check$/i, "") }));
   const passives = passiveSkillIds.flatMap((passive) => {
+    if (passive.id === "passive-perception" && typeof data.passivePerception === "number" && Number.isFinite(data.passivePerception)) {
+      return [{ id: passive.id, label: passive.label, value: data.passivePerception }];
+    }
     const skill = quickRolls.find((roll) => roll.id === passive.skillRollId);
     const modifier = skill ? rollFormulaModifier(skill.formula) : undefined;
     return skill && modifier !== undefined ? [{ id: passive.id, label: passive.label, value: 10 + modifier }] : [];
@@ -581,6 +586,8 @@ export type ActorActionOption = {
 const dnd5eSrdKnownActionKinds: Readonly<Record<string, ActorActionKind>> = {
   "feature-second-wind-healing": "bonusAction",
   "feature-action-surge": "free",
+  "feature-sneak-attack-damage": "free",
+  "feature-divine-smite-damage": "bonusAction",
   "feature-tactical-mind-bonus": "free",
   "feature-rage": "bonusAction",
   "feature-rage-damage-bonus": "free",
@@ -637,6 +644,7 @@ function dnd5eSrdItemOptionKind(items: Item[], option: ActorActionOption): Actor
  * sheet/API agreement regression compares this mirror with server quick rolls.
  */
 export function dnd5eSrdActionOptionKind(actor: Actor, items: Item[], option: ActorActionOption): ActorActionKind | undefined {
+  if (option.rollId.startsWith("homebrew-")) return option.actionKind;
   return dnd5eSrdKnownActionKinds[option.rollId]
     ?? (option.rollId.startsWith("monster-") ? dnd5eSrdMonsterOptionKind(actor, option) : undefined)
     ?? (/^(?:item|spell)-/.test(option.rollId) ? dnd5eSrdItemOptionKind(items, option) : undefined);
@@ -656,6 +664,7 @@ export function unmodeledMixedDamageRiderNote(data: Record<string, unknown>): st
 
 export function actorActionSupportsEffect(action: ActorActionOption | undefined): boolean {
   if (!action) return false;
+  if (action.rollId.startsWith("homebrew-")) return action.rollId.endsWith("-damage") || action.rollId.endsWith("-healing");
   if (action.rollId === "feature-stunning-strike") return true;
   if (action.rollId.endsWith("-attack")) return false;
   const effectText = `${action.rollId} ${action.label} ${action.description}`.toLowerCase();
@@ -687,8 +696,14 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 
 
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
+  if (actor.data.familiarCannotAttack === true) return [];
   const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
+  for (const roll of homebrewFeatureActions(actor, dnd5eSrdClassLevel)) {
+    const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
+    const purpose = roll.effect === "roll" ? "" : " " + (roll.damageType ? roll.damageType + " " : "") + roll.effect;
+    options.set(roll.id, { rollId: roll.id, label: roll.label, actionKind: kind, description: roll.formula + purpose + " · " + roll.source });
+  }
   // Some utility spells have no dice formula. Use the SDK's effect rolls
   // instead of mirroring its lengthy list of supported effect properties.
   if (quickRolls) {
@@ -697,7 +712,7 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
       const metadata = recordValue(roll.metadata);
       const source = stringValue(metadata.sourceItemId);
       const item = source ? available.get(source) : undefined;
-      if (!item || !dnd5eSrdItemActionIsAvailable(actor, item, metadata.ritualCastable === true) || options.has(roll.id) ||
+      if (!item || !dnd5eSrdItemActionIsAvailable(actor, item, eligibleRitual(actor, item, metadata)) || options.has(roll.id) ||
           roll.id !== "spell-" + source + "-effect" || metadata.sourceItemType !== "spell") continue;
       const details = [roll.formula === "0" ? undefined : roll.formula, stringValue(metadata.range), stringValue(metadata.duration)];
       options.set(roll.id, { rollId: roll.id, label: roll.label, description: details.filter(Boolean).join(" · ") || "Spell effect" });
@@ -749,7 +764,7 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
     });
   }
   if (dnd5eSrdHasActionSurge(actor)) {
-    options.push({ rollId: "feature-action-surge", label: "Action Surge", description: "Action Surge: spend one use and grant exactly one additional Action this turn" });
+    options.push({ rollId: "feature-action-surge", label: "Action Surge", description: "Action Surge: spend one use and grant exactly one additional Action this turn, except the Magic action" });
   }
   if (dnd5eSrdHasTacticalMind(actor)) {
     options.push({ rollId: "feature-tactical-mind-bonus", label: "Tactical Mind Bonus", description: "Tactical Mind Bonus: 1d10; spends Second Wind" });
@@ -1976,10 +1991,10 @@ export function dnd5eSrdAttacksPerAction(actor: Actor): number {
 export function dnd5eSrdItemActionOptions(actor: Actor, items: Item[]): ActorActionOption[] {
   const attacksPerAction = dnd5eSrdAttacksPerAction(actor);
   return genericFantasyActionOptions(actor, items.filter((item) => dnd5eSrdItemActionIsAvailable(actor, item))).map((option) => {
-    const martialArtsFormula = dnd5eSrdMonkWeaponDamageFormulaForRoll(actor, items, option.rollId);
-    const martialArtsOption = martialArtsFormula ? { ...option, description: `${option.label}: ${martialArtsFormula}` } : option;
+    const formula = weaponDamageFormula(actor, items, option.rollId);
+    const base = formula ? { ...option, description: `${option.label}: ${formula}` } : option;
     const rageDamageBonus = dnd5eSrdRageDamageBonusForItemRoll(actor, items, option.rollId);
-    const nextOption = rageDamageBonus > 0 ? { ...martialArtsOption, description: actorActionDescriptionWithBonus(martialArtsOption.description, rageDamageBonus) } : martialArtsOption;
+    const nextOption = rageDamageBonus > 0 ? { ...base, description: actorActionDescriptionWithBonus(base.description, rageDamageBonus) } : base;
     if (attacksPerAction <= 1 || !dnd5eSrdIsWeaponDamageOption(actor, items, option.rollId)) return nextOption;
     return { ...nextOption, description: `${nextOption.description}; ${attacksPerAction} attacks/action` };
   });
@@ -2089,15 +2104,18 @@ export function dnd5eSrdIsWeaponDamageOption(actor: Actor, items: Item[], rollId
 }
 
 
-export function dnd5eSrdMonkWeaponDamageFormulaForRoll(actor: Actor, items: Item[], rollId: string): string | undefined {
-  if (!dnd5eSrdHasMartialArts(actor)) return undefined;
-  const item = items.filter((candidate) => candidate.actorId === actor.id).find((candidate) => rollId.startsWith(`item-${candidate.id}-`));
-  if (!item) return undefined;
+function weaponDamageFormula(actor: Actor, items: Item[], rollId: string): string | undefined {
+  if (!rollId.endsWith("-damage")) return;
+  const item = items.find((candidate) => candidate.actorId === actor.id &&
+    (rollId === `item-${candidate.id}-damage` || rollId === `item-${candidate.id}-versatile-damage`));
+  if (!item || !dnd5eSrdIsWeaponData(item.data)) return;
   const data = recordValue(item.data);
-  if (!dnd5eSrdIsMonkWeapon(data)) return undefined;
   const weaponDamage = rollId === `item-${item.id}-versatile-damage` ? stringValue(data.versatileDamage) : stringValue(data.damage);
-  const damageDie = dnd5eSrdLargerDamageDie(weaponDamage, `1${dnd5eSrdMartialArtsDie(actor)}`);
-  return appendActionFormulaBonus(damageDie, genericFantasyAttributeModifier(actor, "dexterity"));
+  if (!weaponDamage || !stringValue(data.ability)) return;
+  const ability = dnd5eSrdWeaponAttackAbility(actor, data);
+  const monk = dnd5eSrdHasMartialArts(actor) && dnd5eSrdIsMonkWeapon(data);
+  const die = monk ? dnd5eSrdLargerDamageDie(weaponDamage, `1${dnd5eSrdMartialArtsDie(actor)}`) : weaponDamage;
+  return appendActionFormulaBonus(die, genericFantasyAttributeModifier(actor, ability) + numericValue(data.damageBonus, 0));
 }
 
 

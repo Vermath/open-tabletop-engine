@@ -22,6 +22,15 @@ const entries = [
 ];
 
 describe("character compendium", () => {
+  it("prices ammunition in packs and previews how many shots will arrive", () => {
+    const shots = { ...arrows, data: { costGp: 1, ammunition: "arrow", amountPerPurchase: 20 } };
+    const html = renderToStaticMarkup(<ActorCompendiumPanel actor={actor} canEdit
+      entries={[shots]} search="" status="" onSearch={vi.fn()} onAdd={vi.fn()} onPurchase={vi.fn()} />);
+    expect(html).toContain("Packs");
+    expect(html).toContain("1 gp per pack of 20 · 20 shots · 1 gp total");
+    expect(html).not.toContain("1 gp each");
+  });
+
   it("finds exact names and IDs ahead of prefix and summary matches without dropping entries", () => {
     const results = actorCompendiumMatches(entries, "  ARROW ");
     expect(results.slice(0, 3).map((entry) => entry.id)).toEqual(["fletching", "arrows", "bundle-0"]);

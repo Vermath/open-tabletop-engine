@@ -1,7 +1,14 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
+import type { StoredCharacterPlan } from "./character-plans.js";
+import type { StoredCharacterHistory } from "./character-management.js";
+import type { StoredDetection } from "./detection.js";
+import type { StoredPartyRest } from "./party-rest.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
+import type { StoredAreaSpell } from "./area-spells.js";
+import type { StoredCombatZone } from "./combat-zones.js";
+import type { StoredOpportunityAttack } from "./opportunity-attacks.js";
 export type ID = string;
 
 export type Visibility = "gm_only" | "public" | "specific_players" | "specific_characters";
@@ -725,6 +732,19 @@ export interface SceneCoverOverride extends Timestamps {
   createdByUserId: ID;
 }
 
+/** Exact map positions selected for one D&D weapon attack. A GM ruling
+ * replaces the map tests, ignoring cover and fixing the final roll mode. */
+export interface DndWeaponTargetingInput {
+  sceneId: ID;
+  sourceTokenId: ID;
+  targetTokenId: ID;
+  expectedSceneUpdatedAt: string;
+  expectedSourceUpdatedAt: string;
+  expectedTargetUpdatedAt: string;
+  mode?: "melee" | "ranged" | "thrown";
+  ruling?: "normal" | "advantage" | "disadvantage";
+}
+
 export interface ScenePathMeasurement {
   sceneId: ID;
   points: VisionPoint[];
@@ -1242,7 +1262,7 @@ export type DndRulesMutationStatus = "applied" | "undone";
 
 /**
  * Exact pre-commit actor root plus the revision written by the commit.
- * Undo must require the current Actor.updatedAt to equal `afterRevision`.
+ * Undo requires the exact afterRevision or a recorded restoration of it by the host.
  */
 export interface DndRulesMutationActorRoot {
   actorId: ID;
@@ -1294,6 +1314,10 @@ export interface DndRulesMutation extends Timestamps {
   committedByUserId: ID;
   status: DndRulesMutationStatus;
   roots: DndRulesMutationRoots;
+  /** Inverse also needs a current, server-only combat zone revision. */
+  combatZoneChange?: true;
+  /** Private guard for linked automation. A verified inverse can restore a root at a new revision. */
+  tableEffects?: { outstanding: number; actors: Array<{ actorId: ID; updatedAt: string }>; combatUpdatedAt?: string };
   undoneAt?: string;
   undoneByUserId?: ID;
 }
@@ -1480,6 +1504,20 @@ export interface Dnd5eSrdPendingAdvancement extends Timestamps {
 
 export type Dnd5eSrdSpellPreparationTiming = "long-rest" | "class-level";
 
+/** Private sheet guidance. Actual changes still require a checked preview. */
+export interface Dnd5eSrdSpellClass {
+  className: string;
+  classLevel: number;
+  ability: string;
+  attackBonus: number;
+  saveDc: number;
+  maxSpellLevel: number;
+  capacity: number;
+  timing: Dnd5eSrdSpellPreparationTiming;
+  replacements: number | "any";
+  canChooseClassSpells: boolean;
+}
+
 export type Dnd5eSrdSpellPreparationBlockerCode =
   | "unsupported_actor"
   | "manual_legacy_spellcasting"
@@ -1515,6 +1553,8 @@ export interface Dnd5eSrdSpellPreparationChange {
   itemId: ID;
   name: string;
   compendiumEntryId: string;
+  /** A new canonical class spell the host will add on apply. */
+  grant?: { className: string; level: number; contentVersion: string };
   fromPrepared: boolean;
   toPrepared: boolean;
 }
@@ -1537,6 +1577,8 @@ export interface Dnd5eSrdSpellPreparationPlan {
 
 export interface Dnd5eSrdSpellPreparationPreviewRequest {
   selectedSpellIds: ID[];
+  /** Optional Long Rest additions. Existing entries use owned ids above. */
+  newClassSpells?: Array<{ className: string; compendiumEntryId: string }>;
   timing: Dnd5eSrdSpellPreparationTiming;
   expectedActorUpdatedAt: string;
   expectedItemUpdatedAt: Record<ID, string>;
@@ -1758,8 +1800,12 @@ export interface DndControlledCreatureActionHandoff {
     label: string;
     preparedPreviewKey?: string;
     resolutionHash?: string;
+    /** Human-readable resource cost for this review only. The host charges the verified action. */
+    payment?: string;
   };
   prefill: DndControlledCreatureCreatePrefill;
+  /** Choose one source-provided stat block and a listed creature type. Preserve all other fields. */
+  forms?: Array<{ id: string; name: string; summary: string; types: string[]; data: Record<string, unknown> }>;
   sourcedFields: string[];
   manualChoices: DndControlledCreatureHandoffManualChoice[];
 }
@@ -1842,10 +1888,14 @@ export interface DndCharacterReviewPolicy {
   updatedByUserId: ID;
 }
 
+/** The same builder inventory drives the web editor, SDK and OpenAPI contract. */
+export const dndCustomContentKinds = Object.freeze(["monster", "spell", "item", "feat", "species", "background", "class", "subclass", "condition"] as const);
+export type DndCustomContentKind = typeof dndCustomContentKinds[number];
+
 export const dnd5eAbilities = Object.freeze(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const);
 export const dnd5eStandardArray: readonly number[] = Object.freeze([15, 14, 13, 12, 10, 8]);
 export type Dnd5eAbility = typeof dnd5eAbilities[number];
-export type Dnd5eAbilityScoreMethod = "standard-array";
+export type Dnd5eAbilityScoreMethod = "standard-array" | "point-buy" | "rolled" | "manual";
 export type Dnd5eStandardArrayAssignment = Record<Dnd5eAbility, number>;
 
 export interface DndCharacterReviewValidationIssue {
@@ -1942,6 +1992,10 @@ export interface Dnd5eInventoryMetadata {
     capacityLb: number;
     extradimensional?: boolean;
   };
+  /** Shots spent from this stack since the last post-fight decision. */
+  ammunitionSpent?: number;
+  /** Initial capacity for consumable gear with a fixed use counter. */
+  useLimit?: number;
   /** Selected ammunition stack for a weapon. The stack must share the same owner and match the weapon's ammunition kind. */
   ammunitionSourceItemId?: ID;
 }
@@ -1962,6 +2016,9 @@ export interface Dnd5eCarryingSummary {
   itemCount: number;
   totalQuantity: number;
   carriedWeightLb: number;
+  /** Already included in carriedWeightLb, at 50 coins per pound. */
+  coinWeightLb?: number;
+  pushDragLiftLb?: number;
   capacityLb?: number;
   remainingCapacityLb?: number;
   overCapacityByLb: number;
@@ -2020,6 +2077,13 @@ export interface Dnd5eInventoryOverview {
   actor?: Actor;
   actorItems: Item[];
   actorSummary?: Dnd5eCarryingSummary;
+  attunement?: {
+    limit: number;
+    activeAttunedItemIds: ID[];
+    inactiveAttunedItemIds: ID[];
+    overrideReason?: string;
+    restrictions: { itemId: ID; reason: string }[];
+  };
   partyStash?: Item;
   partyStashItems: Item[];
   partyStashSummary?: Dnd5eCarryingSummary;
@@ -2586,6 +2650,10 @@ export interface Combat extends Timestamps {
   turnPresentation?: {
     currentCombatantId?: ID;
     nextCombatantId?: ID;
+    /** Manager-only closing opportunity. Never persisted with the raw combat. */
+    legendaryAction?: CombatLegendaryActionPrompt;
+    /** Manager-only reminders computed from the complete, unredacted initiative order. */
+    environmentActions?: Array<{ mechanicId: ID; when: "before" | "after" }>;
   };
   manualTurnOrder?: boolean;
   combatants: Combatant[];
@@ -2598,7 +2666,7 @@ export interface Combat extends Timestamps {
   environmentMechanicTriggers?: CombatEnvironmentMechanicTrigger[];
   /** Bounded, server-authored history of deterministic scheduled-effect evaluations. */
   effectScheduleEvents?: RulesEffectScheduleEvent[];
-  /** Current DM-reviewed legendary-action opportunities at the latest between-turn boundary. */
+  /** Reviewed legendary actions and, for the DM, any closing window before the next actor resets. */
   legendaryActionPrompts?: CombatLegendaryActionPrompt[];
 }
 
@@ -2613,6 +2681,40 @@ export interface CombatLegendaryActionPrompt extends Timestamps {
   maximumUses: number;
   options: string[];
   resolution: "reviewed-manual";
+  /** The next monster needs this window *before* advancing to its own turn. */
+  atTurnEnd?: boolean;
+  /** A receipt for a used window. Remaining uses belong to later windows. */
+  spentOption?: string;
+  /** Present only when the encounter's pool may still be set on first use. */
+  inLairUses?: number;
+  /** Server-derived, structured attack choices. Never inferred from description text. */
+  strikes?: DndLegendaryStrike[];
+}
+
+export interface DndLegendaryStrike {
+  optionName: string;
+  name: string;
+  attackBonus: number;
+  range: string;
+  reminder: string;
+  components: { formula: string; damageType: string }[];
+}
+
+export interface DndLegendaryTarget {
+  name: string;
+  targetActorId: ID;
+  expectedTargetUpdatedAt: string;
+  mode: "normal" | "advantage" | "disadvantage";
+}
+
+export interface DndLegendaryStrikeResult extends DndLegendaryTarget {
+  dice: number[];
+  attackBonus: number;
+  total: number;
+  armorClass: number;
+  hit: boolean;
+  criticalHit: boolean;
+  components: { formula: string; damageType: string; amount: number }[];
 }
 
 export interface Dnd5eSrdLegendaryActionSpendRequest {
@@ -2621,6 +2723,8 @@ export interface Dnd5eSrdLegendaryActionSpendRequest {
   cost: number;
   expectedActorUpdatedAt: string;
   expectedCombatUpdatedAt: string;
+  inLair?: boolean;
+  strike?: DndLegendaryTarget;
 }
 
 export interface Dnd5eSrdLegendaryActionUse {
@@ -2634,6 +2738,7 @@ export interface Dnd5eSrdLegendaryActionUse {
   maximumUses: number;
   usedAt: string;
   usedByUserId: ID;
+  strike?: DndLegendaryStrikeResult;
 }
 
 export interface Dnd5eSrdLegendaryActionSpendResult {
@@ -2657,6 +2762,8 @@ export interface CombatEnvironmentMechanicOption {
   id: ID;
   name: string;
   description: string;
+  /** Starts a separate typed damage review. Triggering never changes HP. */
+  damage?: { formula: string; damageType: string };
 }
 
 export interface CombatEnvironmentMechanic extends Timestamps {
@@ -2683,6 +2790,7 @@ export interface CombatEnvironmentMechanicTrigger extends Timestamps {
   turnIndex: number;
   optionId?: ID;
   optionName?: string;
+  damage?: CombatEnvironmentMechanicOption["damage"];
   summary: string;
   visibility: "public" | "gm_only";
   triggeredByUserId: ID;
@@ -2743,6 +2851,8 @@ export interface CombatReward extends Timestamps {
   gpPerActor: number;
   unallocatedGp: number;
   loot: string[];
+  /** A reviewed distribution of the encounter's remaining XP and treasure. */
+  settlement?: boolean;
   /** Durable Item records created by the strict D&D loot workflow. */
   lootItemIds?: ID[];
   note?: string;
@@ -3932,15 +4042,22 @@ export interface EngineState {
   tokenFaceSets: TokenFaceSet[];
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
+  characterPlans: StoredCharacterPlan[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   dndRulesMutations: DndRulesMutation[];
   pendingAdvancements: Dnd5eSrdPendingAdvancement[];
+  characterHistories: StoredCharacterHistory[];
+  partyRests: StoredPartyRest[];
+  detectionChecks: StoredDetection[];
   journals: JournalEntry[];
   handouts: Handout[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
+  areaSpells: StoredAreaSpell[];
+  combatZones: StoredCombatZone[];
+  opportunityAttacks: StoredOpportunityAttack[];
   tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];
   sceneMemories: StoredSceneMemory[];
@@ -3984,6 +4101,8 @@ export interface IdempotencyRecord extends Timestamps {
   authorizationHash: string;
   /** A command or storage receipt is only valid for its original campaign grant. */
   pluginInstallationRevision?: string;
+  /** Server-only reviewed action. Never part of a public response or replay. */
+  actorReview?: string;
   statusCode: number;
   contentType?: string;
   responseBody: string;

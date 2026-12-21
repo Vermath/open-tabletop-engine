@@ -1,6 +1,6 @@
 # Table rules
 
-A GM can connect a moment in play to a private reminder, public narration, a progress clock or a short sound. Open **Live Table → Table tools → Rules**. Each campaign can have up to 24 rules. Choose **New rule** or open an example to edit it.
+A GM can connect a moment in play to character effects, a private reminder, public narration, a progress clock or a short sound. Open **Live Table → Table tools → Rules**. Each campaign can have up to 24 rules. Choose **New rule** or open an example to edit it.
 
 ## Try a watch alarm
 
@@ -11,6 +11,28 @@ A GM can connect a moment in play to a private reminder, public narration, a pro
 5. Advance the alarm to four segments. The GM sees a notification and a decision in **Rules**. **Approve and run** applies the effects together. **Skip** leaves the rule armed for another trigger.
 
 A new rule is off until armed. By default it disarms after one successful run. **Keep armed after use** allows another trigger. A repeating clock rule needs the clock to leave full and fill again. Editing an armed rule disables it and clears its pending decision. Deleting a rule retains its recent history.
+
+## Give a weapon a frost effect
+
+1. Choose **Use Frostbite**. Select the wielder in **Source**, then choose their weapon under **Item, spell or action**. Leaving the source blank matches every eligible wielder.
+2. Keep **A weapon attack hits**. The example chooses the first target without cold immunity. Use the recipient selector to affect every qualifying target instead.
+3. Check the effects. This example deals `1d6` cold damage and reduces speed by 10 feet until the start of the wielder’s next turn. The arrow controls change the order. Each wielder can trigger it once per turn.
+4. Choose **Save draft**, inspect the preview and choose **Arm rule**. The example asks the GM before it runs. A hit in combat opens a decision. **Approve and run** applies both effects. Choosing **Skip** preserves the use.
+5. Check **History** for the die faces, damage after defenses and changes to the target. A missed swing, an immune target or a second use in the same turn spends nothing.
+
+**Last stand** offers emergency temporary HP and advantage on saves for a badly hurt combatant. **Campfire blessing** grants temporary HP after a long rest. **Burning floor** appears once there is a foreground area to select. It checks for a token in that area when its turn starts.
+
+### Design a rule
+
+Use **Add character effects** to attach mechanics to a trigger. Choose the source, first qualifying target, all qualifying targets or a fixed character. A trigger without an acting character, such as a clock, needs a fixed recipient. An area entry can use the entering character and a gameplay event uses the acting character. An action that deals damage filters its targets to those who actually took damage.
+
+- Each recipient must pass all tests. Check an HP percentage, available resources, conditions, damage defenses or position inside or outside a foreground area. A missing defense list or unknown position cannot satisfy a negative check.
+- Set a source cost of one reaction or an amount from an existing resource. The source pays once for the group, only after at least one recipient qualifies. Limits can apply once per turn, round or combat, separately for each source.
+- Apply up to six ordered effects with up to six tests on a group of at most 24 characters. A value can be a whole number from 1 to 999 or a dice pool such as `2d6+3`. Use 1–20 dice with 2–100 sides and one optional integer adjustment. Each recipient rolls separately.
+- D&D supports typed damage, healing, temporary HP, resources, speed changes, temporary conditions, resistance, advantage and disadvantage. Consecutive damage effects on one recipient count as a single hit for concentration. Use full condition controls for life state, exhaustion and incapacitation. Systems with numeric `hp` or named `resources` pools containing `current` and `max` can use the basic HP and resource commands.
+- A timed effect expires at the start of the source’s next turn, the start or end of the recipient’s turn, the start of the next round or the end of combat. Duration, reaction and usage limits require active initiative. Existing effects expire even if the GM later disables, deletes or pauses the rule. Renewing the same modifier refreshes its duration.
+
+**Undo effects** reverses an eligible character batch, including its resource costs and tracker changes. **Replay effects** restores that result with the original dice. Neither operation repeats narration, sounds or clock changes. The server retains reversal data for the newest ten history entries and checks the underlying sheets, items and turn. Undo overlapping effects newest first, then undo the originating action if needed. A subsequent unrelated edit can make reversal unavailable.
 
 ## Unfinished rules
 
@@ -23,6 +45,7 @@ Your edits save automatically on this device for your current GM seat. Return to
 | When | What counts |
 | --- | --- |
 | On my command | After arming, open the rule and choose **Run now**. Each run requires a GM. |
+| A character acts | A committed weapon hit, any hit, critical hit, miss, spell cast, resolved action, damaging or healing action, turn start or end, short rest or long rest. Optionally filter by a source, then a specific item or action. A damage follow-up never counts as another weapon hit. |
 | A scene goes live | An inactive scene becomes active through direct scene activation, a level transition, a session start or a scene-changing audio cue. |
 | A player token enters an area | Choose an existing foreground area. A visible player-owned token on the player layer ends a move with its center inside after starting outside on the live scene. A group move counts once. Passing through and stopping outside does not count. |
 | A door opens | The chosen door changes from closed to open on the live scene. The editor identifies doors by both endpoints. |
@@ -45,7 +68,7 @@ One decision can wait per rule. Multiple matching tokens or repeated triggers ca
 
 The TypeScript client exposes `tableRules(campaignId)` and `updateTableRules(campaignId, command, idempotencyKey)`. Both use `/api/v1/campaigns/{campaignId}/table-rules`. The campaign snapshot includes `tableRules` only for authorized GMs. A `tableRules.updated` event asks those clients to refresh. Its payload carries no definitions or activity.
 
-Access requires an active owner, GM or assistant GM with `campaign.read`, `campaign.update`, `scene.read`, `scene.update`, `token.read`, `token.reveal` and `combat.manage`. Public narration also requires `chat.write`. The server verifies the original GM’s current account, membership and permissions at execution, as well as those of a reviewing GM.
+Access requires an active owner, GM or assistant GM with `campaign.read`, `campaign.update`, `scene.read`, `scene.update`, `token.read`, `token.reveal` and `combat.manage`. Character rules additionally require `actor.read`, `actor.readPrivate`, `actor.update` and `dice.roll`. Public narration also requires `chat.write`. The server verifies the original GM’s current account, membership and permissions at execution, as well as those of a reviewing GM.
 
 Read the board with `GET`. Send each `POST` with an `Idempotency-Key` of 8–160 characters, the authenticated `expectedUserId` and the board’s `expectedUpdatedAt`. Use `null` as the revision before the first mutation. If delivery is uncertain, retry the same command with the original key and revision. The board retains digests for its latest 128 command receipts. A replay returns the current authorized view. A stale revision, changed preview or reuse of a key with different input returns a conflict.
 
@@ -76,9 +99,42 @@ Read the board with `GET`. Send each `POST` with an `Idempotency-Key` of 8–160
 | `disarm`, `delete` | `id` |
 | `approve`, `dismiss` | `promptId` from `pending` |
 | `pause` | `paused` |
+| `undo`, `replay` | `eventId` from an eligible history entry |
 
-The editor and server accept only these structured triggers and literal effects. There is no script or expression execution. A public outcome uses the normal chat, sound and [progress clock](./table-tools.md) updates. The gameplay change and its effects share a durable commit.
+The editor and server accept only structured triggers, bounded dice and named effects. Rules cannot run scripts. A public outcome uses the normal chat, sound and [progress clock](./table-tools.md) updates. The gameplay change and its effects share a durable commit.
+
+## Using a different game system
+
+The MIT-licensed `@open-tabletop/system-sdk` exposes pure functions. The host supplies facts, permissions, rolls and persistence. For example, this program consumes one point of charge to restore a damaged shield.
+
+```ts
+import { gameRuleMatches, planRuleProgram, resolveRuleSteps } from "@open-tabletop/system-sdk";
+import type { RuleProgram } from "@open-tabletop/api-contracts/table-rules";
+
+const patch: RuleProgram = {
+  target: "source", limit: "none",
+  cost: { kind: "resource", resource: "charge", amount: 1 },
+  predicates: [{ kind: "hp", atMostPercent: 50 }],
+  steps: [{ kind: "heal", amount: "1d6+2" }],
+};
+const binding = { sourceActorId: "scout", targetActorIds: [] };
+const world = {
+  facts: (id: string) => id === "scout"
+    ? { hp: { current: 4, max: 12 }, resources: { charge: 2 } }
+    : undefined,
+};
+const trigger = { kind: "game", event: "turnStart" } as const;
+if (gameRuleMatches(trigger, "turnStart", binding)) {
+  const plan = planRuleProgram(patch, binding, world);
+  if (plan.status === "ready") {
+    const commands = resolveRuleSteps(patch, binding, world, plan, roll);
+    // Check access and revisions, then commit plan.cost, commands and plan.uses together.
+  }
+}
+```
+
+Supply a trusted `roll(formula, actorId, kind)` function. Return `undefined` for unavailable facts. Timed rules also need an ordered list of turns and a stable turn ID, round and combat ID in `world.window`. Pass the last committed uses to the next plan. A skip does not consume anything. A blocked plan needs review. Resolve and commit on the host only, never from a client-supplied outcome.
 
 ## Moving campaigns
 
-Keep campaign files private. The **Table rules (disabled)** archive collection includes GM reminders. Only authorized GMs can export or duplicate a campaign containing those definitions through the interactive routes. Copies and imports arrive paused, with each rule disabled. The archive omits authorizations, pending decisions, activity history and retry receipts. Include the linked scenes and clocks when moving selected collections. Review links, arm the desired rules and choose **Resume rules** at the destination.
+Keep campaign files private. The **Table rules (disabled)** archive collection includes GM reminders. Only authorized GMs can export or duplicate a campaign containing those definitions through the interactive routes. Copies and imports arrive paused, with each rule disabled. The archive omits authorizations, pending decisions, activity history and retry receipts. Include the linked scenes, clocks, characters and items when moving selected collections. Review links, arm the desired rules and choose **Resume rules** at the destination.

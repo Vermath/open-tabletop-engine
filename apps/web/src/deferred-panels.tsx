@@ -10,6 +10,8 @@ import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./d
  * pulling every operator tool into the initial tabletop bundle.
  */
 export const deferredPanelImporters = {
+  search: () => import("./campaign-search-panel.js"),
+  preview: () => import("./player-preview-panel.js"),
   soundboard: () => import("./audio-soundboard.js"),
   campaignSetup: () => import("./campaign-setup-steps.js"),
   campaignRules: () => import("./campaign-rules-profile.js"),
@@ -140,6 +142,8 @@ export const LazyAdvancementFlow = lazy(async () => ({ default: (await deferredP
 export const LazyDndCharacterReviewPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCharacterReview()).DndCharacterReviewPanel }));
 export const LazyDndCustomContentPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCustomContent()).DndCustomContentPanel }));
 export const LazyDndInventoryCommercePanel = lazy(async () => ({ default: (await deferredPanelImporters.dndInventoryCommerce()).DndInventoryCommercePanel }));
+export const LazyCampaignSearchPanel = lazy(async () => ({ default: (await deferredPanelImporters.search()).CampaignSearchPanel }));
+export const LazyPlayerPreviewPanel = lazy(async () => ({ default: (await deferredPanelImporters.preview()).PlayerPreviewPanel }));
 export const LazySdkPanel = lazy(async () => ({ default: (await deferredPanelImporters.sdk()).SdkPanel }));
 
 export function DeferredPanel({ label, children, compact }: DeferredPanelBoundaryProps & { compact?: boolean }) {

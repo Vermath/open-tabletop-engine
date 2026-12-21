@@ -2,7 +2,16 @@
 export interface CharacterImportDraft {
   name: string;
   data: Record<string, unknown>;
-  items: { entryId: string; quantity: number; equipped?: boolean }[];
+  items: {
+    entryId: string;
+    quantity: number;
+    equipped?: boolean;
+    /** Positions in this file's item list. No table IDs travel with a character. */
+    parentIndex?: number;
+    ammunitionIndex?: number;
+    spellcastingClass?: string;
+    prepared?: boolean;
+  }[];
   conditions: string[];
   /** Comparison only. Never used to change a rule or grant a GM override. */
   calculated: { armorClass?: number; proficiencyBonus?: number; effectiveSpeed?: number };
@@ -31,7 +40,11 @@ const transfer = {
   items: {
     type: "array", maxItems: 256, items: {
       type: "object", additionalProperties: false, required: ["entryId", "quantity"],
-      properties: { entryId: text, quantity: { type: "integer", minimum: 1, maximum: 9999 }, equipped: { type: "boolean" } }
+      properties: {
+        entryId: text, quantity: { type: "integer", minimum: 1, maximum: 9999 }, equipped: { type: "boolean" },
+        parentIndex: { type: "integer", minimum: 0, maximum: 255 }, ammunitionIndex: { type: "integer", minimum: 0, maximum: 255 },
+        spellcastingClass: text, prepared: { type: "boolean" }
+      }
     }
   },
   conditions: { type: "array", maxItems: 64, items: text },

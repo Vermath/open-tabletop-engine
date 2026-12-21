@@ -3,6 +3,7 @@ import { useState } from "react";
 import { formatNumber, titleCaseLabel } from "../sheet-format.js";
 import { hasUnmodeledMixedDamageType } from "./aim.js";
 import { FireControl, type Reviewer } from "../line-of-fire/control.js";
+import { WatchTemplate } from "../combat-zones/launcher.js";
 
 export interface TemplateActions {
   setTokenTargets(tokenIds: string[], targeted: boolean): void;
@@ -78,6 +79,7 @@ export function TemplateReview({ scene, area, tokens, reviewer, actions, local, 
         <button className="ghost-button" type="button" disabled={busy || !area.templateDamageFormula}
           onClick={() => void run(() => actions.rollTemplateDamage(area))}>Roll damage</button>
         {canApply && <>
+          {!mixed && <WatchTemplate area={area} />}
           <button className="ghost-button" type="button" disabled={cannotDamage}
             onClick={() => void run(() => actions.applyTemplateDamage(reviewed))}>Apply damage</button>
           <button className="ghost-button" type="button" disabled={cannotDamage || !area.templateSaveAbility || !area.templateSaveDc}

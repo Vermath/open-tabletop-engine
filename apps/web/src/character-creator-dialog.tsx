@@ -1,7 +1,21 @@
+import "./character-creator.css";
 import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
-import { Check, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useState } from "react";
-import type { Dnd5eAbility, Dnd5eAbilityScoreMethod, Dnd5eStandardArrayAssignment } from "@open-tabletop/core";
+import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
+import { CharacterCreatorScores } from "./character-creator-scores.js";
+import type { CharacterChoices, CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts/character-plans";
+import { planChoices, planDraft, planEditor, sendCharacterPlan, type CharacterPlanAccess, type PlanEditor } from "./character-plan.js";
+import { CharacterPlanInbox, CharacterPlanUnavailable, DownloadPlan, LoadPlan, PlanFeedback } from "./character-plan-panel.js";
+import { classSuggestions, suggestCharacter, suggestCharacterName, suggestScores } from "./character-recommendations.js";
+import { initialScoreChoices, previewCreatorAbilityScores, scoreLabels, selectedScores, validDraftScores, validStandardAssignment, type ScoreChoices } from "./character-score-state.js";
+import { CharacterSheetPreview, type CharacterCreatorRulesPreview } from "./character-sheet-preview.js";
+export type { CharacterCreatorRulesPreview } from "./character-sheet-preview.js";
+export { previewCreatorAbilityScores, swapCreatorScore as swapCreatorStandardArrayScore, validStandardAssignment as validCreatorStandardArrayAssignment } from "./character-score-state.js";
+import {
+  Axe, BowArrow, Check, ChevronLeft, ChevronRight, Flame, Hand, Leaf, Music, Orbit, ShieldCheck,
+  ShieldPlus, Shuffle, Swords, Trash2, UserPlus, VenetianMask, WandSparkles, X, type LucideIcon
+} from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { Dnd5eAbility, Dnd5eAbilityScoreMethod } from "@open-tabletop/core";
 import { ApiError, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { newCreationKey, validCreationKey, type CollectionCreation } from "./creation-receipt.js";
 import { characterDraftStore, type CharacterDraftStore } from "./character-draft-store.js";
@@ -85,54 +99,13 @@ export type CharacterOriginsInfo = {
 };
 
 
-export type CharacterCreateInput = {
+export type CharacterCreateInput = CharacterChoices & {
   creationMode?: "level-one-srd";
-  abilityScoreMethod?: Dnd5eAbilityScoreMethod;
-  standardArrayAssignment?: Dnd5eStandardArrayAssignment;
   name: string;
   ownerUserId: string;
-  backgroundId?: string;
-  speciesId?: string;
-  abilityScoreIncreases?: Record<string, number>;
-  classSkillProficiencies?: string[];
-  originLanguageChoices?: string[];
-  classLanguageChoices?: string[];
-  draconicAncestry?: string;
-  giantAncestry?: string;
-  skillProficiency?: string;
-  originFeat?: string;
-  elfLineage?: string;
-  elfCantrip?: string;
-  gnomeLineage?: string;
-  tieflingLegacy?: string;
-  speciesSpellcastingAbility?: string;
-  classEquipmentPackageId?: string;
-  backgroundEquipmentPackageId?: string;
-  classEquipmentChoices?: Record<string, string>;
-  backgroundEquipmentChoices?: Record<string, string>;
-  classToolProficiencyChoices?: string[];
-  backgroundToolProficiencyChoice?: string;
-  weaponMasteryChoices?: string[];
-  classCantripChoices?: string[];
-  classPreparedSpellChoices?: string[];
-  wizardSpellbookChoices?: string[];
-  backgroundMagicInitiateCantrips?: string[];
-  backgroundMagicInitiateSpell?: string;
-  backgroundMagicInitiateAbility?: string;
-  originFeatMagicInitiateCantrips?: string[];
-  originFeatMagicInitiateSpell?: string;
-  originFeatMagicInitiateAbility?: string;
-  skilledProficiencyChoices?: string[];
-  fightingStyle?: string;
-  divineOrder?: string;
-  primalOrder?: string;
-  rogueExpertiseChoices?: string[];
-  eldritchInvocation?: string;
-  pactTomeCantripChoices?: string[];
-  pactTomeRitualChoices?: string[];
 };
 
-export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId">;
+export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId"> & { sourcePlanId?: string };
 
 /** The rules engine derives a sheet using the template. Keep the draft's identity on this device. */
 export function characterPreviewInput(template: CharacterTemplateInfo | undefined, input: CharacterCreateInput): CharacterPreviewInput | undefined {
@@ -146,33 +119,21 @@ export type CharacterCreatorValidationIssue = {
   message: string;
 };
 
-export interface CharacterCreatorRulesPreview {
-  ok: boolean;
-  issues: Array<{ field: string; code: string; message: string }>;
-  derived?: {
-    abilityScores: Record<string, number>;
-    abilityModifiers: Record<string, number>;
-    savingThrows: Record<string, number>;
-    armorClass: number;
-    hitPoints: { current: number; max: number };
-    speed: number;
-    proficiencyBonus: number;
-  };
-}
-
 export interface CharacterCreatorSpellOption {
   id: string;
   name: string;
 }
 
-export function updateCharacterCreatorSpellChoices(
+export { updateCreatorPicks as updateCharacterCreatorSpellChoices };
+
+function updateCreatorPicks(
   current: readonly string[],
-  spellId: string,
+  choiceId: string,
   checked: boolean,
   capacity: number
 ): string[] {
-  if (!checked) return current.filter((id) => id !== spellId);
-  return [...current.filter((id) => id !== spellId), spellId].slice(0, capacity);
+  if (!checked) return current.filter((id) => id !== choiceId);
+  return [...current.filter((id) => id !== choiceId), choiceId].slice(0, capacity);
 }
 
 export function CharacterCreatorSpellOptions(props: {
@@ -207,6 +168,7 @@ export interface StoredCharacterCreatorDraft {
   templateId: string;
   stepIndex: number;
   input: CharacterCreateInput;
+  scoreChoices?: ScoreChoices;
   pending?: { systemId: string; idempotencyKey: string };
 }
 
@@ -239,37 +201,6 @@ const characterCreatorStringFields = [
 
 export const dnd5eCreatorAbilities: readonly Dnd5eAbility[] = dnd5eAbilities;
 export const dnd5eCreatorStandardArray: readonly number[] = dnd5eStandardArray;
-
-export function validCreatorStandardArrayAssignment(value: unknown): value is Dnd5eStandardArrayAssignment {
-  if (!isRecord(value) || Object.keys(value).length !== dnd5eCreatorAbilities.length) return false;
-  if (!dnd5eCreatorAbilities.every((ability) => typeof value[ability] === "number" && Number.isInteger(value[ability]))) return false;
-  const scores = dnd5eCreatorAbilities.map((ability) => value[ability] as number).sort((left, right) => right - left);
-  return scores.every((score, index) => score === dnd5eCreatorStandardArray[index]);
-}
-
-export function swapCreatorStandardArrayScore(
-  assignment: Dnd5eStandardArrayAssignment,
-  ability: Dnd5eAbility,
-  score: number,
-  abilities: readonly Dnd5eAbility[] = dnd5eCreatorAbilities
-): Dnd5eStandardArrayAssignment {
-  if (assignment[ability] === score) return assignment;
-  const swapAbility = abilities.find((candidate) => assignment[candidate] === score);
-  if (!swapAbility) return assignment;
-  return { ...assignment, [ability]: score, [swapAbility]: assignment[ability] };
-}
-
-export function previewCreatorAbilityScores(
-  assignment: Dnd5eStandardArrayAssignment,
-  increases: Record<string, number>
-): Record<Dnd5eAbility, { base: number; increase: number; score: number; modifier: number }> {
-  return Object.fromEntries(dnd5eCreatorAbilities.map((ability) => {
-    const base = assignment[ability];
-    const increase = increases[ability] ?? 0;
-    const score = base + increase;
-    return [ability, { base, increase, score, modifier: Math.floor((score - 10) / 2) }];
-  })) as Record<Dnd5eAbility, { base: number; increase: number; score: number; modifier: number }>;
-}
 
 const characterCreatorStringArrayFields = [
   "classSkillProficiencies",
@@ -307,9 +238,7 @@ export function storedCharacterCreatorDraft(value: unknown): StoredCharacterCrea
   if (draft.pending !== undefined && (!isRecord(draft.pending) || !validCreationKey(draft.pending.idempotencyKey)
     || typeof draft.pending.systemId !== "string" || !draft.pending.systemId || Object.keys(draft.pending).length !== 2)) return undefined;
   if (draft.input.creationMode !== undefined && draft.input.creationMode !== "level-one-srd") return undefined;
-  if (draft.input.abilityScoreMethod !== undefined && draft.input.abilityScoreMethod !== "standard-array") return undefined;
-  if (draft.input.standardArrayAssignment !== undefined && !validCreatorStandardArrayAssignment(draft.input.standardArrayAssignment)) return undefined;
-  if ((draft.input.abilityScoreMethod === "standard-array") !== (draft.input.standardArrayAssignment !== undefined)) return undefined;
+  if (!validDraftScores(draft.input, draft.scoreChoices, !!draft.pending)) return undefined;
   for (const field of characterCreatorStringFields) {
     const fieldValue = draft.input[field];
     if (fieldValue !== undefined && typeof fieldValue !== "string") return undefined;
@@ -341,6 +270,28 @@ function needsOriginCatalog(draft: StoredCharacterCreatorDraft) {
 
 const originRecoveryNotice = "Character origin options could not load. Your saved choices are unchanged. Close and reopen the creator to try again.";
 
+/** The Skilled feat comes after these grants, including tools fixed by the
+ * class. A later background or kit change can overlap a prior selection. */
+function knownBeforeSkilled(
+  background: CharacterOriginsInfo["backgrounds"][number] | undefined,
+  equipment: CharacterOriginsInfo["classStartingEquipment"][number] | undefined,
+  value: Pick<CharacterCreateInput, "skillProficiency" | "classSkillProficiencies" | "classToolProficiencyChoices" | "backgroundToolProficiencyChoice">
+) {
+  const known = new Map<string, string>();
+  if (background) {
+    for (const id of background.skillProficiencies) known.set(id, background.name);
+    if (background.id !== "soldier") for (const id of background.toolProficiencies) known.set(id, background.name);
+    if (value.backgroundToolProficiencyChoice) known.set(value.backgroundToolProficiencyChoice, background.name);
+  }
+  if (equipment) {
+    for (const id of [...equipment.fixedToolProficiencyIds, ...(value.classSkillProficiencies ?? []), ...(value.classToolProficiencyChoices ?? [])]) {
+      known.set(id, equipment.className);
+    }
+  }
+  if (value.skillProficiency) known.set(value.skillProficiency, "Human Skillful");
+  return known;
+}
+
 export function validateCharacterCreatorInput(input: {
   template?: CharacterTemplateInfo;
   origins?: CharacterOriginsInfo;
@@ -355,7 +306,9 @@ export function validateCharacterCreatorInput(input: {
     if (input.template?.systemId === "dnd-5e-srd") add("Finish", "D&D origin choices could not be loaded. Close the creator and try again.");
     return issues;
   }
-  if (input.value.abilityScoreMethod !== "standard-array" || !validCreatorStandardArrayAssignment(input.value.standardArrayAssignment)) {
+  const scoreIssue = characterScoreIssue(input.value);
+  if (scoreIssue) add("Background", scoreIssue.message);
+  else if (!input.value.abilityScoreMethod || (input.value.abilityScoreMethod === "standard-array" && !validStandardAssignment(input.value.standardArrayAssignment))) {
     add("Background", "Assign each standard-array score exactly once across all six abilities.");
   }
 
@@ -456,6 +409,15 @@ export function validateCharacterCreatorInput(input: {
   const skilled = input.value.skilledProficiencyChoices ?? [];
   if (species?.id === "human" && input.value.originFeat === "Skilled") {
     if (skilled.length !== 3 || new Set(skilled).size !== 3 || skilled.some((id) => !input.origins!.skilledProficiencyOptions.some((option) => option.id === id))) add("Origin", "Choose exactly three different skills or tools for Skilled.");
+    const known = knownBeforeSkilled(background, classEquipment, input.value);
+    const available = input.origins.skilledProficiencyOptions.filter(({ id }) => !known.has(id) && !skilled.includes(id));
+    for (const selected of input.origins.skilledProficiencyOptions) {
+      const source = known.get(selected.id);
+      if (!source || !skilled.includes(selected.id)) continue;
+      const other = available.find(({ category }) => category === selected.category) ?? available[0];
+      if (other) available.splice(available.indexOf(other), 1);
+      add("Origin", `${source} already grants ${selected.label}. Remove it from Skilled${other ? " or try " + other.label : ""}.`);
+    }
   } else if (skilled.length > 0) {
     add("Origin", "Skilled proficiency choices require the Human Skilled origin feat.");
   }
@@ -477,20 +439,35 @@ export function validateCharacterCreatorInput(input: {
   }
   const backgroundMagicInitiateOption = input.origins.originFeatOptions.find((feat) => feat.id === background?.feat && feat.magicInitiateClass);
   const humanMagicInitiateOption = species?.id === "human" ? input.origins.originFeatOptions.find((feat) => feat.id === input.value.originFeat && feat.magicInitiateClass) : undefined;
-  const duplicateSpellSources: Array<{ ids: string[]; step: CharacterCreatorValidationIssue["step"]; label: string }> = [
-    {
-      ids: [...classCantrips, ...(input.template?.id === "wizard" ? wizardSpellbook : classPrepared), ...(classSpellChoice?.alwaysPreparedSpellIds ?? [])],
-      step: "Background",
-      label: "Class spell choices"
-    },
-    ...(backgroundMagicInitiateOption ? [{ ids: [...(input.value.backgroundMagicInitiateCantrips ?? []), ...(input.value.backgroundMagicInitiateSpell ? [input.value.backgroundMagicInitiateSpell] : [])], step: "Background" as const, label: "Background Magic Initiate" }] : []),
-    ...(humanMagicInitiateOption ? [{ ids: [...(input.value.originFeatMagicInitiateCantrips ?? []), ...(input.value.originFeatMagicInitiateSpell ? [input.value.originFeatMagicInitiateSpell] : [])], step: "Origin" as const, label: "Human Magic Initiate" }] : []),
-    ...(input.value.eldritchInvocation === "pact-of-the-tome" ? [{ ids: [...(input.value.pactTomeCantripChoices ?? []), ...(input.value.pactTomeRitualChoices ?? [])], step: "Background" as const, label: "Pact of the Tome" }] : [])
+  const classSpellIds = [...classCantrips, ...(input.template?.id === "wizard" ? wizardSpellbook : classPrepared), ...(classSpellChoice?.alwaysPreparedSpellIds ?? [])];
+  const duplicateSpellSources = [
+    ...(backgroundMagicInitiateOption ? [{
+      ids: [...(input.value.backgroundMagicInitiateCantrips ?? []), ...(input.value.backgroundMagicInitiateSpell ? [input.value.backgroundMagicInitiateSpell] : [])],
+      step: "Background" as const, label: "Background Magic Initiate", list: backgroundMagicInitiateOption.magicInitiateClass
+    }] : []),
+    ...(humanMagicInitiateOption ? [{
+      ids: [...(input.value.originFeatMagicInitiateCantrips ?? []), ...(input.value.originFeatMagicInitiateSpell ? [input.value.originFeatMagicInitiateSpell] : [])],
+      step: "Origin" as const, label: "Human Magic Initiate", list: humanMagicInitiateOption.magicInitiateClass
+    }] : []),
+    ...(input.value.eldritchInvocation === "pact-of-the-tome" ? [{
+      ids: [...(input.value.pactTomeCantripChoices ?? []), ...(input.value.pactTomeRitualChoices ?? [])],
+      step: "Background" as const, label: "Pact of the Tome", list: undefined
+    }] : [])
   ];
-  const seenSpellIds = new Set<string>();
+  const seen = new Map(classSpellIds.map((id) => [id, classSpellChoice?.className ?? "Your class"]));
+  const taken = new Set([...classSpellIds, ...duplicateSpellSources.flatMap((source) => source.ids)]);
   for (const source of duplicateSpellSources) {
-    if (source.ids.some((id) => seenSpellIds.has(id))) add(source.step, `${source.label} cannot duplicate a spell granted by another level-one choice.`);
-    source.ids.forEach((id) => seenSpellIds.add(id));
+    for (const id of source.ids) {
+      const prior = seen.get(id);
+      const spell = input.origins.spellOptions.find((row) => row.id === id);
+      if (prior && spell) {
+        const alternative = input.origins.spellOptions.find((row) => row.level === spell.level && !taken.has(row.id) &&
+          (source.list ? row.classes.includes(source.list) : !row.level || row.ritual));
+        if (alternative) taken.add(alternative.id);
+        add(source.step, `${prior} already grants ${spell.name}. Replace it in ${source.label}${alternative ? " with a spell like " + alternative.name : ""}.`);
+      }
+      seen.set(id, source.label);
+    }
   }
 
   const increases = Object.entries(input.value.abilityScoreIncreases ?? {});
@@ -568,13 +545,15 @@ export function validateCharacterCreatorInput(input: {
 interface CharacterCreatorDialogProps {
   campaignId: string;
   deviceSeat?: CampaignMemberInfo;
+  planning?: CharacterPlanAccess;
   templates: CharacterTemplateInfo[];
   origins?: CharacterOriginsInfo;
   members: Snapshot["members"];
   currentUserId: string;
   onClose(): void;
-  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">): Promise<void>;
-  onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview>;
+  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string): Promise<void>;
+  onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
+  onRollScores?(): Promise<CharacterScoreRoll>;
 }
 
 type CharacterCreatorStoredDraftState =
@@ -583,14 +562,24 @@ type CharacterCreatorStoredDraftState =
   | { status: "invalid" | "unsupported" | "corrupt" };
 
 export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
-  const [store] = useState(() => characterDraftStore(props.deviceSeat?.campaignId === props.campaignId
-    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined));
+  const access = props.planning;
+  const [selection, setSelection] = useState<{ plan?: CharacterPlan } | undefined>(() =>
+    access && (access.gm || access.plans.length) ? undefined : {});
+  const editor = access && selection && planEditor(access, selection.plan);
+  // A GM review is temporary. Never copy another player's plans into the
+  // GM's private draft, even by resuming an older local creator session.
+  const [store] = useState(() => characterDraftStore(!access?.gm && props.deviceSeat?.campaignId === props.campaignId
+    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined, undefined, !!access));
   const [recoveryError, setRecoveryError] = useState("");
+  // Hydrate recommendations through the same path as local drafts. The
+  // storage copy stays mounted, so a conflicting tab cannot be overwritten.
+  const [review, setReview] = useState<{ version: number; draft: StoredCharacterCreatorDraft; previous?: StoredCharacterCreatorDraft }>();
   const [storedDraftState] = useState<CharacterCreatorStoredDraftState>(() => {
     const stored = store.initial;
     if (stored.status === "missing") return { status: "missing" };
     if (stored.status !== "ready") return { status: stored.status };
     const draft = storedCharacterCreatorDraft(stored.value);
+    if (access && draft?.pending) return { status: "invalid" };
     return draft ? { status: "ready", draft } : { status: "invalid" };
   });
   const storedDraft = storedDraftState.status === "ready" ? storedDraftState.draft : undefined;
@@ -598,9 +587,12 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   const recoverableDraft = recoverableCharacterCreatorDraft(storedDraft, props.templates);
   const needsCatalog = recoverableDraft && !recoverableDraft.pending && !props.origins && needsOriginCatalog(recoverableDraft);
   const [recoveryDecision, setRecoveryDecision] = useState<"pending" | "resume" | "fresh">(hasStoredDraft ? "pending" : "fresh");
-  const recoveryDialogRef = useModalAccessibility<HTMLDivElement>(props.onClose);
+  const recovering = !!selection && hasStoredDraft && (recoveryDecision === "pending" || (recoveryDecision === "resume" && !!needsCatalog));
+  const recoveryDialogRef = useModalAccessibility<HTMLDivElement>(props.onClose, { enabled: recovering });
+  if (access && !selection) return <CharacterPlanInbox access={access} templates={props.templates} members={props.members}
+    onClose={props.onClose} onOpen={(plan) => setSelection({ plan })} />;
 
-  if (hasStoredDraft && (recoveryDecision === "pending" || (recoveryDecision === "resume" && needsCatalog))) {
+  if (recovering) {
     return (
       <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
         <div
@@ -629,6 +621,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
           </header>
           <div className="creator-body">
             {recoveryError && <p role="alert">{recoveryError}</p>}
+            {editor?.original && <p className="creator-note">Your shared plan is separate. Discarding this local draft takes you back to the shared choices.</p>}
             {store.legacy && !needsCatalog && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
             {recoverableDraft && !store.legacy && (
               <p className="creator-note">
@@ -663,12 +656,18 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     );
   }
 
+  const localDraft = review?.draft ?? (recoveryDecision === "resume" ? recoverableDraft : undefined);
+  const original = editor?.original;
   return (
     <CharacterCreatorForm
-      key={`${recoveryDecision}:${recoverableDraft?.templateId ?? "fresh"}`}
+      key={`${recoveryDecision}:${recoverableDraft?.templateId ?? "fresh"}:${review?.version ?? 0}`}
       {...props}
       store={store}
-      initialDraft={recoveryDecision === "resume" ? recoverableDraft : undefined}
+      editor={editor}
+      initialDraft={localDraft ?? (original && planDraft(original.choices, original.userId))}
+      initiallyTouched={!!localDraft}
+      previous={review?.previous}
+      onReview={(draft, previous) => setReview((current) => ({ version: (current?.version ?? 0) + 1, draft, previous }))}
     />
   );
 }
@@ -698,7 +697,7 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
   </div>;
 }
 
-type DraftCloseStep = "choose" | "failed" | "conflict";
+type DraftCloseStep = "choose" | "failed" | "conflict" | "review";
 
 function CharacterDraftClosePrompt(props: {
   step: DraftCloseStep;
@@ -719,9 +718,10 @@ function CharacterDraftClosePrompt(props: {
         aria-describedby="character-draft-close-description"
         tabIndex={-1}
       >
-        <h2 id="character-draft-close-title">Keep this character draft?</h2>
+        <h2 id="character-draft-close-title">{props.step === "review" ? "Discard your edits?" : "Keep this character draft?"}</h2>
         <p id="character-draft-close-description" role={props.step === "choose" ? undefined : "alert"}>
-          {props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
+          {props.step === "review" ? "The player’s shared plan will stay unchanged. Your edits and unsent feedback will be lost."
+            : props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
             : props.step === "conflict" ? "Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab."
               : "Choose what happens before the creator closes."}
         </p>
@@ -730,78 +730,73 @@ function CharacterDraftClosePrompt(props: {
           {props.step !== "conflict" && <button className="ghost-button" type="button" onClick={props.onDiscard}>
             {props.step === "failed" ? "Retry discard" : "Discard and close"}
           </button>}
-          {props.step === "choose"
+          {props.step !== "review" && (props.step === "choose"
             ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
-            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>}
+            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>)}
         </div>
       </div>
     </div>
   );
 }
 
-function CharacterSheetPreview({ load }: { load(): Promise<CharacterCreatorRulesPreview> }) {
-  const [result, setResult] = useState<CharacterCreatorRulesPreview["derived"] | "error">();
-  // The parent keys this component by the rules. A new callback for the
-  // same choices (including a name edit) must not restart a pending request.
-  const calculate = useEffectEvent(load);
-  useEffect(() => {
-    let current = true;
-    const timer = window.setTimeout(() => {
-      void calculate().then((preview) => {
-        if (current) setResult(preview.ok && preview.derived ? preview.derived : "error");
-      }).catch(() => {
-        if (current) setResult("error");
-      });
-    }, 180);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, []);
+const classIcons: Record<string, LucideIcon> = {
+  fighter: Swords, barbarian: Axe, bard: Music, cleric: ShieldPlus, druid: Leaf, paladin: ShieldCheck,
+  ranger: BowArrow, monk: Hand, sorcerer: Flame, warlock: Orbit, wizard: WandSparkles, rogue: VenetianMask
+};
 
-  // Reserve the same grid during calculation so the centered dialog doesn't
-  // move Create out from under a pointer when the response arrives.
-  const sheet = result === "error" ? undefined : result;
-  return (
-    <section className="creator-note standard-array-preview authoritative-character-preview" aria-label={sheet ? "Authoritative character sheet preview" : undefined}>
-      {sheet ? <strong>Authoritative derived sheet</strong>
-        : result === "error" ? <strong className="creator-error" role="alert">Sheet preview unavailable</strong>
-        : <strong role="status">Calculating sheet…</strong>}
-      <dl aria-hidden={!sheet}>
-        <div><dt>Armor Class</dt><dd>{sheet?.armorClass ?? "—"}</dd></div>
-        <div><dt>Hit Points</dt><dd>{sheet ? `${sheet.hitPoints.current}/${sheet.hitPoints.max}` : "—"}</dd></div>
-        <div><dt>Speed</dt><dd>{sheet ? `${sheet.speed} ft.` : "—"}</dd></div>
-        <div><dt>Proficiency</dt><dd>{sheet ? `+${sheet.proficiencyBonus}` : "—"}</dd></div>
-      </dl>
-    </section>
-  );
+function navigateCards(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const direction = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1
+    : ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 0;
+  if (!direction && event.key !== "Home" && event.key !== "End") return;
+  const cards = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+  const index = cards.findIndex((card) => card === event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? cards.length - 1
+    : (index + direction + cards.length) % cards.length;
+  cards[next]?.focus();
+  cards[next]?.click();
 }
 
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   store: CharacterDraftStore;
+  editor?: PlanEditor;
+  initiallyTouched: boolean;
   initialDraft?: StoredCharacterCreatorDraft;
+  previous?: StoredCharacterCreatorDraft;
+  onReview(next: StoredCharacterCreatorDraft, previous?: StoredCharacterCreatorDraft): void;
 }) {
   const steps = props.origins ? ["Class", "Origin", "Background", "Finish"] : ["Class", "Finish"];
-  const { store } = props;
+  const { store, editor } = props;
+  const planning = !!editor && !editor.access.gm;
+  const reviewing = !!editor?.access.gm;
+  const sourcePlanId = reviewing ? editor?.original?.id : undefined;
+  const [feedback, setFeedback] = useState("");
   const storedDraft = props.initialDraft;
   const initialInput = storedDraft?.input;
   const initialAbilityIncreases = Object.entries(initialInput?.abilityScoreIncreases ?? {});
   const standardArrayAbilities = props.origins?.standardArray?.abilities?.length === 6 ? props.origins.standardArray.abilities : [...dnd5eCreatorAbilities];
-  const standardArrayValues = props.origins?.standardArray?.values?.length === 6 ? props.origins.standardArray.values : [...dnd5eCreatorStandardArray];
-  const initialStandardArrayAssignment = validCreatorStandardArrayAssignment(initialInput?.standardArrayAssignment)
-    ? initialInput.standardArrayAssignment
-    : Object.fromEntries(standardArrayAbilities.map((ability, index) => [ability, standardArrayValues[index]!])) as Dnd5eStandardArrayAssignment;
   const initialTemplateId = storedDraft && props.templates.some((template) => template.id === storedDraft.templateId) ? storedDraft.templateId : props.templates[0]?.id ?? "";
   const [stepIndex, setStepIndex] = useState(Math.max(0, Math.min(steps.length - 1, storedDraft?.stepIndex ?? 0)));
   const [templateId, setTemplateId] = useState(initialTemplateId);
   const [name, setName] = useState(initialInput?.name ?? "");
-  const [ownerUserId, setOwnerUserId] = useState(initialInput?.ownerUserId ?? props.currentUserId);
+  const [ownerUserId, setOwnerUserId] = useState(editor ? editor.original?.userId ?? props.currentUserId : initialInput?.ownerUserId ?? props.currentUserId);
   const [speciesId, setSpeciesId] = useState(initialInput?.speciesId ?? "human");
   const [backgroundId, setBackgroundId] = useState(initialInput?.backgroundId ?? "soldier");
   const [spreadMode, setSpreadMode] = useState<"2-1" | "1-1-1">(initialAbilityIncreases.length === 3 ? "1-1-1" : "2-1");
   const [plusTwoChoice, setPlusTwoChoice] = useState(initialAbilityIncreases.find(([, value]) => value === 2)?.[0] ?? "");
   const [plusOneChoice, setPlusOneChoice] = useState(initialAbilityIncreases.find(([, value]) => value === 1)?.[0] ?? "");
-  const [standardArrayAssignment, setStandardArrayAssignment] = useState<Dnd5eStandardArrayAssignment>(initialStandardArrayAssignment);
+  const [scoreMethod, setScoreMethod] = useState<Dnd5eAbilityScoreMethod>(initialInput?.abilityScoreMethod ?? "standard-array");
+  const [scoreChoices, setScoreChoices] = useState(() => initialScoreChoices(initialInput, storedDraft?.scoreChoices));
+  const standardArrayAssignment = scoreChoices["standard-array"];
+  const [rolling, setRolling] = useState(false);
+  const [rollError, setRollError] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const [hostIssues, setHostIssues] = useState<{ build: string; messages: string[] }>();
+  const [previous, setPrevious] = useState(props.previous);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const lastStep = useRef(stepIndex);
   const [classSkillProficiencies, setClassSkillProficiencies] = useState<string[]>(initialInput?.classSkillProficiencies ?? []);
   const [originLanguageChoices, setOriginLanguageChoices] = useState<string[]>(initialInput?.originLanguageChoices ?? []);
   const [classLanguageChoices, setClassLanguageChoices] = useState<string[]>(initialInput?.classLanguageChoices ?? []);
@@ -834,12 +829,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [fightingStyle, setFightingStyle] = useState(initialInput?.fightingStyle ?? "defense");
   const [divineOrder, setDivineOrder] = useState(initialInput?.divineOrder ?? "protector");
   const [primalOrder, setPrimalOrder] = useState(initialInput?.primalOrder ?? "warden");
-  const [rogueExpertiseChoices, setRogueExpertiseChoices] = useState<string[]>(initialInput?.rogueExpertiseChoices ?? []);
+  const [selectedExpertise, setRogueExpertiseChoices] = useState<string[]>(initialInput?.rogueExpertiseChoices ?? []);
   const [eldritchInvocation, setEldritchInvocation] = useState(initialInput?.eldritchInvocation ?? "eldritch-mind");
   const [pactTomeCantripChoices, setPactTomeCantripChoices] = useState<string[]>(initialInput?.pactTomeCantripChoices ?? []);
   const [pactTomeRitualChoices, setPactTomeRitualChoices] = useState<string[]>(initialInput?.pactTomeRitualChoices ?? []);
-  const [draftTouched, setDraftTouched] = useState(Boolean(storedDraft));
-  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(storedDraft ? "saved" : "idle");
+  const [draftTouched, setDraftTouched] = useState(props.initiallyTouched);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(props.initiallyTouched && !reviewing ? "saved" : "idle");
   const [closeStep, setCloseStep] = useState<DraftCloseStep>();
   const closePromptOpen = Boolean(closeStep);
   const [creating, setCreating] = useState(false);
@@ -863,13 +858,22 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       return;
     }
     if (draftTouched) {
-      setCloseStep("choose");
+      setCloseStep(reviewing ? "review" : "choose");
       return;
     }
     props.onClose();
   }
 
-  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed });
+  const withdrawn = !!(reviewing && editor?.stale && !creating && !unconfirmed);
+  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: bodyRef });
+  useLayoutEffect(() => {
+    if (lastStep.current === stepIndex || !bodyRef.current) return;
+    lastStep.current = stepIndex;
+    bodyRef.current.scrollTop = 0;
+    bodyRef.current.focus({ preventScroll: true });
+    setPrevious(undefined);
+    setError("");
+  }, [stepIndex]);
 
   const template = props.templates.find((item) => item.id === templateId);
   const origins = props.origins;
@@ -905,7 +909,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const abilityScoreIncreases: Record<string, number> = spreadMode === "2-1"
     ? { [plusTwo]: 2, [plusOne]: 1 }
     : Object.fromEntries(spreadAbilities.map((ability) => [ability, 1]));
-  const finalAbilityPreview = previewCreatorAbilityScores(standardArrayAssignment, abilityScoreIncreases);
+  const baseScores = selectedScores(scoreMethod, scoreChoices);
+  const finalAbilityPreview = baseScores && previewCreatorAbilityScores(baseScores, abilityScoreIncreases);
   const humanSkillOptions = origins?.skills.filter((skill) => !background?.skillProficiencies.includes(skill.id) && !classSkillProficiencies.includes(skill.id)) ?? [];
   const classSkillOptions = origins?.skills.filter((skill) =>
     classSkillChoice?.skillIds.includes(skill.id)
@@ -934,37 +939,47 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const backgroundMagicInitiate = origins?.originFeatOptions.find((feat) => feat.id === background?.feat && feat.magicInitiateClass);
   const humanMagicInitiate = speciesId === "human" ? origins?.originFeatOptions.find((feat) => feat.id === originFeat && feat.magicInitiateClass) : undefined;
   const magicInitiateOptions = (feat: typeof backgroundMagicInitiate, level: 0 | 1) => origins?.spellOptions.filter((spell) => spell.level === level && feat?.magicInitiateClass && spell.classes.includes(feat.magicInitiateClass)) ?? [];
-  const selectedSkilledSkillIds = skilledProficiencyChoices.filter((id) => origins?.skilledProficiencyOptions.some((option) => option.id === id && option.category === "skill"));
-  const rogueExpertiseOptions = origins?.skills.filter((skill) => background?.skillProficiencies.includes(skill.id) || classSkillProficiencies.includes(skill.id) || (speciesId === "human" && skillProficiency === skill.id) || selectedSkilledSkillIds.includes(skill.id)) ?? [];
+  const known = knownBeforeSkilled(background, classStartingEquipment, {
+    classSkillProficiencies, classToolProficiencyChoices, backgroundToolProficiencyChoice: resolvedBackgroundToolProficiencyChoice,
+    skillProficiency: speciesId === "human" ? skillProficiency : undefined
+  });
+  const activeSkilled = speciesId === "human" && originFeat === "Skilled" ? skilledProficiencyChoices : [];
+  const rogueExpertiseOptions = origins?.skills.filter((skill) => known.has(skill.id) || activeSkilled.includes(skill.id)) ?? [];
+  const rogueExpertiseChoices = selectedExpertise.filter((id) => rogueExpertiseOptions.some((skill) => skill.id === id));
   const pactTomeCantripOptions = origins?.spellOptions.filter((spell) => spell.level === 0) ?? [];
   const pactTomeRitualOptions = origins?.spellOptions.filter((spell) => spell.level === 1 && spell.ritual) ?? [];
   const selectedStartingGp = (classEquipmentPackage?.gp ?? 0) + (backgroundEquipmentPackage?.gp ?? 0);
   const speciesNeedsSpellAbility = speciesId === "elf" || speciesId === "gnome" || speciesId === "tiefling";
   const buildSummary = [species?.name, background?.name, template?.name].filter(Boolean).join(" ");
   const spellLabels = (ids: string[]) => ids.map((id) => origins?.spellOptions.find((spell) => spell.id === id)?.name ?? prettyOriginId(id));
-  const classChoiceSummary = [
-    templateId === "fighter" ? origins?.fightingStyles.find((choice) => choice.id === fightingStyle)?.name : undefined,
-    templateId === "cleric" ? origins?.divineOrders.find((choice) => choice.id === divineOrder)?.name : undefined,
-    templateId === "druid" ? origins?.primalOrders.find((choice) => choice.id === primalOrder)?.name : undefined,
-    templateId === "warlock" ? origins?.eldritchInvocations.find((choice) => choice.id === eldritchInvocation)?.name : undefined,
-    templateId === "rogue" && rogueExpertiseChoices.length > 0 ? `Expertise: ${rogueExpertiseChoices.map(prettyOriginId).join(", ")}` : undefined
-  ].filter((value): value is string => Boolean(value));
-  const spellChoiceSummary = [
-    classCantripChoices.length > 0 ? `Cantrips: ${spellLabels(classCantripChoices).join(", ")}` : undefined,
-    wizardSpellbookChoices.length > 0 ? `Spellbook: ${spellLabels(wizardSpellbookChoices).join(", ")}` : undefined,
-    classPreparedSpellChoices.length > 0 ? `Prepared: ${spellLabels(classPreparedSpellChoices).join(", ")}` : undefined,
-    (classSpellChoice?.alwaysPreparedSpellIds.length ?? 0) > 0 ? `Always prepared: ${spellLabels(classSpellChoice?.alwaysPreparedSpellIds ?? []).join(", ")}` : undefined,
-    backgroundMagicInitiate ? `${backgroundMagicInitiate.name}: ${spellLabels([...backgroundMagicInitiateCantrips, ...(backgroundMagicInitiateSpell ? [backgroundMagicInitiateSpell] : [])]).join(", ")} (${prettyOriginId(backgroundMagicInitiateAbility)})` : undefined,
-    humanMagicInitiate ? `${humanMagicInitiate.name}: ${spellLabels([...originFeatMagicInitiateCantrips, ...(originFeatMagicInitiateSpell ? [originFeatMagicInitiateSpell] : [])]).join(", ")} (${prettyOriginId(originFeatMagicInitiateAbility)})` : undefined,
-    eldritchInvocation === "pact-of-the-tome" ? `Pact Tome: ${spellLabels([...pactTomeCantripChoices, ...pactTomeRitualChoices]).join(", ")}` : undefined
-  ].filter((value): value is string => Boolean(value));
+  const choices = [
+    speciesId === "human" && originFeat && ["Human origin feat", [originFeat, ...activeSkilled.map(prettyOriginId)].join(" · ")],
+    templateId === "fighter" && ["Fighting style", origins?.fightingStyles.find((choice) => choice.id === fightingStyle)?.name],
+    templateId === "cleric" && ["Divine order", origins?.divineOrders.find((choice) => choice.id === divineOrder)?.name],
+    templateId === "druid" && ["Primal order", origins?.primalOrders.find((choice) => choice.id === primalOrder)?.name],
+    templateId === "warlock" && ["Eldritch invocation", origins?.eldritchInvocations.find((choice) => choice.id === eldritchInvocation)?.name],
+    templateId === "rogue" && ["Expertise", rogueExpertiseChoices.map(prettyOriginId).join(", ")],
+    ["Cantrips", spellLabels(classCantripChoices).join(", ")],
+    templateId === "wizard" && ["Spellbook", spellLabels(wizardSpellbookChoices).join(", ")],
+    ["Prepared", spellLabels(classPreparedSpellChoices).join(", ")],
+    ["Always prepared", spellLabels(classSpellChoice?.alwaysPreparedSpellIds ?? []).join(", ")],
+    backgroundMagicInitiate && [`${backgroundMagicInitiate.name} · ${prettyOriginId(backgroundMagicInitiateAbility)}`, spellLabels([...backgroundMagicInitiateCantrips, ...(backgroundMagicInitiateSpell ? [backgroundMagicInitiateSpell] : [])]).join(", ")],
+    humanMagicInitiate && [`Human · ${humanMagicInitiate.name} · ${prettyOriginId(originFeatMagicInitiateAbility)}`, spellLabels([...originFeatMagicInitiateCantrips, ...(originFeatMagicInitiateSpell ? [originFeatMagicInitiateSpell] : [])]).join(", ")],
+    templateId === "warlock" && eldritchInvocation === "pact-of-the-tome" && ["Pact Tome", spellLabels([...pactTomeCantripChoices, ...pactTomeRitualChoices]).join(", ")]
+  ].filter((row): row is [string, string] => Array.isArray(row) && Boolean(row[1]));
 
   function creationInput(): CharacterCreateInput {
     const input: CharacterCreateInput = { name, ownerUserId };
     if (!origins) return input;
     input.creationMode = "level-one-srd";
-    input.abilityScoreMethod = "standard-array";
-    input.standardArrayAssignment = { ...standardArrayAssignment };
+    if (scoreMethod === "standard-array") {
+      input.abilityScoreMethod = "standard-array";
+      input.standardArrayAssignment = { ...standardArrayAssignment };
+    } else {
+      input.abilityScoreMethod = scoreMethod;
+      if (baseScores) input.abilityScores = { ...baseScores };
+      if (scoreMethod === "rolled") input.scoreRoll = scoreChoices.rolled?.scoreRoll;
+    }
     input.backgroundId = backgroundId;
     input.speciesId = speciesId;
     input.abilityScoreIncreases = abilityScoreIncreases;
@@ -1064,18 +1079,74 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const draftSnapshot: StoredCharacterCreatorDraft = {
     templateId,
     stepIndex,
-    input: creationInput()
+    input: creationInput(),
+    ...(origins ? { scoreChoices } : {})
   };
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
+  const owners = props.members.filter((member) => member.campaignId === props.campaignId && member.active);
+  const missingOwner = !owners.some((member) => member.user.id === ownerUserId);
+  if (missingOwner) validationIssues.push({ step: "Finish", message: "Choose a current member to play this character." });
   const draftFingerprint = JSON.stringify(draftSnapshot);
   const { onPreview } = props;
-  const previewInput = stepName === "Finish" && validationIssues.length === 0
-    ? characterPreviewInput(template, draftSnapshot.input) : undefined;
+  const activeScoreError = characterScoreIssue(draftSnapshot.input);
+  const previewOpen = stepName === "Finish" || (stepName === "Background" && showPreview);
+  const incomplete = validationIssues.some((issue) => issue.step !== "Finish");
+  // An explicitly requested early look can use the same recommendations
+  // as Fill choices. Never synthesize dice, scores or a finished submission.
+  const forPreview = !incomplete ? draftSnapshot.input :
+    stepName === "Background" && previewOpen && !activeScoreError && template && origins
+      ? suggestCharacter(templateId, origins, { ownerUserId, name: template.name }, draftSnapshot.input)
+      : undefined;
+  const previewInput = previewOpen && forPreview ? characterPreviewInput(template, forPreview) : undefined;
+  if (previewInput && sourcePlanId) previewInput.sourcePlanId = sourcePlanId;
+  const build = JSON.stringify([templateId, previewInput]);
+  const preview = onPreview && template && previewInput && <CharacterSheetPreview build={build} suggested={incomplete}
+    load={(signal) => onPreview(template, previewInput, signal)}
+    onReview={(evaluated, messages) => setHostIssues(messages.length ? { build: evaluated, messages } : undefined)} />;
+  if (preview && !incomplete && hostIssues?.build === build) {
+    for (const message of hostIssues.messages) validationIssues.push({ step: "Background", message });
+  }
+  const exportable = !reviewing && template && stepName === "Finish" && !validationIssues.length
+    ? planChoices(template.id, draftSnapshot.input) : undefined;
+  if (planning && !validationIssues.length && stepName === "Finish" && !exportable) {
+    validationIssues.push({ step: "Finish", message: "Use a single-line name of up to 120 characters and valid character choices." });
+  }
+  if (editor?.stale) validationIssues.push({ step: "Finish", message: "This plan changed. Close and reopen character plans to check the latest version." });
+  if (planning && !draftTouched && editor?.original?.status === "sent") validationIssues.push({ step: "Finish", message: "This version is already with your GM. Make a change before resending." });
+  if (reviewing && feedback.trim()) validationIssues.push({ step: "Finish", message: "Send or clear your feedback before approving." });
 
   useEffect(() => {
-    if (!draftTouched || unconfirmed) return;
+    if (!draftTouched || unconfirmed || reviewing) return;
     setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
-  }, [draftFingerprint, store, draftTouched, unconfirmed]);
+  }, [draftFingerprint, store, draftTouched, unconfirmed, reviewing]);
+  useLayoutEffect(() => {
+    if (error) bodyRef.current?.querySelector<HTMLElement>(".creator-error[role=alert]")?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+
+  function loadPlan(fields: CharacterPlanChoices) {
+    const target = props.templates.find((item) => item.id === fields.templateId && item.systemId === "dnd-5e-srd");
+    const draft = planDraft(fields, props.currentUserId);
+    if (!target || !origins || validateCharacterCreatorInput({ template: target, origins, value: draft.input }).length) {
+      setError("These choices don’t match the current level-one rules. Review the plan at the original table.");
+      return;
+    }
+    if (!planning) draft.input.ownerUserId = "";
+    props.onReview(draft);
+  }
+
+  async function sendFeedback() {
+    if (!editor?.original || !reviewing || editor.stale || creating || !feedback.trim()) return;
+    const { id, updatedAt } = editor.original;
+    setCreating(true);
+    setError("");
+    try {
+      await editor.access.update({ action: "return", id, expectedUpdatedAt: updatedAt, feedback: feedback.trim() });
+      props.onClose();
+    } catch (reason) {
+      setCreating(false);
+      setError(errorMessage(reason));
+    }
+  }
 
   function discardDraft(): void {
     const result = store.change();
@@ -1097,6 +1168,25 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   async function submit() {
     if (!template || creating || (!unconfirmed && validationIssues.length > 0)) return;
+    if (editor && planning) {
+      if (!exportable || editor.stale) return;
+      if (store.change(draftSnapshot) === "conflict") {
+        setDraftSaveStatus("conflict");
+        setError("Another tab changed your draft. Download this plan or reopen to review its copy.");
+        return;
+      }
+      setCreating(true);
+      setError("");
+      try {
+        await sendCharacterPlan(editor, exportable);
+        store.change();
+        props.onClose();
+      } catch (reason) {
+        setCreating(false);
+        setError(errorMessage(reason));
+      }
+      return;
+    }
     // Freeze the exact input before the first request. Restoring a draft never
     // sends it, and checking it must not substitute today's form defaults.
     const submitted = unconfirmed ?? {
@@ -1112,10 +1202,10 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setCreating(true);
     setError("");
     try {
-      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed });
+      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed }, sourcePlanId);
       store.change();
     } catch (submitError) {
-      if (!unconfirmed && submitError instanceof ApiError && [400, 401, 403, 404, 422].includes(submitError.status)) {
+      if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || (reviewing && submitError.status === 409))) {
         setDraftSaveStatus(store.change(draftSnapshot));
       } else {
         setUnconfirmed(submitted);
@@ -1125,10 +1215,39 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     }
   }
 
-  function assignStandardArrayScore(ability: Dnd5eAbility, score: number): void {
-    setStandardArrayAssignment((current) => swapCreatorStandardArrayScore(current, ability, score, standardArrayAbilities));
+  function applySuggestions() {
+    if (!origins || !template || rolling) return;
+    const next = suggestCharacter(template.id, origins, { name, ownerUserId }, stepName === "Class" ? undefined : draftSnapshot.input);
+    if (!next) {
+      setError("The class catalog is incomplete. Reopen the creator or choose the options yourself.");
+      return;
+    }
+    const first = validateCharacterCreatorInput({ template, origins, value: next })
+      .find((issue) => issue.step !== "Finish");
+    if (first) {
+      setError(first.message);
+      return;
+    }
+    props.onReview({ templateId, stepIndex: steps.length - 1, input: next, scoreChoices: initialScoreChoices(next, scoreChoices) }, draftSnapshot);
   }
 
+  async function rollScores() {
+    if (!props.onRollScores || rolling) return;
+    setRolling(true);
+    setRollError("");
+    try {
+      const scoreRoll = await props.onRollScores();
+      const abilityScores = suggestScores(templateId, scoreRoll.dice.map(rolledScore));
+      setScoreChoices((current) => ({ ...current, rolled: { scoreRoll, abilityScores } }));
+      setDraftTouched(true);
+    } catch (reason) {
+      setRollError(errorMessage(reason));
+    } finally {
+      setRolling(false);
+    }
+  }
+
+  if (withdrawn) return <CharacterPlanUnavailable onClose={props.onClose} />;
   if (unconfirmed) {
     return <CheckCharacterCreation name={unconfirmed.input.name} busy={creating} error={error}
       saved={draftSaveStatus === "saved"} close={props.onClose} check={() => void submit()}
@@ -1139,20 +1258,24 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       }} />;
   }
 
-  const visibleValidationIssues = stepName === "Finish" ? validationIssues : validationIssues.filter((issue) => issue.step === stepName);
-  const nextDisabled = validationIssues.some((issue) => issue.step === stepName);
+  const visibleValidationIssues = validationIssues.filter((issue) => steps.indexOf(issue.step) <= stepIndex);
+  const nextDisabled = rolling || visibleValidationIssues.length > 0;
+  const suggestion = origins && classSuggestions[templateId];
+  const quickBuild = suggestion && stepName === "Class";
+  const pointsLeft = scoreMethod === "point-buy" ? pointBuyBudget - pointBuyCost(scoreChoices["point-buy"]) : 0;
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
+    <div className="modal-backdrop creator-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
       <div
         ref={dialogRef}
-        className="modal-dialog character-creator"
+        className="modal-dialog character-creator guided-creator"
+        data-guided={!!origins || undefined}
         role="dialog"
         aria-modal={closePromptOpen ? undefined : "true"}
         aria-hidden={closePromptOpen ? "true" : undefined}
         inert={closePromptOpen ? true : undefined}
         aria-busy={creating || undefined}
-        aria-label="Character creator"
+        aria-label={planning ? "Plan a character" : reviewing ? "Review character plan" : "Character creator"}
         tabIndex={-1}
         // Run after the field handler. Updating this controlled form during
         // input capture can restore the old value before the first change.
@@ -1163,40 +1286,69 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       >
         <header className="creator-header">
           <div>
-            <h2>Create a character</h2>
-            <p>{buildSummary || template?.name || "Choose a class to begin"}</p>
+            <h2>{planning ? "Plan a character" : reviewing ? "Review character plan" : "Create a character"}</h2>
+            <p>{stepName === "Class" && origins ? "Level 1 · D&D SRD 5.2.1" : buildSummary || template?.name || "Choose a class to begin"}</p>
+            {reviewing ? <small>Edits stay here until approval.</small>
+              : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? "Edits stay private until you send." : "Only this browser keeps your draft."}</small>}
             {draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
             {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
             {draftTouched && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.</small>}
           </div>
           <div className="inline-actions" inert={creating || undefined}>
-            {draftTouched && <button className="ghost-button" type="button" onClick={discardDraft}>Discard draft</button>}
+            {draftTouched && !reviewing && <button className="ghost-button" type="button" onClick={requestClose} aria-label="Discard draft" title="Discard draft">
+              <Trash2 aria-hidden="true" size={16} /><span>Discard draft</span>
+            </button>}
             <button className="icon-button" type="button" aria-label="Close character creator" onClick={requestClose}><X size={16} /></button>
           </div>
         </header>
         <nav className="creator-steps" aria-label="Creator steps" inert={creating || undefined}>
           {steps.map((step, index) => (
-            <button key={step} type="button" className={index === stepIndex ? "creator-step active" : index < stepIndex ? "creator-step done" : "creator-step"} onClick={() => setStepIndex(Math.min(index, stepIndex))} disabled={index > stepIndex}>
+            <button key={step} type="button" aria-current={index === stepIndex ? "step" : undefined} className={index === stepIndex ? "creator-step active" : index < stepIndex ? "creator-step done" : "creator-step"} onClick={() => setStepIndex(Math.min(index, stepIndex))} disabled={rolling || index > stepIndex}>
               {index < stepIndex ? <Check size={12} /> : <span className="creator-step-number">{index + 1}</span>} {step}
             </button>
           ))}
         </nav>
-        <div className="creator-body" inert={creating || undefined}>
+        <div ref={bodyRef} className="creator-body" role="group" aria-label={stepName + " choices"} tabIndex={-1} inert={creating || undefined}>
+          {quickBuild && <section className="creator-starter" aria-label="Suggested level one character">
+            <div>
+              <strong>{template?.name} · {prettyOriginId(suggestion.species)} · {prettyOriginId(suggestion.background)}</strong>
+              <p>Quick build suggests a complete character with the standard array. Choose Next to make your own picks.</p>
+              {planning && <p>Send your plan to the GMs when it’s ready. They can edit and create it for you.</p>}
+            </div>
+            {!draftTouched && !editor?.original && <LoadPlan onRead={loadPlan} />}
+          </section>}
+          {origins && suggestion && (stepName === "Origin" || stepName === "Background") &&
+            <section className="creator-starter" aria-label="Complete character choices">
+              <div>
+                <strong>{stepName === "Origin" ? "Pick a species and languages" : "Choose your background, scores and gear"}</strong>
+                <p>{activeScoreError ? activeScoreError.message : "Fill gaps and replace conflicting choices, then review everything."}</p>
+              </div>
+              <button type="button" className="ghost-button" disabled={rolling || !!activeScoreError} onClick={applySuggestions}>Fill choices</button>
+            </section>}
+          {previous && stepName === "Finish" && <div className="creator-starter">
+            <div><strong>Review your {template?.name}</strong><p>Change any choice above. {planning ? "A GM must approve your plan." : reviewing ? "Approval creates this character for the player." : "Only Create character adds this hero to the party."}</p></div>
+            <button className="ghost-button" type="button" onClick={() => props.onReview({
+              ...previous, input: { ...previous.input, name: initialInput?.name === name ? previous.input.name : name, ownerUserId }
+            })}>Undo suggestions</button>
+          </div>}
           {stepName === "Class" && (
-            <div className="creator-grid" role="radiogroup" aria-label="Class">
-              {props.templates.map((item) => (
-                <button key={item.id} type="button" role="radio" aria-checked={item.id === templateId} className={item.id === templateId ? "creator-card selected" : "creator-card"} onClick={() => { setTemplateId(item.id); setClassSkillProficiencies([]); setClassLanguageChoices([]); setClassEquipmentPackageChoice(""); setClassEquipmentChoiceValues({}); setClassToolProficiencyChoices([]); setWeaponMasteryChoices([]); setClassCantripChoices([]); setClassPreparedSpellChoices([]); setWizardSpellbookChoices([]); setRogueExpertiseChoices([]); setPactTomeCantripChoices([]); setPactTomeRitualChoices([]); }}>
-                  <strong>{item.name}</strong>
-                  <small>{item.summary}</small>
+            <div className="creator-grid" role="radiogroup" aria-label="Class" onKeyDown={navigateCards}>
+              {props.templates.map((item) => {
+                const Icon = origins && classIcons[item.id];
+                return (
+                <button key={item.id} type="button" role="radio" aria-checked={item.id === templateId} tabIndex={item.id === templateId ? 0 : -1} className={item.id === templateId ? "creator-card selected" : "creator-card"} onClick={() => { if (item.id === templateId) return; setTemplateId(item.id); setClassSkillProficiencies([]); setClassLanguageChoices([]); setClassEquipmentPackageChoice(""); setClassEquipmentChoiceValues({}); setClassToolProficiencyChoices([]); setWeaponMasteryChoices([]); setClassCantripChoices([]); setClassPreparedSpellChoices([]); setWizardSpellbookChoices([]); setRogueExpertiseChoices([]); setPactTomeCantripChoices([]); setPactTomeRitualChoices([]); }}>
+                  <strong>{Icon && <Icon aria-hidden="true" size={19} />}{item.name}</strong>
+                  <small>{origins && classSuggestions[item.id]?.approach || item.summary}</small>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
           {stepName === "Origin" && origins && (
             <>
-              <div className="creator-grid compact" role="radiogroup" aria-label="Species">
+              <div className="creator-grid compact" role="radiogroup" aria-label="Species" onKeyDown={navigateCards}>
                 {origins.species.map((item) => (
-                  <button key={item.id} type="button" role="radio" aria-checked={item.id === speciesId} className={item.id === speciesId ? "creator-card selected" : "creator-card"} onClick={() => setSpeciesId(item.id)}>
+                  <button key={item.id} type="button" role="radio" aria-checked={item.id === speciesId} tabIndex={item.id === speciesId ? 0 : -1} className={item.id === speciesId ? "creator-card selected" : "creator-card"} onClick={() => setSpeciesId(item.id)}>
                     <strong>{item.name}</strong>
                     <small>{item.size} · {item.speed} ft. · {item.traits.slice(0, 3).join(", ")}</small>
                   </button>
@@ -1231,12 +1383,15 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       <span>Skillful proficiency</span>
                       <select aria-label="Human skill proficiency" value={skillProficiency} onChange={(event) => setSkillProficiency(event.target.value)}>
                         <option value="">Choose a skill</option>
+                        {skillProficiency && !humanSkillOptions.some((skill) => skill.id === skillProficiency) &&
+                          <option disabled value={skillProficiency}>{prettyOriginId(skillProficiency)} · choose a different skill</option>}
                         {humanSkillOptions.map((skill) => <option key={skill.id} value={skill.id}>{skill.label}</option>)}
                       </select>
                     </label>
                     <label>
                       <span>Versatile origin feat</span>
                       <select aria-label="Human origin feat" value={originFeat} onChange={(event) => { setOriginFeat(event.target.value); setSkilledProficiencyChoices([]); setOriginFeatMagicInitiateCantrips([]); setOriginFeatMagicInitiateSpell(""); }}>
+                        {originFeat === background?.feat && <option disabled value={originFeat}>{originFeat} · already granted</option>}
                         {origins.originFeats.filter((feat) => feat !== background?.feat).map((feat) => <option key={feat} value={feat}>{feat}</option>)}
                       </select>
                     </label>
@@ -1249,13 +1404,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                     <div className="creator-skill-options">
                       {origins.skilledProficiencyOptions.map((option) => {
                         const checked = skilledProficiencyChoices.includes(option.id);
-                        const alreadyKnown = option.category === "skill"
-                          ? background?.skillProficiencies.includes(option.id) || classSkillProficiencies.includes(option.id) || skillProficiency === option.id
-                          : background?.toolProficiencies.includes(option.id) || classToolProficiencyChoices.includes(option.id) || backgroundToolProficiencyChoice === option.id;
+                        const alreadyKnown = known.get(option.id);
                         return (
                           <label key={`${option.category}-${option.id}`}>
-                            <input type="checkbox" checked={checked} disabled={Boolean(alreadyKnown) || (!checked && skilledProficiencyChoices.length >= 3)} onChange={(event) => setSkilledProficiencyChoices((current) => event.target.checked ? [...current.filter((id) => id !== option.id), option.id].slice(0, 3) : current.filter((id) => id !== option.id))} />
-                            <span>{option.label} <small>{option.category}</small></span>
+                            <input type="checkbox" checked={checked} disabled={!checked && (!!alreadyKnown || skilledProficiencyChoices.length >= 3)}
+                              onChange={(event) => setSkilledProficiencyChoices(updateCreatorPicks(skilledProficiencyChoices, option.id, event.target.checked, 3))} />
+                            <span>{option.label} <small>{alreadyKnown ? "from " + alreadyKnown : option.category}</small></span>
                           </label>
                         );
                       })}
@@ -1271,7 +1425,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       spells={magicInitiateOptions(humanMagicInitiate, 0)}
                       selectedSpellIds={originFeatMagicInitiateCantrips}
                       capacity={2}
-                      onSelectionChange={(spellId, checked) => setOriginFeatMagicInitiateCantrips((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, 2))}
+                      onSelectionChange={(spellId, checked) => setOriginFeatMagicInitiateCantrips((current) => updateCreatorPicks(current, spellId, checked, 2))}
                     />
                     <label><span>Level 1 spell</span><select aria-label="Human Magic Initiate level 1 spell" value={originFeatMagicInitiateSpell} onChange={(event) => setOriginFeatMagicInitiateSpell(event.target.value)}><option value="">Choose a spell</option>{magicInitiateOptions(humanMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
                     <label><span>Spellcasting ability</span><select aria-label="Human Magic Initiate spellcasting ability" value={originFeatMagicInitiateAbility} onChange={(event) => setOriginFeatMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
@@ -1371,15 +1525,49 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
           {stepName === "Background" && origins && (
             <>
-              <div className="creator-grid compact" role="radiogroup" aria-label="Background">
+              <div className="creator-grid compact" role="radiogroup" aria-label="Background" onKeyDown={navigateCards}>
                 {origins.backgrounds.map((item) => (
-                  <button key={item.id} type="button" role="radio" aria-checked={item.id === backgroundId} className={item.id === backgroundId ? "creator-card selected" : "creator-card"} onClick={() => { setBackgroundId(item.id); setClassSkillProficiencies([]); setBackgroundEquipmentPackageChoice(""); setBackgroundEquipmentChoiceValues({}); setBackgroundToolProficiencyChoice(""); setBackgroundMagicInitiateCantrips([]); setBackgroundMagicInitiateSpell(""); }}>
+                  <button key={item.id} type="button" role="radio" aria-checked={item.id === backgroundId} tabIndex={item.id === backgroundId ? 0 : -1} className={item.id === backgroundId ? "creator-card selected" : "creator-card"} onClick={() => { if (item.id === backgroundId) return; setBackgroundId(item.id); setRogueExpertiseChoices([]); setClassSkillProficiencies([]); setBackgroundEquipmentPackageChoice(""); setBackgroundEquipmentChoiceValues({}); setBackgroundToolProficiencyChoice(""); setBackgroundMagicInitiateCantrips([]); setBackgroundMagicInitiateSpell(""); }}>
                     <strong>{item.name}</strong>
                     <small>{item.feat} · {item.skillProficiencies.map(prettyOriginId).join(", ")}</small>
                   </button>
                 ))}
               </div>
               <div className="creator-choices">
+                <CharacterCreatorScores
+                  templateId={templateId} method={scoreMethod} choices={scoreChoices} increases={abilityScoreIncreases}
+                  onMethod={(method) => { setScoreMethod(method); setDraftTouched(true); setRollError(""); }}
+                  onChange={(choices) => { setScoreChoices(choices); setDraftTouched(true); }}
+                  onRoll={props.onRollScores && (() => void rollScores())} rolling={rolling} rollError={rollError}
+                />
+                <strong className="creator-note">Background increases · {background?.name}</strong>
+                <div className="segmented-control" role="group" aria-label="Ability score spread">
+                  <button aria-pressed={spreadMode === "2-1"} className={spreadMode === "2-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("2-1")}>+2 / +1</button>
+                  <button aria-pressed={spreadMode === "1-1-1"} className={spreadMode === "1-1-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("1-1-1")}>+1 / +1 / +1</button>
+                </div>
+                {spreadMode === "2-1" ? (
+                  <>
+                    <label>
+                      <span>+2 to</span>
+                      <select aria-label="Plus two ability" value={plusTwo} onChange={(event) => setPlusTwoChoice(event.target.value)}>
+                        {spreadAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>+1 to</span>
+                      <select aria-label="Plus one ability" value={plusOne} onChange={(event) => setPlusOneChoice(event.target.value)}>
+                        {spreadAbilities.filter((ability) => ability !== plusTwo).map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <p className="creator-note">+1 to {spreadAbilities.map(prettyOriginId).join(", ")}.</p>
+                )}
+                {onPreview && <button type="button" className="ghost-button creator-preview-switch"
+                  aria-expanded={showPreview} onClick={() => setShowPreview(!showPreview)}>
+                  {showPreview ? "Hide live sheet" : "Preview stats and actions"}
+                </button>}
+                {showPreview && (preview || <p className="creator-note" role="status">{activeScoreError?.message ?? "Complete the remaining choices below for a live sheet preview."}</p>)}
                 {classSkillChoice && (
                   <fieldset className="creator-skill-choices">
                     <legend>{classSkillChoice.className} class skills ({classSkillProficiencies.length}/{classSkillChoice.count})</legend>
@@ -1407,7 +1595,16 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   <fieldset className="creator-skill-choices">
                     <legend>Rogue Expertise ({rogueExpertiseChoices.length}/2)</legend>
                     <p className="creator-note">Choose two current skill proficiencies.</p>
-                    <div className="creator-skill-options">{rogueExpertiseOptions.map((skill) => { const checked = rogueExpertiseChoices.includes(skill.id); return <label key={skill.id}><input type="checkbox" checked={checked} disabled={!checked && rogueExpertiseChoices.length >= 2} onChange={(event) => setRogueExpertiseChoices((current) => event.target.checked ? [...current.filter((id) => id !== skill.id), skill.id].slice(0, 2) : current.filter((id) => id !== skill.id))} /><span>{skill.label}</span></label>; })}</div>
+                    <div className="creator-skill-options">
+                      {rogueExpertiseOptions.map((skill) => {
+                        const checked = rogueExpertiseChoices.includes(skill.id);
+                        return <label key={skill.id}>
+                          <input type="checkbox" checked={checked} disabled={!checked && rogueExpertiseChoices.length >= 2}
+                            onChange={(event) => setRogueExpertiseChoices(updateCreatorPicks(rogueExpertiseChoices, skill.id, event.target.checked, 2))} />
+                          <span>{skill.label}</span>
+                        </label>;
+                      })}
+                    </div>
                   </fieldset>
                 )}
                 {backgroundMagicInitiate && (
@@ -1419,7 +1616,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       spells={magicInitiateOptions(backgroundMagicInitiate, 0)}
                       selectedSpellIds={backgroundMagicInitiateCantrips}
                       capacity={2}
-                      onSelectionChange={(spellId, checked) => setBackgroundMagicInitiateCantrips((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, 2))}
+                      onSelectionChange={(spellId, checked) => setBackgroundMagicInitiateCantrips((current) => updateCreatorPicks(current, spellId, checked, 2))}
                     />
                     <label><span>Level 1 spell</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate level 1 spell`} value={backgroundMagicInitiateSpell} onChange={(event) => setBackgroundMagicInitiateSpell(event.target.value)}><option value="">Choose a spell</option>{magicInitiateOptions(backgroundMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
                     <label><span>Spellcasting ability</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate spellcasting ability`} value={backgroundMagicInitiateAbility} onChange={(event) => setBackgroundMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
@@ -1439,22 +1636,22 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {eldritchInvocation === "pact-of-the-tome" && templateId === "warlock" && (
                   <>
-                    <fieldset className="creator-skill-choices"><legend>Pact Tome cantrips ({pactTomeCantripChoices.length}/3)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome cantrip" spells={pactTomeCantripOptions} selectedSpellIds={pactTomeCantripChoices} capacity={3} onSelectionChange={(spellId, checked) => setPactTomeCantripChoices((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, 3))} /></fieldset>
-                    <fieldset className="creator-skill-choices"><legend>Pact Tome rituals ({pactTomeRitualChoices.length}/2)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome ritual" spells={pactTomeRitualOptions} selectedSpellIds={pactTomeRitualChoices} capacity={2} onSelectionChange={(spellId, checked) => setPactTomeRitualChoices((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, 2))} /></fieldset>
+                    <fieldset className="creator-skill-choices"><legend>Pact Tome cantrips ({pactTomeCantripChoices.length}/3)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome cantrip" spells={pactTomeCantripOptions} selectedSpellIds={pactTomeCantripChoices} capacity={3} onSelectionChange={(spellId, checked) => setPactTomeCantripChoices((current) => updateCreatorPicks(current, spellId, checked, 3))} /></fieldset>
+                    <fieldset className="creator-skill-choices"><legend>Pact Tome rituals ({pactTomeRitualChoices.length}/2)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome ritual" spells={pactTomeRitualOptions} selectedSpellIds={pactTomeRitualChoices} capacity={2} onSelectionChange={(spellId, checked) => setPactTomeRitualChoices((current) => updateCreatorPicks(current, spellId, checked, 2))} /></fieldset>
                   </>
                 )}
                 {classSpellChoice && expectedClassCantripCount > 0 && (
                   <fieldset className="creator-skill-choices" aria-describedby={classSpellHelpId}>
                     <legend>{classSpellChoice.className} cantrips ({classCantripChoices.length}/{expectedClassCantripCount})</legend>
                     <p id={classSpellHelpId} className="creator-note">Choose from the published SRD class list.</p>
-                    <CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} cantrip`} spells={classCantripOptions} selectedSpellIds={classCantripChoices} capacity={expectedClassCantripCount} onSelectionChange={(spellId, checked) => setClassCantripChoices((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, expectedClassCantripCount))} />
+                    <CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} cantrip`} spells={classCantripOptions} selectedSpellIds={classCantripChoices} capacity={expectedClassCantripCount} onSelectionChange={(spellId, checked) => setClassCantripChoices((current) => updateCreatorPicks(current, spellId, checked, expectedClassCantripCount))} />
                   </fieldset>
                 )}
                 {classSpellChoice && classSpellChoice.spellbookSpellCount > 0 && (
-                  <fieldset className="creator-skill-choices"><legend>Wizard spellbook ({wizardSpellbookChoices.length}/{classSpellChoice.spellbookSpellCount})</legend><p className="creator-note">These six spells are in the spellbook; preparation is selected separately below.</p><CharacterCreatorSpellOptions groupLabel="Wizard spellbook" spells={classLevelOneSpellOptions} selectedSpellIds={wizardSpellbookChoices} capacity={classSpellChoice.spellbookSpellCount} onSelectionChange={(spellId, checked) => { setWizardSpellbookChoices((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, classSpellChoice.spellbookSpellCount)); if (!checked) setClassPreparedSpellChoices((current) => current.filter((id) => id !== spellId)); }} /></fieldset>
+                  <fieldset className="creator-skill-choices"><legend>Wizard spellbook ({wizardSpellbookChoices.length}/{classSpellChoice.spellbookSpellCount})</legend><p className="creator-note">These six spells are in the spellbook; preparation is selected separately below.</p><CharacterCreatorSpellOptions groupLabel="Wizard spellbook" spells={classLevelOneSpellOptions} selectedSpellIds={wizardSpellbookChoices} capacity={classSpellChoice.spellbookSpellCount} onSelectionChange={(spellId, checked) => { setWizardSpellbookChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.spellbookSpellCount)); if (!checked) setClassPreparedSpellChoices((current) => current.filter((id) => id !== spellId)); }} /></fieldset>
                 )}
                 {classSpellChoice && classSpellChoice.preparedSpellCount > 0 && (
-                  <fieldset className="creator-skill-choices"><legend>{classSpellChoice.className} prepared spells ({classPreparedSpellChoices.length}/{classSpellChoice.preparedSpellCount})</legend>{classSpellChoice.alwaysPreparedSpellIds.length > 0 && <p className="creator-note">Always prepared automatically: {classSpellChoice.alwaysPreparedSpellIds.map(prettyOriginId).join(", ")}.</p>}<CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} prepared spell`} spells={classLevelOneSpellOptions.filter((spell) => templateId !== "wizard" || wizardSpellbookChoices.includes(spell.id))} selectedSpellIds={classPreparedSpellChoices} capacity={classSpellChoice.preparedSpellCount} onSelectionChange={(spellId, checked) => setClassPreparedSpellChoices((current) => updateCharacterCreatorSpellChoices(current, spellId, checked, classSpellChoice.preparedSpellCount))} /></fieldset>
+                  <fieldset className="creator-skill-choices"><legend>{classSpellChoice.className} prepared spells ({classPreparedSpellChoices.length}/{classSpellChoice.preparedSpellCount})</legend>{classSpellChoice.alwaysPreparedSpellIds.length > 0 && <p className="creator-note">Always prepared automatically: {classSpellChoice.alwaysPreparedSpellIds.map(prettyOriginId).join(", ")}.</p>}<CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} prepared spell`} spells={classLevelOneSpellOptions.filter((spell) => templateId !== "wizard" || wizardSpellbookChoices.includes(spell.id))} selectedSpellIds={classPreparedSpellChoices} capacity={classSpellChoice.preparedSpellCount} onSelectionChange={(spellId, checked) => setClassPreparedSpellChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.preparedSpellCount))} /></fieldset>
                 )}
                 {classStartingEquipment && (
                   <fieldset className="creator-skill-choices" aria-describedby={classEquipmentHelpId}>
@@ -1561,69 +1758,43 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                     </div>
                   </fieldset>
                 )}
-                <fieldset className="creator-skill-choices standard-array-assignment">
-                  <legend>Standard array ability scores</legend>
-                  <p className="creator-note">Assign each score once. Choosing a used score swaps the two abilities.</p>
-                  <div className="creator-skill-options">
-                    {standardArrayAbilities.map((ability) => (
-                      <label key={ability}>
-                        <span>{prettyOriginId(ability)}</span>
-                        <select
-                          aria-label={`${prettyOriginId(ability)} standard array score`}
-                          value={standardArrayAssignment[ability]}
-                          onChange={(event) => assignStandardArrayScore(ability, Number(event.target.value))}
-                        >
-                          {standardArrayValues.map((score) => <option key={score} value={score}>{score}</option>)}
-                        </select>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <div className="segmented-control" role="group" aria-label="Ability score spread">
-                  <button className={spreadMode === "2-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("2-1")}>+2 / +1</button>
-                  <button className={spreadMode === "1-1-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("1-1-1")}>+1 / +1 / +1</button>
-                </div>
-                {spreadMode === "2-1" ? (
-                  <>
-                    <label>
-                      <span>+2 to</span>
-                      <select aria-label="Plus two ability" value={plusTwo} onChange={(event) => setPlusTwoChoice(event.target.value)}>
-                        {spreadAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      <span>+1 to</span>
-                      <select aria-label="Plus one ability" value={plusOne} onChange={(event) => setPlusOneChoice(event.target.value)}>
-                        {spreadAbilities.filter((ability) => ability !== plusTwo).map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
-                      </select>
-                    </label>
-                  </>
-                ) : (
-                  <p className="creator-note">+1 to {spreadAbilities.map(prettyOriginId).join(", ")}.</p>
-                )}
               </div>
             </>
           )}
           {stepName === "Finish" && (
-            <div className="creator-choices">
-              <label>
-                <span>Character name</span>
-                <input aria-label="Character name" type="text" placeholder={template?.name ?? "Name"} value={name} onChange={(event) => setName(event.target.value)} />
-              </label>
-              <label>
+            <div className="creator-choices creator-review">
+              <div className="creator-name">
+                <label>
+                  <span>Character name</span>
+                  <input aria-label="Character name" type="text" placeholder={template?.name ?? "Name"} value={name} onChange={(event) => setName(event.target.value)} />
+                </label>
+                {origins && <button type="button" className="icon-button" title="Suggest a name" aria-label="Suggest a name" onClick={() => {
+                  setName(suggestCharacterName(name)); setDraftTouched(true);
+                }}><Shuffle size={16} /></button>}
+              </div>
+              {editor ? <div className="creator-plan-owner">
+                <strong>Played by {owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? "an unavailable player"}</strong>
+                <p>{planning ? "Only you and this table’s GMs can read a shared plan. A GM can edit it before approval."
+                  : "Approval creates a new character for this player. You can edit these choices first."}</p>
+                {planning && editor.original && <p>Sending replaces your previous plan, {editor.original.choices.name}.</p>}
+                {editor.original?.feedback && <p className="creator-feedback">GM · {editor.original.feedback}</p>}
+              </div> : <label>
                 <span>Played by</span>
-                <select aria-label="Character owner" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
-                  {props.members.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
+                <select aria-label="Character owner" value={missingOwner ? "" : ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
+                  {missingOwner && <option value="" disabled>Choose a current player</option>}
+                  {owners.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
                 </select>
-              </label>
+              </label>}
+              {reviewing && <PlanFeedback message={feedback} onChange={setFeedback} onSend={() => void sendFeedback()} />}
               {origins && background && (
                 <p className="creator-note">
                   {buildSummary}. {speciesId === "dragonborn" && selectedDraconicAncestor ? `${selectedDraconicAncestor.name} (${prettyOriginId(selectedDraconicAncestor.damageType)}) · ` : ""}{speciesId === "goliath" && selectedGiantAncestry ? `${selectedGiantAncestry.name} · ` : ""}{spreadMode === "2-1" ? `${prettyOriginId(plusTwo)} +2, ${prettyOriginId(plusOne)} +1` : `${spreadAbilities.map(prettyOriginId).join(" +1, ")} +1`} · Languages: Common, {originLanguageLabels.join(", ")}{classFeatureLanguageLabels.length > 0 ? `, ${classFeatureLanguageLabels.join(", ")}` : ""} · Class skills: {classSkillLabels.join(", ")} · {background.feat} · {selectedStartingGp} gp.
                 </p>
               )}
-              {origins && (
+              {origins && finalAbilityPreview && (
                 <section className="creator-note standard-array-preview" aria-label="Final ability score preview">
-                  <strong>Final ability scores after background boosts</strong>
+                  <strong>Final ability scores after background boosts · {scoreLabels[scoreMethod]}</strong>
+                  {pointsLeft > 0 && <p>{pointsLeft} unspent {pointsLeft === 1 ? "point" : "points"}. Return to Background to allocate them.</p>}
                   <dl>
                     {standardArrayAbilities.map((ability) => {
                       const { score, modifier } = finalAbilityPreview[ability];
@@ -1637,37 +1808,45 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   </dl>
                 </section>
               )}
-              {onPreview && template && previewInput && (
-                <CharacterSheetPreview key={JSON.stringify([template.id, previewInput])} load={() => onPreview(template, previewInput)} />
+              {preview}
+              {origins && background && choices.length > 0 && (
+                <dl className="creator-note creator-build-choices" aria-label="Character choices">
+                  {choices.map(([label, values]) => <div key={label}><dt>{label}</dt><dd>{values}</dd></div>)}
+                </dl>
               )}
-              {origins && background && (classChoiceSummary.length > 0 || spellChoiceSummary.length > 0 || (speciesId === "human" && originFeat)) && (
-                <div className="creator-note">
-                  {speciesId === "human" && originFeat && <p>Human origin feat: {originFeat}{originFeat === "Skilled" && skilledProficiencyChoices.length > 0 ? ` (${skilledProficiencyChoices.map(prettyOriginId).join(", ")})` : ""}.</p>}
-                  {classChoiceSummary.length > 0 && <p>Class choices: {classChoiceSummary.join("; ")}.</p>}
-                  {spellChoiceSummary.length > 0 && <p>Spell choices: {spellChoiceSummary.join("; ")}.</p>}
-                </div>
-              )}
+              {exportable && <DownloadPlan choices={exportable} />}
             </div>
           )}
           {visibleValidationIssues.length > 0 && (
-            <div className="creator-validation" aria-live="polite">
-              <strong>{stepName === "Finish" ? "Before creating" : "Complete this step"}</strong>
-              <ul>{visibleValidationIssues.map((issue) => <li key={`${issue.step}:${issue.message}`}>{issue.message}</li>)}</ul>
+            <div className="creator-validation" aria-live="polite" tabIndex={-1}>
+              <strong>{stepName === "Finish" ? (planning ? "Before sending" : "Before creating") : "Complete this step"}</strong>
+              <ul>{visibleValidationIssues.map((issue) => <li key={`${issue.step}:${issue.message}`}>{issue.step !== stepName && <button type="button" className="ghost-button small" onClick={() => setStepIndex(steps.indexOf(issue.step))}>{issue.step}</button>} {issue.message}</li>)}</ul>
             </div>
           )}
           {error && <p className="creator-error" role="alert">{error}</p>}
         </div>
         <footer className="creator-footer">
-          <button className="ghost-button" type="button" disabled={creating || stepIndex === 0} onClick={() => setStepIndex((index) => Math.max(0, index - 1))}>
-            <ChevronLeft size={14} /> Back
-          </button>
+          {quickBuild ? (
+            <button type="button" className="primary-button" onClick={applySuggestions}>
+              <WandSparkles aria-hidden="true" size={16} /> Quick build
+            </button>
+          ) : (
+            <button className="ghost-button" type="button" disabled={creating || rolling || stepIndex === 0} onClick={() => setStepIndex((index) => Math.max(0, index - 1))}>
+              <ChevronLeft size={14} /> Back
+            </button>
+          )}
+          {visibleValidationIssues.length > 0 && <button type="button" className="ghost-button small creator-fix"
+            onClick={() => bodyRef.current?.querySelector<HTMLElement>(".creator-validation")?.focus()}>
+            {visibleValidationIssues.length} to review
+          </button>}
           {stepIndex < steps.length - 1 ? (
-            <button className="ghost-button" type="button" disabled={nextDisabled} onClick={() => setStepIndex((index) => Math.min(steps.length - 1, index + 1))}>
+            <button className={quickBuild ? "ghost-button" : "primary-button"} type="button" disabled={nextDisabled} onClick={() => setStepIndex((index) => Math.min(steps.length - 1, index + 1))}>
               Next <ChevronRight size={14} />
             </button>
           ) : (
-            <button className="ghost-button wide" type="button" disabled={!template || creating || validationIssues.length > 0} onClick={() => void submit()}>
-              <UserPlus size={15} /> {creating ? "Creating…" : "Create character"}
+            <button className="primary-button wide" type="button" disabled={!template || creating || validationIssues.length > 0} onClick={() => void submit()}>
+              <UserPlus size={15} /> {creating ? (planning || feedback ? "Sending…" : "Creating…")
+                : planning ? (editor?.original ? "Resend to GM" : "Send to GM") : reviewing ? "Approve and create" : "Create character"}
             </button>
           )}
         </footer>

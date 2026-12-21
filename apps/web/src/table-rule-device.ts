@@ -1,5 +1,5 @@
 import {
-  tableRuleSounds, type TableRuleDraft, type TableRuleTrigger,
+  tableRuleSounds, gameRuleTriggerProblem, ruleProgramProblem, type TableRuleDraft, type TableRuleTrigger,
 } from "@open-tabletop/api-contracts/table-rules";
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
@@ -23,6 +23,7 @@ const only = (value: object, keys: string[]) => Object.keys(value).every((key) =
 function validTrigger(trigger: TableRuleTrigger): boolean {
   if (!trigger || typeof trigger !== "object") return false;
   switch (trigger.kind) {
+    case "game": return !gameRuleTriggerProblem(trigger, true);
     case "manual": return only(trigger, ["kind"]);
     case "round": return only(trigger, ["kind", "round"]) && Number.isFinite(trigger.round);
     case "clock": return only(trigger, ["kind", "clockId"]) && text(trigger.clockId, 160);
@@ -40,7 +41,8 @@ export function validDeviceRuleDraft(value: unknown): value is DeviceRuleDraft {
   if (!text(name, 80) || (mode !== "review" && mode !== "automatic") || typeof repeat !== "boolean"
     || !validTrigger(trigger) || (!text(sourceVersion, 2048) && sourceVersion !== null)) return false;
   return !!effects && typeof effects === "object" && !Array.isArray(effects)
-    && only(effects, ["notice", "narration", "clockId", "sound"])
+    && only(effects, ["notice", "narration", "clockId", "sound", "game"])
+    && (effects.game === undefined || !ruleProgramProblem(effects.game, true))
     && (effects.notice === undefined || text(effects.notice, 600))
     && (effects.narration === undefined || text(effects.narration, 600))
     && (effects.clockId === undefined || text(effects.clockId, 160))

@@ -1,4 +1,7 @@
 export * from "./annotation-geometry.js";
+export * from "./area-spell-map.js";
+export * from "./combat-zone-geometry.js";
+export { checkFire, type FiringLine, type Mode as FiringMode, type Hit as FiringHit, type Ray as FiringRay } from "./firing-lines.js";
 export * from "./board-art.js";
 export * from "./character-portability.js";
 export * from "./ember-vault-layout.js";
@@ -28,3 +31,4 @@ export * from "./token-lamp.js";
 export * from "./types.js";
 export * from "./universal-vtt.js";
 export * from "./vision.js";
+export * from "./weapon-map.js";

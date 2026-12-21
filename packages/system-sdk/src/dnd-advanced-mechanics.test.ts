@@ -2,6 +2,7 @@ import type { Actor, Combat, CombatEnvironmentMechanic } from "@open-tabletop/ap
 import { describe, expect, it } from "vitest";
 import {
   combatEnvironmentMechanicDue,
+  combatEnvironmentTiming,
   dnd5eSrdManagedEndTurnRepeatSaveSchedule,
   evaluateDnd5eSrdEffectSchedules,
   previewDnd5eSrdSpellHelper
@@ -187,6 +188,32 @@ describe("D&D regional, lair, and specialized spell helpers", () => {
     expect(combatEnvironmentMechanicDue({ ...mechanic, lastTriggeredRound: 3 }, combat)).toBe(false);
   });
 
+  it("offers the first matching live turn or the last live turn when the entire roster beats the count", () => {
+    const mechanic: CombatEnvironmentMechanic = {
+      id: "row", name: "Geyser", kind: "lair_action", visibility: "gm_only", description: "A gust of steam.",
+      enabled: true, schedule: { timing: "initiative_count", initiativeCount: 20, startsAtRound: 3, intervalRounds: 2 },
+      options: [], triggerCount: 0, createdAt: timestamp, updatedAt: timestamp,
+    };
+    const combatants = [25, 22, 20, 20, 10].map((initiative, i) => ({
+      id: String(i), name: String(i), initiative, tokenId: String(i), defeated: i === 0 || i === 4,
+    }));
+    const timing = (turnIndex: number, schedule = mechanic.schedule, round = 3) =>
+      combatEnvironmentTiming({ ...mechanic, schedule }, { combatants, round, turnIndex });
+    expect(timing(1)).toBeUndefined();
+    expect(timing(2)).toBe("before");
+    expect(timing(3)).toBeUndefined();
+    expect(timing(2, mechanic.schedule, 1)).toBeUndefined();
+    expect(timing(2, mechanic.schedule, 4)).toBeUndefined();
+    expect(timing(2, mechanic.schedule, 5)).toBe("before");
+    expect(timing(1, { ...mechanic.schedule, timing: "round_start" })).toBe("before");
+    expect(timing(3, { ...mechanic.schedule, timing: "round_end" })).toBe("after");
+    expect(timing(3, { ...mechanic.schedule, initiativeCount: 8 })).toBe("after");
+    expect(timing(4, { ...mechanic.schedule, initiativeCount: 8 })).toBeUndefined();
+    expect(timing(2, { ...mechanic.schedule, timing: "manual" })).toBeUndefined();
+    combatants[2]!.defeated = true;
+    expect(timing(3)).toBe("before");
+  });
+
   it("builds bounded SRD-backed previews without inferring map targets", () => {
     const missile = previewDnd5eSrdSpellHelper({
       spell: { id: "magic-missile", name: "Magic Missile", data: { level: 1 } },
@@ -209,7 +236,9 @@ describe("D&D regional, lair, and specialized spell helpers", () => {
       currentRound: 3
     });
     expect(moonbeam.rolls).toEqual([expect.objectContaining({ formula: "2d10+2d10", targetActorId: "act_a" })]);
-    expect(moonbeam.scheduleTemplates[0]).toMatchObject({ schedule: { timing: "start_turn", nextRound: 3, expiresAtRound: 13 } });
+    expect(moonbeam.scheduleTemplates[0]).toMatchObject({ schedule: { timing: "end_turn", anchorActorId: "act_a", nextRound: 3, expiresAtRound: 13 } });
+    expect(moonbeam.summary).toMatch(/appears.*moves over.*enters.*ends its turn/);
+    expect(moonbeam.manualSteps.join(" ")).toContain("once per creature per turn");
     expect(moonbeam.warnings.join(" ")).toContain("DM adjudication");
   });
 });

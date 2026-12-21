@@ -1140,6 +1140,7 @@ describe("OpenTabletopClient", () => {
         kind: "lair_action",
         name: "Vault pulse",
         description: "The vault hums.",
+        options: [{ name: "Burst", description: "Arc flash", damage: { formula: "2d6", damageType: "lightning" } }],
         schedule: {
           timing: "initiative_count",
           initiativeCount: 20,
@@ -1661,6 +1662,11 @@ describe("OpenTabletopClient", () => {
       license: { name: "Private home game", usage: "private_home_game" },
       data: { description: "Coverage" },
     } satisfies DndCustomContentDraft;
+    const homebrewGrant = {
+      target: { mode: "grant" as const, actorId },
+      expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+      entries: [{ itemId, updatedAt: "2026-07-13T00:00:00.000Z" }],
+    };
     const monsterTemplateDraft = {
       name: "Client elite defender",
       description: "OpenAPI coverage template.",
@@ -1842,6 +1848,7 @@ describe("OpenTabletopClient", () => {
       client.characterClaims(campaignId),
       client.setCharacterClaimOffer(campaignId, actorId, { offered: true, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "character-offer-client"),
       client.claimCharacter(campaignId, actorId, { expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "character-claim-client"),
+      client.updateCharacterPlan(campaignId, { action: "withdraw", id: "pln_one", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "withdraw-plan"),
       client.characterTransfers(campaignId),
       client.createCharacterTransfer(
         campaignId,
@@ -1940,6 +1947,11 @@ describe("OpenTabletopClient", () => {
         "2026-07-13T00:00:00.000Z",
         "webhook-retry-client",
       ),
+      client.combatZone(campaignId, { action: "disarm", id: "zone", expectedUserId: "gm", expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+        expectedSceneUpdatedAt: "2026-07-13T00:00:00.000Z", expectedCombatUpdatedAt: "2026-07-13T00:00:00.000Z" }, "zone-client"),
+      client.areaSpell(campaignId, { action: "apply", id: "spell", expectedUserId: "gm", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "area-spell-client"),
+      client.opportunityAttack(campaignId, { action: "dismiss", id: "opportunity", reason: "disengage", expectedUserId: "gm", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "opportunity-client"),
+      client.encounterRewards(combatId, { action: "preview", expectedUserId: "gm", expectedUpdatedAt: "2026-07-13T00:00:00.000Z", split: {} }, "settlement-client"),
       client.partyRollChoices(campaignId),
       client.requestPartyRoll(campaignId, { rollId: "skill-perception", actorIds: [actorId] }, "party-roll-client"),
       client.answerPartyRoll(campaignId, partyRequestId, actorId),
@@ -2892,6 +2904,8 @@ describe("OpenTabletopClient", () => {
       }),
       client.systemCompendium(campaignId, systemId),
       client.dndCustomContent(campaignId),
+      client.previewDndHomebrew(campaignId, homebrewGrant),
+      client.applyDndHomebrew(campaignId, { ...homebrewGrant, reviewHash: "test" }, "reviewed-grant"),
       client.previewDndCustomContent(campaignId, customContentDraft),
       client.createDndCustomContent(
         campaignId,
@@ -3137,6 +3151,13 @@ describe("OpenTabletopClient", () => {
       client.systemActorAdvancement(campaignId, systemId, actorId),
       client.systemActorRulesValidation(campaignId, systemId, actorId),
       client.systemActorCalculationExplanation(campaignId, systemId, actorId),
+      client.characterAdvancementHistory(campaignId, systemId, actorId),
+      client.tokenDetection(campaignId, tokenId),
+      client.updatePartyRest(campaignId, { action: "cancel", id: "rest", expectedUserId: "gm", expectedUpdatedAt: "2026-12-20T00:00:00Z" }, "client-party-rest"),
+      client.updateTokenDetection(campaignId, tokenId, { action: "search", revision: "current" }, "client-search"),
+      client.previewCharacterDuplicate(campaignId, systemId, actorId),
+      client.duplicateCharacter(campaignId, systemId, actorId, { expectedUpdatedAt: "2026-07-13T00:00:00.000Z", name: "Copy", reviewHash: "digest" }, "duplicate"),
+      client.undoCharacterAdvancement(campaignId, systemId, actorId, { expectedUpdatedAt: "2026-07-13T00:00:00.000Z", entryId: "history" }, "undo-level"),
       client.calculationOverrides(campaignId, actorId),
       client.createCalculationOverride(
         campaignId,

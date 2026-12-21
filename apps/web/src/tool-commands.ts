@@ -12,6 +12,7 @@ interface ToolContext {
   showPanel(workspace: "live" | "prep", tab: InspectorTab): void;
   shortcuts(): void;
   createCharacter(): void;
+  characterPlans?: { gm: boolean; open(): void };
   importCharacter?: () => void;
   importMap(): void;
   soundboard(): void;
@@ -60,6 +61,10 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
   }
   if (can("actor.create")) add("create-actor", "Create a character", "creator new hero sheet", context.createCharacter);
   if (!local) {
+    if (context.characterPlans && can("actor.read")) add("character-plans",
+      context.characterPlans.gm ? "Review character plans" : "Plan a character",
+      "character creator build hero level one player GM send approval proposals review feedback",
+      context.characterPlans.open);
     if (can("actor.read")) add("import-actor", "Import character", "file character transfer", context.importCharacter);
     if (can("scene.create")) add("import-map", "Import a Universal VTT map", "uvtt dd2vtt dungeondraft lighting", context.importMap);
     if (can("scene.update")) add("soundboard", "Soundboard", "music ambient audio playlist cues", context.soundboard);

@@ -1,0 +1,46 @@
+# D&D combat at the GM seat
+
+## Legendary turns
+
+Add an SRD monster such as an Aboleth to the initiative order. Open **Combat** and advance past another creature's turn. Choose one of the listed options in **Between-turn legendary actions**. If the monster itself is up next, open **Last chance before recharge** as the current creature finishes, before clicking **Next turn**. This gives even a two-creature fight a window.
+
+- On the first use, a monster with a larger lair pool offers **In lair**. This choice lasts for this encounter. Uses refresh at the start of the monster's own turn. Stepping back and forward in the same round cannot refill them again.
+- Record one listed choice per eligible turn. Manual entry permits a different cost for table rulings. Options with an explicit once-until-next-turn restriction become available again on the next refresh. Defeated or incapacitated monsters cannot spend.
+- For a supported strike, choose **Resolve**, an attack target and the roll mode. Check reach, cover and conditions at the table. **Spend 1 and roll** checks sheet AC, handles natural 1 and 20 and critical-hit protection, and rolls damage with separate damage types. The result is private. A miss spends the use too.
+- Review the hit separately before applying it, including resistances, concentration and temporary HP. Closing the result or advancing without applying it leaves HP unchanged. A refresh can recover recent rolls in **Combat audit**. Applying damage and reversing a damage application are separate from spending the legendary use.
+- The supported SRD options are Lash, Pounce, Tail Swipe, Arcane Prowl, Deathless Strike and Necrotic Strike on matching bundled stat blocks. Movement, grapples, curses and other riders still require a ruling. Modified attacks, other choices and unstructured prose stay manual.
+
+### API
+
+Read the manager's `legendaryActionPrompts` and `turnPresentation.legendaryAction` on the current combat. The latter is computed at read time. Send `POST /api/v1/combats/{combatId}/legendary-actions/{actorId}/spend` with an `Idempotency-Key`, `promptId`, `optionName`, `cost`, `expectedActorUpdatedAt` and `expectedCombatUpdatedAt`. A spend requires `combat.manage` and `actor.update`. Reuse the same key and body for a lost response.
+
+The optional first-use `inLair` flag selects an available alternate pool. To roll, choose an exact name from the selected option's `strikes` and send `strike` with `name`, `targetActorId`, `expectedTargetUpdatedAt` and `mode` (`normal`, `advantage` or `disadvantage`). This also requires `actor.readPrivate` and `dice.roll`. The host checks all three revisions before spending. `use.strike` contains the attack dice, total, AC, outcome and any rolled damage components. No HP changes until a separate typed damage review is committed.
+
+## Lair actions and regional effects
+
+Open **Combat → Lair & regional mechanics**. Try **Use flood example** or write a name and description. Choose manual timing or a recurring round start, round end or initiative count. Leave **First round** blank to start in the round you save it. Choose **Add choice** for each alternative. A GM's unfinished editor stays with this seat, browser address and encounter when device storage is available. Saving publishes the definition to the host. If another GM changed or deleted the same rule, you can keep your edits as a new private draft.
+
+**GM only** keeps the definition, triggers and combat audit entries private to combat managers. **Public** shares the entire current definition, including all alternative descriptions and formulas. Recorded uses retain the visibility they had at trigger time. A later change to public does not publish old private uses. Earlier public uses remain visible even if a mechanic is later hidden or removed. Trigger history retains the last 100 uses across mechanics.
+
+A due reminder appears near the top of the combat tracker. Click it to jump to the rule. The host uses the full initiative order and skips defeated entries. Initiative timing is before the first live turn at or below the count, or after the last live turn if everyone beat the count. A trigger clears this round's reminder. The GM can still trigger manually, including a deliberate repeat.
+
+For damage, enable **Offer a damage review** on a choice. Use a fixed amount for individual full, half and skip rulings, or a simple positive dice expression such as `2d6+3` for one shared roll. Triggering records the choice without changing a sheet. An authorized GM can copy map targets or select recipients in the resulting damage review. No one is selected by default. Review the defenses and final HP before applying. Resolve movement, saves and other story effects at the table.
+
+### Environment API
+
+Create, edit, delete and trigger through the existing [environment mechanics routes](rest.md). Each write needs `combat.manage`, the current combat's `expectedUpdatedAt` and an `Idempotency-Key`. Up to 20 options can include `damage` with `formula` and `damageType`. Use the returned option id on subsequent edits and as `optionId` when triggering. Trigger receipts retain a snapshot of the option and its damage settings. `turnPresentation.environmentActions` contains manager-only reminders with `mechanicId` and `when` (`before` or `after` the current turn). It is computed on read. The ordinary typed damage preview and commit check authorization separately.
+
+## Familiars, steeds and dragons
+
+1. On the caster’s sheet open **Actions**, choose **Find Familiar Effect** and check the spell slot or ritual. Leave **Review familiar placement** checked to include a token. Uncheck it to resolve just the spell. The action opens **Compendium → Summons, transformations, and companions** for review before anyone spends resources.
+2. Choose a form, spirit type and name. A player without placement access can choose **Draft request to GM**. Read the private draft in Chat and send it when ready. An existing draft stays intact. This request spends nothing. The GM opens the same caster’s action independently and checks the payment and placement.
+3. Select a token scene and coordinates. On a square grid, **Set position beside** suggests a clear footprint by the caster if one is available. Check the actual range, obstacles and size. Enter the familiar’s own initiative in combat. **Preview lifecycle** then **Confirm reviewed lifecycle** applies the reviewed action and placement together.
+4. The caster’s active owner can control the token and **Dismiss** the creature in Compendium. Dismiss an active familiar or steed before replacing it. Permanent dismissal removes the token and leaves a record of the persistent companion. Adjudicate temporary pocket-dimension dismissal at the table.
+
+The ordinary familiar choices use the bundled challenge 0 Beasts, without attacks. Check the incense cost at the table. **Wild Companion** uses a Fey form. Dismiss it after the caster’s Long Rest. Separate class exceptions to familiar attacks require a ruling.
+
+**Find Steed** and **Faithful Steed** offer three spirit types with the corresponding Slam damage. For a Draconic Spirit, choose the breath damage type. Its defenses and Rend use the reviewed stat block. Review multiattack order, breath targets and the caster’s shared Resistance at the table. The steed’s Life Bond, mounted movement restrictions and special bonus actions also require manual adjudication. Dismiss the creature if it drops to 0 HP.
+
+### API
+
+To place an ordinary familiar, include `controlledCreature: {}` or a scene and token in the actor roll preparation. Omitting it keeps spell-only casting. When `controlledCreatureHandoff.forms` is present, take the reviewed prefill and select one form’s complete `data` for `actor.data`. Its `monster.statBlock.creatureType` must be one of that form’s `types`. The actor may be renamed. The host validates the stored choices again at preview and confirmation, including any caster-linked resource or combat revisions. The optional `action.payment` describes tracked spending. Prepared keys belong to one account and must never be sent in a placement request.

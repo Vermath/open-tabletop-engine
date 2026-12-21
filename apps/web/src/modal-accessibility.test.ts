@@ -45,7 +45,10 @@ describe("modal accessibility", () => {
     expect(actorPanelSource).toContain('type="button" ref={deleteConfirmRef} onClick={() => {');
     expect(actorPanelSource).toContain("initialFocusRef: actorDeleteConfirmRef");
     expect(actorPanelSource).toContain("void props.deleteActor(props.actor!);");
-    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(props.onClose)");
+    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(props.onClose, { enabled: recovering })");
+    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: bodyRef })");
+    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(close, { closeOnEscape: !busy && saved })");
+    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(props.onContinue)");
     expect(encounterSource).toContain("useModalAccessibility<HTMLDivElement>(closeDialog)");
     expect(encounterSource).toContain("spawnAbortRef.current?.abort();\n    props.onClose();");
     expect(creatorSource).toContain("ref={dialogRef}");

@@ -1,0 +1,82 @@
+.gear-controls,
+.gear-details,
+.gear-recovery {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.gear-details {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  padding: 0.55rem;
+  margin: 0;
+}
+
+.gear-details legend {
+  font-size: var(--type-small);
+  overflow-wrap: anywhere;
+}
+
+.gear-inline {
+  display: flex;
+  align-items: end;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.gear-details label,
+.gear-inline label {
+  flex: 1 1 7rem;
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.gear-details :is(select, input:not([type="checkbox"])),
+.gear-inline :is(select, input) {
+  min-width: 0;
+  width: 100%;
+}
+
+.gear-details .inventory-item-editor {
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+  align-items: end;
+  border-top: 1px solid var(--line);
+  padding-block: 0.5rem;
+}
+
+.gear-controls .admin-meta,
+.gear-controls small,
+.gear-stash > span {
+  overflow-wrap: anywhere;
+}
+
+.gear-stash {
+  flex-wrap: wrap;
+}
+
+.gear-stash input {
+  max-inline-size: 6rem;
+}
+
+.gear-nested {
+  margin-inline-start: min(calc(var(--gear-depth) * 0.6rem), 1.8rem);
+  border-inline-start: 2px solid var(--line);
+}
+
+.gear-drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.gear-drop-root {
+  border: 1px dashed var(--line);
+  padding: 0.65rem;
+  border-radius: var(--radius-m);
+}
+
+.gear-controls button,
+.gear-details button {
+  min-height: 2.25rem;
+}

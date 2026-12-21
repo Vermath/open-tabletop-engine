@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates,
+  dnd5eSrdValidateLevelOneCharacterCreation, previewDnd5eSrdCharacterOrigins
+} from "../../../packages/system-sdk/src/index.js";
+import { characterPreviewInput, storedCharacterCreatorDraft, validateCharacterCreatorInput } from "./character-creator-dialog.js";
+import { classSuggestions, suggestCharacter, suggestCharacterName } from "./character-recommendations.js";
+
+const templates = dnd5eSrdCharacterTemplates();
+const origins = dnd5eSrdCharacterOrigins();
+const identity = { name: "Birch", ownerUserId: "chosen-owner" };
+
+describe("catalog-backed level-one suggestions", () => {
+  it("offers a playable build with starting gear and rolls for every class", () => {
+    expect(templates.length).toBe(12);
+    expect(Object.keys(classSuggestions).sort()).toEqual(templates.map(({ id }) => id).sort());
+    for (const template of templates) {
+      const input = suggestCharacter(template.id, origins, { ...identity, name: "" })!;
+      expect(input.name.trim()).not.toBe("");
+      expect(suggestCharacterName(input.name)).not.toBe(input.name);
+      expect(input.ownerUserId).toBe(identity.ownerUserId);
+      expect(validateCharacterCreatorInput({ template, origins, value: input }), template.id).toEqual([]);
+      expect(storedCharacterCreatorDraft(JSON.parse(JSON.stringify({ input, templateId: template.id, stepIndex: 3 })))).toBeDefined();
+      const choices = characterPreviewInput(template, input)!;
+      expect(choices).not.toHaveProperty("name");
+      expect(choices).not.toHaveProperty("ownerUserId");
+      const preview = previewDnd5eSrdCharacterOrigins(template, choices);
+      expect(preview.issues, template.id).toEqual([]);
+      expect(preview.derived?.details.actions.length, template.id).toBeGreaterThan(0);
+      expect(preview.derived?.details.equipment.length, template.id).toBeGreaterThan(0);
+      expect(preview.derived?.hitPoints.max, template.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("completes every combination of class, species and background without replacing those choices", () => {
+    for (const template of templates) {
+      for (const { id: speciesId } of origins.species) for (const { id: backgroundId } of origins.backgrounds) {
+        const selected = { ...identity, speciesId, backgroundId };
+        const value = suggestCharacter(template.id, origins, identity, selected)!;
+        const label = [template.id, speciesId, backgroundId].join(" · ");
+        expect(value, label).toMatchObject(selected);
+        expect(validateCharacterCreatorInput({ template, origins, value }), label).toEqual([]);
+        expect(dnd5eSrdValidateLevelOneCharacterCreation(template, value).issues, label).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps manual scores, user spell picks and prepared spells in the same book", () => {
+    const scores = { strength: 8, dexterity: 16, constitution: 13, intelligence: 17, wisdom: 11, charisma: 9 };
+    const manual = { ...identity, speciesId: "human", backgroundId: "sage", abilityScoreMethod: "manual", abilityScores: scores } as const;
+    const current = { ...manual, classPreparedSpellChoices: ["alarm"], backgroundMagicInitiateSpell: "shield" };
+    const value = suggestCharacter("wizard", origins, identity, current)!;
+    expect(value).toMatchObject(manual);
+    expect(value.backgroundMagicInitiateSpell).toBe("shield");
+    expect(value.wizardSpellbookChoices).toContain("alarm");
+    expect(value.wizardSpellbookChoices).not.toContain("shield");
+    expect(value.classPreparedSpellChoices).toContain("alarm");
+    expect(dnd5eSrdValidateLevelOneCharacterCreation(templates.find((row) => row.id === "wizard")!, value).issues).toEqual([]);
+  });
+
+  it("never invents a class, species or missing kit", () => {
+    expect(suggestCharacter("other", origins, identity)).toBeUndefined();
+    expect(suggestCharacter("monk", { ...origins, species: [] }, identity)).toBeUndefined();
+    expect(suggestCharacter("fighter", { ...origins, classStartingEquipment: [] }, identity)).toBeUndefined();
+  });
+
+  it("names conflicting Skilled grants, offers real alternatives and can replace them", () => {
+    const template = templates.find((row) => row.id === "rogue")!;
+    const value = suggestCharacter("rogue", origins, identity, { ...identity, speciesId: "human" })!;
+    value.skilledProficiencyChoices = ["stealth", "thieves-tools", "survival"];
+    const issues = validateCharacterCreatorInput({ template, origins, value });
+    expect(issues).toContainEqual({ step: "Origin", message: expect.stringMatching(/grants Stealth.*try/) });
+    expect(issues).toContainEqual({ step: "Origin", message: expect.stringMatching(/grants Thieves.*try/) });
+    const corrected = suggestCharacter("rogue", origins, identity, value)!;
+    expect(dnd5eSrdValidateLevelOneCharacterCreation(template, corrected).issues).toEqual([]);
+    expect(corrected.skilledProficiencyChoices).not.toContain("stealth");
+    expect(corrected.skilledProficiencyChoices).not.toContain("thieves-tools");
+  });
+
+  it("suggests an unclaimed spell from the same source and level for duplicate grants", () => {
+    const template = templates.find((row) => row.id === "wizard")!;
+    const value = suggestCharacter("wizard", origins, identity)!;
+    value.backgroundMagicInitiateSpell = "shield";
+    const issues = validateCharacterCreatorInput({ template, origins, value });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message).toMatch(/Wizard already grants Shield.*Background Magic Initiate/);
+    const alternative = origins.spellOptions.find((row) => issues[0]!.message.endsWith("like " + row.name + "."));
+    expect(alternative).toMatchObject({ level: 1, classes: expect.arrayContaining(["wizard"]) });
+    expect(value.wizardSpellbookChoices).not.toContain(alternative!.id);
+    const corrected = suggestCharacter("wizard", origins, identity, value)!;
+    expect(dnd5eSrdValidateLevelOneCharacterCreation(template, corrected).issues).toEqual([]);
+    expect(corrected.backgroundMagicInitiateSpell).not.toBe("shield");
+  });
+});

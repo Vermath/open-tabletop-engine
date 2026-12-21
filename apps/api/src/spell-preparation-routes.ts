@@ -12,7 +12,8 @@ import {
   type Dnd5eSrdSpellPreparationPreviewRequest,
   type Dnd5eSrdSpellPreparationPreviewResponse,
 } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdPreparedSpellLists } from "@open-tabletop/system-sdk";
+import { planSpellPreparation } from "./prepare-class-spells.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { StateStore } from "./store.js";
 import { actorSpellItems, spellCompendiumId, nextSpellRevision } from "./actor-spells.js";
@@ -90,9 +91,10 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
       const verified = verifySpellRevisions(store, access, body, "preview", reply);
       if ("response" in verified) return verified.response;
       const { spellItems } = verified;
-      const plan = previewDnd5eSrdSpellPreparation(actor, spellItems, { selectedSpellIds: body.selectedSpellIds, timing: body.timing });
+      const prepared = planSpellPreparation(store, actor, spellItems, body);
+      if ("error" in prepared) return badRequest(reply, prepared.error);
       return {
-        ...plan,
+        ...prepared.plan,
         preparedPreviewKey: idempotencyKey,
         actorUpdatedAt: actor.updatedAt,
         itemUpdatedAt: Object.fromEntries(spellItems.map((item) => [item.id, item.updatedAt])),
@@ -114,6 +116,9 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
       if (!body || typeof body.preparedPreviewKey !== "string" || !body.preparedPreviewKey.trim()) {
         return badRequest(reply, "preparedPreviewKey must identify a ready spell-preparation preview");
       }
+      if ("newClassSpells" in body || "selectedSpellIds" in body) {
+        return badRequest(reply, "Choose spells during the preparation preview.");
+      }
       const verified = verifySpellRevisions(store, access, body, "apply", reply);
       if ("response" in verified) return verified.response;
       const { spellItems } = verified;
@@ -129,6 +134,7 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
         storedPreview.preparedPreviewKey !== body.preparedPreviewKey ||
         (storedPreview.timing !== "long-rest" && storedPreview.timing !== "class-level") ||
         !Array.isArray(storedPreview.selectedSpellIds) ||
+        !Array.isArray(storedPreview.changes) ||
         storedPreview.selectedSpellIds.some((itemId) => typeof itemId !== "string") ||
         typeof storedPreview.actorUpdatedAt !== "string" ||
         !isStringRecord(storedPreview.itemUpdatedAt)
@@ -139,10 +145,12 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
         return conflict(reply, "Spell-preparation revisions no longer match the reviewed preview; preview the changes again");
       }
 
-      const plan = previewDnd5eSrdSpellPreparation(actor, spellItems, {
+      const prepared = planSpellPreparation(store, actor, spellItems, {
         selectedSpellIds: storedPreview.selectedSpellIds as string[],
         timing: storedPreview.timing,
-      });
+      }, storedPreview.changes);
+      if ("error" in prepared) return conflict(reply, prepared.error);
+      const { plan, additions } = prepared;
       if (plan.status !== "ready") return conflict(reply, "Spell preparation is no longer rules-ready; preview the changes again");
 
       // The active class list can differ from a stored future lineage grant.
@@ -153,6 +161,11 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
       }
       const beforePreparedSpells = [...previous].sort();
       const changedAt = nextSpellRevision(actor, spellItems);
+      if (additions.length) {
+        for (const item of additions) item.createdAt = changedAt;
+        spellItems.push(...additions);
+        store.state.items.push(...additions);
+      }
       const changeByItemId = new Map(plan.changes.map((change) => [change.itemId, change]));
       const spellById = new Map<string, Item>();
       for (const item of spellItems) {
@@ -162,15 +175,17 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
         item.data = { ...structuredClone(item.data), prepared: item.data.alwaysPrepared === true || change.toPrepared };
         item.updatedAt = changedAt;
       }
-      const selectedCompendiumIds = plan.selectedSpellIds.flatMap((itemId) => {
-        const entryId = spellCompendiumId(spellById.get(itemId));
+      const selected = plan.selectedSpellIds.flatMap((itemId) => spellById.get(itemId) ?? []);
+      const selectedCompendiumIds = selected.flatMap((item) => {
+        const entryId = spellCompendiumId(item);
         return entryId ? [entryId] : [];
       });
       actor.data = {
         ...structuredClone(actor.data),
         spellcasting: {
           ...(isRecord(actor.data.spellcasting) ? cloneRecord(actor.data.spellcasting) : {}),
-          preparedSpells: selectedCompendiumIds,
+          preparedSpells: [...new Set(selectedCompendiumIds)],
+          preparedSpellsByClass: dnd5eSrdPreparedSpellLists(actor, selected),
           lastPreparation: { timing: plan.timing, appliedAt: changedAt, appliedByUserId: userId },
         },
       };
@@ -188,7 +203,7 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
       for (const change of plan.changes) {
         const item = spellById.get(change.itemId);
         if (item)
-          broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
+          broadcast(createEvent({ campaignId: item.campaignId, type: change.grant ? "item.created" : "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
       }
       return {
         applied: true,

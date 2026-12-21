@@ -44,6 +44,8 @@ export interface ActorActionCommitOptions extends ActorActionResourceInput {
   weaponMastery?: Dnd5eSrdWeaponMasteryUse;
   continuationId?: string;
   reviewActorNames?: Record<string, string>;
+  /** Request review of a companion token as part of the spell. */
+  reviewFamiliar?: boolean;
   /** Commit a routine result without the review dialog. It can be undone. */
   oneStep?: boolean;
 }

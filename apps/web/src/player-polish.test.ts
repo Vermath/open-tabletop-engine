@@ -53,8 +53,9 @@ describe("player seat polish", () => {
     expect(appSource).toContain('canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"))');
     expect(appSource).toContain("canUpdateActor={canUpdateSelectedActor}");
     expect(appSource).toContain('canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")}');
-    expect(inventorySource).toContain("function canAssignItemFromSheet(item: Item)");
-    expect(inventorySource).toContain("if (!canAssignItemFromSheet(item)) return;");
+    expect(inventorySource).toContain("function canAssignItemFromSheet(item: Item, target: Actor)");
+    expect(inventorySource).toContain("if (!canAssignItemFromSheet(item, actor)) throw new Error");
+    expect(inventorySource).toContain('selectedActor.ownerUserId === target.ownerUserId && hasPermission("actor.updateOwned")');
     expect(journalPanelSource).toContain("{props.canCreate &&");
     expect(appSource).toContain('canCreate={hasPermission("journal.create")}');
   });

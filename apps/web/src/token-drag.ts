@@ -78,16 +78,22 @@ export function hasTokenDropData(dataTransfer: DataTransfer): boolean {
 
 
 export function writeItemDropData(dataTransfer: DataTransfer, item: Item): void {
-  dataTransfer.effectAllowed = "copy";
-  dataTransfer.setData(itemDropMime, item.id);
-  dataTransfer.setData("text/plain", item.name);
+  dataTransfer.effectAllowed = "move";
+  dataTransfer.setData(itemDropMime, JSON.stringify([item.campaignId, item.id, item.updatedAt]));
   setTokenDropPreview(dataTransfer, item.name);
 }
 
 
-export function readItemDropData(dataTransfer: DataTransfer): string | undefined {
-  const itemId = dataTransfer.getData(itemDropMime);
-  return itemId || undefined;
+/** Only read a payload on drop. During dragover the browser exposes types alone. */
+export function readItemDropData(dataTransfer: DataTransfer, items: readonly Item[]): Item | undefined {
+  try {
+    const payload: unknown = JSON.parse(dataTransfer.getData(itemDropMime));
+    if (!Array.isArray(payload) || payload.length !== 3) return;
+    const [campaignId, id, updatedAt] = payload;
+    return items.find((item) => item.id === id && item.campaignId === campaignId && item.updatedAt === updatedAt);
+  } catch {
+    return;
+  }
 }
 
 

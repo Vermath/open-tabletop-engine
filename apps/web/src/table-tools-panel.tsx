@@ -1,9 +1,10 @@
 import type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-import { ArrowLeft, CalendarDays, ChartPie, CircleCheck, Hand, History, Pause, Timer, UsersRound, Vote, Workflow, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChartPie, CircleCheck, Hand, History, Pause, Tent, Timer, UsersRound, Vote, Workflow, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import type { CampaignMemberInfo } from "./api.js";
-import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import type { CampaignMemberInfo, Snapshot } from "./api.js";
+import { partyRestStatus, partyRestTable } from "./party-rest-state.js";
+import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { watchTableVisibility } from "./page-visibility.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
 import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";
@@ -24,10 +25,16 @@ interface TableToolsPanelProps {
   canManage: boolean;
   catchUp?: CatchUpContext;
   ruleContext?: TableRuleContext;
+  restContext?: {
+    snapshot: Pick<Snapshot, "actors" | "membershipScope" | "partyRest">;
+    seat: CampaignMemberInfo;
+    onRefresh(): Promise<void>;
+  };
   onUpdate(update: TableToolsUpdate): void;
 }
 
 const LazyTableRulesPanel = lazy(() => import("./table-rules-panel.js").then(({ TableRulesPanel }) => ({ default: TableRulesPanel })));
+const LazyPartyRestPanel = lazy(() => import("./party-rest-panel.js"));
 
 const tabs = {
   ready: { label: "Ready", Icon: CircleCheck },
@@ -35,6 +42,7 @@ const tabs = {
   timer: { label: "Timer", Icon: Timer },
   clocks: { label: "Clocks", Icon: ChartPie },
   dates: { label: "Dates", Icon: CalendarDays },
+  rest: { label: "Rest", Icon: Tent },
   rules: { label: "Rules", Icon: Workflow },
 };
 const allTabs = Object.keys(tabs) as TableToolsTab[];
@@ -63,7 +71,7 @@ function useCountdown(tools: ReceivedTableTools, visible: boolean) {
   return Math.ceil(countdownMs(tools) / 1000);
 }
 
-export function TableToolsPanel({ tools, currentUserId, members, canManage, ruleContext, catchUp, onUpdate }: TableToolsPanelProps) {
+export function TableToolsPanel({ tools, currentUserId, members, canManage, ruleContext, restContext, catchUp, onUpdate }: TableToolsPanelProps) {
   const launcher = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -76,8 +84,10 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const hasUpdates = review?.context.connected && (review.pending || review.bookmarked);
   const [selectedTab, setTab] = useState<TableToolsTab>("ready");
   const rules = canManage && ruleContext?.board.campaignId === tools.campaignId ? ruleContext : undefined;
-  const tabIds = allTabs.filter((item) => item !== "rules" || !!rules);
-  const tab = selectedTab === "rules" && !rules ? "ready" : selectedTab;
+  const rest = restContext?.seat.campaignId === tools.campaignId && restContext.seat.userId === currentUserId
+    ? partyRestTable(restContext.snapshot, restContext.seat, restContext.onRefresh) : undefined;
+  const tabIds = allTabs.filter((item) => (item !== "rules" || !!rules) && (item !== "rest" || !!rest));
+  const tab = tabIds.includes(selectedTab) ? selectedTab : "ready";
   const id = useId();
   const operation = useTableAction(tools.campaignId, onUpdate);
   // A stalled clock edit or poll request must never disable the pause signal.
@@ -98,13 +108,14 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const waiting = rules?.board.pending.length;
   const status: TableToolsStatus = !paused && waiting
     ? { tab: "rules", tone: "prompt", text: "Review " + waiting, description: "Table rules awaiting GM review · " + waiting }
-    : tableToolsStatus(tools, playerId, players.length, seconds, now);
+    : (!paused && partyRestStatus(rest)) || tableToolsStatus(tools, playerId, players.length, seconds, now);
   const suggestReview = !!hasUpdates && !status.text;
   const description = status.description + (hasUpdates ? " · Catch up available" : "");
   const StatusIcon = paused ? Hand : suggestReview ? History : !status.text ? UsersRound
     : status.tab === "timer" && tools.timer?.remainingMs ? Pause : tabs[status.tab].Icon;
   const active = { ready: !!tools.readyCheck && !tools.readyCheck.closedAt, poll: !!tools.poll,
-    timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length, rules: !!waiting };
+    timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length, rules: !!waiting,
+    rest: rest?.plan?.phase === "inviting" || rest?.plan?.phase === "review" };
   const seat = members.find((member) => member.campaignId === tools.campaignId && member.userId === currentUserId
     && member.active && member.permissions.includes("campaign.read"));
   const controls = { tools, seat, canManage, busy: operation.busy, send: operation.send };
@@ -157,6 +168,10 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     timer: <TableTimerPanel {...controls} seconds={seconds} />,
     clocks: <TableClocksPanel {...controls} />,
     dates: <TableDatesPanel {...controls} now={now} selection={dateSelection} />,
+    rest: rest && (tab === "rest" || active.rest) && <Suspense fallback={<p role="status">Loading party rest…</p>}>
+      <LazyPartyRestPanel key={JSON.stringify([rest.seat.id, rest.seat.createdAt, rest.seat.role, rest.manager])}
+        table={rest} paused={!!paused} />
+    </Suspense>,
     rules: rules && <Suspense fallback={<p role="status">Loading rules…</p>}>
       <LazyTableRulesPanel {...rules} userId={currentUserId} seat={seat} active={tab === "rules"} safetyPause={!!paused}
         clocks={tools.clocks} reviewRequest={reviewRequest} />
@@ -175,6 +190,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     {!open && ruleAlert && createPortal(ruleAlert, document.body)}
     {open && createPortal(<dialog className="table-tools-dialog" aria-label="Table tools" aria-modal="true" ref={dialog}
       data-rules={!reviewing && tab === "rules" || undefined}
+      data-rest={!reviewing && tab === "rest" || undefined}
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
       <header>
         <UsersRound aria-hidden="true" size={21} />

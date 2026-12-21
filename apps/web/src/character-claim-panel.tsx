@@ -18,6 +18,7 @@ export async function submitCharacterChoice(campaignId: string, option: Characte
 export function CharacterClaimPanel(props: {
   campaignId: string;
   managing?: boolean;
+  onPlan?: () => void;
   snapshot: Pick<Snapshot, "actors" | "scenes" | "tokens">;
   onChoose(option: CharacterClaimOption, idempotencyKey: string): Promise<void>;
 }) {
@@ -88,6 +89,7 @@ export function CharacterClaimPanel(props: {
           const action = props.managing ? option.offered ? "Withdraw" : "Offer" : "Claim";
           return <button key={option.actorId} type="button" className={props.managing ? "ghost-button small" : "primary-button"} disabled={busy} onClick={() => void choose(option)}>{action} {option.name}</button>;
         }) : !error && <p>{options ? props.managing ? "Place a token on the active scene for an unassigned character or one you own." : "Your GM can offer you a character from the People panel." : "Loading characters..."}</p>}
+        {props.onPlan && <button className="ghost-button" type="button" onClick={props.onPlan}>Plan a character</button>}
         {error && <p role="alert">{error} <button className="ghost-button small" type="button" onClick={() => { setError(""); setReload((value) => value + 1); }}>Refresh choices</button></p>}
       </div>
     </section>

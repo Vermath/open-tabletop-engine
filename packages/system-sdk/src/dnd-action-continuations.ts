@@ -1,9 +1,10 @@
+import { dndRuleDamageTypes } from "@open-tabletop/api-contracts/table-rules";
 import type { Item } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdContinuationGrant, Dnd5eSrdCriticalOutcome } from "./dnd-action-economy.js";
 
 type JsonRecord = Record<string, unknown>;
 type Roll = { id: string; label: string; formula: string; metadata?: JsonRecord };
-type Target = { actorId: string; rollTotal?: number; naturalD20?: number; armorClass: number; criticalHitsBecomeNormalHits?: boolean };
+type Target = { actorId: string; d20Mode?: string; rollTotal?: number; naturalD20?: number; armorClass: number; criticalHitsBecomeNormalHits?: boolean };
 
 export type Dnd5eSrdRollEffectKind = "attack" | "damage" | "healing" | "effect";
 export type Dnd5eSrdContinuationRollRole = "attack" | "primary" | "versatile" | "secondary" | "effect" | "feature" | "species";
@@ -158,15 +159,12 @@ export function dnd5eSrdGuardedContinuation(roll: Roll, inCombat: boolean): bool
   return inCombat && (activation === "on-hit" || activation === "follow-up" && effectType(roll) === "damage");
 }
 
-function sneakAttackDamageType(item: Item | undefined, roll: Roll, explicitEligibility: boolean): string | undefined {
-  const metadata = record(roll.metadata);
-  const mode = text(metadata.d20Mode)?.toLowerCase();
-  if (!item || text(metadata.attackType)?.toLowerCase() !== "weapon" || mode === "disadvantage" || mode !== "advantage" && !explicitEligibility) return undefined;
+export function sneakAttackWeaponDamageType(item: Item): string | undefined {
   const data = record(item.data);
   const properties = list(data.properties).map((property) => property.toLowerCase());
   if (text(data.weaponKind)?.toLowerCase() !== "ranged" && !properties.includes("finesse") && data.finesse !== true) return undefined;
   const damageType = text(data.damageType)?.toLowerCase();
-  return damageType && ["bludgeoning", "piercing", "slashing"].includes(damageType) ? damageType : undefined;
+  return damageType && dndRuleDamageTypes.some((type) => type === damageType) ? damageType : undefined;
 }
 
 function criticalHitMinimum(roll: Roll): number {
@@ -196,6 +194,28 @@ function attackOutcome(target: Target, criticalMinimum: number): "miss" | "hit" 
   return total >= target.armorClass ? "hit" : "miss";
 }
 
+/** Misses and attacks without a second roll are outcomes too, even though they grant no continuation. */
+export function dnd5eSrdResolvedAttacks(roll: Roll, targets: Target[], isConfirmedHit = false) {
+  const criticalMinimum = criticalHitMinimum(roll);
+  return targets.map((target) => {
+    const outcome = isConfirmedHit ? "hit" as const : attackOutcome(target, criticalMinimum);
+    const naturalD20 = typeof target.naturalD20 === "number" && Number.isInteger(target.naturalD20) && target.naturalD20 >= 1 && target.naturalD20 <= 20 ? target.naturalD20 : undefined;
+    const criticalNegated = !isConfirmedHit && outcome === "critical-hit" && target.criticalHitsBecomeNormalHits === true;
+    return {
+      target,
+      outcome,
+      criticalOutcome: {
+        targetActorId: target.actorId,
+        ...(naturalD20 !== undefined ? { naturalD20 } : {}),
+        criticalMinimum,
+        outcome: outcome ?? "unresolved",
+        criticalNegated,
+        finalCritical: !isConfirmedHit && outcome === "critical-hit" && !criticalNegated
+      } satisfies Dnd5eSrdCriticalOutcome
+    };
+  });
+}
+
 function continuationSourceMatches(roll: Roll, requestedItem: Item | undefined, candidate: Dnd5eSrdContinuationRollMetadata): boolean {
   const clauses = candidate.sourceTriggers ?? [];
   if (clauses.length === 0) return true;
@@ -219,37 +239,30 @@ function continuationSourceMatches(roll: Roll, requestedItem: Item | undefined, 
   );
 }
 
-export function dnd5eSrdContinuationGrantForRoll(input: { roll: Roll; available: Roll[]; requestedItem?: Item; targets: Target[]; spellSlotLevel?: number; sneakAttackEligible?: boolean }): Dnd5eSrdContinuationGrant | undefined {
+export function dnd5eSrdContinuationGrantForRoll(input: { roll: Roll; available: Roll[]; requestedItem?: Item; targets: Target[]; spellSlotLevel?: number; sneakAttackEligible?: boolean; omitPositiveModifier?: boolean }): Dnd5eSrdContinuationGrant | undefined {
   const sourceContinuation = continuationMetadata(input.roll);
   const sourceEffectKind = effectType(input.roll);
   const isAttack = sourceEffectKind === "attack" && sourceContinuation?.role === "attack";
   const isConfirmedHit = sourceEffectKind === "damage" && sourceContinuation?.role === "attack" && sourceContinuation.confirmedHit === true;
   if (isAttack || isConfirmedHit) {
-    const criticalMinimum = criticalHitMinimum(input.roll);
-    const targetOutcomes = input.targets.map((target) => {
-      const outcome = isConfirmedHit ? "hit" as const : attackOutcome(target, criticalMinimum);
-      const naturalD20 = typeof target.naturalD20 === "number" && Number.isInteger(target.naturalD20) && target.naturalD20 >= 1 && target.naturalD20 <= 20 ? target.naturalD20 : undefined;
-      const criticalNegated = !isConfirmedHit && outcome === "critical-hit" && target.criticalHitsBecomeNormalHits === true;
-      return {
-        target,
-        outcome,
-        criticalOutcome: {
-          targetActorId: target.actorId,
-          ...(naturalD20 !== undefined ? { naturalD20 } : {}),
-          criticalMinimum,
-          outcome: outcome ?? "unresolved",
-          criticalNegated,
-          finalCritical: !isConfirmedHit && outcome === "critical-hit" && !criticalNegated
-        } satisfies Dnd5eSrdCriticalOutcome
-      };
-    });
+    const targetOutcomes = dnd5eSrdResolvedAttacks(input.roll, input.targets, isConfirmedHit);
     const targetActorIds = targetOutcomes.flatMap(({ target, outcome }) => outcome === "hit" || outcome === "critical-hit" ? [target.actorId] : []);
     const criticalHitTargetActorIds = targetOutcomes.flatMap(({ target, outcome }) =>
       outcome === "critical-hit" && target.criticalHitsBecomeNormalHits !== true ? [target.actorId] : []
     );
     if (input.targets.length > 0 && targetActorIds.length === 0) return undefined;
     const family = sourceContinuation.family;
-    const sourceDamageType = sneakAttackDamageType(input.requestedItem, input.roll, input.sneakAttackEligible === true);
+    // The final d20 mode can differ per target, even within a single attack
+    // request. An ally confirmation applies only to the primary target.
+    const metadata = record(input.roll.metadata);
+    const weaponType = input.requestedItem && text(metadata.attackType)?.toLowerCase() === "weapon"
+      ? sneakAttackWeaponDamageType(input.requestedItem) : undefined;
+    const sneakTargets = weaponType ? targetOutcomes.flatMap(({ target, outcome }, index) => {
+      const mode = target.d20Mode ?? text(metadata.d20Mode)?.toLowerCase();
+      const eligible = mode === "advantage" || (mode !== "disadvantage" && index === 0 && input.sneakAttackEligible === true);
+      return eligible && (outcome === "hit" || outcome === "critical-hit") ? [target.actorId] : [];
+    }) : [];
+    const sourceDamageType = sneakTargets.length ? weaponType : undefined;
     const allowances = input.available.flatMap((candidate) => {
       const candidateContinuation = continuationMetadata(candidate);
       if (candidateContinuation?.activation !== "on-hit") return [];
@@ -259,7 +272,13 @@ export function dnd5eSrdContinuationGrantForRoll(input: { roll: Roll; available:
         || !continuationSourceMatches(input.roll, input.requestedItem, candidateContinuation)
         || candidateContinuation.requiresSneakAttackEligibility === true && !sourceDamageType) return [];
       const primaryDamage = structural && (candidateContinuation.role === "primary" || candidateContinuation.role === "versatile") && effectType(candidate) === "damage";
-      return [{ rollId: candidate.id, ...(primaryDamage ? { exclusiveGroup: `${family}-primary`, ...(input.spellSlotLevel !== undefined ? { spellSlotLevel: input.spellSlotLevel } : {}) } : {}), ...(candidateContinuation.oncePerTurn === true ? { oncePerTurn: true } : {}) }];
+      return [{
+        rollId: candidate.id,
+        ...(primaryDamage ? { exclusiveGroup: `${family}-primary`, ...(input.spellSlotLevel !== undefined ? { spellSlotLevel: input.spellSlotLevel } : {}) } : {}),
+        ...(primaryDamage && input.omitPositiveModifier ? { omitPositiveModifier: true as const } : {}),
+        ...(candidateContinuation.oncePerTurn === true ? { oncePerTurn: true } : {}),
+        ...(candidateContinuation.requiresSneakAttackEligibility ? { singleTargetIds: sneakTargets } : {})
+      }];
     });
     return allowances.length > 0 ? { sourceRollId: input.roll.id, allowances, targetActorIds, ...(!isConfirmedHit ? { criticalOutcomes: targetOutcomes.map(({ criticalOutcome }) => criticalOutcome) } : {}), ...(criticalHitTargetActorIds.length > 0 ? { criticalHitTargetActorIds } : {}), ...(sourceDamageType ? { sourceDamageType } : {}) } : undefined;
   }

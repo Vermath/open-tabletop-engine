@@ -1,4 +1,7 @@
-import type { Actor, Item } from "@open-tabletop/core";
+import type { Actor, DiceRoll, Item } from "@open-tabletop/core";
+import type { CharacterPlanCommand } from "@open-tabletop/api-contracts/character-plans";
+import { ClipboardList } from "lucide-react";
+import { abilityRollFormula, validScoreRoll, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { useState, type RefObject } from "react";
 import type { CollectionCreation } from "./creation-receipt.js";
 import { characterDraftKey } from "./character-draft-store.js";
@@ -20,7 +23,7 @@ interface CharacterCreationOptions {
   deviceSeat?: CampaignMemberInfo;
   activeSystemId?: string;
   selectActor(actorId: string): void;
-  snapshot: Pick<Snapshot, "systems" | "characterTemplates" | "members" | "actors">;
+  snapshot: Pick<Snapshot, "systems" | "characterTemplates" | "members" | "actors" | "characterPlans">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests,
     "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" |
@@ -28,13 +31,12 @@ interface CharacterCreationOptions {
     "finishWorkspaceBoundRequest" | "runWorkspaceBoundAction">;
   records: Pick<ActorRecords, "applyActorToSnapshot" | "applyItemToSnapshot">;
   refresh: RefreshWorkspace;
-  selectInspectorTab(tab: "actors"): void;
   setStatus(message: string): void;
 }
 
 /** Preserve creator and import drafts even when the user closes the inspector. */
 export function useCharacterCreation(options: CharacterCreationOptions) {
-  const { campaignId, currentUserId, snapshot, realtimeSelectionRef, requests, records, refresh, selectInspectorTab, setStatus } = options;
+  const { campaignId, currentUserId, snapshot, realtimeSelectionRef, requests, records, refresh, setStatus } = options;
   const {
     currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, beginAppendMutation, completeAppendMutation,
     beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
@@ -45,7 +47,23 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const [importedActor, setImportedActor] = useState<ActorResult>();
   const [createdMonster, setCreatedMonster] = useState<ActorResult>();
   const [characterCreatorOpen, setCharacterCreatorOpen] = useState(false);
+  const [plannerKey, setPlannerKey] = useState<string>();
   const [characterOrigins, setCharacterOrigins] = useState<CharacterOriginsInfo | undefined>(undefined);
+  const seat = options.deviceSeat;
+  const gm = !!seat && ["owner", "gm", "assistant_gm"].includes(seat.role) && seat.permissions.includes("actor.readPrivate")
+    && seat.permissions.includes("actor.read") && seat.permissions.includes("actor.create");
+  const planKey = seat?.campaignId === campaignId && seat.userId === currentUserId && system?.id === "dnd-5e-srd"
+    ? characterDraftKey(seat, !gm) : undefined;
+  const plans = (snapshot.characterPlans ?? []).filter((plan) => gm || plan.userId === currentUserId);
+  const planLauncher = planKey && (!gm || plans.length)
+    ? { gm, open: () => void openCharacterCreator(true) } : undefined;
+  const waiting = plans.filter((row) => row.status === "sent").length;
+  const planLabel = gm ? "Review character plans" : "Plan a character";
+  const planButton = planLauncher && <button className="ghost-button small" type="button"
+    aria-label={planLabel} title={planLabel} onClick={planLauncher.open}>
+    <ClipboardList size={14} aria-hidden="true" />
+    {gm ? (waiting ? `Plans · ${waiting}` : "Plans") : plans.length ? (waiting ? "Plan sent" : "Feedback") : "Plan"}
+  </button>;
 
   function currentActor(result?: ActorResult) {
     return result?.userId === currentUserId && result.actor.campaignId === campaignId ? result.actor : undefined;
@@ -76,30 +94,64 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     });
   }
 
-  async function openCharacterCreator() {
+  async function openCharacterCreator(planning = false) {
     // Resolve origins BEFORE opening so the step list never reshuffles under
     // the user. Systems without an origin catalog use the template flow.
     const request = currentWorkspaceRequestIdentity();
+    if (request.campaignId !== campaignId || request.userId !== currentUserId) return;
+    if (planning && !planKey) return;
     if (system?.id === "dnd-5e-srd") {
       try {
         const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
         if (!workspaceIdentityIsCurrent(request)) return;
         setCharacterOrigins(origins);
       } catch {
+        if (planning) {
+          if (workspaceIdentityIsCurrent(request)) setStatus("Couldn’t load the character rules. Reopen character plans to try again.");
+          return;
+        }
         if (workspaceIdentityIsCurrent(request)) setCharacterOrigins(undefined);
       }
     } else {
       setCharacterOrigins(undefined);
     }
     if (!workspaceIdentityIsCurrent(request)) return;
+    setPlannerKey(planning ? planKey : undefined);
     setCharacterCreatorOpen(true);
   }
 
+  async function updateCharacterPlan(command: CharacterPlanCommand) {
+    if (!plannerKey || plannerKey !== planKey || !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) {
+      throw new Error("The table changed. Reopen character plans.");
+    }
+    const request = beginWorkspaceBoundRequest();
+    try {
+      const scope = "character-plan:" + planKey;
+      const attempt = beginAppendMutation(scope, command);
+      const reply = await apiPost<{ updated: true }>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/character-plans`, command,
+        { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal });
+      if (!reply?.updated || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
+      completeAppendMutation(scope, attempt);
+      const message = command.action === "send" ? "Character plan sent to the GM" :
+        command.action === "return" ? "Feedback sent to the player" : "Character plan withdrawn";
+      try {
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+      } catch {
+        if (workspaceBoundRequestIsCurrent(request)) setStatus(message + ". Reload for the latest plans.");
+        return;
+      }
+      if (workspaceBoundRequestIsCurrent(request)) setStatus(message);
+    } finally {
+      finishWorkspaceBoundRequest(request);
+    }
+  }
+
   async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
-    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">) {
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string) {
     const request = currentWorkspaceRequestIdentity();
     if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
-    const payload = { ...input, templateId: template.id, name: input.name.trim() || template.name };
+    if (plannerKey && (!gm || !sourcePlanId || plannerKey !== planKey)) throw new Error("Reopen character plans to review this choice.");
+    const payload = { ...input, templateId: template.id, name: input.name.trim() || template.name, ...(sourcePlanId && { sourcePlanId }) };
     let replayed = false;
     const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload,
       { ...attempt, signal: AbortSignal.timeout?.(30_000), onReplay: () => { replayed = true; } });
@@ -119,17 +171,45 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
     }
     setCharacterCreatorOpen(false);
-    selectInspectorTab("actors");
+    options.selectActor(created.actor.id);
   }
 
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview> {
+  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview> {
     const request = currentWorkspaceRequestIdentity();
+    if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
       `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
-      { templateId: template.id, ...input }
+      { templateId: template.id, ...input }, { signal }
     );
     if (!workspaceIdentityIsCurrent(request)) throw new Error("Campaign changed while the character preview was loading.");
     return result.preview;
+  }
+
+  async function rollAbilityScores(): Promise<CharacterScoreRoll> {
+    const seat = options.deviceSeat;
+    if (!seat?.active || seat.campaignId !== campaignId || seat.userId !== currentUserId || !seat.permissions.includes("dice.roll") ||
+        !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) throw new Error("The seat changed. Reopen the creator.");
+    const request = beginWorkspaceBoundRequest();
+    try {
+      const { id, role, createdAt } = seat;
+      const payload = {
+        campaignId, expectedUserId: currentUserId, expectedSeat: { id, role, createdAt },
+        formula: abilityRollFormula, visibility: "whisper", label: "Ability scores"
+      };
+      const scope = "creator-scores:" + id;
+      const attempt = beginAppendMutation(scope, payload);
+      const roll = await apiPost<DiceRoll>("/api/v1/dice/roll", payload, {
+        idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal
+      });
+      if (!workspaceBoundRequestIsCurrent(request) || roll.campaignId !== campaignId || roll.userId !== currentUserId ||
+          roll.formula !== abilityRollFormula || roll.visibility !== "whisper") throw new Error("Check the roll in Chat before trying again.");
+      const receipt = { rollId: roll.id, dice: roll.terms.map((term) => term.results) };
+      if (!validScoreRoll(receipt)) throw new Error("Check the roll in Chat before trying again.");
+      completeAppendMutation(scope, attempt);
+      return receipt;
+    } finally {
+      finishWorkspaceBoundRequest(request);
+    }
   }
 
   async function importSystemCharacter(input: CharacterImportDraft & { ownerUserId: string; reviewHash: string }): Promise<CharacterImportOutcome> {
@@ -168,10 +248,11 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   function renderCharacterDialogs() {
     return (
       <>
-        {characterCreatorOpen && (
+        {characterCreatorOpen && (!plannerKey || plannerKey === planKey) && (
           <DeferredPanel label="character creator">
             <LazyCharacterCreatorDialog
-              key={characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
+              key={plannerKey ? "plan:" + plannerKey : characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
+              planning={plannerKey && seat ? { gm, seat, plans, update: updateCharacterPlan } : undefined}
               deviceSeat={options.deviceSeat}
               campaignId={campaignId}
               templates={snapshot.characterTemplates}
@@ -181,6 +262,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               onClose={() => setCharacterCreatorOpen(false)}
               onCreate={createCharacterFromCreator}
               onPreview={characterOrigins ? previewCharacterFromCreator : undefined}
+              onRollScores={characterOrigins && options.deviceSeat?.permissions.includes("dice.roll") ? rollAbilityScores : undefined}
             />
           </DeferredPanel>
         )}
@@ -206,7 +288,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
 
   return {
     importedActor: currentActor(importedActor), createdMonster: currentActor(createdMonster),
-    setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
+    setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, planLauncher, planButton,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
   };
 }
