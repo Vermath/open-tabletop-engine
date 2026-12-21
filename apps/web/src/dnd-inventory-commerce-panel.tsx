@@ -263,7 +263,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     ));
   }
 
-  const gear = { overview, busy: loading || Boolean(busy), status, error: failure, patch, split, stash: transfer, consume: consumeAmmunition, sell, refresh: load };
+  const gear = { overview, loading, writing: Boolean(busy), status, error: failure, patch, split, stash: transfer, consume: consumeAmmunition, sell, refresh: load };
 
   return (
     <>

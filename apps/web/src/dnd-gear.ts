@@ -101,7 +101,8 @@ export function merchantUnit(item: Item, merchant: Item) {
 
 export interface DndGearContext {
   overview: Dnd5eInventoryOverview;
-  busy: boolean;
+  loading: boolean;
+  writing: boolean;
   error?: string;
   status?: string;
   patch(item: Item, change: Dnd5eInventoryPatchInput, text: string): void;

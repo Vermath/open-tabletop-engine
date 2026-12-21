@@ -3,6 +3,7 @@ import type { Actor, Item, Scene } from "../../packages/core/src/types.js";
 import { placeSceneToken } from "./active-scene-fixture.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { expectCurrentCampaign } from "./table-seats.js";
+import { routeOnce } from "./route-once.js";
 
 const article = (page: Page, name: string) => page.getByRole("article", { name: name + " loadout item", exact: true });
 const ready = (page: Page) => expect(page.getByRole("button", { name: "Refresh inventory" })).toBeEnabled();
@@ -83,7 +84,25 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
     await expect(weapon).toContainText("20 shots from Arrows");
     await expect.poll(() => splitUpdateHeld).toBe(true);
     const gauntlets = article(player, "Gauntlets of Ogre Power");
-    await gauntlets.getByRole("button", { name: "Attune", exact: true }).click();
+    const attune = gauntlets.getByRole("button", { name: "Attune", exact: true });
+    await expect(attune).toBeEnabled();
+
+    // A slow read should not disable a matching item while the player taps it.
+    const refresh = player.getByRole("button", { name: "Refresh inventory" });
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => { resume = resolve; });
+    await routeOnce(player, "**/dnd/inventory?*", async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      await refresh.click();
+      await expect(refresh).toBeDisabled();
+      await expect(attune).toBeEnabled();
+      await attune.click();
+    } finally {
+      resume();
+    }
     await expect(gauntlets.getByRole("button", { name: "Unattune", exact: true })).toBeVisible();
     await expect(gm.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("1 / 3 active");
     await expect(player.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("/ 285 lb");

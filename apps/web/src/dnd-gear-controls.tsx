@@ -46,7 +46,7 @@ export function GearSummary({ gear }: { gear: DndGearContext }) {
       </>}
       <div className="operator-row">
         <small>Drag a stack onto a bag, quiver or weapon. Or use Manage on the item.</small>
-        <button className="ghost-button small" type="button" disabled={gear.busy} onClick={gear.refresh}>Refresh inventory</button>
+        <button className="ghost-button small" type="button" disabled={gear.loading || gear.writing} onClick={gear.refresh}>Refresh inventory</button>
       </div>
       {gear.status && <p role="status" className="status-good">{gear.status}</p>}
       {gear.error && <p role="alert" className="status-bad">{gear.error}</p>}
@@ -79,7 +79,7 @@ export function StashItem({ item, gear, canTake }: { item: Item; gear: DndGearCo
           gear.stash(item, transferCount(item, new FormData(event.currentTarget)));
         }}>
           <StackAmount item={item} />
-          <button type="submit" className="ghost-button small" disabled={gear.busy}>Take</button>
+          <button type="submit" className="ghost-button small" disabled={gear.loading || gear.writing}>Take</button>
         </form>
       )}
     </div>

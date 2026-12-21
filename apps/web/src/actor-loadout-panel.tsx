@@ -133,7 +133,17 @@ function LoadoutItems({
   const requestedItemFocusRef = useRef("");
   const assignItemRef = useRef<HTMLSelectElement | null>(null);
   const [usingDose, setUsingDose] = useState(false);
-  const mutationPending = usingDose || operation?.kind === "pending" || Boolean(gear?.busy);
+  const writePending = usingDose || operation?.kind === "pending" || Boolean(gear?.writing);
+  const mutationPending = writePending || Boolean(gear?.loading);
+
+  function canChangeAttunement(item: Item) {
+    if (!canUpdateActor || writePending || !actorInSync || (commerce && !gear)) return false;
+    // A refresh for another stack can arrive between pointer down and click.
+    // Keep the button active only if both views agree on this item's revision.
+    return !gear?.loading || sheetItems.some((entry) => entry.campaignId === actor.campaignId &&
+      entry.actorId === actor.id && entry.id === item.id && entry.updatedAt === item.updatedAt);
+  }
+
   const doseControls = consumables && { ...consumables, use: async (...args: Parameters<DoseControls["use"]>) => {
     if (mutationPending) return;
     setUsingDose(true);
@@ -522,7 +532,7 @@ function LoadoutItems({
                     <button
                       className="ghost-button"
                       type="button"
-                      disabled={!canUpdateActor || mutationPending || !actorInSync || (commerce && !gear) || (!isAttuned && amount < 1) ||
+                      disabled={!canChangeAttunement(item) || (!isAttuned && amount < 1) ||
                         (Boolean(restriction || (isAttuned && isCursedAttunement)) && (!canManageActorRules || !curseBreakReason.trim()))}
                       onClick={() => void runOperation(
                         `${isAttuned ? isCursedAttunement ? "Break curse and unattune" : "Unattune" : "Attune"} ${item.name}`,

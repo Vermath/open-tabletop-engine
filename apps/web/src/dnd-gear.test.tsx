@@ -156,7 +156,7 @@ describe("inventory controls", () => {
       attunement: { activeAttunedItemIds: ["ring"], inactiveAttunedItemIds: [], limit: 3, restrictions: [] },
       partyStashItems: [], merchants: [], lootItems: [], warnings: [],
     };
-    const gear: DndGearContext = { overview, busy: false, patch: vi.fn(), split: vi.fn(), stash: vi.fn(), consume: vi.fn(), sell: vi.fn(), refresh: vi.fn() };
+    const gear: DndGearContext = { overview, loading: false, writing: false, patch: vi.fn(), split: vi.fn(), stash: vi.fn(), consume: vi.fn(), sell: vi.fn(), refresh: vi.fn() };
     const layout = inventoryLayout(overview.actorItems);
     const html = renderToStaticMarkup(<>
       <GearSummary gear={gear} />
