@@ -233,3 +233,14 @@ describe("dart rulings", () => {
     expect(health(actor)).toBeLessThan(40);
   });
 });
+
+it("checks the actual target distance before upgrading a hit against a paralyzed creature", async () => {
+  const t = await table();
+  t.guard.actor.data.conditions = ["paralyzed"];
+  t.guard.token.x = 100;
+  const action = await t.start(player, assign(t, "chill-touch", 0, [t.guard.token, 1]));
+  const receipt = await t.success(gm, roll(action, {
+    note: "Physical d20", targets: [{ actorId: "guard", strikes: [{ index: 1, total: 18, natural: 11 }] }],
+  }, true));
+  expect(receipt.result?.strikes).toMatchObject([{ outcome: "critical-hit", damageFormula: "4d10" }]);
+});

@@ -1,7 +1,7 @@
 import type { AreaSpellCover, AreaSpellResult, AreaSpellReview, AreaSpellRulings, AreaSpellStrike } from "@open-tabletop/api-contracts";
 import type { Actor, StoredAreaSpell } from "@open-tabletop/core";
 import {
-  dnd5eSrdCoverBonus, dnd5eSrdCriticalDamageFormula, dnd5eSrdCriticalHitsBecomeNormalHits,
+  dnd5eSrdCloseHitsCritical, dnd5eSrdCoverBonus, dnd5eSrdCriticalDamageFormula, dnd5eSrdCriticalHitsBecomeNormalHits,
   dnd5eSrdNaturalD20FromRollTerms, dnd5eSrdResolvedAttacks, previewDnd5eSrdSpellHelper,
 } from "@open-tabletop/system-sdk";
 import { AreaSpellError, fallen, spellImpact, validateSpellSheet } from "./area-spell-actions.js";
@@ -130,6 +130,7 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
         const ac = baseAC + (usingShield && eligible.includes(actorId) ? 5 : 0);
         const outcome = (armorClass: number) => dnd5eSrdResolvedAttacks(context.action.roll, [{
           actorId, rollTotal: total, naturalD20: natural, armorClass, criticalHitsBecomeNormalHits: normalCritical,
+          criticalOnHit: dnd5eSrdCloseHitsCritical(changed.get(actorId) ?? actor, assignment.distance),
         }])[0]!.criticalOutcome;
         const initial = outcome(baseAC);
         Object.assign(strike, { natural, total, ac, ...(attack && { formula }) });
