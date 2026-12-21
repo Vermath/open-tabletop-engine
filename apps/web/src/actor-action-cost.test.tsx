@@ -182,6 +182,26 @@ describe("actor sheet casting costs", () => {
     expect(dnd5eSrdSheet(wizard, [onlyElf]).quickRolls.some((roll) => roll.id === rollId)).toBe(false);
   });
 
+  it("uses a verified Magic Initiate entry on an older sheet before the lineage unlocks", () => {
+    const entry = "ray-of-sickness";
+    const name = "backgroundMagicInitiate";
+    const fighter = { ...actor, data: { class: "Fighter", level: 1, origin: {
+      [name]: { spell: entry, ability: "intelligence", freeCastResource: name }
+    }, resources: { [name]: { current: 1, max: 1 } } } };
+    const old = spell(entry, { compendiumId: entry, originFeatSpell: true, speciesSpell: true, minimumCharacterLevel: 3,
+      alwaysPrepared: true, spellcastingAbility: "intelligence", freeCastResource: name, freeCastResourceLabel: "Magic Initiate",
+      speciesSpellResource: "tieflingLegacyLevel3" });
+    const sheet = dnd5eSrdSheet(fighter, [old]);
+    const view = actorSheetItems(fighter, [old], sheet.spells);
+    const rollId = "spell-ray-of-sickness-attack";
+    expect(actorActionOptions(fighter, view, sheet.quickRolls).map((action) => action.rollId)).toContain(rollId);
+    expect(view[0]!.data.speciesSpellResource).toBeUndefined();
+    const plan = actorActionResourcePlan(fighter, view, rollId, true, "feature");
+    expect(plan.input).toEqual({ useFreeResource: true });
+    expect(render(plan)).toContain("Magic Initiate · no slot · 1/1 left");
+    expect(old.data.minimumCharacterLevel).toBe(3);
+  });
+
   it("uses only the chosen follow-up allowance, binding the committed level even if that slot is now empty", () => {
     const orb = spell("chromatic-orb");
     const damageId = "spell-chromatic-orb-damage";

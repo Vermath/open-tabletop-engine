@@ -674,13 +674,13 @@ export function actorActionSupportsEffect(action: ActorActionOption | undefined)
 }
 
 
-/** One stored spell may combine a class choice and a future lineage grant.
+/** One stored spell may combine an early choice and a future lineage grant.
  * Use the private sheet's level-specific view only for the exact item it read. */
 export function actorSheetItems(actor: Actor | undefined, items: Item[], spells?: Item[]): Item[] {
   if (!actor || actor.systemId !== "dnd-5e-srd" || !spells?.length) return items;
   const merged = new Map(spells.filter((item) => item.type === "spell" && item.actorId === actor.id &&
     item.campaignId === actor.campaignId && item.systemId === actor.systemId &&
-    item.data.classSpell === true && item.data.speciesSpell === true).map((item) => [item.id, item]));
+    (item.data.classSpell === true || item.data.originFeatSpell === true) && item.data.speciesSpell === true).map((item) => [item.id, item]));
   if (!merged.size) return items;
   return items.map((item) => {
     const view = merged.get(item.id);

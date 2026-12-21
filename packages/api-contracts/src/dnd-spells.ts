@@ -25,3 +25,12 @@ export function dnd5eCantripScalingFormula(data: Item["data"], level: number): s
     }
   }
 }
+
+/** An origin-only spell keeps its own item on class advancement. With an
+ * ability specified, only a different casting ability warrants offering
+ * a second copy of an already available spell on that class list. */
+export function dnd5eIndependentSpellOrigin(data: Item["data"], classAbility?: string): boolean {
+  if (data.classSpell === true || data.preparedForClass || data.spellcastingClass) return false;
+  if (!data.speciesSpell && !data.originFeatSpell && !data.invocationSpell && !data.pactTomeSpell) return false;
+  return !classAbility || (typeof data.spellcastingAbility === "string" && data.spellcastingAbility !== classAbility);
+}

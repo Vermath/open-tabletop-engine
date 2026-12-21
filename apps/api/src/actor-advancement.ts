@@ -1,7 +1,8 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { advancementOptionsForActor } from "./system-catalog.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { actorSpellItems, spellCompendiumId } from "./actor-spells.js";
-import type { Actor } from "@open-tabletop/core";
+import type { Actor, Item } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
   DND_5E_SRD_SYSTEM_ID,
@@ -15,6 +16,7 @@ import {
   dnd5eSrdClassHitDieSize,
   dnd5eSrdSubclassOptionsForActor,
   dnd5eSrdCharacterLevel,
+  dnd5eSrdCurrentSpellGrant,
   dnd5eSrdCharacterProgression,
   dnd5eSrdClassAdvancementProfile,
   dnd5eSrdClassLevel,
@@ -36,17 +38,24 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 
-/** A future lineage grant is free only when this advancement unlocks it. */
-export function advancementSpellContext(store: StateStore, actor: Actor) {
+/** A future lineage grant only covers a class choice at the same ability
+ * when that grant actually unlocks. Match the path shown and confirmed. */
+function alwaysPreparedForClass(actor: Actor, spells: Item[], ability: string) {
   const level = dnd5eSrdCharacterLevel(actor) + 1;
-  const spellItems = actorSpellItems(store, actor);
-  const alwaysPreparedSpellIds = spellItems.flatMap((item) => {
-    const { minimumCharacterLevel, alwaysPrepared } = item.data;
+  return spells.flatMap((item) => {
+    if (dnd5eIndependentSpellOrigin(item.data, ability)) return [];
+    const { minimumCharacterLevel, alwaysPrepared } = dnd5eSrdCurrentSpellGrant(actor, item, level).data;
     if (alwaysPrepared !== true || (typeof minimumCharacterLevel === "number" && Number.isInteger(minimumCharacterLevel) && minimumCharacterLevel > level)) return [];
     const entryId = spellCompendiumId(item);
     return entryId ? [entryId.toLowerCase()] : [];
   });
-  return { spellItems, alwaysPreparedSpellIds };
+}
+
+export function advancementSpellContext(store: StateStore, actor: Actor, className?: string) {
+  const path = dnd5eSrdAdvancementPath(actor, className);
+  const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
+  const spellItems = actorSpellItems(store, actor);
+  return { spellItems, alwaysPreparedSpellIds: profile ? alwaysPreparedForClass(actor, spellItems, profile.spellcastingAbility) : [] };
 }
 
 export function dnd5eSrdAdvancementPath(
@@ -186,10 +195,11 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
         ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {}),
       })),
     );
-  const { spellItems, alwaysPreparedSpellIds: ownedAlwaysPrepared } = advancementSpellContext(store, actor);
+  const spellItems = actorSpellItems(store, actor);
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
+    const ownedAlwaysPrepared = alwaysPreparedForClass(actor, spellItems, profile.spellcastingAbility);
     const alwaysPreparedSpellIds = [...new Set([...ownedAlwaysPrepared, ...profile.alwaysPreparedSpellIds])];
     const cantrips = dnd5eSrdAdvancementCantrips(actor, profile.className, profile.classLevel, alwaysPreparedSpellIds);
     const replacementLimit = profile.classLevel > 1

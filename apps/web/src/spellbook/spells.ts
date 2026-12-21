@@ -1,3 +1,4 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
 import type { Actor, Item } from "@open-tabletop/core";
 import type { ActorActionOption, RulesCompendiumEntry } from "../actor-sheet-data.js";
@@ -100,6 +101,7 @@ export function classOptions(
     if (!ownedSpell(actor, item)) return false;
     const source = spellSource(item);
     if (source) return source.toLowerCase() === key;
+    if (dnd5eIndependentSpellOrigin(item.data, profile.ability)) return false;
     return !(item.data.speciesSpell === true && futureSpell(actor, item));
   }).map(spellEntryId));
   return entries.filter((entry) => {

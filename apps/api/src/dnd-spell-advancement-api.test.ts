@@ -365,6 +365,48 @@ describe("reviewed D&D spell advancement API", () => {
     }
   });
 
+  it("keeps separate Magic Initiate, lineage and Wizard copies through the level that unlocks the lineage", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const { elfLineage, elfCantrip, ...base } = wizardCreation;
+      const create = await app.inject({ method: "POST", url: characterRoute, headers: { ...gmHeaders, "idempotency-key": "create-origins" },
+        payload: { ...base, speciesId: "tiefling", tieflingLegacy: "abyssal", speciesSpellcastingAbility: "wisdom",
+          backgroundMagicInitiateSpell: "ray-of-sickness", backgroundMagicInitiateAbility: "charisma" } });
+      expect(create.statusCode, create.body).toBe(200);
+      let actor = create.json().actor as Actor;
+      const url = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/" + actor.id;
+      const rays = () => actorSpells(store, actor).filter((item) => item.data.compendiumId === "ray-of-sickness");
+      expect(rays().map((spell) => spell.data.spellcastingAbility)).toEqual(["charisma", "wisdom"]);
+      const originals = structuredClone(rays());
+      const prepared = [...wizardCreation.classPreparedSpellChoices, "ray-of-sickness"];
+      for (const level of [2, 3]) {
+        const catalog = await app.inject({ method: "GET", url: url + "/advancement", headers: gmHeaders });
+        const path = catalog.json().spellAdvancement.paths.find((entry: { className: string }) => entry.className === "Wizard");
+        expect(path.alwaysPreparedSpellIds ?? []).not.toContain("ray-of-sickness");
+        if (level === 3) expect(path.currentPreparedSpellIds).toContain("ray-of-sickness");
+        const id = "learn-origins-" + level;
+        const preview = await app.inject({ method: "POST", url: url + "/rules-preview", headers: { ...gmHeaders, "idempotency-key": id },
+          payload: { operation: "advancement", hitPointMode: "fixed", className: "Wizard", prepare: true,
+            ...(level === 3 && { subclassId: "evoker" }),
+            wizardSpellbookAdditions: level === 2 ? ["ray-of-sickness", "find-familiar"] : ["scorching-ray", "web"],
+            classPreparedSpellChoices: level === 2 ? prepared : [...prepared, "web"] } });
+        expect(preview.json().status, preview.body).toBe("ready");
+        const commit = await app.inject({ method: "POST", url: url + "/advance", headers: { ...gmHeaders, "idempotency-key": "commit-" + id },
+          payload: { preparedPreviewKey: id, expectedUpdatedAt: actor.updatedAt } });
+        expect(commit.statusCode, commit.body).toBe(200);
+        actor = commit.json().actor;
+        expect(rays().filter((item) => !item.data.classSpell)).toEqual(originals);
+        expect(rays().filter((item) => item.data.classSpell)).toMatchObject([
+          { data: { spellcastingAbility: "intelligence", prepared: true, alwaysPrepared: false, inSpellbook: true } }
+        ]);
+      }
+      const casts = dnd5eSrdActionRolls(actor, rays()).filter((roll) => roll.id.endsWith("-attack"));
+      expect(casts.map((roll) => roll.metadata?.ability).sort()).toEqual(["charisma", "intelligence", "wisdom"]);
+      expect(casts.flatMap((roll) => roll.metadata?.freeCastResource ?? []).sort()).toEqual(["backgroundMagicInitiate", "tieflingLegacyLevel3"]);
+    } finally { await app.close(); }
+  });
+
   it("atomically learns canonical Wizard spells and fills the prepared list through level 3", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

@@ -7,7 +7,9 @@ import {
   dnd5eSrdCharacterOrigins,
   dnd5eSrdCharacterTemplate,
   dnd5eSrdCompendiumEntry,
-  dnd5eSrdValidateLevelOneCharacterCreation
+  dnd5eSrdCurrentSpellGrant,
+  dnd5eSrdValidateLevelOneCharacterCreation,
+  useDnd5eSrdAction
 } from "./index.js";
 import type { Dnd5eSrdCharacterOriginOptions } from "./index.js";
 
@@ -102,6 +104,27 @@ function validOptions(
 
 function spellItems(build: ReturnType<typeof dnd5eSrdApplyCharacterOrigins>) {
   return build.items.filter((item) => dnd5eSrdCompendiumEntry(item.entryId)?.type === "spell");
+}
+
+function abyssalCaster(source: "wizard" | "fighter", ability: "intelligence" | "charisma" = "charisma") {
+  const profile = source === "wizard" ? validOptions(source, "criminal", {
+    wizardSpellbookChoices: ["alarm", "ray-of-sickness", "charm-person", "detect-magic", "magic-missile", "shield"],
+    classPreparedSpellChoices: ["ray-of-sickness", "detect-magic", "magic-missile", "shield"]
+  }) : validOptions(source, "sage", { backgroundMagicInitiateSpell: "ray-of-sickness" });
+  const template = dnd5eSrdCharacterTemplate(source)!;
+  const choices = { ...profile, speciesId: "tiefling", tieflingLegacy: "abyssal", speciesSpellcastingAbility: ability } as const;
+  expect(dnd5eSrdValidateLevelOneCharacterCreation(template, choices)).toEqual({ ok: true, issues: [] });
+  const build = dnd5eSrdApplyCharacterOrigins(template, choices);
+  const stamp = { campaignId: "home", systemId: "dnd-5e-srd", createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z" };
+  const actor: Actor = { ...stamp, id: source, name: source, type: "character", permissions: {},
+    data: { ...build.data, attributes: { intelligence: 16, charisma: 10 } } };
+  const levelThree = { ...actor, data: { ...actor.data, level: 3, classes: [{ className: actor.data.class, level: 3 }] } };
+  const spells = spellItems(build).filter((item) => item.entryId === "ray-of-sickness").map((item): Item => ({
+    ...stamp, id: item.data?.speciesSpell ? "legacy" : "initial", type: "spell", actorId: actor.id, name: "Ray of Sickness",
+    data: { ...dnd5eSrdCompendiumEntry(item.entryId)!.data, compendiumId: item.entryId, ...item.data }
+  }));
+  expect(spells).toHaveLength(2);
+  return { actor, levelThree, spells };
 }
 
 describe("D&D SRD level-one spell and feature choices", () => {
@@ -353,6 +376,66 @@ describe("D&D SRD level-one spell and feature choices", () => {
       pactTomeCantripChoices: ["eldritch-blast", "guidance", "sacred-flame"],
       pactTomeRitualChoices: ["alarm", "detect-magic"]
     })).issues).toContainEqual(expect.objectContaining({ field: "pactTomeCantripChoices", code: "duplicate_spell" }));
+  });
+
+  it("separates the Wizard spellbook attack from its Charisma lineage grant and free use", () => {
+    const { actor, levelThree, spells } = abyssalCaster("wizard");
+    const classRoll = "spell-initial-attack", lineageRoll = "spell-legacy-attack";
+    const initial = dnd5eSrdActionRolls(actor, spells);
+    expect(initial.find(({ id }) => id === classRoll)).toMatchObject({ formula: "1d20+5", metadata: { ability: "intelligence" } });
+    expect(initial.some(({ id }) => id === lineageRoll)).toBe(false);
+    expect(() => useDnd5eSrdAction(actor, spells, lineageRoll, { useFreeResource: true })).toThrow(/character level/);
+    const later = dnd5eSrdActionRolls(levelThree, spells);
+    expect(later.find(({ id }) => id === lineageRoll)).toMatchObject({
+      formula: "1d20+2", metadata: { ability: "charisma", freeCastResource: "tieflingLegacyLevel3" }
+    });
+    expect(later.find(({ id }) => id === classRoll)?.metadata?.freeCastResource).toBeUndefined();
+    expect(() => useDnd5eSrdAction(levelThree, spells, classRoll, { useFreeResource: true })).toThrow();
+    expect(useDnd5eSrdAction(levelThree, spells, classRoll).consumed).toMatchObject([{ type: "spellSlot", key: "level1" }]);
+    expect(useDnd5eSrdAction(levelThree, spells, lineageRoll, { useFreeResource: true }).consumed).toMatchObject([
+      { type: "resource", key: "tieflingLegacyLevel3" }
+    ]);
+  });
+
+  it.each(["intelligence", "charisma"] as const)("keeps Magic Initiate usable before and after the separate %s legacy unlock", (ability) => {
+    const { actor, levelThree, spells } = abyssalCaster("fighter", ability);
+    const initial = "spell-initial-attack", lineage = "spell-legacy-attack";
+    const free = (caster: Actor, roll: string) => useDnd5eSrdAction(caster, spells, roll, { useFreeResource: true });
+    expect(free(actor, initial).consumed).toMatchObject([{ key: "backgroundMagicInitiate" }]);
+    expect(() => free(actor, lineage)).toThrow(/character level/);
+    const cast = free(levelThree, initial);
+    const spent = { ...levelThree, data: cast.data };
+    expect(cast.consumed).toMatchObject([{ key: "backgroundMagicInitiate" }]);
+    expect(() => free(spent, initial)).toThrow();
+    const second = free(spent, lineage);
+    expect(second.consumed).toMatchObject([{ key: "tieflingLegacyLevel3" }]);
+    expect(second.data.resources).toMatchObject({ backgroundMagicInitiate: { current: 0 }, tieflingLegacyLevel3: { current: 0 } });
+    expect(() => free({ ...spent, data: second.data }, lineage)).toThrow();
+  });
+
+  it("projects earlier combined records without granting unverified early access or charging lineage for a class attack", () => {
+    for (const source of ["fighter", "wizard"] as const) {
+      const { actor, levelThree, spells } = abyssalCaster(source);
+      const [primary, legacy] = spells as [Item, Item];
+      const old: Item = { ...primary, data: {
+        ...legacy.data, ...primary.data, freeCastResource: primary.data.freeCastResource ?? legacy.data.speciesSpellResource,
+        spellcastingAbilities: ["intelligence", "charisma"], alwaysPrepared: true, prepared: true
+      } };
+      const roll = "spell-initial-attack";
+      const view = dnd5eSrdCurrentSpellGrant(actor, old);
+      expect(view.data).toMatchObject({ prepared: true, alwaysPrepared: source === "fighter" });
+      expect(view.data.speciesSpellResource).toBeUndefined();
+      expect(old.data.minimumCharacterLevel).toBe(3);
+      if (source === "fighter") {
+        expect(useDnd5eSrdAction(actor, [old], roll, { useFreeResource: true }).consumed).toMatchObject([{ key: "backgroundMagicInitiate" }]);
+        const unverified = { ...actor, data: { ...actor.data, origin: {} } };
+        expect(() => useDnd5eSrdAction(unverified, [old], roll, { useFreeResource: true })).toThrow(/character level/);
+      } else {
+        expect(dnd5eSrdCurrentSpellGrant(levelThree, old).data.freeCastResource).toBeUndefined();
+        expect(() => useDnd5eSrdAction(levelThree, [old], roll, { useFreeResource: true })).toThrow(/lineage/);
+        expect(useDnd5eSrdAction(levelThree, [old], roll).consumed).toMatchObject([{ type: "spellSlot" }]);
+      }
+    }
   });
 
   it("merges overlapping fixed species and selected class spells into one grant with both provenance records", () => {

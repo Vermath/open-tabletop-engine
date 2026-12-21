@@ -5495,19 +5495,28 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   };
 }
 
+// One action id has one casting ability, preparation state and free-use pool.
+// Compatible grants still share a single entry and keep both sources.
+function compatibleSpellGrants(a: Record<string, unknown> = {}, b: Record<string, unknown> = {}) {
+  const differs = (left: unknown, right: unknown) => Boolean(left && right && left !== right);
+  if (differs(a.spellcastingClass, b.spellcastingClass) || differs(a.spellcastingAbility, b.spellcastingAbility)) return false;
+  if ((a.invocationSpell || a.pactTomeSpell) && b.speciesSpell || (b.invocationSpell || b.pactTomeSpell) && a.speciesSpell) return false;
+  return !differs(a.freeCastResource ?? a.speciesSpellResource, b.freeCastResource ?? b.speciesSpellResource);
+}
+
 function dnd5eSrdMergeLevelOneSpellGrants(items: CharacterTemplateItem[]): CharacterTemplateItem[] {
   const merged: CharacterTemplateItem[] = [];
-  const spellIndexByEntryId = new Map<string, number>();
+  const byEntry = new Map<string, CharacterTemplateItem[]>();
   for (const item of items) {
     const isSpell = dnd5eSrdCompendiumEntry(item.entryId)?.type === "spell";
-    const existingIndex = isSpell ? spellIndexByEntryId.get(item.entryId) : undefined;
-    if (existingIndex === undefined) {
+    const entries = byEntry.get(item.entryId) ?? [];
+    const existing = entries.find((entry) => compatibleSpellGrants(entry.data, item.data));
+    if (!existing) {
       const clone = { ...item, ...(item.data ? { data: cloneJsonRecord(item.data) } : {}) };
       merged.push(clone);
-      if (isSpell) spellIndexByEntryId.set(item.entryId, merged.length - 1);
+      if (isSpell) byEntry.set(item.entryId, [...entries, clone]);
       continue;
     }
-    const existing = merged[existingIndex]!;
     const existingData = cloneJsonRecord(existing.data ?? {});
     const nextData = cloneJsonRecord(item.data ?? {});
     const spellSources = [...(Array.isArray(existingData.spellSources) ? existingData.spellSources : []), ...(Array.isArray(nextData.spellSources) ? nextData.spellSources : [])];

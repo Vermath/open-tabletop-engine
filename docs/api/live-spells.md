@@ -12,6 +12,12 @@ New SRD copies of **Healing Word** heal 2d4 plus the casting modifier at level 1
 
 A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
 
+## When two sources grant the same spell
+
+Check the source next to the spell and the casting ability in its details. A Wizard might learn Ray of Sickness with Intelligence and also receive it from a Tiefling legacy with Charisma. The new character builder keeps separate entries when abilities or free uses differ. Choose the entry you want before picking a slot or a free use. A future lineage spell unlocks at its listed level. A spell you already know through Magic Initiate remains available in the meantime.
+
+If an older sheet combined grants and the Spellbook shows a warning, use the listed ability and cost for automatic rolls. Ask the GM to resolve the other lineage cast and track its use separately. Opening the sheet leaves existing entries and spent resources intact.
+
 ## Change prepared spells
 
 Select **Prepare spells** in Spellbook or open **Loadout**. Choose when the change was earned. The editor does not perform the rest or level gain.

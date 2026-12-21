@@ -87,7 +87,7 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
       return invalid(item.name + " is not available at this character level.");
     }
     if (options.useFreeResource && item.data.speciesSpellResource && !current.data.speciesSpellResource && !current.data.freeCastResource) {
-      return invalid(item.name + " has no free lineage cast at this character level.");
+      return invalid(item.name + " has no automatic lineage cast at this level and ability. Check the spellbook with your GM.");
     }
     if (options.resourceAmount !== undefined) return invalid("Choose a single casting resource.");
     const base = current.data.level;

@@ -1,3 +1,4 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import {
   createId, type Actor, type Item,
   type Dnd5eSrdSpellPreparationChange, type Dnd5eSrdSpellPreparationPlan,
@@ -16,11 +17,12 @@ import type { StateStore } from "./store.js";
 type Grant = NonNullable<Dnd5eSrdSpellPreparationChange["grant"]>;
 type Selection = Pick<Dnd5eSrdSpellPreparationPreviewRequest, "timing" | "selectedSpellIds" | "newClassSpells">;
 
-function alreadyOwned(item: Item, entryId: string, className: string, level: number) {
+function alreadyOwned(item: Item, entryId: string, className: string, ability: string, level: number) {
   if (spellCompendiumId(item) !== entryId) return false;
   const source = item.data.preparedForClass ?? item.data.spellcastingClass;
   // Different class grants have their own casting abilities and preparation.
   if (typeof source === "string" && source.trim()) return source.toLowerCase() === className.toLowerCase();
+  if (dnd5eIndependentSpellOrigin(item.data, ability)) return false;
   return !(item.data.speciesSpell === true && typeof item.data.minimumCharacterLevel === "number" &&
     item.data.minimumCharacterLevel > level);
 }
@@ -61,13 +63,13 @@ export function planSpellPreparation(
         entry.data.level > profile.maxSpellLevel) {
       return { error: "Choose an SRD spell on the " + profile.className + " list from level 1 to " + profile.maxSpellLevel + "." };
     }
-    const sameSource = (item: Item) => alreadyOwned(item, entry.id, profile.className, characterLevel);
-    if (owned.some(sameSource) || additions.some(sameSource)) {
-      return { error: entry.name + " is already on this list. Select that copy instead." };
-    }
     const grant = dnd5eSrdClassSpellGrantData({
       compendiumEntryId: entry.id, className: profile.className, selectedAtLevel: profile.classLevel, prepared: false,
     });
+    const sameSource = (item: Item) => alreadyOwned(item, entry.id, profile.className, grant.spellcastingAbility, characterLevel);
+    if (owned.some(sameSource) || additions.some(sameSource)) {
+      return { error: entry.name + " is already on this list. Select that copy instead." };
+    }
     additions.push({
       id: itemId, campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id,
       name: entry.name, type: "spell", data: { ...compendiumItemData(entry), ...grant },

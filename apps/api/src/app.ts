@@ -8889,7 +8889,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       let advancementRoll: ReturnType<typeof rollFormula> | undefined;
       const preparedBody: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> = { ...previewBody } as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">;
       const spellChoicesRequested = preparedBody.wizardSpellbookRecovery !== undefined || preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
-      const spells = spellChoicesRequested ? advancementSpellContext(store, actor) : undefined;
+      const spells = spellChoicesRequested ? advancementSpellContext(store, actor, preparedBody.className) : undefined;
       const previewAdvancement = () => previewDnd5eSrdRules({
         ...preparedBody, actor, ...(spells ? { serverAlwaysPreparedSpellIds: spells.alwaysPreparedSpellIds } : {}),
       }, spells);

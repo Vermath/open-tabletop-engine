@@ -1,3 +1,4 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { campaignCompendiumEntry, compendiumItemData } from "./campaign-compendium.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { cloneRecord, hashStableJson } from "./stable-json.js";
@@ -93,6 +94,7 @@ export function planAdvancementSpells(
     const classes = Array.isArray(item.data.spellSources)
       ? item.data.spellSources.filter((source) => isRecord(source) && source.kind === "class")
       : [];
+    if (!classes.length && dnd5eIndependentSpellOrigin(item.data)) continue;
     const assigned = normalizeNonEmptyString(item.data.preparedForClass) ?? normalizeNonEmptyString(item.data.spellcastingClass);
     if (classes.length || item.data.classSpell === true) {
       if (assigned ? assigned.toLowerCase() !== classKey : classes.some((source) => !matchesClass(source))) continue;

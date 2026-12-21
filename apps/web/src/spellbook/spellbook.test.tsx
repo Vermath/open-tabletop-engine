@@ -103,6 +103,26 @@ describe("private spellbook", () => {
     expect(classOptions(actor, catalog, [...items, bolt], cleric).map((entry) => entry.name)).toEqual(["Detect Magic"]);
   });
 
+  it("offers a separate class preparation only when an origin spell uses another ability", () => {
+    const available = (spellcastingAbility: string) => classOptions(actor, catalog, [
+      spell("guiding-bolt", { preparedForClass: undefined, originFeatSpell: true, spellcastingAbility, alwaysPrepared: true }),
+    ], cleric).map((entry) => entry.id);
+    expect(available("charisma")).toContain("guiding-bolt");
+    expect(available("wisdom")).not.toContain("guiding-bolt");
+  });
+
+  it("guides the GM on older combined grants without showing an alternate source as a second payment option", () => {
+    const old = spell("ray-of-sickness", { preparedForClass: undefined, speciesSpell: true, originFeatSpell: true,
+      originFeat: "Magic Initiate", freeCastResource: "backgroundMagicInitiate", freeCastResourceLabel: "Magic Initiate",
+      speciesSpellResource: "tieflingLegacyLevel3", speciesSpellResourceLabel: "Replacement cost", spellcastingAbility: "wisdom" });
+    const quick = dnd5eSrdSheet(actor, [old]);
+    const markup = renderToStaticMarkup(<Spellbook {...props} spells={quick.spells} quickRolls={quick.quickRolls}
+      pools={actorSpellPools(actor)} onClose={vi.fn()} />);
+    expect(markup).toContain("Ask the GM to resolve a separate lineage cast");
+    expect(markup).toContain("Magic Initiate · no slot");
+    expect(markup).not.toContain("Replacement cost");
+  });
+
   it("shows class timing and exclusion rules, with an editable list only for the authorized editor", () => {
     const cantrip = spell("sacred-flame", { cantrip: false });
     const items = [healing, cantrip, { ...bolt, campaignId: "other" }];

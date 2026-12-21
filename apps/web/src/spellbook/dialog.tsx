@@ -45,6 +45,9 @@ function SpellFacts({ row, summary }: { row: BookSpell; summary?: string }) {
   const school = stringValue(data.school);
   const casting = stringValue(data.castingTime) ?? stringValue(data.action);
   const ability = stringValue(data.spellcastingAbility);
+  const separateLineage = data.speciesSpell === true &&
+    ((Array.isArray(data.spellcastingAbilities) && data.spellcastingAbilities.some((value) => value !== ability)) ||
+      (data.speciesSpellResource && data.freeCastResource && data.speciesSpellResource !== data.freeCastResource));
   const facts = [
     ["Casting time", casting === "bonus" ? "Bonus action" : casting],
     ["Range", stringValue(data.range)], ["Duration", stringValue(data.duration)], ["Area", stringValue(data.area)],
@@ -53,6 +56,8 @@ function SpellFacts({ row, summary }: { row: BookSpell; summary?: string }) {
   ].filter((pair) => pair[1]);
   return <>
     <small>{spellTags(row)}</small>
+    {Boolean(separateLineage) && <p>This older entry combines two sources. Use the listed ability and cost here.
+      Ask the GM to resolve a separate lineage cast and track its use manually when it unlocks.</p>}
     {summary && <p>{summary}</p>}
     {facts.length > 0 && <dl>{facts.map(([label, value]) =>
       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

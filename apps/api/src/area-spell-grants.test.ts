@@ -94,6 +94,30 @@ describe("casting from a feature on the map", () => {
     expect(t.caster.data.spellSlots).toMatchObject({ level3: { current: 2 } });
   });
 
+  it("binds two Ray of Sickness casts to their own attack abilities and charges through GM review", async () => {
+    const t = await table();
+    const feat = t.learn(t.caster, "ray-of-sickness");
+    const legacy = t.learn(t.caster, "ray-of-sickness");
+    grant(t.caster, feat);
+    Object.assign(legacy.data, { speciesSpell: true, speciesSpellResource: "tieflingLegacyLevel3", minimumCharacterLevel: 3,
+      spellcastingAbility: "charisma", alwaysPrepared: true });
+    t.caster.data.resources = { backgroundMagicInitiate: { current: 1, max: 1 }, tieflingLegacyLevel3: { current: 1, max: 1 } };
+    const slots = structuredClone(t.caster.data.spellSlots);
+    const direct = (item: Item) => ({
+      ...t.aim("feature", item), point: tokenCenter(t.guard.token),
+      assignments: [{ tokenId: t.guard.token.id, expectedUpdatedAt: t.guard.token.updatedAt, count: 1 }],
+    });
+    const first = await t.start(player, direct(feat));
+    expect(first.review?.targets[0]?.strike?.formula).toMatch(/\+7$/);
+    await t.success(gm, roll(first, {}, true));
+    expect(t.caster.data.resources).toMatchObject({ backgroundMagicInitiate: { current: 0 }, tieflingLegacyLevel3: { current: 1 } });
+    const second = await t.start(player, direct(legacy));
+    expect(second.review?.targets[0]?.strike?.formula).toMatch(/\+3$/);
+    await t.success(gm, roll(second, {}, true));
+    expect(t.caster.data.resources).toMatchObject({ backgroundMagicInitiate: { current: 0 }, tieflingLegacyLevel3: { current: 0 } });
+    expect(t.caster.data.spellSlots).toEqual(slots);
+  });
+
   it("preserves spell slots on a failed Counterspell save but spends the feature and Action", async () => {
     const t = await table();
     const watcher = t.actor("watcher", 150);

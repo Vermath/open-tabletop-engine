@@ -19,13 +19,13 @@ const cleric = {
 };
 const select = (className: string, compendiumEntryId: string) => ({ className, compendiumEntryId });
 
-async function scenario() {
+async function scenario(backgroundMagicInitiateAbility = "wisdom") {
   const store = new MemoryStateStore();
   const app = await buildApp({ store });
   const post = (path: string, payload: object, key: string, userId = player) => app.inject({
     method: "POST", url: system + path, payload, headers: { "x-user-id": userId, "idempotency-key": key },
   });
-  const created = await post("/characters", cleric, "cleric-creation", "usr_demo_gm");
+  const created = await post("/characters", { ...cleric, backgroundMagicInitiateAbility }, "cleric-creation", "usr_demo_gm");
   expect(created.statusCode, created.body).toBe(200);
   const actor = store.state.actors.find((entry) => entry.id === created.json().actor.id)!;
   // A rejected action restores the store snapshot. Re-read after each response.
@@ -126,6 +126,23 @@ describe("Long Rest class lists", () => {
       const rolls = (await sheet()).json().quickRolls;
       expect(rolls).toContainEqual(expect.objectContaining({ id: "spell-" + grant!.itemId + "-attack" }));
       expect(rolls).not.toContainEqual(expect.objectContaining({ id: "spell-" + original.id + "-effect" }));
+    } finally { await app.close(); }
+  });
+
+  it("allows a Wisdom copy of an origin spell cast with Charisma and keeps the original free use separate", async () => {
+    const { app, spells, review, apply } = await scenario("charisma");
+    try {
+      const copies = () => spells().filter((spell) => spell.data.compendiumId === "sanctuary");
+      const original = structuredClone(copies()[0]!);
+      const result = await review({ newClassSpells: [select("Cleric", "sanctuary")] });
+      expect(result.json().status, result.body).toBe("ready");
+      const applied = await apply();
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(copies()).toHaveLength(2);
+      expect(copies()).toContainEqual(original);
+      const spell = copies().find((entry) => entry.data.classSpell);
+      expect(spell?.data).toMatchObject({ prepared: true, spellcastingAbility: "wisdom", preparedForClass: "Cleric" });
+      expect(spell?.data.freeCastResource).toBeUndefined();
     } finally { await app.close(); }
   });
 
