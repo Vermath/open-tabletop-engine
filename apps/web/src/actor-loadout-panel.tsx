@@ -2,7 +2,7 @@ import type { Actor, Combat, Dnd5eSrdSpellPreparationMutationResult, Item } from
 import { Boxes, Check, Eraser, KeyRound, Plus, WandSparkles } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isDndInventoryWeapon, isItemEquipped, itemDisplayLabel, itemEquippedLabel, itemPreparedLabel } from "./actor-sheet-data.js";
+import { isDndInventoryWeapon, isItemEquipped, itemDisplayLabel, itemEquippedLabel, itemPreparedLabel, weaponNeedsEquipmentChoice } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
@@ -374,6 +374,9 @@ function LoadoutItems({
           const isGearLike = commerce ? physicalItem : !isSpellLike && item.type !== "clue";
           const amount = dnd5eInventoryMetadata(item).quantity;
           const emptyGear = !amount && (physicalItem || isDndInventoryWeapon(item));
+          const choiceHintId = weaponNeedsEquipmentChoice(item) ? `equipment-choice-${encodeURIComponent(item.id)}` : undefined;
+          const setEquipped = (equipped: boolean) => runOperation(`${equipped ? "Equip" : "Stow"} ${item.name}`,
+            () => updateItemData(item, { equipped }));
           const depth = layout.depth.get(item.id) ?? 0;
           const target = Boolean(dragging && gear && gearDrop(layout, dragging, item));
           const requiresAttunement = actor.systemId === "dnd-5e-srd" && (data.requiresAttunement === true || (typeof data.attunementRequirement === "string" && data.attunementRequirement.trim().length > 0));
@@ -427,16 +430,21 @@ function LoadoutItems({
                   <label className="inline-check">
                     <input
                       aria-label={`${item.name} equipped`}
+                      aria-describedby={choiceHintId}
                       type="checkbox"
                       checked={isItemEquipped(item) && !emptyGear}
                       disabled={!canUpdateActor || mutationPending || emptyGear}
-                      onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        void runOperation(`${checked ? "Equip" : "Stow"} ${item.name}`, () => updateItemData(item, { equipped: checked }));
-                      }}
+                      onChange={(event) => void setEquipped(event.currentTarget.checked)}
                     />
                     <span>Equipped</span>
                   </label>
+                )}
+                {choiceHintId && (
+                  <>
+                    <button className="ghost-button" type="button" aria-label={`Stow ${item.name}`} aria-describedby={choiceHintId}
+                      disabled={!canUpdateActor || mutationPending} onClick={() => void setEquipped(false)}>Stow</button>
+                    <small id={choiceHintId}>Passive bonuses may still apply. Stow to turn them off.</small>
+                  </>
                 )}
                 {!commerce && data.quantity !== undefined && (
                   <label>

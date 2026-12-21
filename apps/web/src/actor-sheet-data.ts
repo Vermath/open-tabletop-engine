@@ -536,6 +536,11 @@ export function isDndInventoryWeapon(item: Item): boolean {
   return dnd5eInventoryItem(item) && dnd5eInventoryWeapon(item);
 }
 
+// Older weapons can still grant passive bonuses until explicitly stowed.
+export function weaponNeedsEquipmentChoice(item: Item): boolean {
+  return isDndInventoryWeapon(item) && item.data.equipped === undefined && dnd5eInventoryMetadata(item).quantity > 0;
+}
+
 export function isItemEquipped(item: Item): boolean {
   // Weapon strikes and reactions require an explicit choice, even on older sheets.
   if (isDndInventoryWeapon(item)) return item.data.equipped === true && dnd5eInventoryMetadata(item).quantity > 0;
@@ -544,6 +549,7 @@ export function isItemEquipped(item: Item): boolean {
 
 export function itemEquippedLabel(item: Item): string {
   if (item.type === "spell" || item.type === "ritual" || item.type === "talent" || item.type === "clue") return "equipment n/a";
+  if (weaponNeedsEquipmentChoice(item)) return "No equipment choice";
   return isItemEquipped(item) ? "equipped" : "unequipped";
 }
 
@@ -760,7 +766,8 @@ function duplicateWeaponLabels(actor: Actor, items: Item[], options: ReadonlyMap
     const hints = group.map(({ item }) => {
       const kind = recordValue(item.data.startingEquipment).kind;
       const source = kind === "class" ? " · Class" : kind === "background" ? " · Background" : "";
-      return (isItemEquipped(item) ? "Equipped" : "Carried") + source;
+      const state = weaponNeedsEquipmentChoice(item) ? "No equipment choice" : isItemEquipped(item) ? "Equipped" : "Carried";
+      return state + source;
     });
     const numberCopies = new Set(hints).size < group.length;
     group.forEach(({ rollId }, index) => labels.set(rollId,

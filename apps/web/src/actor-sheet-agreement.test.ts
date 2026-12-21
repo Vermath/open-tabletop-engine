@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   dnd5eSrdActionKind,
+  dnd5eSrdArmorClass,
   dnd5eSrdCharacterTemplates,
   dnd5eSrdCompendiumEntry,
   dnd5eSrdMonsterActorData,
   dnd5eSrdSheet,
 } from "../../../packages/system-sdk/src/index.js";
-import { actorActionOptions, type ActorActionKind } from "./actor-sheet-data.js";
+import { actorActionOptions, isItemEquipped, itemEquippedLabel, type ActorActionKind } from "./actor-sheet-data.js";
 
 const timestamp = "2026-07-17T00:00:00.000Z";
 const actionRollId = /^(?:feature|species|monster|item|spell)-/;
@@ -148,6 +149,31 @@ describe("D&D authoritative sheet/API and web action agreement", () => {
       expect(single.find(row => row.rollId === attacks[1]!.rollId)?.label).toBe(weapon.name + " Attack");
     }
   );
+
+  it("preserves an attuned Staff of Power's passive bonus until the owner stows it", () => {
+    const staff = item(wizard, "staff-of-power");
+    const owner = { ...wizard, data: { ...wizard.data, attunedItemIds: [staff.id] } };
+    const base = dnd5eSrdArmorClass(owner).value;
+    const ready = { ...staff, data: { ...staff.data, equipped: true } };
+    const stowed = { ...staff, data: { ...staff.data, equipped: false } };
+    expect([staff, ready, stowed].map(weapon => dnd5eSrdArmorClass(owner, [weapon]).value))
+      .toEqual([base + 2, base + 2, base]);
+    expect([staff, ready, stowed].map(isItemEquipped)).toEqual([false, true, false]);
+    expect([staff, ready, stowed].map(itemEquippedLabel)).toEqual(["No equipment choice", "equipped", "unequipped"]);
+  });
+
+  it("distinguishes an undecided weapon from a stowed copy and requires explicit readiness for strikes", () => {
+    const spear = item(fighter, "spear");
+    const gear = [spear, { ...spear, id: "stowed", data: { ...spear.data, equipped: false } },
+      { ...spear, id: "ready", data: { ...spear.data, equipped: true } }];
+    const rolls = dnd5eSrdSheet(fighter, gear).quickRolls;
+    const attacks = actorActionOptions(fighter, gear, rolls).filter(row => row.rollId.endsWith("-attack"));
+    expect(attacks.map(row => row.label)).toEqual([
+      "Spear Attack · No equipment choice", "Spear Attack · Carried", "Spear Attack · Equipped"
+    ]);
+    expect(attacks.map(action => Boolean(dndStrikeDamage(fighter.id, rolls.find(roll => roll.id === action.rollId)!, gear, rolls))))
+      .toEqual([false, false, true]);
+  });
 
   it("numbers otherwise identical copies only in D&D and keeps the unique Versatile choice", () => {
     const spear = item(fighter, "spear");

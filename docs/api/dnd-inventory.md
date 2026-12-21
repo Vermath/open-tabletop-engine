@@ -17,7 +17,9 @@ Carrying capacity uses Strength, size, supported traits such as Powerful Build a
 
 Guided characters normally start with one weapon equipped and any spares carried. If the class package has no weapons, the creator checks the background equipment. Coin-only packages may leave you without a weapon.
 
-Check **Equipped** on each weapon you want ready. **Ready carried gear** leaves weapons alone. When the same weapon appears twice, the action list distinguishes the equipped and carried copies. For older sheets, a weapon with no recorded choice appears carried until you equip it. Opening the sheet leaves saved equipment unchanged. [On-hit damage and Savage Attacker](weapon-targeting.md) require an equipped weapon.
+Check **Equipped** on each weapon you want ready. **Ready carried gear** leaves weapons alone. When the same weapon appears twice, the action list shows each copy’s equipment status. [On-hit damage and Savage Attacker](weapon-targeting.md) require an equipped weapon.
+
+**No equipment choice** means the sheet has no saved decision for that weapon. Passive bonuses can still apply, such as the +2 to AC from an attuned Staff of Power. Check **Equipped** to ready the weapon or choose **Stow** to turn off those bonuses while keeping attunement. Opening the sheet leaves saved equipment unchanged.
 
 ## Attunement and charges
 
