@@ -6,7 +6,7 @@ import { monsterDamageReview } from "./monster-damage.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
-import { weaponStrikeReceipt } from "./weapon-strike.js";
+import { savageAttackerReceipt, weaponStrikeReceipt } from "./weapon-strike.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 /** Read the recorded allowance. Never grant attacks from the sheet's total level. */
@@ -139,6 +139,7 @@ export function actorActionRequest(
     ...(options.ritualCast !== undefined ? { ritualCast: options.ritualCast } : {}),
     ...(options.usePactSlot !== undefined ? { usePactSlot: options.usePactSlot } : {}),
     ...(options.lightExtraAttack ? { lightExtraAttack: true } : {}),
+    ...(options.savageAttacker ? { savageAttacker: true } : {}),
     ...(options.rechargeCheck !== undefined ? { rechargeCheck: options.rechargeCheck } : {}),
     ...(options.sneakAttackEligible !== undefined ? { sneakAttackEligible: options.sneakAttackEligible } : {}),
     ...(options.weaponTargeting ? { weaponTargeting: options.weaponTargeting } : {}),
@@ -266,6 +267,8 @@ export function actorActionConsequenceReview(
       : `${roll.formula} = ${formatNumber(roll.total)}`,
     detail: roll.targetActorId ? `Target: ${actorNameFor(roll.targetActorId)}` : undefined
   }));
+  const savage = savageAttackerReceipt(resolution);
+  if (savage) rollItems.push({ label: "Savage Attacker", value: savage, detail: "Adjusted damage before defenses" });
   const split = monsterDamageReview(resolution);
   if (split) rollItems.push({ label: "Before defenses", value: split.before, detail: split.formula });
   const targetIds = unique([

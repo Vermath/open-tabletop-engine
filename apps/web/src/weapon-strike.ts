@@ -17,8 +17,18 @@ export function weaponStrikeOption(
   if (!pair) return;
   return {
     scope: JSON.stringify([combat.id, combat.round, combat.turnIndex, actor.id, target.id, attack.id, pair.damage.formula, pair.type]),
+    damage: pair.damage,
     label: pair.damage.formula + " " + pair.type,
   };
+}
+
+/** Only display a comparison supplied to this viewer, even when the primary roll is visible. */
+export function savageAttackerReceipt(value: unknown) {
+  const metadata = recordValue(recordValue(recordValue(value).action).metadata);
+  const { totals, kept } = recordValue(metadata.savageAttacker);
+  if (!Array.isArray(totals) || totals.length !== 2 || !totals.every(Number.isSafeInteger) ||
+      (kept !== 0 && kept !== 1) || totals[kept] !== Math.max(...totals)) return;
+  return totals[0] + " or " + totals[1] + " · kept " + totals[kept];
 }
 
 /** Consume only the seat's projection of the action. Never derive a hidden

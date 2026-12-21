@@ -1,4 +1,4 @@
-import { weaponStrikeReceipt } from "./weapon-strike.js";
+import { savageAttackerReceipt, weaponStrikeReceipt } from "./weapon-strike.js";
 import { StrikeDefenseCard } from "./strike-defense.js";
 import { defenseForSeat } from "./strike-defense-access.js";
 import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
@@ -107,6 +107,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);
+                const savage = props.canManage && savageAttackerReceipt(action.resolution);
                 const split = props.canManage && pendingMonsterDamage(action.resolution);
                 const defense = defenseForSeat(action, props.actors, props.currentUserId, props.canManage);
                 const waitingForDefense = Boolean(defense && !defense.choice);
@@ -128,6 +129,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                       {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
                     </> : (action.resultSummary || !defense?.summary) && <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
                     {split && <small>{split}</small>}
+                    {savage && <small>Savage Attacker · {savage} · Adjusted damage before defenses</small>}
                     {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? "Reject it and request a new action if needed." : "Ask the GM to reject it before trying again."}</p>}
                     {defense && props.combat && <StrikeDefenseCard
                       key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}
@@ -711,7 +713,7 @@ function CombatantDraftInput(props: {
 
 
 export function combatActionRollSummary(action: CombatAction): string {
-  if (action.rolls.length === 0) return "No roll result";
+  if (action.rolls.length === 0) return "Roll details unavailable";
   return action.rolls.map((roll) => `${roll.label}: ${roll.total}`).join(", ");
 }
 
