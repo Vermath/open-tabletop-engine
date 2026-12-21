@@ -4,6 +4,7 @@ import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebre
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "./dnd-class-levels.js";
+import { monsterDamageFormula, monsterDamageParts } from "./monster-damage.js";
 import { duplicateSpellLabels, eligibleRitual } from "./spellbook/spells.js";
 import { numericValue, recordValue, slugId, stringValue, titleCaseLabel } from "./sheet-format.js";
 
@@ -19,7 +20,7 @@ export const actorActionFormulaPattern = /\b\d{0,3}d\d{1,4}(?:k[hl]\d+)?(?:\s*[+
 
 
 export function actorActionDiceFormula(action: ActorActionOption): string | undefined {
-  return action.description.match(actorActionFormulaPattern)?.[0];
+  return action.splitFormula ?? action.description.match(actorActionFormulaPattern)?.[0];
 }
 
 
@@ -580,6 +581,8 @@ export type ActorActionOption = {
   rollId: string;
   label: string;
   description: string;
+  /** Damage type labels interrupt the original roll expression. */
+  splitFormula?: string;
   resolutionNote?: string;
   /** Web-local presentation mirror of the authoritative resolver economy. */
   actionKind?: ActorActionKind;
@@ -754,8 +757,14 @@ export function dnd5eSrdMonsterActionOptions(actor: Actor, quickRolls?: ActorShe
   // Save and condition data on a damage roll need not imply a second
   // effect. The host also supplies named spell replacements for Multiattack.
   const known = new Map(local.map((row) => [row.rollId, row]));
-  return sheet.map((roll) => known.get(roll.id) ?? {
-    rollId: roll.id, label: roll.label, description: stringValue(roll.metadata?.summary) ?? roll.label,
+  return sheet.map((roll) => {
+    const parts = monsterDamageParts(roll.id, roll.metadata);
+    if (parts && parts.map((part) => part.formula).join("+") === roll.formula) {
+      return { rollId: roll.id, label: roll.label, splitFormula: roll.formula, description: roll.label + ": " + monsterDamageFormula(parts) };
+    }
+    return known.get(roll.id) ?? {
+      rollId: roll.id, label: roll.label, description: stringValue(roll.metadata?.summary) ?? roll.label,
+    };
   });
 }
 

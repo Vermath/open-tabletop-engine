@@ -37,7 +37,8 @@ import {
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
-import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
+import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
+import { reviewedMonsterDamage } from "./dnd-monster-damage.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
   DND_5E_SRD_SUBCLASS_OPTIONS,
@@ -2747,6 +2748,8 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
     const damageFormula = stringValue(action.damageFormula);
     if (damageFormula) {
       const metadata = dnd5eSrdMonsterActionDamageMetadata(action, attackBound);
+      const parts = monsterDamageComponents(recordValue(actor.data.monster).threatId, action);
+      if (parts) metadata.damageComponents = parts;
       const activation = stringValue(metadata.activation)?.toLowerCase();
       rolls.push({
         id: `monster-${id}-damage`,
@@ -7773,6 +7776,20 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked) blocked = dnd5eSrdWeaponMasteryPreflight({ actor: input.actor, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, metadata }, targets: targetInputs.map((target) => ({ ...target, armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat), proneImmune: dnd5eSrdConditionImmunities(target.actor, target.items).includes("prone") })), combat: input.combat, options: options.weaponMastery });
   const resolutionRoll = { ...input.roll, formula, metadata };
   const rolls = dnd5eSrdResolutionRolls(input.actor, targetInputs, resolutionRoll, options);
+  if (input.roll.id.startsWith("monster-") && input.roll.id.endsWith("-damage") && metadata.damageComponents) {
+    // Recheck the catalog against the current actor, including on confirmation.
+    // One hit has one target. Never borrow its numbers for another defender.
+    delete metadata.damageComponents;
+    delete metadata.damageBreakdown;
+    const actions = dnd5eSrdMonsterStatBlockFromActor(input.actor)?.actions;
+    const action = Array.isArray(actions) && actions.map(recordValue)
+      .find((row) => "monster-" + slugId(stringValue(row.name) ?? "") + "-damage" === input.roll.id);
+    if (action && action.damageFormula === formula && action.damageType === metadata.damageType &&
+        !metadata.calculationOverride && targetInputs.length === 1 && targetInputs[0] && rolls[0]) {
+      const parts = monsterDamageComponents(recordValue(input.actor.data.monster).threatId, action);
+      if (parts) Object.assign(metadata, reviewedMonsterDamage(parts, rolls[0].formula, targetInputs[0], commitMode === "preview"));
+    }
+  }
   const targetActorForResolution = (target: RulesResolutionTargetInput): Actor => ({
     ...target.actor,
     data: target.actor.id === input.actor.id ? actorData : targetDataByActorId.get(target.actor.id) ?? target.actor.data
@@ -8707,7 +8724,7 @@ function dnd5eSrdManualResolution(roll: QuickRoll, metadata: Record<string, unkn
   if (unsupportedDamageTypes.length > 0) {
     return { reason: `${roll.label} uses unsupported damage type${unsupportedDamageTypes.length === 1 ? "" : "s"} ${unsupportedDamageTypes.join(", ")}; resolve it manually.`, metadata, supportStatus: "unsupported" };
   }
-  if (damageTypes.length > 1) {
+  if (damageTypes.length > 1 && !(options.commit === false && metadata.damageComponents)) {
     const resolvedComponents = dnd5eSrdDamageBreakdownComponents(metadata);
     if (resolvedComponents.length !== damageTypes.length) return { reason: `${roll.label} has multiple typed damage components without an authoritative total for each component.`, metadata, supportStatus: "manual" };
   }

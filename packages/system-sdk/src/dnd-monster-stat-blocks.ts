@@ -14,12 +14,25 @@ export interface Dnd5eSrdMonsterAction {
   range?: string;
   damageFormula?: string;
   damageType?: string;
+  damageComponents?: readonly [{ damageType: string; formula: string }, { damageType: string; formula: string }];
   save?: { ability: string; dc: number; success?: string };
   condition?: string;
   effects?: string[];
   recharge?: string;
   summary?: string;
   summaryMetadata?: boolean;
+}
+
+/** Keep the original combined roll and label for actions on older sheets. */
+function mixedDamage(
+  physical: "bludgeoning" | "piercing" | "slashing", base: string,
+  extra: "acid" | "cold" | "fire" | "force" | "lightning" | "necrotic" | "poison" | "psychic" | "radiant" | "thunder", bonus: string,
+) {
+  return {
+    damageFormula: `${base}+${bonus}`,
+    damageType: `${physical}/${extra}`,
+    damageComponents: [{ damageType: physical, formula: base }, { damageType: extra, formula: bonus }] as const,
+  };
 }
 
 /** Structured economy metadata; the individual option and targeting remain reviewed by the DM. */
@@ -431,7 +444,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Fire Aura", summary: "At the end of each turn, chosen creatures in a 5-foot emanation take 1d10 Fire damage unless the azer has the Incapacitated condition." },
       { name: "Illumination", summary: "Sheds Bright Light in a 10-foot radius and Dim Light for an additional 10 feet." }
     ],
-    actions: [{ name: "Burning Hammer", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d10+3+1d6", damageType: "bludgeoning/fire" }]
+    actions: [{ name: "Burning Hammer", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d10+3", "fire", "1d6") }]
   },
   behir: {
     source: DND_5E_SRD_VERSION,
@@ -910,7 +923,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Common", "Giant"],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Thunderous Mace or Thundercloud in any combination. It can replace one attack with Spellcasting to cast Fog Cloud." },
-      { name: "Thunderous Mace", kind: "action", attackBonus: 12, range: "reach 10 ft.", damageFormula: "3d8+8+2d6", damageType: "bludgeoning/thunder" },
+      { name: "Thunderous Mace", kind: "action", attackBonus: 12, range: "reach 10 ft.", ...mixedDamage("bludgeoning", "3d8+8", "thunder", "2d6") },
       { name: "Thundercloud", kind: "action", attackBonus: 12, range: "240 ft.", damageFormula: "3d6+8", damageType: "thunder", condition: "Incapacitated", summary: "The target is Incapacitated until the end of its next turn.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", save: { ability: "charisma", dc: 15 }, effects: ["Casts Detect Magic, Fog Cloud, and Light at will, and Control Weather, Gaseous Form, and Telekinesis once per day using Charisma."], summary: "Casts its SRD spell list using Charisma; spell save DC 15.", summaryMetadata: true },
       { name: "Misty Step", kind: "bonusAction", effects: ["Casts Misty Step using the same spellcasting ability as Spellcasting."], summary: "Casts Misty Step.", summaryMetadata: true }
@@ -1153,7 +1166,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Common", "Druidic", "Sylvan"],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Vine Staff or Verdant Wisp in any combination." },
-      { name: "Vine Staff", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+1d4", damageType: "bludgeoning/poison" },
+      { name: "Vine Staff", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d8+3", "poison", "1d4") },
       { name: "Verdant Wisp", kind: "action", attackBonus: 5, range: "90 ft.", damageFormula: "3d6", damageType: "radiant" },
       { name: "Spellcasting", kind: "action", save: { ability: "wisdom", dc: 13 }, effects: ["Casts Druidcraft and Speak with Animals at will; Entangle and Thunderwave twice per day; Animal Messenger, Longstrider, and Moonbeam once per day using Wisdom."], summary: "Casts its SRD spell list using Wisdom; spell save DC 13.", summaryMetadata: true }
     ]
@@ -1213,7 +1226,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three attacks, using Heated Blade or Hurl Flame in any combination." },
-      { name: "Heated Blade", kind: "action", attackBonus: 10, range: "reach 5 ft.", damageFormula: "2d6+6+2d12", damageType: "slashing/fire" },
+      { name: "Heated Blade", kind: "action", attackBonus: 10, range: "reach 5 ft.", ...mixedDamage("slashing", "2d6+6", "fire", "2d12") },
       { name: "Hurl Flame", kind: "action", attackBonus: 8, range: "120 ft.", damageFormula: "7d6", damageType: "fire" },
       { name: "Spellcasting", kind: "action", save: { ability: "charisma", dc: 16 }, effects: ["Casts Detect Magic and Elementalism at will, and Gaseous Form, Invisibility, Major Image, Plane Shift, Tongues, and Wall of Fire at level 7 once per day using Charisma."], summary: "Casts its SRD spell list using Charisma; spell save DC 16.", summaryMetadata: true }
     ]
@@ -1351,7 +1364,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Fire Immunity", summary: "Immune to Fire damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Flame Sword or Hammer Throw in any combination." },
-      { name: "Flame Sword", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "4d6+7+3d6", damageType: "slashing/fire" },
+      { name: "Flame Sword", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "4d6+7", "fire", "3d6") },
       { name: "Hammer Throw", kind: "action", attackBonus: 11, range: "60/240 ft.", damageFormula: "3d10+7+1d8", damageType: "bludgeoning/fire", summary: "Pushes the target up to 15 feet straight away and gives it Disadvantage on the next attack roll it makes before the end of its next turn.", summaryMetadata: true }
     ]
   },
@@ -1926,7 +1939,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Claw attacks and one Sting attack." },
       { name: "Claw", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3", damageType: "bludgeoning", condition: "Grappled", summary: "Target is Grappled if it is Large or smaller; escape DC 13. The scorpion has two claws, each of which can grapple one target.", summaryMetadata: true },
-      { name: "Sting", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+2d10", damageType: "piercing/poison" }
+      { name: "Sting", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d8+3", "poison", "2d10") }
     ]
   },
   "giant-seahorse": {
@@ -2020,7 +2033,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     skills: { perception: 2 },
     senses: ["Blindsight 10 ft.", "Passive Perception 12"],
     languages: [],
-    actions: [{ name: "Bite", kind: "action", attackBonus: 6, range: "reach 10 ft.", damageFormula: "1d4+4+1d8", damageType: "piercing/poison" }]
+    actions: [{ name: "Bite", kind: "action", attackBonus: 6, range: "reach 10 ft.", ...mixedDamage("piercing", "1d4+4", "poison", "1d8") }]
   },
   "giant-vulture": {
     source: DND_5E_SRD_VERSION,
@@ -2064,7 +2077,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Passive Perception 10"],
     languages: [],
     traits: [{ name: "Flyby", summary: "Doesn't provoke Opportunity Attacks when it flies out of an enemy's reach." }],
-    actions: [{ name: "Sting", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d6+2+2d4", damageType: "piercing/poison" }]
+    actions: [{ name: "Sting", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("piercing", "1d6+2", "poison", "2d4") }]
   },
   "giant-weasel": {
     source: DND_5E_SRD_VERSION,
@@ -2105,7 +2118,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Blindsight 10 ft.", "Darkvision 60 ft.", "Passive Perception 13"],
     languages: [],
     traits: [{ name: "Spider Climb", summary: "Can climb difficult surfaces, including along ceilings, without needing to make an ability check." }],
-    actions: [{ name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d4+3+2d4", damageType: "piercing/poison" }]
+    actions: [{ name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d4+3", "poison", "2d4") }]
   },
   goat: {
     source: DND_5E_SRD_VERSION,
@@ -2425,7 +2438,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting or Weakening Breath." },
-      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "2d8+8+1d8", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 10 ft.", ...mixedDamage("slashing", "2d8+8", "fire", "1d8") },
       { name: "Fire Breath", kind: "action", range: "60-foot cone", damageFormula: "12d10", damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", effects: ["Casts spells requiring no Material components using Charisma; spell save DC 21, +13 to hit with spell attacks."], summary: "Casts Detect Magic, Guiding Bolt at level 2, Shapechange, Flame Strike, or Zone of Truth using Charisma; spell save DC 21, +13 to hit with spell attacks.", summaryMetadata: true },
       { name: "Weakening Breath", kind: "action", range: "60-foot cone", save: { ability: "strength", dc: 21 }, condition: "Weakened", effects: ["Creatures in the cone that fail the save have Disadvantage on Strength-based D20 Tests and subtract 1d6 from damage rolls."], summary: "Failed DC 21 Strength save gives Disadvantage on Strength-based D20 Tests and subtracts 1d6 from damage rolls.", summaryMetadata: true },
@@ -2457,7 +2470,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting or Weakening Breath." },
-      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", damageFormula: "2d8+10+2d8", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+10", "fire", "2d8") },
       { name: "Fire Breath", kind: "action", range: "90-foot cone", damageFormula: "13d10", damageType: "fire", save: { ability: "dexterity", dc: 24, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", effects: ["Casts spells requiring no Material components using Charisma; spell save DC 24, +16 to hit with spell attacks."], summary: "Casts Detect Magic, Guiding Bolt at level 4, Shapechange, Flame Strike at level 6, Word of Recall, or Zone of Truth using Charisma; spell save DC 24, +16 to hit with spell attacks.", summaryMetadata: true },
       { name: "Weakening Breath", kind: "action", range: "90-foot cone", save: { ability: "strength", dc: 24 }, condition: "Weakened", effects: ["Creatures in the cone that fail the save have Disadvantage on Strength-based D20 Tests and subtract 1d10 from damage rolls."], summary: "Failed DC 24 Strength save gives Disadvantage on Strength-based D20 Tests and subtracts 1d10 from damage rolls.", summaryMetadata: true },
@@ -2540,7 +2553,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Claw attacks." },
-      { name: "Claw", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d8+4+1d6", damageType: "slashing/poison" },
+      { name: "Claw", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("slashing", "1d8+4", "poison", "1d6") },
       { name: "Spellcasting", kind: "action", range: "Self", effects: ["Wisdom spellcasting DC 12, +4 to hit; at will Dancing Lights, Disguise Self, Invisibility (self only), Minor Illusion, and Ray of Sickness (level 3)."], summary: "Casts one of the hag's at-will spells.", summaryMetadata: true }
     ]
   },
@@ -2609,7 +2622,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     skills: { athletics: 5, perception: 3, stealth: 5 },
     senses: ["Blindsight 30 ft.", "Passive Perception 13"],
     languages: [],
-    actions: [{ name: "Bone Cudgel", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3+1d4", damageType: "bludgeoning/psychic" }]
+    actions: [{ name: "Bone Cudgel", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d6+3", "psychic", "1d4") }]
   },
   "guardian-naga": {
     source: DND_5E_SRD_VERSION,
@@ -2636,7 +2649,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Bite attacks, and can replace attacks with Poisonous Spittle." },
-      { name: "Bite", kind: "action", attackBonus: 8, range: "reach 10 ft.", damageFormula: "2d12+4+4d10", damageType: "piercing/poison" },
+      { name: "Bite", kind: "action", attackBonus: 8, range: "reach 10 ft.", ...mixedDamage("piercing", "2d12+4", "poison", "4d10") },
       { name: "Poisonous Spittle", kind: "action", range: "60 ft.", damageFormula: "7d8", damageType: "poison", save: { ability: "constitution", dc: 16, success: "half" }, condition: "Blinded", summary: "One target that fails is also Blinded until the start of the naga's next turn.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", range: "Self", effects: ["At will Thaumaturgy; 1/day each Clairvoyance, Cure Wounds (level 6), Flame Strike (level 6), Geas, and True Seeing."], summary: "Casts one of the naga's prepared spells.", summaryMetadata: true }
     ]
@@ -2713,7 +2726,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Bite attacks." },
-      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+1d6", damageType: "piercing/fire" },
+      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d8+3", "fire", "1d6") },
       { name: "Fire Breath", kind: "action", range: "15-foot cone", damageFormula: "5d6", damageType: "fire", save: { ability: "dexterity", dc: 12, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -2743,7 +2756,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 5 ft.", damageFormula: "1d4+4+2d8", damageType: "slashing/poison" },
+      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+4", "poison", "2d8") },
       { name: "Leap", kind: "bonusAction", range: "Self", effects: ["Jumps up to 30 feet by spending 10 feet of movement."], summary: "Jumps up to 30 feet by spending 10 feet of movement.", summaryMetadata: true }
     ]
   },
@@ -2840,7 +2853,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Pack Tactics", summary: "Has Advantage on an attack roll against a creature if an ally is within 5 feet of it and isn't Incapacitated." }],
     actions: [
       { name: "Longsword", kind: "action", attackBonus: 3, range: "reach 5 ft.", damageFormula: "2d10+1", damageType: "slashing" },
-      { name: "Longbow", kind: "action", attackBonus: 3, range: "150/600 ft.", damageFormula: "1d8+1+3d4", damageType: "piercing/poison" }
+      { name: "Longbow", kind: "action", attackBonus: 3, range: "150/600 ft.", ...mixedDamage("piercing", "1d8+1", "poison", "3d4") }
     ]
   },
   homunculus: {
@@ -2933,7 +2946,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Death Burst", summary: "When it dies, creatures in a 5-foot emanation make a DC 10 Constitution save or take 2d4 Cold damage, half on success." }
     ],
     actions: [
-      { name: "Claw", kind: "action", attackBonus: 3, range: "reach 5 ft.", damageFormula: "1d4+1+1d4", damageType: "slashing/cold" },
+      { name: "Claw", kind: "action", attackBonus: 3, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+1", "cold", "1d4") },
       { name: "Fog Cloud", kind: "action", range: "Self", recharge: "1/day", effects: ["Casts Fog Cloud without spell components, using Charisma as the spellcasting ability."], summary: "Casts Fog Cloud once per day.", summaryMetadata: true },
       { name: "Frost Breath", kind: "action", range: "15-foot cone", damageFormula: "3d4", damageType: "cold", save: { ability: "constitution", dc: 10, success: "half" }, recharge: "6" }
     ]
@@ -2962,7 +2975,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Death Burst", summary: "When it dies, creatures in a 5-foot emanation make a DC 11 Dexterity save or take 2d6 Fire damage, half on success." }
     ],
     actions: [
-      { name: "Claw", kind: "action", attackBonus: 3, range: "reach 5 ft.", damageFormula: "1d4+1+1d6", damageType: "slashing/fire" },
+      { name: "Claw", kind: "action", attackBonus: 3, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+1", "fire", "1d6") },
       { name: "Fire Breath", kind: "action", range: "15-foot cone", damageFormula: "2d6", damageType: "fire", save: { ability: "dexterity", dc: 11, success: "half" }, recharge: "6" }
     ]
   },
@@ -2990,7 +3003,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Death Burst", summary: "When it dies, creatures in a 5-foot emanation make a DC 10 Dexterity save or take 2d4 Fire damage, half on success." }
     ],
     actions: [
-      { name: "Claw", kind: "action", attackBonus: 2, range: "reach 5 ft.", damageFormula: "1d4+1d4", damageType: "slashing/fire" },
+      { name: "Claw", kind: "action", attackBonus: 2, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4", "fire", "1d4") },
       { name: "Steam Breath", kind: "action", range: "15-foot cone", damageFormula: "2d4", damageType: "fire", save: { ability: "constitution", dc: 10, success: "half" }, condition: "Slowed", recharge: "6", summary: "A creature that fails the save also has its Speed reduced by 10 feet until the end of the mephit's next turn.", summaryMetadata: true }
     ]
   },
@@ -3092,7 +3105,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 10, range: "reach 10 ft.", damageFormula: "2d10+5+2d10", damageType: "slashing/force" },
+      { name: "Rend", kind: "action", attackBonus: 10, range: "reach 10 ft.", ...mixedDamage("slashing", "2d10+5", "force", "2d10") },
       { name: "Teleport", kind: "action", range: "120 ft.", effects: ["Teleports up to 120 feet to an unoccupied space it can see."], summary: "Teleports up to 120 feet.", summaryMetadata: true },
       { name: "Horror Nimbus", kind: "bonusAction", range: "15-foot emanation", damageFormula: "8d6", damageType: "psychic", save: { ability: "wisdom", dc: 15, success: "half" }, condition: "Frightened", recharge: "5-6", summary: "Creatures in the emanation that fail the save take Psychic damage and have the Frightened condition until the end of the nalfeshnee's next turn.", summaryMetadata: true },
       { name: "Pursuit", kind: "reaction", range: "120 ft.", effects: ["When a creature the nalfeshnee can see ends its movement within 120 feet, the nalfeshnee teleports to an unoccupied space it can see within 10 feet of that creature."], summary: "Teleports near a creature that ends movement within 120 feet.", summaryMetadata: true }
@@ -3154,7 +3167,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Illumination", summary: "Sheds Bright Light in a 10-foot radius and Dim Light for an additional 10 feet." }
     ],
     actions: [
-      { name: "Hooves", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "2d8+4+3d6", damageType: "bludgeoning/fire" },
+      { name: "Hooves", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "2d8+4", "fire", "3d6") },
       { name: "Ethereal Stride", kind: "action", range: "Self and willing creatures within 5 ft.", effects: ["The nightmare and up to three willing creatures within 5 feet teleport from the Material Plane to the Ethereal Plane, or vice versa."], summary: "Moves between the Material Plane and Ethereal Plane with up to three nearby willing creatures.", summaryMetadata: true }
     ]
   },
@@ -3234,7 +3247,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Claw or Nightmare Ray. It can replace one attack with Spellcasting." },
-      { name: "Claw", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "1d12+4+2d8", damageType: "slashing/necrotic" },
+      { name: "Claw", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("slashing", "1d12+4", "necrotic", "2d8") },
       { name: "Nightmare Ray", kind: "action", attackBonus: 5, range: "60 ft.", damageFormula: "2d6+2", damageType: "psychic", condition: "Frightened", summary: "The target has the Frightened condition until the start of the oni's next turn.", summaryMetadata: true },
       { name: "Shape-Shift", kind: "action", effects: ["Shape-shifts into a Small or Medium Humanoid, a Large Giant, or true form. Statistics are unchanged."], summary: "Shape-shifts into Humanoid, Giant, or true form.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Charm Person at level 2, Darkness, Gaseous Form, or Sleep once per day using Charisma; spell save DC 13."], summary: "Casts one of its 1/day spells using Charisma.", summaryMetadata: true },
@@ -3283,7 +3296,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     skills: { perception: 6 },
     senses: ["Passive Perception 16"],
     languages: ["Understands Celestial, Common, Elvish, and Sylvan but can't speak"],
-    actions: [{ name: "Hooves", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d6+4+2d4", damageType: "bludgeoning/radiant" }]
+    actions: [{ name: "Hooves", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d6+4", "radiant", "2d4") }]
   },
   "phase-spider": {
     source: DND_5E_SRD_VERSION,
@@ -3392,7 +3405,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Radiant Sword attacks or uses Holy Burst twice." },
-      { name: "Radiant Sword", kind: "action", attackBonus: 12, range: "reach 10 ft.", damageFormula: "2d6+7+4d8", damageType: "slashing/radiant" },
+      { name: "Radiant Sword", kind: "action", attackBonus: 12, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+7", "radiant", "4d8") },
       { name: "Holy Burst", kind: "action", range: "120 ft.; 20-foot-radius sphere", damageFormula: "7d6", damageType: "radiant", save: { ability: "dexterity", dc: 20, success: "half" } },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Evil and Good at will, and Commune, Control Weather, Dispel Evil and Good, and Raise Dead once per day using Charisma; spell save DC 20."], summary: "Casts its SRD spell list using Charisma; spell save DC 20.", summaryMetadata: true },
       { name: "Divine Aid", kind: "bonusAction", effects: ["Twice per day, casts Cure Wounds, Invisibility, Lesser Restoration, or Remove Curse without spell components using the same spellcasting ability as Spellcasting."], summary: "Twice per day, casts Cure Wounds, Invisibility, Lesser Restoration, or Remove Curse.", summaryMetadata: true }
@@ -3440,7 +3453,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     gear: ["Chain Shirt", "Holy Symbol", "Mace"],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Mace or Radiant Flame in any combination." },
-      { name: "Mace", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3+2d4", damageType: "bludgeoning/radiant" },
+      { name: "Mace", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d6+3", "radiant", "2d4") },
       { name: "Radiant Flame", kind: "action", attackBonus: 5, range: "60 ft.", damageFormula: "2d10", damageType: "radiant" },
       { name: "Spellcasting", kind: "action", effects: ["Casts Light and Thaumaturgy at will, and Spirit Guardians once per day using Wisdom; spell save DC 13."], summary: "Casts its SRD spell list using Wisdom; spell save DC 13.", summaryMetadata: true },
       { name: "Divine Aid", kind: "bonusAction", effects: ["Three times per day, casts Bless, Dispel Magic, Healing Word, or Lesser Restoration without spell components using the same spellcasting ability as Spellcasting."], summary: "Three times per day, casts Bless, Dispel Magic, Healing Word, or Lesser Restoration.", summaryMetadata: true }
@@ -3815,7 +3828,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     saves: { strength: -4, dexterity: 0, constitution: -1, intelligence: -5, wisdom: -1, charisma: -4 },
     senses: ["Blindsight 10 ft.", "Passive Perception 9"],
     languages: ["None"],
-    actions: [{ name: "Sting", kind: "action", attackBonus: 2, range: "reach 5 ft.", damageFormula: "1+1d6", damageType: "piercing/poison" }]
+    actions: [{ name: "Sting", kind: "action", attackBonus: 2, range: "reach 5 ft.", ...mixedDamage("piercing", "1", "poison", "1d6") }]
   },
   seahorse: {
     source: DND_5E_SRD_VERSION,
@@ -3860,7 +3873,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Spider Climb", summary: "Can climb difficult surfaces, including along ceilings, without needing to make an ability check." },
       { name: "Web Walker", summary: "Ignores movement restrictions caused by webs and knows the location of any other creature in contact with the same web." }
     ],
-    actions: [{ name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1+1d4", damageType: "piercing/poison" }]
+    actions: [{ name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("piercing", "1", "poison", "1d4") }]
   },
   tiger: {
     source: DND_5E_SRD_VERSION,
@@ -3948,7 +3961,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     saves: { strength: -4, dexterity: 2, constitution: 0, intelligence: -5, wisdom: 0, charisma: -4 },
     senses: ["Blindsight 10 ft.", "Passive Perception 10"],
     languages: ["None"],
-    actions: [{ name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d4+2+1d6", damageType: "piercing/poison" }]
+    actions: [{ name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("piercing", "1d4+2", "poison", "1d6") }]
   },
   vulture: {
     source: DND_5E_SRD_VERSION,
@@ -4036,8 +4049,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Necrotic Sword or Necrotic Bow in any combination. Can replace one attack with Life Drain." },
-      { name: "Necrotic Sword", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d8+2+1d8", damageType: "slashing/necrotic" },
-      { name: "Necrotic Bow", kind: "action", attackBonus: 4, range: "range 150/600 ft.", damageFormula: "1d8+2+1d8", damageType: "piercing/necrotic" },
+      { name: "Necrotic Sword", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "1d8+2", "necrotic", "1d8") },
+      { name: "Necrotic Bow", kind: "action", attackBonus: 4, range: "range 150/600 ft.", ...mixedDamage("piercing", "1d8+2", "necrotic", "1d8") },
       { name: "Life Drain", kind: "action", range: "one creature within 5 ft.", damageFormula: "1d8+2", damageType: "necrotic", save: { ability: "constitution", dc: 13 }, summary: "On a failed save, the target's Hit Point maximum decreases by the damage taken. A Humanoid slain by this attack rises 24 hours later as a Zombie under the wight's control unless restored to life or destroyed.", summaryMetadata: true }
     ]
   },
@@ -4365,7 +4378,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Undead Immunities", summary: "Immune to Poison damage and the Charmed, Exhaustion, and Poisoned conditions." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Bite attacks." },
-      { name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d6+2+1d6", damageType: "piercing/necrotic" },
+      { name: "Bite", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("piercing", "1d6+2", "necrotic", "1d6") },
       { name: "Claw", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d4+2", damageType: "slashing", save: { ability: "constitution", dc: 10 }, condition: "Paralyzed", summary: "A non-Undead, non-elf creature target that fails the save has the Paralyzed condition until the end of its next turn." }
     ]
   },
@@ -4424,7 +4437,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Stench", summary: "A creature that starts its turn in a 5-foot Emanation makes a DC 10 Constitution save or has the Poisoned condition until the start of its next turn; a successful save grants 24-hour immunity to this ghast's Stench." }
     ],
     actions: [
-      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+2d8", damageType: "piercing/necrotic" },
+      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d8+3", "necrotic", "2d8") },
       { name: "Claw", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "2d6+3", damageType: "slashing", save: { ability: "constitution", dc: 10 }, condition: "Paralyzed", summary: "A non-Undead creature target that fails the save has the Paralyzed condition until the end of its next turn." }
     ]
   },
@@ -4478,7 +4491,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Magic Resistance", summary: "Has Advantage on saving throws against spells and other magical effects." }
     ],
     actions: [
-      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d4+3+2d6", damageType: "slashing/radiant" },
+      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+3", "radiant", "2d6") },
       { name: "Burst of Ingenuity", kind: "reaction", range: "30 ft.", effects: ["Twice per day, when the sphinx or another creature within 30 feet makes an ability check or saving throw, the sphinx adds 2 to the roll."], summary: "Twice per day, adds 2 to an ability check or saving throw within 30 feet.", summaryMetadata: true }
     ]
   },
@@ -4708,7 +4721,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Darkvision 60 ft.", "Passive Perception 9"],
     languages: ["None"],
     actions: [
-      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "2d6+3+2d6", damageType: "piercing/poison" },
+      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "2d6+3", "poison", "2d6") },
       { name: "Petrifying Gaze", kind: "bonusAction", range: "30-foot Cone", save: { ability: "constitution", dc: 12 }, condition: "Restrained", recharge: "4-6", summary: "A first failed save Restrains the target; a second failed save gives it the Petrified condition instead. If the basilisk sees its reflection in the Cone, it must make the save." }
     ]
   },
@@ -4776,7 +4789,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Darkvision 60 ft.", "Passive Perception 17"],
     languages: ["Abyssal"],
     actions: [
-      { name: "Abyssal Glaive", kind: "action", attackBonus: 6, range: "reach 10 ft.", damageFormula: "1d12+4+3d6", damageType: "slashing/necrotic" },
+      { name: "Abyssal Glaive", kind: "action", attackBonus: 6, range: "reach 10 ft.", ...mixedDamage("slashing", "1d12+4", "necrotic", "3d6") },
       { name: "Gore", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "4d6+4", damageType: "piercing", condition: "Prone", recharge: "5-6", summary: "If the target is Large or smaller and the minotaur moved 10+ feet straight toward it immediately before the hit, the target takes an extra 3d6 Piercing damage and has the Prone condition." }
     ]
   },
@@ -4972,7 +4985,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Fist attacks." },
-      { name: "Fist", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "2d6+4+2d6", damageType: "bludgeoning/force" },
+      { name: "Fist", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("bludgeoning", "2d6+4", "force", "2d6") },
       { name: "Protection", kind: "reaction", range: "5 ft.; amulet wearer", effects: ["When an attack roll hits the amulet wearer within 5 feet, the wearer gains a +5 bonus to AC, including against the triggering attack, until the start of the guardian's next turn."] }
     ]
   },
@@ -5051,7 +5064,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Sleep Breath or Spellcasting to cast Scorching Ray." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d10+6+1d8", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "2d10+6", "fire", "1d8") },
       { name: "Fire Breath", kind: "action", range: "60-foot line", damageFormula: "10d8", damageType: "fire", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" },
       { name: "Sleep Breath", kind: "action", range: "60-foot cone", save: { ability: "constitution", dc: 18 }, condition: "Incapacitated/Unconscious", effects: ["On a failed save, the target is Incapacitated until the end of its next turn, when it repeats the save. On a second failed save, the target is Unconscious for 10 minutes. The effect ends if the target takes damage or a creature within 5 feet takes an action to wake it."], summary: "Failed saves escalate from Incapacitated to Unconscious, with wake-up and damage-ending clauses.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Minor Illusion, Scorching Ray, Shapechange, and Speak with Animals at will, and Control Weather and Detect Thoughts once per day using Charisma; spell save DC 16."], summary: "Casts its SRD spell list using Charisma; spell save DC 16.", summaryMetadata: true },
@@ -5082,7 +5095,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Sleep Breath or Spellcasting to cast Scorching Ray at level 3." },
-      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 15 ft.", damageFormula: "2d10+8+2d6", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 15 ft.", ...mixedDamage("slashing", "2d10+8", "fire", "2d6") },
       { name: "Fire Breath", kind: "action", range: "90-foot line", damageFormula: "13d8", damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" },
       { name: "Sleep Breath", kind: "action", range: "90-foot cone", save: { ability: "constitution", dc: 21 }, condition: "Incapacitated/Unconscious", effects: ["On a failed save, the target is Incapacitated until the end of its next turn, when it repeats the save. On a second failed save, the target is Unconscious for 10 minutes. The effect ends if the target takes damage or a creature within 5 feet takes an action to wake it."], summary: "Failed saves escalate from Incapacitated to Unconscious, with wake-up and damage-ending clauses.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Minor Illusion, Scorching Ray at level 3, Shapechange, and Speak with Animals at will, and Control Weather and Detect Thoughts once per day using Charisma; spell save DC 20."], summary: "Casts its SRD spell list using Charisma; spell save DC 20.", summaryMetadata: true },
@@ -5172,7 +5185,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Repulsion Breath or Spellcasting to cast Guiding Bolt at level 2." },
-      { name: "Rend", kind: "action", attackBonus: 12, range: "reach 10 ft.", damageFormula: "2d8+7+1d10", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 12, range: "reach 10 ft.", ...mixedDamage("slashing", "2d8+7", "lightning", "1d10") },
       { name: "Lightning Breath", kind: "action", range: "90-foot line", damageFormula: "10d10", damageType: "lightning", save: { ability: "dexterity", dc: 19, success: "half" }, recharge: "5-6" },
       { name: "Repulsion Breath", kind: "action", range: "30-foot cone", save: { ability: "strength", dc: 19 }, condition: "Prone", effects: ["On a failed save, the target is pushed up to 60 feet straight away from the dragon and has the Prone condition."], summary: "Pushes failed targets away and knocks them Prone.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Guiding Bolt at level 2, Shapechange, Speak with Animals, and Thaumaturgy at will, and Detect Thoughts and Water Breathing once per day using Charisma; spell save DC 17, +10 to hit with spell attacks."], summary: "Casts its SRD spell list using Charisma; spell save DC 17, +10 to hit.", summaryMetadata: true },
@@ -5204,7 +5217,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Repulsion Breath or Spellcasting to cast Guiding Bolt at level 2." },
-      { name: "Rend", kind: "action", attackBonus: 16, range: "reach 15 ft.", damageFormula: "2d8+9+2d8", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 16, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+9", "lightning", "2d8") },
       { name: "Lightning Breath", kind: "action", range: "120-foot line", damageFormula: "15d10", damageType: "lightning", save: { ability: "dexterity", dc: 23, success: "half" }, recharge: "5-6" },
       { name: "Repulsion Breath", kind: "action", range: "30-foot cone", save: { ability: "strength", dc: 23 }, condition: "Prone", effects: ["On a failed save, the target is pushed up to 60 feet straight away from the dragon and has the Prone condition."], summary: "Pushes failed targets away and knocks them Prone.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Guiding Bolt at level 2, Shapechange, Speak with Animals, and Thaumaturgy at will, and Control Water, Detect Thoughts, Scrying, and Water Breathing once per day using Charisma; spell save DC 22, +14 to hit with spell attacks."], summary: "Casts its SRD spell list using Charisma; spell save DC 22, +14 to hit.", summaryMetadata: true },
@@ -5286,7 +5299,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Slowing Breath or Spellcasting to cast Mind Spike at level 4." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d10+6+1d8", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "2d10+6", "acid", "1d8") },
       { name: "Acid Breath", kind: "action", range: "60-foot line", damageFormula: "12d8", damageType: "acid", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" },
       { name: "Slowing Breath", kind: "action", range: "60-foot cone", save: { ability: "constitution", dc: 18 }, condition: "Slowed", effects: ["On a failed save, a target cannot take reactions, its speed is halved, and it can take only an action or a bonus action until the end of its next turn."], summary: "Limits reactions, movement, and action economy on a failed save.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Mind Spike at level 4, Minor Illusion, and Shapechange at will, and Greater Restoration and Major Image once per day using Charisma; spell save DC 17."], summary: "Casts its SRD spell list using Charisma; spell save DC 17.", summaryMetadata: true },
@@ -5317,7 +5330,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Slowing Breath or Spellcasting to cast Mind Spike at level 5." },
-      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", damageFormula: "2d10+8+2d8", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", ...mixedDamage("slashing", "2d10+8", "acid", "2d8") },
       { name: "Acid Breath", kind: "action", range: "90-foot line, 10 feet wide", damageFormula: "14d8", damageType: "acid", save: { ability: "dexterity", dc: 22, success: "half" }, recharge: "5-6" },
       { name: "Slowing Breath", kind: "action", range: "90-foot cone", save: { ability: "constitution", dc: 22 }, condition: "Slowed", effects: ["On a failed save, a target cannot take reactions, its speed is halved, and it can take only an action or a bonus action until the end of its next turn."], summary: "Limits reactions, movement, and action economy on a failed save.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Mind Spike at level 5, Minor Illusion, and Shapechange at will, and Greater Restoration, Major Image, and Project Image once per day using Charisma; spell save DC 21."], summary: "Casts its SRD spell list using Charisma; spell save DC 21.", summaryMetadata: true },
@@ -5400,7 +5413,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Paralyzing Breath or Spellcasting to cast Ice Knife." },
-      { name: "Rend", kind: "action", attackBonus: 13, range: "reach 10 ft.", damageFormula: "2d8+8+1d8", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 13, range: "reach 10 ft.", ...mixedDamage("slashing", "2d8+8", "cold", "1d8") },
       { name: "Cold Breath", kind: "action", range: "60-foot cone", damageFormula: "12d8", damageType: "cold", save: { ability: "constitution", dc: 20, success: "half" }, recharge: "5-6" },
       { name: "Paralyzing Breath", kind: "action", range: "60-foot cone", save: { ability: "constitution", dc: 20 }, condition: "Incapacitated/Paralyzed", effects: ["On a first failed save, the target is Incapacitated until the end of its next turn, when it repeats the save. On a second failed save, the target is Paralyzed and repeats the save at the end of each of its turns, ending the effect on a success. After 1 minute, it succeeds automatically."], summary: "Failed saves escalate from Incapacitated to Paralyzed, with repeat saves and automatic success after 1 minute.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Hold Monster, Ice Knife, and Shapechange at will, and Ice Storm (level 5 version) and Zone of Truth once per day using Charisma; spell save DC 19, +11 to hit with spell attacks."], summary: "Casts its SRD spell list using Charisma; spell save DC 19, +11 to hit.", summaryMetadata: true },
@@ -5431,7 +5444,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Paralyzing Breath or Spellcasting to cast Ice Knife at level 2." },
-      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", damageFormula: "2d8+10+2d8", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+10", "cold", "2d8") },
       { name: "Cold Breath", kind: "action", range: "90-foot cone", damageFormula: "15d8", damageType: "cold", save: { ability: "constitution", dc: 24, success: "half" }, recharge: "5-6" },
       { name: "Paralyzing Breath", kind: "action", range: "90-foot cone", save: { ability: "constitution", dc: 24 }, condition: "Incapacitated/Paralyzed", effects: ["On a first failed save, the target is Incapacitated until the end of its next turn, when it repeats the save. On a second failed save, the target is Paralyzed and repeats the save at the end of each of its turns, ending the effect on a success. After 1 minute, it succeeds automatically."], summary: "Failed saves escalate from Incapacitated to Paralyzed, with repeat saves and automatic success after 1 minute.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Magic, Hold Monster, Ice Knife (level 2 version), and Shapechange at will, and Control Weather, Ice Storm (level 7 version), Teleport, and Zone of Truth once per day using Charisma; spell save DC 23, +15 to hit with spell attacks."], summary: "Casts its SRD spell list using Charisma; spell save DC 23, +15 to hit.", summaryMetadata: true },
@@ -5546,7 +5559,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Slam or Force Bolt in any combination." },
-      { name: "Slam", kind: "action", attackBonus: 10, range: "reach 5 ft.", damageFormula: "2d8+6+2d8", damageType: "bludgeoning/force" },
+      { name: "Slam", kind: "action", attackBonus: 10, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "2d8+6", "force", "2d8") },
       { name: "Force Bolt", kind: "action", attackBonus: 9, range: "120 ft.", damageFormula: "4d10", damageType: "force" },
       { name: "Slow", kind: "bonusAction", range: "spell save DC 17", recharge: "5-6", effects: ["Casts the Slow spell, requiring no spell components and using Constitution as the spellcasting ability."] }
     ]
@@ -5576,7 +5589,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Storm Sword or Thunderbolt in any combination." },
-      { name: "Storm Sword", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "4d6+9+3d8", damageType: "slashing/lightning" },
+      { name: "Storm Sword", kind: "action", attackBonus: 14, range: "reach 10 ft.", ...mixedDamage("slashing", "4d6+9", "lightning", "3d8") },
       { name: "Thunderbolt", kind: "action", attackBonus: 14, range: "500 ft.", damageFormula: "2d12+9", damageType: "lightning", condition: "Blinded/Deafened", summary: "The target has the Blinded and Deafened conditions until the start of the giant's next turn.", summaryMetadata: true },
       { name: "Lightning Storm", kind: "action", range: "10-foot-radius, 40-foot-high cylinder within 500 ft.", damageFormula: "10d10", damageType: "lightning", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts Detect Magic and Light at will, and Control Weather once per day, requiring no Material components and using Wisdom as the spellcasting ability; spell save DC 18." }
@@ -5726,7 +5739,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Shred attacks." },
-      { name: "Shred", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "2d6+3+3d6", damageType: "piercing/poison" },
+      { name: "Shred", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("piercing", "2d6+3", "poison", "3d6") },
       { name: "Spores", kind: "action", range: "20-foot Emanation", damageFormula: "1d10", damageType: "poison", save: { ability: "constitution", dc: 15 }, condition: "Poisoned", recharge: "6", summary: "On a failed save, the target is Poisoned and takes 1d10 Poison damage at the start of each of its turns until it succeeds on an end-of-turn save; Holy Water ends the effect early.", summaryMetadata: true },
       { name: "Stunning Screech", kind: "action", range: "20-foot Emanation", damageFormula: "3d6", damageType: "thunder", save: { ability: "constitution", dc: 15 }, condition: "Stunned", summary: "Once per day, non-demon targets that fail the save take Thunder damage and are Stunned until the end of the vrock's next turn.", summaryMetadata: true }
     ]
@@ -5779,7 +5792,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Magic Resistance", summary: "Has Advantage on saving throws against spells and other magical effects." }
     ],
     actions: [
-      { name: "Sting", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3+2d6", damageType: "piercing/poison" },
+      { name: "Sting", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d6+3", "poison", "2d6") },
       { name: "Invisibility", kind: "action", effects: ["Casts Invisibility on itself without spell components using Charisma."], summary: "Casts Invisibility on itself without spell components using Charisma.", summaryMetadata: true },
       { name: "Shape-Shift", kind: "action", effects: ["Shape-shifts into a rat, raven, spider, or true form; statistics are unchanged except Speed."], summary: "Shape-shifts into a rat, raven, spider, or true form; statistics are unchanged except Speed.", summaryMetadata: true }
     ]
@@ -5870,7 +5883,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Bladed Arm or Fiery Bolt in any combination." },
-      { name: "Bladed Arm", kind: "action", attackBonus: 12, range: "reach 10 ft.", damageFormula: "3d8+7+3d6", damageType: "slashing/fire" },
+      { name: "Bladed Arm", kind: "action", attackBonus: 12, range: "reach 10 ft.", ...mixedDamage("slashing", "3d8+7", "fire", "3d6") },
       { name: "Fiery Bolt", kind: "action", attackBonus: 10, range: "120 ft.", damageFormula: "8d8", damageType: "fire" },
       { name: "Poison Breath", kind: "action", range: "60-foot cone", damageFormula: "10d10", damageType: "poison", save: { ability: "constitution", dc: 18, success: "half" }, recharge: "6", summary: "Each creature in the cone makes a Constitution save, taking half damage on success.", summaryMetadata: true }
     ]
@@ -6020,7 +6033,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three attacks, using Searing Fork or Hurl Flame in any combination. Can replace one attack with Infernal Tail." },
-      { name: "Searing Fork", kind: "action", attackBonus: 10, range: "reach 10 ft.", damageFormula: "2d8+6+2d8", damageType: "piercing/fire" },
+      { name: "Searing Fork", kind: "action", attackBonus: 10, range: "reach 10 ft.", ...mixedDamage("piercing", "2d8+6", "fire", "2d8") },
       { name: "Hurl Flame", kind: "action", attackBonus: 8, range: "150 ft.", damageFormula: "5d8+4", damageType: "fire", summary: "A flammable object hit by the attack starts burning." },
       { name: "Infernal Tail", kind: "action", range: "10 ft.; one creature", damageFormula: "1d8+6", damageType: "necrotic", save: { ability: "dexterity", dc: 17 }, summary: "On a failed save, the target receives an infernal wound and loses 3d6 Hit Points at the start of each of its turns until the wound closes.", summaryMetadata: true }
     ]
@@ -6051,7 +6064,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Ice Spear attacks. Can replace one attack with Tail." },
       { name: "Ice Spear", kind: "action", attackBonus: 10, range: "reach 5 ft. or range 30/120 ft.", damageFormula: "2d8+5+3d6", damageType: "piercing/cold", summary: "Until the end of the devil's next turn, the target can't take a Bonus Action or Reaction, its Speed decreases by 10 feet, and it can move or take one action on its turn, not both. A thrown spear magically returns.", summaryMetadata: true },
-      { name: "Tail", kind: "action", attackBonus: 10, range: "reach 10 ft.", damageFormula: "3d6+5+4d8", damageType: "bludgeoning/cold" },
+      { name: "Tail", kind: "action", attackBonus: 10, range: "reach 10 ft.", ...mixedDamage("bludgeoning", "3d6+5", "cold", "4d8") },
       { name: "Ice Wall", kind: "action", recharge: "6", effects: ["Casts Wall of Ice at level 8 without spell components using Intelligence; spell save DC 17."], summary: "Casts Wall of Ice at level 8 without spell components using Intelligence; spell save DC 17.", summaryMetadata: true }
     ]
   },
@@ -6082,7 +6095,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Withering Sword attacks and can use Entangling Rope." },
-      { name: "Withering Sword", kind: "action", attackBonus: 8, range: "reach 5 ft.", damageFormula: "2d8+4+2d10", damageType: "slashing/necrotic" },
+      { name: "Withering Sword", kind: "action", attackBonus: 8, range: "reach 5 ft.", ...mixedDamage("slashing", "2d8+4", "necrotic", "2d10") },
       { name: "Entangling Rope", kind: "action", range: "120 ft.; one creature", damageFormula: "4d6", damageType: "force", save: { ability: "strength", dc: 16 }, condition: "Restrained", summary: "Requires Magic Rope. On a failed save, the target is Restrained until the rope is destroyed, the erinyes releases it as a Bonus Action, or the erinyes uses Entangling Rope again.", summaryMetadata: true },
       { name: "Parry", kind: "reaction", effects: ["When hit by a melee attack roll while holding a weapon, adds 4 to AC against that attack, possibly causing it to miss."], summary: "Adds 4 AC against a triggering melee attack while holding a weapon.", summaryMetadata: true }
     ]
@@ -6457,8 +6470,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Aura of Authority", summary: "While the captain is not Incapacitated, it and its allies in its 10-foot Emanation have Advantage on attack rolls and saving throws." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Greatsword or Longbow in any combination." },
-      { name: "Greatsword", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "2d6+2+1d6", damageType: "slashing/poison" },
-      { name: "Longbow", kind: "action", attackBonus: 4, range: "150/600 ft.", damageFormula: "1d8+2+2d4", damageType: "piercing/poison" }
+      { name: "Greatsword", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "2d6+2", "poison", "1d6") },
+      { name: "Longbow", kind: "action", attackBonus: 4, range: "150/600 ft.", ...mixedDamage("piercing", "1d8+2", "poison", "2d4") }
     ]
   },
   knight: {
@@ -6482,8 +6495,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Frightened Immunity", summary: "Immune to the Frightened condition." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two attacks, using Greatsword or Heavy Crossbow in any combination." },
-      { name: "Greatsword", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "2d6+3+1d8", damageType: "slashing/radiant" },
-      { name: "Heavy Crossbow", kind: "action", attackBonus: 2, range: "100/400 ft.", damageFormula: "2d10+1d8", damageType: "piercing/radiant" },
+      { name: "Greatsword", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("slashing", "2d6+3", "radiant", "1d8") },
+      { name: "Heavy Crossbow", kind: "action", attackBonus: 2, range: "100/400 ft.", ...mixedDamage("piercing", "2d10", "radiant", "1d8") },
       { name: "Parry", kind: "reaction", summary: "Adds 2 to AC against a melee attack roll while holding a weapon, possibly causing it to miss." }
     ]
   },
@@ -6567,7 +6580,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Abyssal", "Common"],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Claw attacks. It can replace one attack with Corrupting Touch." },
-      { name: "Claw", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+2d6", damageType: "slashing/psychic" },
+      { name: "Claw", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("slashing", "1d8+3", "psychic", "2d6") },
       { name: "Corrupting Touch", kind: "action", range: "5 ft.", damageFormula: "3d8", damageType: "psychic", save: { ability: "wisdom", dc: 13 }, condition: "Charmed/Poisoned", summary: "On a failed save, the target is cursed for 1 hour and has the Charmed and Poisoned conditions until the curse ends." },
       { name: "Spellcasting", kind: "action", save: { ability: "charisma", dc: 13 }, effects: ["At will: Disguise Self, Minor Illusion. 1/Day each: Geas, Major Image, Scrying."], summary: "Casts SRD innate spells without Material components using Charisma." },
       { name: "Leap", kind: "bonusAction", effects: ["Jumps up to 30 feet by spending 10 feet of movement."], summary: "Jumps up to 30 feet by spending 10 feet of movement.", summaryMetadata: true }
@@ -6886,8 +6899,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Common plus one other language"],
     gear: ["Hand Crossbow", "Shortsword", "Thieves' Tools"],
     actions: [
-      { name: "Shortsword", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d6+2+2d6", damageType: "piercing/poison" },
-      { name: "Hand Crossbow", kind: "action", attackBonus: 4, range: "30/120 ft.", damageFormula: "1d6+2+2d6", damageType: "piercing/poison" },
+      { name: "Shortsword", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("piercing", "1d6+2", "poison", "2d6") },
+      { name: "Hand Crossbow", kind: "action", attackBonus: 4, range: "30/120 ft.", ...mixedDamage("piercing", "1d6+2", "poison", "2d6") },
       { name: "Cunning Action", kind: "bonusAction", summary: "Takes the Dash, Disengage, or Hide action." }
     ]
   },
@@ -6966,7 +6979,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes one Bite attack and one Tail Stinger attack." },
       { name: "Bite", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "3d8+9", damageType: "piercing", summary: "A Large or smaller target is Grappled, escape DC 19, and Restrained until the grapple ends." },
-      { name: "Tail Stinger", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "2d6+9+10d6", damageType: "piercing/poison" },
+      { name: "Tail Stinger", kind: "action", attackBonus: 14, range: "reach 10 ft.", ...mixedDamage("piercing", "2d6+9", "poison", "10d6") },
       { name: "Swallow", kind: "bonusAction", range: "one Large or smaller Grappled creature", damageFormula: "5d6", damageType: "acid", save: { ability: "strength", dc: 19 }, summary: "On a failed save, the target is swallowed, Blinded and Restrained, has Total Cover, and takes Acid damage at the start of each worm turn." }
     ]
   },
@@ -7127,7 +7140,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Claw attacks and one Snake Hair attack, or three Poison Ray attacks." },
       { name: "Claw", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "2d6+3", damageType: "slashing" },
-      { name: "Snake Hair", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d4+3+4d6", damageType: "piercing/poison" },
+      { name: "Snake Hair", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("piercing", "1d4+3", "poison", "4d6") },
       { name: "Poison Ray", kind: "action", attackBonus: 5, range: "150 ft.", damageFormula: "2d8+2", damageType: "poison" },
       { name: "Petrifying Gaze", kind: "bonusAction", range: "30-foot cone", save: { ability: "constitution", dc: 13 }, condition: "Restrained", recharge: "5-6", summary: "First failure applies Restrained and repeats the save at the end of the target's next turn; second failure changes the condition to Petrified." }
     ]
@@ -7228,7 +7241,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Web Walker", summary: "Ignores movement restrictions caused by webs and knows the location of creatures in contact with the same web." }
     ],
     actions: [
-      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d8+3+2d6", damageType: "piercing/poison" },
+      { name: "Bite", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("piercing", "1d8+3", "poison", "2d6") },
       { name: "Web", kind: "action", range: "60 ft.", recharge: "5-6", save: { ability: "dexterity", dc: 13 }, condition: "Restrained", summary: "On a failed save, the target has the Restrained condition until the web is destroyed." }
     ]
   },
@@ -7306,7 +7319,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Radiant and Necrotic Resistance", summary: "Resistant to Necrotic and Radiant damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d4+3+1d6", damageType: "slashing/radiant" }
+      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+3", "radiant", "1d6") }
     ]
   },
   couatl: {
@@ -7384,7 +7397,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     senses: ["Passive Perception 10"],
     languages: ["Common"],
     traits: [{ name: "Gear", summary: "Leather Armor and Sickle." }],
-    actions: [{ name: "Ritual Sickle", kind: "action", attackBonus: 3, range: "reach 5 ft.", damageFormula: "1d4+1+1", damageType: "slashing/necrotic" }]
+    actions: [{ name: "Ritual Sickle", kind: "action", attackBonus: 3, range: "reach 5 ft.", ...mixedDamage("slashing", "1d4+1", "necrotic", "1") }]
   },
   "cultist-fanatic": {
     source: DND_5E_SRD_VERSION,
@@ -7406,7 +7419,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     languages: ["Common"],
     traits: [{ name: "Gear", summary: "Holy Symbol and Leather Armor." }],
     actions: [
-      { name: "Pact Blade", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d8+2+2d6", damageType: "slashing/necrotic" },
+      { name: "Pact Blade", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "1d8+2", "necrotic", "2d6") },
       { name: "Spellcasting", kind: "action", attackBonus: 4, save: { ability: "wisdom", dc: 12 }, effects: ["Casts Light and Thaumaturgy at will, Command twice per day, and Hold Person once per day using Wisdom."], summary: "Casts its SRD spell list using Wisdom; spell save DC 12, +4 to hit with spell attacks.", summaryMetadata: true },
       { name: "Spiritual Weapon", kind: "bonusAction", recharge: "2/day", effects: ["Casts Spiritual Weapon using the same spellcasting ability as Spellcasting."], summary: "Twice per day, casts Spiritual Weapon.", summaryMetadata: true }
     ]
@@ -7436,7 +7449,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three attacks, using Storm Blade or Storm Bolt in any combination." },
-      { name: "Storm Blade", kind: "action", attackBonus: 9, range: "reach 5 ft.", damageFormula: "2d6+5+2d6", damageType: "slashing/lightning" },
+      { name: "Storm Blade", kind: "action", attackBonus: 9, range: "reach 5 ft.", ...mixedDamage("slashing", "2d6+5", "lightning", "2d6") },
       { name: "Storm Bolt", kind: "action", attackBonus: 9, range: "120 ft.", damageFormula: "3d8", damageType: "thunder", condition: "Prone", summary: "A Large or smaller target is knocked Prone.", summaryMetadata: true },
       { name: "Create Whirlwind", kind: "action", range: "120 ft.; 20-foot-radius, 60-foot-high cylinder", damageFormula: "6d6", damageType: "thunder", save: { ability: "strength", dc: 17 }, condition: "Restrained", effects: ["Conjures a concentration whirlwind. A creature in the whirlwind that fails the save is Restrained, moves with it, takes Thunder damage at the start of each turn, and repeats the save at the end of each turn."], summary: "Creates a movable concentration whirlwind that Restrains and damages creatures.", summaryMetadata: true },
       { name: "Spellcasting", kind: "action", save: { ability: "charisma", dc: 17 }, effects: ["Casts Detect Evil and Good and Detect Magic at will; Create Food and Water, Tongues, and Wind Walk twice per day; and Creation, Gaseous Form, Invisibility, Major Image, and Plane Shift once per day using Charisma."], summary: "Casts its SRD spell list using Charisma; spell save DC 17.", summaryMetadata: true }
@@ -7468,7 +7481,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Holy Mace attacks." },
-      { name: "Holy Mace", kind: "action", attackBonus: 8, range: "reach 5 ft.", damageFormula: "1d6+4+4d8", damageType: "bludgeoning/radiant" },
+      { name: "Holy Mace", kind: "action", attackBonus: 8, range: "reach 5 ft.", ...mixedDamage("bludgeoning", "1d6+4", "radiant", "4d8") },
       { name: "Spellcasting", kind: "action", effects: ["Casts Detect Evil and Good, Shapechange, Commune, or Raise Dead without Material components using Charisma; spell save DC 17."], summary: "Casts its SRD spell list without Material components using Charisma; spell save DC 17.", summaryMetadata: true },
       { name: "Divine Aid", kind: "bonusAction", effects: ["Twice per day, casts Cure Wounds, Lesser Restoration, or Remove Curse using the same spellcasting ability as Spellcasting."], summary: "Twice per day, casts Cure Wounds, Lesser Restoration, or Remove Curse.", summaryMetadata: true }
     ]
@@ -7494,7 +7507,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Fire Immunity", summary: "Immune to Fire damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "1d10+4+1d6", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 6, range: "reach 5 ft.", ...mixedDamage("slashing", "1d10+4", "fire", "1d6") },
       { name: "Fire Breath", kind: "action", range: "15-foot cone", damageFormula: "7d6", damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7519,7 +7532,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Fire Immunity", summary: "Immune to Fire damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 10, range: "reach 10 ft.", damageFormula: "2d6+6+1d6", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 10, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+6", "fire", "1d6") },
       { name: "Fire Breath", kind: "action", range: "30-foot cone", damageFormula: "16d6", damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7547,7 +7560,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Scorching Ray." },
-      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 10 ft.", damageFormula: "1d10+8+2d4", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 10 ft.", ...mixedDamage("slashing", "1d10+8", "fire", "2d4") },
       { name: "Fire Breath", kind: "action", range: "60-foot cone", damageFormula: "17d6", damageType: "fire", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Command, Detect Magic, Scorching Ray, and Fireball once per day." },
       { name: "Legendary Actions", kind: "action", summary: "Commanding Presence, Fiery Rays or Pounce. Three uses, four in the lair.", summaryMetadata: true }
@@ -7577,7 +7590,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Scorching Ray at level 3." },
-      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", damageFormula: "2d8+10+3d6", damageType: "slashing/fire" },
+      { name: "Rend", kind: "action", attackBonus: 17, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+10", "fire", "3d6") },
       { name: "Fire Breath", kind: "action", range: "90-foot cone", damageFormula: "26d6", damageType: "fire", save: { ability: "dexterity", dc: 24, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma; spell save DC 23 and +15 to hit with spell attacks." },
       { name: "Legendary Actions", kind: "action", summary: "Has 3 Legendary Action uses, or 4 in Lair, including Commanding Presence, Fiery Rays, and Pounce." }
@@ -7604,7 +7617,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Lightning Immunity", summary: "Immune to Lightning damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d10+3+1d6", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 5, range: "reach 5 ft.", ...mixedDamage("slashing", "1d10+3", "lightning", "1d6") },
       { name: "Lightning Breath", kind: "action", range: "30-foot line", damageFormula: "6d6", damageType: "lightning", save: { ability: "dexterity", dc: 12, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7629,7 +7642,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     traits: [{ name: "Lightning Immunity", summary: "Immune to Lightning damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 9, range: "reach 10 ft.", damageFormula: "2d6+5+1d10", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 9, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+5", "lightning", "1d10") },
       { name: "Lightning Breath", kind: "action", range: "60-foot line", damageFormula: "10d10", damageType: "lightning", save: { ability: "dexterity", dc: 16, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7657,7 +7670,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Shatter." },
-      { name: "Rend", kind: "action", attackBonus: 12, range: "reach 10 ft.", damageFormula: "2d8+7+1d10", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 12, range: "reach 10 ft.", ...mixedDamage("slashing", "2d8+7", "lightning", "1d10") },
       { name: "Lightning Breath", kind: "action", range: "90-foot line", damageFormula: "11d10", damageType: "lightning", save: { ability: "dexterity", dc: 19, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Detect Magic, Invisibility, Mage Hand, Shatter, Scrying, and Sending." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Cloaked Flight, Sonic Boom, and Tail Swipe."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Cloaked Flight, Sonic Boom, and Tail Swipe.", summaryMetadata: true }
@@ -7687,7 +7700,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Shatter at level 3." },
-      { name: "Rend", kind: "action", attackBonus: 16, range: "reach 15 ft.", damageFormula: "2d8+9+2d10", damageType: "slashing/lightning" },
+      { name: "Rend", kind: "action", attackBonus: 16, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+9", "lightning", "2d10") },
       { name: "Lightning Breath", kind: "action", range: "120-foot line", damageFormula: "16d10", damageType: "lightning", save: { ability: "dexterity", dc: 23, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma; spell save DC 22." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Cloaked Flight, Sonic Boom, and Tail Swipe."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Cloaked Flight, Sonic Boom, and Tail Swipe.", summaryMetadata: true }
@@ -7717,7 +7730,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d10+2+1d6", damageType: "slashing/poison" },
+      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "1d10+2", "poison", "1d6") },
       { name: "Poison Breath", kind: "action", range: "15-foot cone", damageFormula: "6d6", damageType: "poison", save: { ability: "constitution", dc: 11, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7745,7 +7758,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "2d6+4+2d6", damageType: "slashing/poison" },
+      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+4", "poison", "2d6") },
       { name: "Poison Breath", kind: "action", range: "30-foot cone", damageFormula: "12d6", damageType: "poison", save: { ability: "constitution", dc: 14, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7774,7 +7787,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Mind Spike at level 3." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d8+6+2d6", damageType: "slashing/poison" },
+      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "2d8+6", "poison", "2d6") },
       { name: "Poison Breath", kind: "action", range: "60-foot cone", damageFormula: "16d6", damageType: "poison", save: { ability: "constitution", dc: 18, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Detect Magic, Mind Spike at level 3, and Geas." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Mind Invasion, Noxious Miasma, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Mind Invasion, Noxious Miasma, and Pounce.", summaryMetadata: true }
@@ -7805,7 +7818,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Mind Spike at level 5." },
-      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", damageFormula: "2d8+8+3d6", damageType: "slashing/poison" },
+      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+8", "poison", "3d6") },
       { name: "Poison Breath", kind: "action", range: "90-foot cone", damageFormula: "22d6", damageType: "poison", save: { ability: "constitution", dc: 22, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma; spell save DC 21." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Mind Invasion, Noxious Miasma, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Mind Invasion, Noxious Miasma, and Pounce.", summaryMetadata: true }
@@ -7835,7 +7848,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d8+2+1d4", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "1d8+2", "cold", "1d4") },
       { name: "Cold Breath", kind: "action", range: "15-foot cone", damageFormula: "5d8", damageType: "cold", save: { ability: "constitution", dc: 12, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7863,7 +7876,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "2d4+4+1d4", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("slashing", "2d4+4", "cold", "1d4") },
       { name: "Cold Breath", kind: "action", range: "30-foot cone", damageFormula: "9d8", damageType: "cold", save: { ability: "constitution", dc: 15, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7892,7 +7905,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d6+6+1d8", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+6", "cold", "1d8") },
       { name: "Cold Breath", kind: "action", range: "60-foot cone", damageFormula: "12d8", damageType: "cold", save: { ability: "constitution", dc: 19, success: "half" }, recharge: "5-6" },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Freezing Burst, Frightful Presence, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Freezing Burst, Frightful Presence, and Pounce.", summaryMetadata: true }
     ]
@@ -7922,7 +7935,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 15 ft.", damageFormula: "2d8+8+2d6", damageType: "slashing/cold" },
+      { name: "Rend", kind: "action", attackBonus: 14, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+8", "cold", "2d6") },
       { name: "Cold Breath", kind: "action", range: "90-foot cone", damageFormula: "14d8", damageType: "cold", save: { ability: "constitution", dc: 22, success: "half" }, recharge: "5-6" },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Freezing Burst, Frightful Presence, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Freezing Burst, Frightful Presence, and Pounce.", summaryMetadata: true }
     ]
@@ -7951,7 +7964,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", damageFormula: "1d6+2+1d4", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 4, range: "reach 5 ft.", ...mixedDamage("slashing", "1d6+2", "acid", "1d4") },
       { name: "Acid Breath", kind: "action", range: "15-foot line", damageFormula: "5d8", damageType: "acid", save: { ability: "dexterity", dc: 11, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -7979,7 +7992,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks." },
-      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "2d4+4+1d6", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("slashing", "2d4+4", "acid", "1d6") },
       { name: "Acid Breath", kind: "action", range: "30-foot line", damageFormula: "14d6", damageType: "acid", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" }
     ]
   },
@@ -8008,7 +8021,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Acid Arrow at level 3." },
-      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", damageFormula: "2d6+6+1d8", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 11, range: "reach 10 ft.", ...mixedDamage("slashing", "2d6+6", "acid", "1d8") },
       { name: "Acid Breath", kind: "action", range: "60-foot line", damageFormula: "12d8", damageType: "acid", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma: Acid Arrow at level 3, Detect Magic, Fear, Speak with Dead, and Vitriolic Sphere." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Cloud of Insects, Frightful Presence, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Cloud of Insects, Frightful Presence, and Pounce.", summaryMetadata: true }
@@ -8039,7 +8052,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes three Rend attacks. It can replace one attack with Spellcasting to cast Acid Arrow at level 4." },
-      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", damageFormula: "2d8+8+2d8", damageType: "slashing/acid" },
+      { name: "Rend", kind: "action", attackBonus: 15, range: "reach 15 ft.", ...mixedDamage("slashing", "2d8+8", "acid", "2d8") },
       { name: "Acid Breath", kind: "action", range: "90-foot line", damageFormula: "15d8", damageType: "acid", save: { ability: "dexterity", dc: 22, success: "half" }, recharge: "5-6" },
       { name: "Spellcasting", kind: "action", summary: "Casts spells requiring no Material components using Charisma; spell save DC 21 and +13 to hit with spell attacks." },
       { name: "Legendary Actions", kind: "action", effects: ["Has 3 Legendary Action uses, or 4 in Lair, including Cloud of Insects, Frightful Presence, and Pounce."], summary: "Has 3 Legendary Action uses, or 4 in Lair, including Cloud of Insects, Frightful Presence, and Pounce.", summaryMetadata: true }

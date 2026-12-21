@@ -317,7 +317,7 @@ async function clickElement(locator: Locator) {
   await locator.evaluate((element) => (element as HTMLElement).click());
 }
 
-async function clickAndConfirmPreparedDndAction(locator: Locator): Promise<Response> {
+async function clickAndConfirmPreparedDndAction(locator: Locator, checkReview?: (review: Locator) => Promise<void>): Promise<Response> {
   const page = locator.page();
   let actionCard: Locator | undefined;
   if (!(await locator.isEnabled().catch(() => false))) {
@@ -337,6 +337,7 @@ async function clickAndConfirmPreparedDndAction(locator: Locator): Promise<Respo
   await expect(review).toBeVisible();
   await expect(review.getByText("Structured consequence review", { exact: true })).toBeVisible();
   await expect(review.locator(".account-summary", { hasText: "Rule source: D&D 5e SRD server resolver" })).toHaveText("Rule source: D&D 5e SRD server resolver");
+  await checkReview?.(review);
   const commit = review.getByRole("button", { name: "Commit exact action", exact: true });
   await expect(commit).toBeEnabled();
   const committedResponse = page.waitForResponse((response) => {
@@ -3699,11 +3700,28 @@ test("GM can apply broader D&D SRD action effects from the browser", async ({ pa
   const biteDamageCard = page.getByRole("region", { name: "Actor action sheet" }).locator("article", { hasText: "Bite Damage" }).first();
   await expect(biteDamageCard).toContainText("effect supported");
   const targetHpBeforeBite = ((await getActorById(page, target.id)).data.hp as { current: number }).current;
-  await clickAndConfirmPreparedDndAction(biteDamageCard.getByRole("button", { name: "Continue to final review" }));
+  await expect(biteDamageCard).toContainText("1d8+3 piercing + 2d6 poison");
+  const biteResponse = await clickAndConfirmPreparedDndAction(
+    biteDamageCard.getByRole("button", { name: "Continue to final review" }),
+    async (review) => {
+      await expect(review.getByText("Before defenses", { exact: true })).toBeVisible();
+      await expect(review).toContainText(/\d+ piercing \+ \d+ poison/);
+    }
+  );
+  const bite = await expectJsonResponse<{
+    roll: { total: number };
+    resolution: { action: { metadata: { damageBreakdown: { piercing: number; poison: number } } } };
+  }>(biteResponse);
+  const { piercing, poison } = bite.resolution.action.metadata.damageBreakdown;
+  expect(piercing + poison).toBe(bite.roll.total);
+  expect(bite).toMatchObject({
+    quickRoll: { id: "monster-bite-damage" },
+    effect: { type: "damage", targetActorId: target.id, amount: bite.roll.total, damageTypes: ["piercing", "poison"] }
+  });
   await expect(statusMessage(page, new RegExp(`E2E Giant Spider ${suffix} action posted; damage applied`))).toBeVisible();
   await expect
     .poll(async () => ((await getActorById(page, target.id)).data.hp as { current: number }).current)
-    .toBeLessThan(targetHpBeforeBite);
+    .toBe(targetHpBeforeBite - bite.roll.total);
   await selectTokenInspectorActor(page, monster.name);
   await expect(statusMessage(page, "Token updated")).toBeVisible();
   await expect(page.getByRole("heading", { name: `E2E Giant Spider ${suffix}` })).toBeVisible();
