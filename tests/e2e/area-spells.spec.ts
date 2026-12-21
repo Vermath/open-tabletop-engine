@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test as base, type APIResponse, type Page } from "@playwright/test";
+import { expect, test as base, type APIResponse, type Locator, type Page } from "@playwright/test";
 import type { Actor, Campaign, Combat, CombatZone, Item, Scene, Token } from "../../packages/core/src/types.js";
 import { dnd5eSrdCompendiumEntry } from "../../packages/system-sdk/src/index.js";
 import { temporaryChat } from "./chat-fixture.js";
@@ -9,6 +9,14 @@ import { expectCurrentCampaign, tableApi } from "./table-seats.js";
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Area spells", exact: true });
 const playerId = "usr_demo_player";
 const gmId = "usr_demo_gm";
+
+async function clickGatekeeper(map: Locator) {
+  // The map is sized again when the dialog opens. A click waits for a
+  // stable target, but its local offset would still use the earlier size.
+  await expect(map).toBeInViewport({ ratio: 1 });
+  const box = await map.boundingBox();
+  await map.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
+}
 
 async function json<T>(response: Promise<APIResponse>): Promise<T> {
   const value = await response;
@@ -22,11 +30,22 @@ const test = base.extend<{ spellTable: Awaited<ReturnType<typeof game>> }>({
     await page.setViewportSize({ width: 1450, height: 940 });
     const context = await browser.newContext({ baseURL, viewport: { width: 1400, height: 910 } });
     const player = await context.newPage();
+    const errors: string[] = [];
+    for (const seat of [page, player]) {
+      seat.on("pageerror", error => errors.push(error.message));
+      seat.on("console", message => {
+        if (message.type() === "error" && message.text().includes("Cannot update a component")) errors.push(message.text());
+      });
+    }
     const title = "Cinder court " + randomUUID().slice(0, 8);
     const table = await temporaryChat(page, title);
     try {
       await table.invitePlayer(player);
       await use(await game(page, player, title, table));
+      // Let both seats leave before deleting the campaign. Force-closing a
+      // Firefox context can interrupt a render while the last updates arrive.
+      await Promise.all([page.goto("about:blank"), player.goto("about:blank")]);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
       await table.remove();
@@ -122,8 +141,7 @@ test("a player upcasts Fireball on the map and a GM reviews hidden targets, adju
   const { caster, guard, hidden } = await start(true);
   const aim = dialog(player);
   const burst = aim.getByRole("group", { name: /^Aim spell on map/ });
-  const box = await burst.boundingBox();
-  await burst.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
+  await clickGatekeeper(burst);
   await expect(aim.locator('[data-spell-target="' + guard.token.id + '"]')).toHaveCount(1);
   await aim.getByLabel("Center on").selectOption(guard.token.id);
   await burst.press("ArrowRight");
@@ -169,7 +187,14 @@ test("a player upcasts Fireball on the map and a GM reviews hidden targets, adju
   expect(log.at(-1)?.body).toMatch(/Fireball.*24 fire.*spent.*0 left.*Gatekeeper/);
   expect(log.at(-1)?.body).not.toMatch(/shadow|physical dice|HP|vulnerability/i);
   await review.getByRole("button", { name: "Back to table" }).click();
+  await aim.getByRole("button", { name: "Close area spells" }).click();
+  const target = gm.locator('#table-battle-map [data-token-id="' + guard.token.id + '"]');
+  const slot = player.getByLabel("Spell slot or feature").locator('option[value="4"]');
+  await expect(target).toHaveAccessibleDescription(/Health 90%/);
+  await expect(slot).toContainText("0/1 left");
   await gm.getByRole("button", { name: "Undo last D&D rules change" }).click();
+  await expect(target).toHaveAccessibleDescription(/Health 100%/);
+  await expect(slot).toContainText("1/1 left");
   await expect.poll(async () => (await guard.read()).data.hp).toMatchObject({ current: 40 });
   expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
   expect((await hidden.read()).data.hp).toMatchObject({ current: 40 });
@@ -378,8 +403,7 @@ test("split darts pause for a private Shield on a phone and spend each chosen sl
   const { caster, guard, hidden } = await start(false, "magic-missile");
   const cast = dialog(gm);
   const map = cast.getByRole("group", { name: /^Assign spell targets/ });
-  const box = await map.boundingBox();
-  await map.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
+  await clickGatekeeper(map);
   await expect(cast).toContainText("1 of 6 darts assigned");
   await expect(cast.getByText("Gatekeeper · 1 dart", { exact: true })).toBeVisible();
   await map.press("Enter");
