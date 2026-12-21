@@ -73,10 +73,11 @@ export function registerPartyRestRoutes(app: FastifyInstance, deps: Authenticate
       campaignId, action: "partyRest." + command.action, targetType: "partyRest", targetId: next.id,
       after: { phase: next.phase, updatedAt: next.updatedAt, restType: next.restType },
     });
-    for (const { actor, eventId } of changes) dispatchRuleAction(deps, {
+    const short = next.restType === "short";
+    dispatchRuleAction(deps, ...changes.map(({ actor, eventId }) => ({
       campaignId, sourceActorId: actor.id, targetActorIds: [actor.id], eventId,
-      event: next.restType === "short" ? "shortRest" : "longRest", label: next.restType === "short" ? "Short rest" : "Long rest",
-    });
+      event: short ? "shortRest" as const : "longRest" as const, label: short ? "Short rest" : "Long rest",
+    })));
     store.save();
     publishTracker();
     for (const { actor } of changes) broadcastActorUpdated(broadcast, actor);

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
-import { dispatchAreaImpact, dispatchReactionSpell, dispatchResolvedAction } from "./table-rule-actions.js";
+import { dispatchAreaImpact, dispatchRuleAction, reactionSpellEvents, dispatchResolvedAction } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
   const actual = await load<typeof import("./fair-dice.js")>();
@@ -169,8 +169,8 @@ describe("gameplay rules on the real mutation path", () => {
           { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
       }
       const runtime = { store, broadcast: vi.fn() };
-      dispatchReactionSpell(runtime, campaignId, "attack", "hero", "hero", "Shield", "spell-ward-effect");
-      dispatchReactionSpell(runtime, campaignId, "spell", "hero", "ice", "Counterspell", "spell-counter-effect");
+      dispatchRuleAction(runtime, ...reactionSpellEvents(campaignId, "attack", "hero", "hero", "Shield", "spell-ward-effect"));
+      dispatchRuleAction(runtime, ...reactionSpellEvents(campaignId, "spell", "hero", "ice", "Counterspell", "spell-counter-effect"));
       expect((await current()).history).toHaveLength(4);
       expect(actor("hero").data.hp).toMatchObject({ current: 34 });
       expect(actor("ice").data.hp).toMatchObject({ current: 34 });
@@ -357,6 +357,55 @@ describe("gameplay rules on the real mutation path", () => {
       await act({ action: "undo", eventId: (await current()).history[0]!.id });
       actor("hero").updatedAt = "2035-03-03T21:00:00.000Z";
       expect((await post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor)).statusCode).toBe(409);
+    } finally { await app.close(); }
+  });
+
+  it.each(["weaponHit", "actionUsed"] as const)("waits for automatic %s effects before binding the GM review", async (event) => {
+    const { app, current, actor, arm, prepareAttack, act } = await table();
+    try {
+      const chill = (amount: string): RuleProgram => ({
+        ...frost, limit: "none", steps: [{ kind: "damage", damageType: "cold", amount }],
+      });
+      // A review created last would be visited first for the same event.
+      await arm(definition(chill("2"), { name: "Automatic", trigger: { kind: "game", event, actorId: "hero" } }));
+      await arm(definition(chill("1"), { name: "Ask the GM", mode: "review" }));
+      const commit = await prepareAttack();
+      expect((await commit()).statusCode).toBe(200);
+      const { history, pending } = await current();
+      expect(history.map((row) => row.name)).toEqual(["Automatic"]);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 34 });
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.recipients).toEqual(["The wolf"]);
+      await act({ action: "approve", promptId: pending[0]!.id });
+      expect(actor("wolf").data.hp).toMatchObject({ current: 33 });
+      expect((await current()).pending).toHaveLength(0);
+    } finally { await app.close(); }
+  });
+
+  it("binds a Shield decision after the attack it stopped, without rebasing on a later action", async () => {
+    const { app, current, actor, arm, store, act, send } = await table();
+    try {
+      const spell = definition({
+        target: "source", limit: "none", predicates: [], steps: [{ kind: "resource", resource: "focus", delta: -1 }],
+      }, { name: "Pay for Shield", mode: "review", trigger: { kind: "game", event: "spellCast", actorId: "hero" } });
+      await arm(spell);
+      await arm(definition({
+        target: "target", limit: "none", predicates: [], steps: [{ kind: "damage", damageType: "cold", amount: "1" }],
+      }, { name: "Chill on miss", trigger: { kind: "game", event: "attackMiss", actorId: "wolf" } }));
+      const runtime = { store, broadcast: vi.fn() };
+      const missed = (id: string, shield: boolean) => dispatchAreaImpact(runtime, {
+        campaignId, sourceActorId: "wolf", eventId: id, label: "Scorching Ray", impacts: [],
+        strikes: [{ actorId: "hero", outcome: "miss" }], cast: true,
+      }, shield ? reactionSpellEvents(campaignId, id, "hero", "hero", "Shield", "spell-ward-effect") : []);
+      missed("first", true);
+      expect(actor("hero").data.hp).toMatchObject({ current: 35 });
+      await act({ action: "approve", promptId: (await current()).pending[0]!.id });
+      expect(actor("hero").data.resources).toMatchObject({ focus: { current: 1 } });
+      missed("second", true);
+      const prompt = (await current()).pending[0]!;
+      missed("third", false);
+      expect((await send({ action: "approve", promptId: prompt.id })).statusCode).toBe(409);
+      expect(actor("hero").data.resources).toMatchObject({ focus: { current: 1 } });
     } finally { await app.close(); }
   });
 

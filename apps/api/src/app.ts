@@ -509,7 +509,7 @@ import {
   pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
 } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
-import { dispatchReactionSpell, dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
+import { reactionSpellEvents, dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
 import { expireRuleModifiers } from "./table-rule-modifiers.js";
 import { canExportTableRules, ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
@@ -6016,10 +6016,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);
     if (source && isRulesActionResolutionResult(action.resolution) && isRecord(action.resolution.action?.metadata)) {
       const defenseRollId = action.resolution.action.metadata.defenseRollId;
-      if (action.defense?.choice === "shield" && typeof defenseRollId === "string") {
-        dispatchReactionSpell({ store, broadcast }, combat.campaignId, mutation.id, action.defense.actorId, action.defense.actorId, "Shield", defenseRollId);
-      }
-      dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution });
+      const reactions = action.defense?.choice === "shield" && typeof defenseRollId === "string"
+        ? reactionSpellEvents(combat.campaignId, mutation.id, action.defense.actorId, action.defense.actorId, "Shield", defenseRollId)
+        : [];
+      dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution }, reactions);
     }
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {

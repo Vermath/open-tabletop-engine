@@ -2,7 +2,7 @@ import { createId, nowIso, tokenCenter, type StoredTableRule, type StoredTableRu
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { CurrentUserId } from "./campaign-route-types.js";
 import { foregroundContains } from "./scene-foreground.js";
-import { receiveTrigger, saveRules, suspended, type RuleRuntime } from "./table-rules.js";
+import { deliverRuleTriggers, suspended, type RuleRuntime } from "./table-rules.js";
 import { playerToken } from "./table-rules-preview.js";
 import { tableToolsForUser } from "./table-tools.js";
 import type { StateStore } from "./store.js";
@@ -140,13 +140,7 @@ export function registerTableRuleObservation(app: FastifyInstance, runtime: Rule
     const board = store.state.tableRules.find((item) => item.campaignId === campaignId);
     if (!board || board.updatedAt !== revision || board.paused || suspended(store, campaignId)) return payload;
     const matchesNow = matches.flatMap((match) => match() ?? []);
-    let changed = false;
-    for (const prompt of matchesNow) {
-      const rule = board.rules.find((item) => item.id === prompt.ruleId);
-      if (rule?.authorization && receiveTrigger(runtime, board, rule, prompt)) changed = true;
-    }
-    if (!changed) return payload;
-    saveRules(runtime, board);
+    if (!deliverRuleTriggers(runtime, board, matchesNow)) return payload;
     // A clock can advance a different clock. Include that result in the same
     // seat-specific reply so the caller does not undo the realtime update.
     return channel === "clock" ? tableToolsForUser(store.state, campaignId, userId) : payload;

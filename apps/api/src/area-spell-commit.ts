@@ -10,7 +10,7 @@ import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
-import { dispatchAreaImpact, dispatchReactionSpell } from "./table-rule-actions.js";
+import { dispatchAreaImpact, dispatchRuleAction, reactionSpellEvents } from "./table-rule-actions.js";
 
 function short(value: string) {
   return value.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 72);
@@ -93,17 +93,17 @@ export function commitAreaSpell(
     },
   });
   for (const note of notes) broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: note.id, payload: note }));
-  for (const attempt of result.attempts) {
-    dispatchReactionSpell(runtime, campaignId, mutation?.id ?? id, attempt.actorId, context.caster.id, "Counterspell",
-      context.reactors.get(attempt.actorId)?.action.rollId);
-  }
-  for (const shield of result.shields ?? []) {
-    dispatchReactionSpell(runtime, campaignId, mutation?.id ?? id, shield.actorId, shield.actorId, "Shield",
-      context.defenders.get(shield.actorId)?.action.rollId);
-  }
-  if (!result.countered) dispatchAreaImpact(runtime, {
+  const eventId = mutation?.id ?? id;
+  const reactions = [
+    ...result.attempts.flatMap((attempt) => reactionSpellEvents(campaignId, eventId, attempt.actorId,
+      context.caster.id, "Counterspell", context.reactors.get(attempt.actorId)?.action.rollId)),
+    ...(result.shields ?? []).flatMap((shield) => reactionSpellEvents(campaignId, eventId, shield.actorId,
+      shield.actorId, "Shield", context.defenders.get(shield.actorId)?.action.rollId)),
+  ];
+  if (result.countered) dispatchRuleAction(runtime, ...reactions);
+  else dispatchAreaImpact(runtime, {
     campaignId, sourceActorId: context.caster.id, impacts: result.impacts, strikes: entry.review.directed?.unit === "dart" ? undefined : result.strikes, cast: true,
-    rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId: mutation?.id ?? id,
-  });
+    rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId,
+  }, reactions);
   return { id, status: result.countered ? "countered" : "applied", result, ...(mutation && { undo: dndRulesMutationUndoDescriptor(mutation) }) };
 }
