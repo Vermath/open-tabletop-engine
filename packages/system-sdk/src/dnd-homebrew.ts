@@ -8,6 +8,7 @@ import {
 } from "./dnd-custom-content.js";
 import { DND_CUSTOM_FEATS_DATA_KEY, dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
 import { dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
+import { defaultDnd5eSrdClassResources } from "./dnd-progression-resources.js";
 import { dnd5eSrdSubclassFeatures } from "./dnd-rules-completion.js";
 import { dnd5eSrdValidateStandardArrayAssignment } from "./dnd-standard-array.js";
 import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./dnd-static-content.js";
@@ -84,13 +85,14 @@ function newCharacter(actor: Actor, target: Creation, custom: Entry | undefined,
     attributes: scores.assignment, hp: { current: hp, max: hp }, hitDice: { size: profile.hitDie, current: 1, max: 1 },
     speed: 30, skillProficiencies: classSkills, saveProficiencies: labels(custom?.data.savingThrows ?? base.saveProficiencies),
     features: custom ? profile.features.filter((feature) => feature.level === 1).map((feature) => feature.name) : labels(base.features),
-    resources: structuredClone(fields(base.resources)), currency: { gp: 0, sp: 0, cp: 0 }, conditions: [], feats: [],
+    currency: { gp: 0, sp: 0, cp: 0 }, conditions: [], feats: [],
     origin: { abilityScoreMethod: "standard-array", standardArrayAssignment: { ...scores.assignment }, classSkillProficiencies: classSkills },
   });
   data.spellSlots = custom ? dnd5eSrdAdvancementSpellSlots(hero, classes, className, 1) : structuredClone(fields(base.spellSlots));
   report.changes.push("Start as " + className + " 1 with " + profile.hitDie + " hit dice.");
   if (profile.spellcastingProgression === "pact" && custom) report.warnings.push("Track this custom class’s Pact Magic slots manually.");
   if (profile.featLevels.includes(1)) report.warnings.push("This class grants a feat at level 1. Include that feat here or grant it separately.");
+  if (className === "Wizard") report.warnings.push("Choose missing first-level spells in Level Up before adding your two Wizard level 2 spells.");
   if (!custom) report.warnings.push("The starter class supplies saves, hit dice, features, resources and slots. Choose class specializations, gear and spells separately.");
   return data;
 }
@@ -299,6 +301,14 @@ export function planDndHomebrew(
     if (input.featsForAdvancement && entry.data.category === "general") offerFeat(hero, entry, report);
     else applyOrigin(hero, entry, undefined, report);
   }
+  const className = String(data.class ?? "Unassigned");
+  if (target.mode === "create") {
+    // Starter pools assume the preset ability scores. Use the final scores
+    // after background and feat increases, without refilling existing heroes.
+    const pools = defaultDnd5eSrdClassResources(className, 1, data);
+    data.resources = pools;
+    if (pools.bardicInspiration) report.changes.push("Bardic Inspiration · " + pools.bardicInspiration.max + " per Long Rest.");
+  }
   const items = entries.filter((entry) => entry.type === "item" || entry.type === "spell").map((entry) => equipment(hero, entry, owned, report));
   const previewItems = items.map((item, index) => ({
     ...item, id: "preview-" + index, actorId: actor.id, systemId: actor.systemId, campaignId: actor.campaignId,
@@ -309,7 +319,6 @@ export function planDndHomebrew(
     ...dnd5eSrdActionRolls(hero, [...owned, ...previewItems])
       .filter((roll) => previewItems.some((item) => roll.id.startsWith(item.type + "-" + item.id + "-"))),
   ].map(({ label, formula }) => ({ label, formula }));
-  const className = String(data.class ?? "Unassigned");
   return {
     data, items,
     preview: {

@@ -571,6 +571,9 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   const [store] = useState(() => characterDraftStore(!access?.gm && props.deviceSeat?.campaignId === props.campaignId
     && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined, undefined, !!access));
   const [recoveryError, setRecoveryError] = useState("");
+  // Fill choices and Undo remount the form. Keep the GM's unsent note in
+  // this review dialog only, separate from the player's choices and drafts.
+  const [feedback, setFeedback] = useState("");
   // Hydrate recommendations through the same path as local drafts. The
   // storage copy stays mounted, so a conflicting tab cannot be overwritten.
   const [review, setReview] = useState<{ version: number; draft: StoredCharacterCreatorDraft; previous?: StoredCharacterCreatorDraft }>();
@@ -664,6 +667,8 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
       {...props}
       store={store}
       editor={editor}
+      feedback={feedback}
+      onFeedback={setFeedback}
       initialDraft={localDraft ?? (original && planDraft(original.choices, original.userId))}
       initiallyTouched={!!localDraft}
       previous={review?.previous}
@@ -764,17 +769,18 @@ function navigateCards(event: KeyboardEvent<HTMLDivElement>) {
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   store: CharacterDraftStore;
   editor?: PlanEditor;
+  feedback: string;
+  onFeedback(value: string): void;
   initiallyTouched: boolean;
   initialDraft?: StoredCharacterCreatorDraft;
   previous?: StoredCharacterCreatorDraft;
   onReview(next: StoredCharacterCreatorDraft, previous?: StoredCharacterCreatorDraft): void;
 }) {
   const steps = props.origins ? ["Class", "Origin", "Background", "Finish"] : ["Class", "Finish"];
-  const { store, editor } = props;
+  const { store, editor, feedback } = props;
   const planning = !!editor && !editor.access.gm;
   const reviewing = !!editor?.access.gm;
   const sourcePlanId = reviewing ? editor?.original?.id : undefined;
-  const [feedback, setFeedback] = useState("");
   const storedDraft = props.initialDraft;
   const initialInput = storedDraft?.input;
   const initialAbilityIncreases = Object.entries(initialInput?.abilityScoreIncreases ?? {});
@@ -1787,7 +1793,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   {owners.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
                 </select>
               </label>}
-              {reviewing && <PlanFeedback message={feedback} onChange={setFeedback} onSend={() => void sendFeedback()} />}
+              {reviewing && <PlanFeedback message={feedback} onChange={props.onFeedback} onSend={() => void sendFeedback()} />}
               {origins && background && (
                 <p className="creator-note">
                   {buildSummary}. {speciesId === "dragonborn" && selectedDraconicAncestor ? `${selectedDraconicAncestor.name} (${prettyOriginId(selectedDraconicAncestor.damageType)}) · ` : ""}{speciesId === "goliath" && selectedGiantAncestry ? `${selectedGiantAncestry.name} · ` : ""}{spreadMode === "2-1" ? `${prettyOriginId(plusTwo)} +2, ${prettyOriginId(plusOne)} +1` : `${spreadAbilities.map(prettyOriginId).join(" +1, ")} +1`} · Languages: Common, {originLanguageLabels.join(", ")}{classFeatureLanguageLabels.length > 0 ? `, ${classFeatureLanguageLabels.join(", ")}` : ""} · Class skills: {classSkillLabels.join(", ")} · {background.feat} · {selectedStartingGp} gp.
@@ -1847,7 +1853,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             </button>
           ) : (
             <button className="primary-button wide" type="button" disabled={!template || creating || validationIssues.length > 0} onClick={() => void submit()}>
-              <UserPlus size={15} /> {creating ? (planning || feedback ? "Sending…" : "Creating…")
+              <UserPlus size={15} /> {creating ? (planning || feedback.trim() ? "Sending…" : "Creating…")
                 : planning ? (editor?.original ? "Resend to GM" : "Send to GM") : reviewing ? "Approve and create" : "Create character"}
             </button>
           )}

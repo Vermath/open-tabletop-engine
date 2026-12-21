@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, Campaign, DndCharacterReviewState, Item } from "@open-tabletop/core";
 import {
+  applyDnd5eSrdCombatVitals,
+  applyDnd5eSrdDamageComponents,
   dnd5eInventoryApplyPatch,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdCharacterTemplate,
@@ -137,6 +139,58 @@ describe("D&D character review evidence", () => {
     hero.data.spellcasting = prepared;
     hero.data.dnd5eCharacterCreation = { options: { classPreparedSpellChoices: ["detect-magic"] } };
     expect(dndCharacterIsApproved(campaign("required"), hero, [alarm, detect])).toBe(false);
+  });
+
+  it("keeps a required approval through the first hit, falling unconscious and being healed", () => {
+    const hero = actor({ level: 1, hp: { current: 12, max: 12 } });
+    const fingerprint = dndCharacterReviewFingerprint(hero, []);
+    hero.data[DND_CHARACTER_REVIEW_DATA_KEY] = { id: "approved", version: 1, status: "approved", fingerprint, validation: {} };
+    const hit = (amount: number) => {
+      hero.data = applyDnd5eSrdDamageComponents(hero, [], [{ damageType: "fire", amount }], { now }).damaged;
+      expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(true);
+    };
+    hit(1);
+    expect(hero.data).toMatchObject({ hp: { current: 11 }, lifeState: "conscious" });
+    hit(11);
+    expect(hero.data).toMatchObject({ hp: { current: 0 }, lifeState: "unconscious" });
+    hero.data = applyDnd5eSrdCombatVitals(hero, { kind: "healing", amount: 5 }).data;
+    expect(hero.data).toMatchObject({ hp: { current: 5 }, lifeState: "conscious", defeated: false });
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(true);
+    for (const change of [
+      { hp: { current: 5, max: 13 } }, { form: "wolf" }, { lifeState: { bonus: 2 } },
+      { defeated: "immune" }, { nested: { lifeState: "conscious", defeated: false } },
+    ]) {
+      expect(dndCharacterIsApproved(campaign("required"), { ...hero, data: { ...hero.data, ...change } }, [])).toBe(false);
+    }
+  });
+
+  it.each(["temporaryHitPoints", "temporaryHp", "tempHp"])("ignores only the live %s amount on the actor", key => {
+    const hero = actor({ level: 1, hp: { current: 12, max: 12 }, [key]: 3 });
+    const gear = item();
+    const fingerprint = dndCharacterReviewFingerprint(hero, [gear]);
+    hero.data[DND_CHARACTER_REVIEW_DATA_KEY] = { id: "approved", version: 1, status: "approved", fingerprint, validation: {} };
+    hero.data = applyDnd5eSrdDamageComponents(hero, [], [{ damageType: "fire", amount: 2 }], { now }).damaged;
+    expect(hero.data[key]).toBe(1);
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(true);
+    hero.data[key] = { current: 2 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(true);
+    hero.data[key] = { current: 2, max: 9 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(false);
+    hero.data[key] = 1;
+    expect(dndCharacterIsApproved(campaign("required"), hero, [item({ [key]: 4 })])).toBe(false);
+    hero.data.form = { [key]: 4 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [gear])).toBe(false);
+  });
+
+  it("accepts the intact historical digest of a character approved after taking damage", () => {
+    const hero = actor({
+      level: 1, hp: { current: 6, max: 12 }, lifeState: "conscious", defeated: false, temporaryHp: 3,
+      [DND_CHARACTER_REVIEW_DATA_KEY]: { id: "old", version: 1, status: "approved", validation: {},
+        fingerprint: "sha256:f8537a89f4237e42a2483ef664d126e706a6b96d5ff59e07f101ba56f13dbfee" }
+    });
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(true);
+    hero.data.hp = { current: 6, max: 13 };
+    expect(dndCharacterIsApproved(campaign("required"), hero, [])).toBe(false);
   });
 
   it("honors an exact previous-format approval without silently changing its scope", () => {

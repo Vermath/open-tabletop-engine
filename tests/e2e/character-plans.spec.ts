@@ -115,7 +115,17 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     const review = reviewer(gm);
     await review.getByText("Request changes", { exact: true }).click();
     const note = "Choose the full name your Wizard uses at the academy.";
-    await review.getByRole("textbox", { name: "Note for the player" }).fill(note);
+    const feedback = review.getByRole("textbox", { name: "Note for the player" });
+    await feedback.fill(note);
+    // Rebuilding the choices should not clear the unsent note or allow approval.
+    await review.locator(".creator-steps").getByRole("button", { name: /Background$/ }).click();
+    await button(review, "Fill choices").click();
+    await expect(feedback).toHaveValue(note);
+    await expect(button(review, "Approve and create")).toBeDisabled();
+    await button(review, "Undo suggestions").click();
+    await expect(review.getByRole("group", { name: "Background choices", exact: true })).toBeVisible();
+    await button(review, "Next").click();
+    await expect(feedback).toHaveValue(note);
     await expect(button(review, "Approve and create")).toBeDisabled();
     const received = player.waitForResponse(async (response) =>
       response.ok() && response.url().includes(campaign.id + "/snapshot") &&

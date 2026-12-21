@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyDnd5eSrdAdvancement, applyDnd5eSrdFeat, dnd5eSrdActionClassificationIssues, dnd5eSrdActionFormula,
   dnd5eSrdQuickRolls, dndHomebrewFeatureRolls, resolveDnd5eSrdAction, buildDndCustomContent, dnd5eSrdActionRolls, dnd5eSrdClassAdvancementProfile,
+  dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplate, useDnd5eSrdAction,
   dnd5eSrdSavingThrow, dnd5eSrdSkillCheck, dndHomebrewEquipmentData, planDndHomebrew, type DndCustomContentKind,
 } from "./index.js";
 import { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
@@ -60,6 +61,43 @@ function levelOne() {
 }
 
 describe("campaign homebrew rules", () => {
+  it("initializes starter pools from the chosen scores without refilling existing characters", () => {
+    const choices = dnd5eSrdCharacterOrigins().classSkillChoices;
+    expect(choices).toHaveLength(12);
+    for (const { templateId, skillIds, count } of choices) {
+      const target = { ...create, templateId, classSkills: skillIds.slice(0, count) };
+      const data = planDndHomebrew(hero, [], { target, size: "medium" }, [folk]).data;
+      const template = dnd5eSrdCharacterTemplate(templateId)!;
+      expect(data.spellSlots, templateId).toEqual(template.data.spellSlots);
+      if (templateId !== "bard") {
+        expect(data.resources, templateId).toEqual(template.data.resources);
+        continue;
+      }
+      expect(data.attributes).toMatchObject({ charisma: 12 });
+      expect(data.resources).toEqual({ bardicInspiration: { current: 1, max: 1, recovery: "long" } });
+      const spent = useDnd5eSrdAction({ ...hero, data }, [], "feature-bardic-inspiration").data;
+      const grantPlan = planDndHomebrew({ ...hero, data: spent }, [], { target: grant }, [weapon]);
+      expect(grantPlan.data.resources).toMatchObject({ bardicInspiration: { current: 0, max: 1 } });
+      expect(() => useDnd5eSrdAction({ ...hero, data: grantPlan.data }, [], "feature-bardic-inspiration")).toThrow(/insufficient bardic inspiration/i);
+    }
+  });
+
+  it("uses final Charisma after both origin increases and keeps the minimum one use", () => {
+    const target = { ...create, templateId: "bard", classSkills: ["arcana", "history", "performance"] };
+    const stage = entry("background", "Troupe", {
+      ...origin.data, abilityScoreOptions: ["charisma", "constitution", "dexterity"], originFeat: "Soloist",
+    });
+    const solo = entry("feat", "Soloist", { ...feat.data, abilityIncrease: "charisma" });
+    const scores = create.standardArrayAssignment;
+    for (const [from, final, maximum] of [["strength", 10, 1], ["charisma", 14, 2], ["dexterity", 16, 3]] as const) {
+      const standardArrayAssignment = { ...scores, [from]: scores.charisma, charisma: scores[from] };
+      const { data, preview } = planDndHomebrew(hero, [], { target: { ...target, standardArrayAssignment } }, [stage, solo]);
+      expect(data.attributes).toMatchObject({ charisma: final });
+      expect(data.resources).toMatchObject({ bardicInspiration: { current: maximum, max: maximum } });
+      expect(preview.changes).toContain("Bardic Inspiration · " + maximum + " per Long Rest.");
+    }
+  });
+
   it("builds from the chosen class, origin and equipment without template powers or mutating the original", () => {
     const entries = [keeper, locks, folk, origin, feat, weapon, spell];
     const before = structuredClone(entries);
