@@ -1254,7 +1254,7 @@ export function dnd5eSrdQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[
   return [
     ...abilities.map((ability) => dnd5eSrdAbilityCheck(actor, ability)),
     ...abilities.map((ability) => savingThrowDetails(actor, ability, saves).roll),
-    dnd5eSrdInitiativeRoll(actor),
+    dnd5eSrdInitiativeRoll(actor, items),
     ...dnd5eSrdCoreCombatRolls(actor, items),
     ...dnd5eSrdSkills().map((skill) => skillCheckDetails(actor, skill, skills).roll),
     ...additionalActionRolls(actor, items)
@@ -2841,7 +2841,7 @@ function dnd5eSrdD20SourceLabel(sourceId: string): string {
   return dnd5eSrdCompendiumEntry(sourceId)?.name ?? titleCaseWords(sourceId);
 }
 
-function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = [], equipmentDisadvantageSources?: string[]): Dnd5eSrdD20Automation {
+function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, ability?: string, featureAdvantageSources: string[] = [], equipment?: { advantage?: string[]; disadvantage?: string[] }): Dnd5eSrdD20Automation {
   const conditions = normalizeConditionRecords(actor.data.conditions);
   const effects = dnd5eSrdConditionEffects(conditions);
   const conditionAdvantageSources = dnd5eSrdD20RollModeSources(effects, context, ability, "advantage");
@@ -2863,7 +2863,8 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
     conditionAdvantageSources: conditionAdvantageSources.map(dnd5eSrdD20SourceLabel),
     conditionDisadvantageSources: conditionDisadvantageSources.map(dnd5eSrdD20SourceLabel),
     featureAdvantageSources,
-    equipmentDisadvantageSources,
+    equipmentAdvantageSources: equipment?.advantage,
+    equipmentDisadvantageSources: equipment?.disadvantage,
     automaticFailureSources,
     exhaustionLevel
   });
@@ -2877,7 +2878,8 @@ function dnd5eSrdD20RollModeSources(effects: Dnd5eSrdConditionEffect[], context:
         if (context === "ability-check") return effect.data.abilityChecks === mode;
         if (context === "skill-check") return effect.data.skillChecks === mode || effect.data.abilityChecks === mode;
         if (context === "tool-check") return effect.data.toolChecks === mode || effect.data.abilityChecks === mode;
-        if (context === "initiative") return effect.data.initiative === mode;
+        if (context === "initiative") return effect.data.initiative === mode || effect.data.abilityChecks === mode
+          || (mode === "disadvantage" && effect.data.initiativeDisadvantage === true);
         if (context === "saving-throw" && ability) {
           const key = mode === "advantage" ? "savingThrowsAdvantage" : "savingThrowsDisadvantage";
           return normalizeStringArray(effect.data[key]).includes(ability);
@@ -2922,25 +2924,34 @@ export function dnd5eSrdAbilityCheck(actor: Actor, ability: string): QuickRoll {
   };
 }
 
-export function dnd5eSrdInitiativeRoll(actor: Actor): QuickRoll {
-  return initiativeDetails(actor).roll;
+export function dnd5eSrdInitiativeRoll(actor: Actor, items: Item[] = []): QuickRoll {
+  return initiativeDetails(actor, items).roll;
 }
 
-function initiativeDetails(actor: Actor) {
-  const conditionRoll = dnd5eSrdD20Automation(actor, "initiative", "dexterity");
-  const remarkableAthlete = dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
+function initiativeDetails(actor: Actor, items: Item[]) {
+  const features = [
+    ...(dnd5eSrdHasChampionRemarkableAthlete(actor) ? ["Remarkable Athlete"] : []),
+    ...(dnd5eSrdClassLevel(actor, "Barbarian") >= 7 ? ["Feral Instinct"] : [])
+  ];
+  const gear = items.filter((item) => item.type === "item" && itemBelongsToActor(actor, item)
+    && item.campaignId === actor.campaignId && item.systemId === actor.systemId && item.data.initiativeAdvantage === true
+    && item.data.equipped !== false && item.data.consumable !== true && itemQuantity(item.data) > 0 && dnd5eSrdItemModifiersAreActive(actor, item));
+  // Item identities belong in the private calculation explanation, not in a posted roll.
+  const automation = dnd5eSrdD20Automation(actor, "initiative", "dexterity", features, gear.length ? { advantage: ["Equipped item"] } : undefined);
   const statBlockBonus = dnd5eSrdExactMonsterInitiativeBonus(actor);
-  const baseBonus = statBlockBonus ?? genericFantasyAttributeModifier(actor, "dexterity");
-  const metadata = remarkableAthlete.metadata || statBlockBonus !== undefined
-    ? { ...remarkableAthlete.metadata, ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
+  const alertBonus = statBlockBonus === undefined && normalizeStringArray(actor.data.feats).some((feat) => feat.trim().toLowerCase() === "alert")
+    ? dnd5eSrdProficiencyBonus(actor) : 0;
+  const baseBonus = statBlockBonus ?? genericFantasyAttributeModifier(actor, "dexterity") + alertBonus;
+  const metadata = automation.metadata || statBlockBonus !== undefined || alertBonus
+    ? { ...automation.metadata, ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}), ...(alertBonus ? { alertBonus } : {}) }
     : undefined;
   const roll: QuickRoll = {
     id: "initiative",
     label: "Initiative",
-    formula: `${remarkableAthlete.d20}${formatSignedNumber(baseBonus + remarkableAthlete.modifier)}`,
+    formula: `${automation.d20}${formatSignedNumber(baseBonus + automation.modifier)}`,
     ...(metadata ? { metadata } : {})
   };
-  return { roll, statBlockBonus, automation: remarkableAthlete };
+  return { roll, statBlockBonus, automation, gear, alertBonus };
 }
 
 function dnd5eSrdSaveFeatureAdvantageSources(actor: Actor, ability: string): string[] {
@@ -3017,7 +3028,7 @@ function skillCheckDetails(actor: Actor, skill: Dnd5eSrdSkill, inputs: ReturnTyp
   const baseBonus = statBlockBonus ?? abilityBonus + proficiencyContribution + jackOfAllTradesBonus;
   const conditionRoll = dnd5eSrdD20Automation(actor, "skill-check", skill.ability,
     skill.ability === "strength" && dnd5eSrdActiveRageEffect(actor) ? ["Rage"] : [],
-    skill.id === "stealth" && inputs.stealthArmor ? ["Equipped armor"] : undefined);
+    skill.id === "stealth" && inputs.stealthArmor ? { disadvantage: ["Equipped armor"] } : undefined);
   const skillRoll = skill.id === "athletics" && dnd5eSrdHasChampionRemarkableAthlete(actor) ? dnd5eSrdFeatureAdvantageRoll(conditionRoll, "Remarkable Athlete") : conditionRoll;
   const metadata = skillRoll.metadata || jackOfAllTradesBonus > 0 || statBlockBonus !== undefined
     ? { ...skillRoll.metadata, ...(jackOfAllTradesBonus > 0 ? { feature: "Jack of All Trades", bonus: jackOfAllTradesBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
@@ -7307,13 +7318,19 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     terms: [{ label: `Stored ${temporaryHp.key}`, signedValue: temporaryHp.current, source: actorSource }]
   };
 
-  const { roll: initiativeRoll, automation: remarkableInitiative, statBlockBonus: statBlockInitiative } = initiativeDetails(actor);
+  const { roll: initiativeRoll, automation: initiativeMode, statBlockBonus: statBlockInitiative, alertBonus, gear: initiativeGear } = initiativeDetails(actor, actorItems);
+  const initiativeModes = [
+    ...initiativeMode.advantageSources.map((source) => `Advantage from ${source}`),
+    ...initiativeMode.disadvantageSources.map((source) => `Disadvantage from ${source}`)
+  ];
   const initiativeTerms: CalculationTerm[] = [
-    d20Term(remarkableInitiative),
+    { ...d20Term(initiativeMode), ...(initiativeModes.length ? { label: initiativeModes.join(" · ") } : {}) },
     statBlockInitiative !== undefined
       ? { label: "Monster stat-block initiative bonus", signedValue: statBlockInitiative, source: monsterStatBlockSource }
       : { label: "Dexterity modifier", signedValue: genericFantasyAttributeModifier(actor, "dexterity"), source: actorSource },
-    ...adjustmentTerm(remarkableInitiative)
+    ...(alertBonus ? [{ label: "Alert proficiency", signedValue: alertBonus, source: featureSource("Alert") }] : []),
+    ...initiativeGear.map((item) => ({ label: "Initiative advantage", formula: "Advantage", source: itemSource(item.id) })),
+    ...adjustmentTerm(initiativeMode)
   ];
   const storedInitiative = typeof actor.data.initiative === "number" && Number.isFinite(actor.data.initiative) ? actor.data.initiative : undefined;
   const initiativeFlags: Dnd5eSrdCalculationFlagInput = statBlockInitiative !== undefined
