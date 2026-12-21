@@ -172,6 +172,24 @@ describe("advancement ability allocation", () => {
     expect(advance("Ranger", 2)).toContain("Druidic Warrior");
   });
 
+  it("respects an empty class projection and falls back to the stored list only on an older catalog", () => {
+    const id = "speak-with-animals";
+    const render = (alwaysPreparedSpellIds?: string[]) => renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, data: { ...actor.data, class: "Warlock", level: 2, spellcasting: { alwaysPreparedSpells: [id] } } },
+      advancementOptions: [{ id: "level-up", systemId: "dnd-5e-srd", name: "Level Up", summary: "Gain a level", nextValue: 3 }],
+      advancementGrantsFeat: false, advancementFeats: [], multiclassOptions: [], advancementClassName: "Warlock", nextClassLevel: 2,
+      subclassOptions: [], onAdvanceActor: () => undefined, canAdvanceActor: true,
+      spellAdvancementPaths: [{ className: "Warlock", nextClassLevel: 2, spellcastingAbility: "charisma",
+        acquisitionMode: "prepared-class-level", maxSpellLevel: 1, preparedSpellCapacity: 3, spellbookAdditions: 0,
+        alwaysPreparedSpellIds, eligibleSpells: [{ id, name: "Speak with Animals", level: 1, ritual: true, classes: ["Warlock"], source: "SRD" }] }]
+    }));
+    expect(render([])).toContain("<strong>Speak with Animals</strong>");
+    for (const html of [render(), render([id])]) {
+      expect(html).toContain("Always prepared without using these choices: Speak with Animals");
+      expect(html).not.toContain("<strong>Speak with Animals</strong>");
+    }
+  });
+
   it("renders the active class spell profile inside the complete advancement flow", () => {
     const spellActor = { ...actor, data: { ...actor.data, class: "Bard", level: 1 } } as Actor;
     const html = renderToStaticMarkup(createElement(AdvancementFlow, {

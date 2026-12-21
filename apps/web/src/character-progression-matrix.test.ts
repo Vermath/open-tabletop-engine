@@ -1,13 +1,13 @@
 import { reviewAdvancementSkills } from "@open-tabletop/api-contracts/character-progression";
-import type { Actor } from "@open-tabletop/core";
+import type { Actor, Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import {
-  buildDndCustomContent, dnd5eSrdAdvancementCantrips, dnd5eSrdAdvancementFeatGrant, dnd5eSrdAdvancementSpells,
+  buildDndCustomContent, dnd5eSrdAdvancementAlwaysPrepared, dnd5eSrdCompendiumEntry, dnd5eSrdAdvancementCantrips, dnd5eSrdAdvancementFeatGrant, dnd5eSrdAdvancementSpells,
   dnd5eSrdAdvancementSkillPool, dnd5eSrdAdvancementWizardBook, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates,
   dnd5eSrdClassAdvancementProfile, dnd5eSrdClassLevel, dnd5eSrdMulticlassTraining, dnd5eSrdPreparedSpellIdsForClass,
   dnd5eSrdSpellReplacementLimit, dnd5eSrdSpellcastingClassProfile, dnd5eSrdStoredWeaponMasteryIds,
   dnd5eSrdSubclassOptionsForActor, dnd5eSrdValidateLevelOneCharacterCreation, dnd5eSrdWeaponMasteryChoiceCount,
-  dnd5eSrdWeaponMasteryEligibleWeaponIds, planDndHomebrew, previewDnd5eSrdRules, type CharacterTemplateItem,
+  dnd5eSrdWeaponMasteryEligibleWeaponIds, planDndHomebrew, previewDnd5eSrdRules,
 } from "../../../packages/system-sdk/src/index.js";
 import { advancementSpellChoicePayload, advancementSpellSelectionStatus } from "./advancement-spell-choices.js";
 import { suggestCharacter } from "./character-recommendations.js";
@@ -23,17 +23,15 @@ const hero = {
 
 // Keep existing preparations and fill open slots in catalog order. Check the web form
 // accepts the choices before submitting its actual payload to the SDK.
-function spellChoices(actor: Actor, className: string, level: number, items: CharacterTemplateItem[], restore: boolean) {
+function spellChoices(actor: Actor, className: string, level: number, items: Item[], restore: boolean) {
   const profile = dnd5eSrdSpellcastingClassProfile(className, level);
   if (!profile) return {};
-  const free = items.filter(({ data }) => data?.alwaysPrepared === true &&
-    Number(data.minimumCharacterLevel ?? 1) <= Number(actor.data.level) + 1).map(({ entryId }) => entryId);
-  free.push(...profile.alwaysPreparedSpellIds);
+  const free = [...dnd5eSrdAdvancementAlwaysPrepared(actor, items, profile.spellcastingAbility, profile.alwaysPreparedSpellIds)];
   const eligibleSpells = dnd5eSrdAdvancementSpells(className, profile.maxSpellLevel);
   const current = dnd5eSrdPreparedSpellIdsForClass(actor, className);
   const cantrips = dnd5eSrdAdvancementCantrips(actor, className, level, free);
   const limit = level > 1 ? dnd5eSrdSpellReplacementLimit(className) : undefined;
-  const wizardBook = profile.spellbookAdditions ? dnd5eSrdAdvancementWizardBook(actor, [], free) : undefined;
+  const wizardBook = profile.spellbookAdditions ? dnd5eSrdAdvancementWizardBook(actor, items, free) : undefined;
   const path = {
     ...profile, nextClassLevel: level, eligibleSpells, wizardBook, cantrips, currentPreparedSpellIds: current,
     replacementLimit: typeof limit === "number" ? limit : undefined,
@@ -51,7 +49,7 @@ function spellChoices(actor: Actor, className: string, level: number, items: Cha
   return { ...advancementSpellChoicePayload(path, prepared, additions, learned, restored), serverAlwaysPreparedSpellIds: free };
 }
 
-function advance(actor: Actor, className: string, level: number, items: CharacterTemplateItem[], restore = false): Actor {
+function advance(actor: Actor, className: string, level: number, items: Item[], restore = false): Actor {
   const profile = dnd5eSrdClassAdvancementProfile(actor, className)!;
   const training = dnd5eSrdMulticlassTraining(actor, className);
   const masteries = dnd5eSrdWeaponMasteryChoiceCount(className, level);
@@ -72,7 +70,7 @@ function advance(actor: Actor, className: string, level: number, items: Characte
       abilityChoices: { [lowest]: grant === "epic-boon" ? 1 : 2 },
     }),
     ...spellChoices(actor, className, level, items, restore),
-  });
+  }, { spellItems: items });
   const step = className + " " + level;
   expect(preview.status, step + " " + JSON.stringify(preview.blockers)).toBe("ready");
   const advanced = { ...actor, data: preview.proposedData! };
@@ -89,7 +87,16 @@ describe("guided builds and reviewed advancement", () => {
   it.each(templates)("advances $id to 20 and reviews the first three levels of each other class", (template) => {
     const input = suggestCharacter(template.id, origins, hero)!;
     expect(dnd5eSrdValidateLevelOneCharacterCreation(template, input).issues).toEqual([]);
-    const { data, items } = dnd5eSrdApplyCharacterOrigins(template, input);
+    const { data, items: grants } = dnd5eSrdApplyCharacterOrigins(template, input);
+    const items: Item[] = grants.flatMap(({ entryId, data }, index) => {
+      const entry = dnd5eSrdCompendiumEntry(entryId);
+      if (entry?.type !== "spell") return [];
+      return [{
+        id: "grant-" + index, actorId: hero.id, campaignId: hero.campaignId, systemId: hero.systemId,
+        type: "spell", name: entry.name, data: { ...entry.data, compendiumId: entryId, ...data },
+        createdAt: hero.createdAt, updatedAt: hero.updatedAt,
+      }];
+    });
     const primary = String(data.class);
     expect(primary).toBe(template.data.class);
     expect(data.level).toBe(1);

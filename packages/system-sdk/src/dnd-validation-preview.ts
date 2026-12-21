@@ -1,3 +1,4 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
 import { reviewAdvancementSkills, type AdvancementTrainingSelection, type AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
@@ -5,7 +6,7 @@ import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } 
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
-import { dnd5eSrdWizardSpellOrigin, dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardSpellOrigin, dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
 import {
   DND_5E_SRD_SYSTEM_ID,
   DND_5E_SRD_VERSION,
@@ -937,11 +938,38 @@ function normalizedSpellId(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function advancementAlwaysPrepared(casting: Record<string, unknown>, serverIds: readonly string[] = []): Set<string> {
-  const free = new Set(serverIds.map(normalizedSpellId));
+/** Match the proposed class's ability at the level being gained. A class
+ * feature may also appear in the sheet's flat list. Only remove that
+ * legacy entry if the owned spell identifies the other granting class. */
+export function dnd5eSrdAdvancementAlwaysPrepared(
+  actor: Actor, spellItems: readonly Item[], ability: Dnd5eSrdSpellcastingAbility, serverIds: readonly string[] = [],
+): Set<string> {
+  const casting = isRecord(actor.data.spellcasting) ? actor.data.spellcasting : {};
+  const legacy = new Set<string>();
   if (Array.isArray(casting.alwaysPreparedSpells)) {
-    for (const id of casting.alwaysPreparedSpells) if (typeof id === "string") free.add(normalizedSpellId(id));
+    for (const id of casting.alwaysPreparedSpells) if (typeof id === "string" && id.trim()) legacy.add(normalizedSpellId(id));
   }
+  const free = new Set(serverIds.map(normalizedSpellId));
+  const level = dnd5eSrdCharacterLevel(actor) + 1;
+  for (const item of spellItems) {
+    if (item.type !== "spell" || item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) continue;
+    const { data } = dnd5eSrdCurrentSpellGrant(actor, item, level);
+    const entry = data.compendiumId ?? data.compendiumEntryId;
+    if (data.alwaysPrepared !== true || typeof entry !== "string" || !entry.trim() ||
+        (typeof data.minimumCharacterLevel === "number" && data.minimumCharacterLevel > level)) continue;
+    const id = normalizedSpellId(entry);
+    if (dnd5eIndependentSpellOrigin(data, ability)) continue;
+    if ((data.classSpell === true || data.preparedForClass || data.spellcastingClass) &&
+        typeof data.spellcastingAbility === "string" && data.spellcastingAbility !== ability) {
+      if (Array.isArray(data.spellSources) && data.spellSources.some((source) =>
+        isRecord(source) && source.kind === "class" && source.selection === "always-prepared" &&
+        source.className === (data.preparedForClass ?? data.spellcastingClass) &&
+        source.spellcastingAbility === data.spellcastingAbility)) legacy.delete(id);
+      continue;
+    }
+    free.add(id);
+  }
+  for (const id of legacy) free.add(id);
   return free;
 }
 
@@ -963,7 +991,7 @@ export function dnd5eSrdAdvancementWizardBook(
     return { spellIds: [], issue: "The existing book contains an unknown or ineligible Wizard spell. Review the spellbook with your GM before advancing." };
   }
   for (const id of stored) book.add(normalizedSpellId(id));
-  const free = advancementAlwaysPrepared(casting, freeIds);
+  const free = dnd5eSrdAdvancementAlwaysPrepared(actor, spellItems, prior.spellcastingAbility, freeIds);
   const missing = () => next.preparedSpellCapacity - next.spellbookAdditions - [...book].filter((id) => !free.has(id)).length;
   if (missing() <= 0) return { spellIds: [...book] };
 
@@ -1006,9 +1034,11 @@ function spellAdvancementPlan(
     return undefined;
   }
   const { className: canonicalClassName, preparedSpellCapacity, maxSpellLevel } = profile;
+  const alwaysPrepared = dnd5eSrdAdvancementAlwaysPrepared(request.actor, spellItems, profile.spellcastingAbility, request.serverAlwaysPreparedSpellIds);
+  for (const id of profile.alwaysPreparedSpellIds) alwaysPrepared.add(id);
   const cantripIds = (request.classCantripChoices ?? []).map(normalizedSpellId);
   if (request.classCantripChoices !== undefined) {
-    const choices = dnd5eSrdAdvancementCantrips(request.actor, canonicalClassName, nextClassLevel, request.serverAlwaysPreparedSpellIds);
+    const choices = dnd5eSrdAdvancementCantrips(request.actor, canonicalClassName, nextClassLevel, [...alwaysPrepared]);
     if (!choices) block(envelope, "/classCantripChoices", "rules.choice_not_available", `${canonicalClassName} level ${nextClassLevel} does not add cantrips.`);
     else if (cantripIds.length !== choices.additions) block(envelope, "/classCantripChoices", "rules.invalid_count", `Choose exactly ${choices.additions} new ${canonicalClassName} cantrip(s).`);
     else if (new Set(cantripIds).size !== cantripIds.length) block(envelope, "/classCantripChoices", "rules.duplicate_spell", "Cantrip choices cannot repeat a spell.");
@@ -1058,9 +1088,6 @@ function spellAdvancementPlan(
   preparedSpellIds.forEach((spellId, index) => validateClassSpell(spellId, `/classPreparedSpellChoices/${index}`));
   wizardSpellbookAdditions.forEach((spellId, index) => validateClassSpell(spellId, `/wizardSpellbookAdditions/${index}`));
 
-  const spellcasting = isRecord(request.actor.data.spellcasting) ? request.actor.data.spellcasting : {};
-  const alwaysPrepared = advancementAlwaysPrepared(spellcasting, request.serverAlwaysPreparedSpellIds);
-  for (const id of profile.alwaysPreparedSpellIds) alwaysPrepared.add(id);
   const book = canonicalClassName === "Wizard"
     ? dnd5eSrdAdvancementWizardBook(request.actor, spellItems, request.serverAlwaysPreparedSpellIds)
     : undefined;

@@ -132,10 +132,10 @@ test("a player plans levels before earning XP and reviews new class spells befor
   }
 });
 
-async function earningCharacter(page: Page, campaignUrl: string, templateId: string, name: string) {
+async function earningCharacter(page: Page, campaignUrl: string, templateId: string, name: string, choices: Record<string, unknown> = {}) {
   const headers = () => ({ "idempotency-key": crypto.randomUUID() });
   const created = await page.request.post(campaignUrl + "/systems/dnd-5e-srd/characters", {
-    data: { templateId, name, ownerUserId: "usr_demo_gm" }, headers: headers(),
+    data: { ...choices, templateId, name, ownerUserId: "usr_demo_gm" }, headers: headers(),
   });
   await expect(created).toBeOK();
   const { actor } = await created.json() as { actor: Actor };
@@ -310,6 +310,50 @@ test("a saved review can release the local plan after Hit Points change", async 
     const after = await page.request.get(url);
     await expect(after).toBeOK();
     expect((await after.json()).data).toMatchObject({ level: 1, temporaryHitPoints: 4 });
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("a Druid can also prepare Speak with Animals as a Charisma-based Warlock spell", async ({ page }, info) => {
+  const table = "Lark " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, table);
+  try {
+    const actor = await earningCharacter(page, campaign.url, "druid", "Ash", {
+      creationMode: "level-one-srd", backgroundId: "criminal", speciesId: "orc", abilityScoreMethod: "standard-array",
+      standardArrayAssignment: { strength: 8, dexterity: 12, constitution: 14, intelligence: 10, wisdom: 15, charisma: 13 },
+      abilityScoreIncreases: { dexterity: 2, constitution: 1 }, classSkillProficiencies: ["animal-handling", "medicine"],
+      originLanguageChoices: ["draconic", "elvish"], classLanguageChoices: [], weaponMasteryChoices: [],
+      classEquipmentPackageId: "equipment-a", backgroundEquipmentPackageId: "equipment-a", primalOrder: "warden",
+      classCantripChoices: ["guidance", "produce-flame"], classPreparedSpellChoices: ["cure-wounds", "entangle", "faerie-fire", "goodberry"]
+    });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, table);
+    await page.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
+    await page.getByRole("button", { name: "Level Up", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Level up actor" });
+    await dialog.getByRole("group", { name: "Advancement type" }).getByRole("button", { name: "Multiclass" }).click();
+    await dialog.getByLabel("Multiclass into").selectOption("Warlock");
+    await dialog.getByRole("radio", { name: /Fixed average/ }).check();
+    const spells = dialog.getByRole("region", { name: "Warlock spell advancement" });
+    await expect(spells).toContainText("Charisma");
+    await expect(spells.getByRole("checkbox", { name: /^Speak with Animals Level/ })).toBeEnabled();
+    for (const name of [/^Eldritch Blast/, /^Prestidigitation/, /^Hex Level/, /^Speak with Animals Level/]) {
+      await spells.getByRole("checkbox", { name }).check();
+    }
+    await expect(spells).toContainText("Warlock spell choices are complete.");
+    await dialog.getByRole("button", { name: "Review advancement" }).click();
+    const review = dialog.getByRole("region", { name: "Advancement review step" });
+    const spellReview = review.getByLabel("Reviewed spell advancement");
+    await expect(spellReview).toContainText("Hex, Speak with Animals");
+    await spellReview.scrollIntoViewIfNeeded();
+    if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("dual-spell.png") });
+    await review.getByLabel("Confirm advancement review").check();
+    const committed = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/actors/" + actor.id + "/advance"));
+    await dialog.getByRole("button", { name: "Multiclass", exact: true }).last().click();
+    const result = await committed;
+    expect(result.ok()).toBe(true);
+    expect((await result.json()).actor.data.spellcasting.preparedSpellsByClass.Warlock).toContain("speak-with-animals");
   } finally {
     await campaign.remove();
   }

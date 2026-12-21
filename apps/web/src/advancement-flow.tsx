@@ -287,7 +287,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const activeSpellChoices = spellChoicesByPath[activeSpellPathKey] ?? emptyAdvancementSpellChoices;
   const actorSpellcasting = recordValue(props.actor?.data.spellcasting);
   const existingSpellbookIds = activeSpellPath?.wizardBook?.spellIds ?? stringArrayValue(actorSpellcasting.spellbookSpells) ?? [];
-  const alwaysPreparedSpellIds = [...new Set([...(stringArrayValue(actorSpellcasting.alwaysPreparedSpells) ?? []), ...(selectedSubclass?.alwaysPreparedSpells ?? [])])];
+  // Empty is a valid class-specific result. Older catalogs lacked this projection.
+  const currentGrants = activeSpellPath?.alwaysPreparedSpellIds ?? stringArrayValue(actorSpellcasting.alwaysPreparedSpells) ?? [];
+  const alwaysPreparedSpellIds = [...new Set([...currentGrants, ...(selectedSubclass?.alwaysPreparedSpells ?? [])])];
   const spellSelectionStatus = advancementSpellSelectionStatus(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, existingSpellbookIds, alwaysPreparedSpellIds, activeSpellChoices.cantripIds, activeSpellChoices.wizardSpellbookRecovery);
   const spellProfileMissing = Boolean(activeClassName && activeNextClassLevel && dndSpellcastingClasses.has(activeClassName.toLowerCase()) && !activeSpellPath);
   const pathGrantsFeat = advancementMode === "multiclass" ? selectedMulticlassOption?.grantsFeat ?? false : props.advancementGrantsFeat;
@@ -336,6 +338,10 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const advancementReadyToReview = Boolean(props.actor && props.canAdvanceActor && !advancementBlockingMessage);
   const invalidFields = invalidatedAdvancementChoiceFields(advancementPreview?.blockers ?? []);
   const reviewedSpellPlan = advancementPreview?.details?.spellAdvancement;
+  const spellNames = (ids: readonly string[]) => ids.map((id) =>
+    activeSpellPath?.eligibleSpells.find((spell) => spell.id === id)?.name ??
+    activeSpellPath?.cantrips?.options.find((option) => option.id === id)?.name ?? titleCaseLabel(id)
+  ).join(", ");
 
   useEffect(() => {
     requestGenerationRef.current += 1;
@@ -421,7 +427,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
 
   const changeBook = (wizardSpellbookAdditions: string[], wizardSpellbookRecovery: string[], prepared = activeSpellChoices.preparedSpellIds) => {
     const book = new Set([...existingSpellbookIds, ...wizardSpellbookRecovery, ...wizardSpellbookAdditions]);
-    for (const free of [...alwaysPreparedSpellIds, ...(activeSpellPath?.alwaysPreparedSpellIds ?? [])]) book.delete(free);
+    for (const free of alwaysPreparedSpellIds) book.delete(free);
     setActiveSpellChoices({ wizardSpellbookAdditions, wizardSpellbookRecovery, preparedSpellIds: prepared.filter((id) => book.has(id)) });
     setInvalidatedChoiceMessages([]);
   };
@@ -998,21 +1004,21 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                 {activeSpellPath?.cantrips && (
                   <div className="operator-row tool-call-row">
                     <span>New cantrips</span>
-                    <strong>{activeSpellChoices.cantripIds.map((id) => activeSpellPath.cantrips?.options.find((option) => option.id === id)?.name ?? id).join(", ") || "None selected · GM to handle"}</strong>
+                    <strong>{spellNames(reviewedSpellPlan?.cantripIds ?? activeSpellChoices.cantripIds) || "None selected · GM to handle"}</strong>
                   </div>
                 )}
                 {reviewedSpellPlan && (
                   <div className="advancement-preview-diff" aria-label="Reviewed spell advancement">
-                    <div className="operator-row tool-call-row"><span>Server spell plan</span><strong>{reviewedSpellPlan.className} level {formatNumber(reviewedSpellPlan.classLevel)} · {titleCaseLabel(reviewedSpellPlan.spellcastingAbility)}</strong></div>
-                    <div className="operator-row tool-call-row"><span>Prepared spells</span><strong>{reviewedSpellPlan.preparedSpellIds.join(", ")}</strong></div>
+                    <div className="operator-row tool-call-row"><span>Spellcasting</span><strong>{reviewedSpellPlan.className} level {formatNumber(reviewedSpellPlan.classLevel)} · {titleCaseLabel(reviewedSpellPlan.spellcastingAbility)}</strong></div>
+                    <div className="operator-row tool-call-row"><span>Prepared spells</span><strong>{spellNames(reviewedSpellPlan.preparedSpellIds)}</strong></div>
                     {reviewedSpellPlan.alwaysPreparedSpellIds?.length ? (
                       <div className="operator-row tool-call-row"><span>Always prepared</span>
-                        <strong>{reviewedSpellPlan.alwaysPreparedSpellIds.map((id) => activeSpellPath?.eligibleSpells.find((spell) => spell.id === id)?.name ?? titleCaseLabel(id)).join(", ")}</strong>
+                        <strong>{spellNames(reviewedSpellPlan.alwaysPreparedSpellIds)}</strong>
                       </div>
                     ) : null}
-                    {reviewedSpellPlan.wizardSpellbookRecovery && <div className="operator-row tool-call-row"><span>Restored spells</span><strong>{reviewedSpellPlan.wizardSpellbookRecovery.map(titleCaseLabel).join(", ")}</strong></div>}
-                    {reviewedSpellPlan.wizardSpellbookAdditions.length > 0 && <div className="operator-row tool-call-row"><span>Spellbook additions</span><strong>{reviewedSpellPlan.wizardSpellbookAdditions.join(", ")}</strong></div>}
-                    <div className="operator-row tool-call-row"><span>Materialized class spells</span><strong>{formatNumber(reviewedSpellPlan.materializedSpellIds.length)}</strong></div>
+                    {reviewedSpellPlan.wizardSpellbookRecovery && <div className="operator-row tool-call-row"><span>Restored spells</span><strong>{spellNames(reviewedSpellPlan.wizardSpellbookRecovery)}</strong></div>}
+                    {reviewedSpellPlan.wizardSpellbookAdditions.length > 0 && <div className="operator-row tool-call-row"><span>Spellbook additions</span><strong>{spellNames(reviewedSpellPlan.wizardSpellbookAdditions)}</strong></div>}
+                    <div className="operator-row tool-call-row"><span>Spells in this update</span><strong>{formatNumber(reviewedSpellPlan.materializedSpellIds.length)}</strong></div>
                   </div>
                 )}
                 {allocationStatus && allocationStatus.abilityPoints > 0 && (

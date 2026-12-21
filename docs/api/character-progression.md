@@ -46,6 +46,8 @@ For an eligible Fighting Style, send `fightingStyle` with one of `archery`, `def
 
 For caster levels, submit the complete `classPreparedSpellChoices` for this class. The path lists the current spells, any replacement limit and free grants. Wizard spellbooks need six `wizardSpellbookAdditions` on entry and two at subsequent Wizard levels. The optional `classCantripChoices` is **only the newly gained set** at class entry, 4 or 10 where offered. Submit the exact number from `cantrips.options`, or omit it for manual handling. These grants stay ready outside regular preparation limits and the Wizard spellbook.
 
+Use the selected class path’s `alwaysPreparedSpellIds`, including an empty list. A Druid can always cast Speak with Animals using Wisdom. When taking a Warlock level, the same character can also choose it as a Charisma spell. Preparing that copy uses one Warlock choice and leaves the Druid copy intact.
+
 ### When an older Wizard cannot prepare enough spells
 
 A campaign character created with the Wizard starter class or an older template may have only a partial book. **Level Up** lists the missing entries separately from the two new Wizard spells. Choose the missing spells first, make your two new choices and select the complete prepared list. The review keeps verified spells such as a starter’s Shield. Nothing changes on the character until you confirm.

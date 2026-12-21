@@ -6,6 +6,8 @@ import {
   DND_5E_SRD_REPAIR_PREVIEW_VERSION,
   DND_5E_SRD_RULES_PREVIEW_VERSION,
   DND_5E_SRD_VERSION,
+  dnd5eSrdAdvancementAlwaysPrepared,
+  dnd5eSrdClassSpellGrantData,
   dnd5eSrdManagedDataRecord,
   dnd5eSrdCompendium,
   formatDnd5eSrdManagedDataError,
@@ -418,6 +420,27 @@ describe("pure D&D rules previews", () => {
         code: "rules.spell_replacement_limit"
       }));
     }
+  });
+
+  it("scopes verified class features by casting ability and retains unscoped older grants and other sources", () => {
+    const id = "speak-with-animals";
+    const caster = deepFreeze({ ...actor, data: { ...actor.data, class: "Druid",
+      spellcasting: { alwaysPreparedSpells: [id, "color-spray"] }
+    } });
+    const feature: Item = { id: "feature", name: "Speak with Animals", type: "spell", actorId: actor.id,
+      campaignId: actor.campaignId, createdAt: actor.createdAt, updatedAt: actor.updatedAt, systemId: actor.systemId,
+      data: { level: 1, ...dnd5eSrdClassSpellGrantData({
+        compendiumEntryId: id, className: "Druid", selectedAtLevel: 1, alwaysPrepared: true, prepared: true
+      }) } };
+    const grants = (items: Item[]) => dnd5eSrdAdvancementAlwaysPrepared(caster, items, "charisma");
+    expect(grants([feature])).toEqual(new Set(["color-spray"]));
+    expect(dnd5eSrdAdvancementAlwaysPrepared(caster, [feature], "wisdom").has(id)).toBe(true);
+    expect(grants([]).has(id)).toBe(true);
+    expect(grants([{ ...feature, actorId: "another" }]).has(id)).toBe(true);
+    expect(grants([{ ...feature, data: { ...feature.data, spellSources: [] } }]).has(id)).toBe(true);
+    const gift = { ...feature, id: "gift", data: { compendiumId: id, alwaysPrepared: true, spellcastingAbility: "charisma" } };
+    expect(grants([gift, feature]).has(id)).toBe(true);
+    expect(grants([feature, gift]).has(id)).toBe(true);
   });
 
   it("reviews canonical Wizard spellbook learning and complete prepared lists at each level", () => {
