@@ -11,7 +11,8 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
   test.slow();
   const table = "Quiver " + crypto.randomUUID().slice(0, 8);
   const campaign = await temporaryChat(gm, table);
-  const player = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // WebKit can bypass Playwright's request hold when the installed app worker handles a read.
+  const player = await browser.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
   try {
     await campaign.invitePlayer(player);
     const post = async (url: string, data: object) => {
@@ -50,8 +51,43 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
     await expect(article(gm, "Shortbow")).toContainText("40 shots from Arrows");
     await ready(gm);
 
+    // Let the inventory HTTP response arrive before the matching live updates.
+    let delayed: Array<() => void> | undefined;
+    let splitUpdateHeld = false;
+    await player.routeWebSocket(/\/api\/v1\/realtime\?/, (client) => {
+      const server = client.connectToServer();
+      server.onMessage((message) => {
+        if (!delayed) return client.send(message);
+        const frame = String(message);
+        if (frame.includes("actor.updated") && frame.includes(actor.id)) splitUpdateHeld = true;
+        delayed.push(() => client.send(message));
+      });
+    });
+    let held: Promise<void> | undefined;
+    let heldReads = 0;
+    await player.route("**/dnd/inventory?*", async (route) => {
+      if (held) {
+        heldReads++;
+        await held;
+      }
+      await route.continue();
+    });
+    async function duringRefresh(action: () => Promise<void>) {
+      const before = heldReads;
+      let resume!: () => void;
+      held = new Promise<void>((resolve) => { resume = resolve; });
+      try {
+        await action();
+        expect(heldReads).toBeGreaterThan(before);
+      } finally {
+        held = undefined;
+        resume();
+      }
+    }
+
     await player.goto(campaign.live);
     await expectCurrentCampaign(player, table);
+    await expect(player.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
     await player.getByRole("button", { name: "Sheet · full screen" }).click();
     await player.getByRole("tab", { name: "Loadout" }).click();
     await ready(player);
@@ -62,16 +98,42 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
     await pack.fill("20");
     await expect(shots).toContainText("Weapon links and spent shots stay with the original stack");
     if (process.env.OTTE_E2E_EVIDENCE) await player.screenshot({ path: info.outputPath("pack-gear-phone.png"), animations: "disabled" });
+    delayed = [];
     await shots.getByRole("button", { name: "Split stack" }).press("Enter");
     await expect(shots).toHaveCount(2);
     await expect(article(gm, "Quiver")).toContainText("20 / 20 shots inside");
     const weapon = article(player, "Shortbow");
     await expect(weapon).toContainText("20 shots from Arrows");
-    await article(player, "Gauntlets of Ogre Power").getByRole("button", { name: "Attune", exact: true }).click();
+    await expect.poll(() => splitUpdateHeld).toBe(true);
+    const gauntlets = article(player, "Gauntlets of Ogre Power");
+    const attune = gauntlets.getByRole("button", { name: "Attune", exact: true });
+    await expect(attune).toBeEnabled();
+    await ready(player);
+
+    const shot = weapon.getByRole("button", { name: "Record manual shot" });
+    const refresh = player.getByRole("button", { name: "Refresh inventory" });
+    // The gauntlets match both views. The sheet still has the pre-split arrows.
+    await duringRefresh(async () => {
+      await refresh.press("Enter");
+      await expect(refresh).toBeDisabled();
+      await expect(shot).toBeDisabled();
+      await expect(attune).toBeEnabled();
+      await attune.click();
+    });
+    await expect(gauntlets.getByRole("button", { name: "Unattune", exact: true })).toBeVisible();
     await expect(gm.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("1 / 3 active");
     await expect(player.getByRole("region", { name: "Carrying capacity", exact: true })).toContainText("/ 285 lb");
     await ready(player);
-    await weapon.getByRole("button", { name: "Record manual shot" }).click();
+    const updates = delayed;
+    // Once the split reaches the sheet, even a slow follow-up read should
+    // leave a shot available with the exact weapon and ammunition revisions.
+    await duringRefresh(async () => {
+      for (const send of updates) send();
+      delayed = undefined;
+      await expect(refresh).toBeDisabled();
+      await expect(shot).toBeEnabled();
+      await shot.click();
+    });
     await expect(weapon).toContainText("19 shots from Arrows");
     await expect(article(gm, "Shortbow")).toContainText("19 shots from Arrows");
 
@@ -99,6 +161,7 @@ test("a GM links arrows by dragging, a phone owner packs a split stack and spend
     await ready(player);
     await expect(weapon).toContainText("19 shots from Arrows");
     await expect(article(player, "Quiver")).toContainText("20 / 20 shots inside");
+    await expect(gauntlets.getByRole("button", { name: "Unattune", exact: true })).toBeVisible();
     await expect(shots.filter({ hasText: "In Quiver" })).toHaveCount(1);
     const loaded = player.getByRole("region", { name: "Actor loadout sheet" });
     expect(await loaded.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);

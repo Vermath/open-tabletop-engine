@@ -7,7 +7,7 @@ import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
 import { DeferredPanel, LazyDndInventoryCommercePanel } from "./deferred-panels.js";
-import { gearDrop, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
+import { gearDrop, gearReadyDuringRefresh, inventoryLayout, looseInventoryItem, type DndGearContext } from "./dnd-gear.js";
 import { GearControls, GearSummary } from "./dnd-gear-controls.js";
 import { ConsumableControls, type DoseControls } from "./consumable-controls.js";
 import { DndSpellPreparationPanel, type SpellPreparationOptions } from "./dnd-spell-preparation-panel.js";
@@ -39,6 +39,7 @@ export interface ActorLoadoutPanelProps {
   canManageActorRules?: boolean;
   onSearchChange(value: string): void;
   onFilterChange(value: ActorLoadoutFilter): void;
+  onActorUpdated?(actor: Actor): void;
   updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>;
   changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>;
   assignItemToActor(item: Item, actor: Actor, quantity?: number): Promise<void>;
@@ -104,6 +105,7 @@ function LoadoutItems({
   canManageActorRules = false,
   onSearchChange,
   onFilterChange,
+  onActorUpdated,
   updateItemData,
   changeActorAttunement,
   assignItemToActor,
@@ -111,6 +113,13 @@ function LoadoutItems({
   onSpellPreparationApplied,
 }: ActorLoadoutPanelProps & { gear?: DndGearContext }) {
   const actor = gear?.overview.actor ?? sheetActor;
+  const sameActor = actor.id === sheetActor.id && actor.campaignId === sheetActor.campaignId;
+  const actorInSync = sameActor && actor.updatedAt === sheetActor.updatedAt;
+  // A stack transfer can refresh inventory before its live actor update arrives.
+  useEffect(() => {
+    if (sameActor && actor.updatedAt > sheetActor.updatedAt) onActorUpdated?.(actor);
+  }, [actor, sameActor, sheetActor.updatedAt, onActorUpdated]);
+
   const physical = gear?.overview.actorItems;
   const items = useMemo(() => physical
     ? [...sheetItems.filter((item) => item.actorId !== actor.id || !dnd5eInventoryItem(item)), ...physical]
@@ -124,7 +133,9 @@ function LoadoutItems({
   const requestedItemFocusRef = useRef("");
   const assignItemRef = useRef<HTMLSelectElement | null>(null);
   const [usingDose, setUsingDose] = useState(false);
-  const mutationPending = usingDose || operation?.kind === "pending" || Boolean(gear?.busy);
+  const writePending = usingDose || operation?.kind === "pending" || Boolean(gear?.writing);
+  const mutationPending = writePending || Boolean(gear?.loading);
+
   const doseControls = consumables && { ...consumables, use: async (...args: Parameters<DoseControls["use"]>) => {
     if (mutationPending) return;
     setUsingDose(true);
@@ -143,6 +154,10 @@ function LoadoutItems({
 
   const layout = useMemo(() => inventoryLayout(items.filter((item) =>
     item.actorId === actor.id && item.campaignId === actor.campaignId)), [items, actor.id, actor.campaignId]);
+  // A refresh for another stack can arrive between pointer down and click.
+  const matchingGear = useMemo(() => gear?.loading ? gearReadyDuringRefresh(actor, sheetItems, layout) : undefined,
+    [gear?.loading, actor, sheetItems, layout]);
+  const canUseGear = canUpdateActor && !writePending && actorInSync && (!commerce || Boolean(gear));
   const actorItems = layout.ordered;
   const unassignedItems = items.filter((item) => looseInventoryItem(item, actor));
   const recipients = actors.filter((target) => target.id !== actor.id && target.campaignId === actor.campaignId &&
@@ -371,6 +386,7 @@ function LoadoutItems({
           const data = recordValue(item.data);
           const isSpellLike = item.type === "spell" || item.type === "ritual" || item.type === "talent";
           const physicalItem = Boolean(commerce && dnd5eInventoryItem(item));
+          const gearDisabled = !canUseGear || (matchingGear !== undefined && !matchingGear.has(item.id));
           const isGearLike = commerce ? physicalItem : !isSpellLike && item.type !== "clue";
           const amount = dnd5eInventoryMetadata(item).quantity;
           const emptyGear = !amount && (physicalItem || isDndInventoryWeapon(item));
@@ -513,7 +529,7 @@ function LoadoutItems({
                     <button
                       className="ghost-button"
                       type="button"
-                      disabled={!canUpdateActor || mutationPending || (commerce && !gear) || (!isAttuned && amount < 1) ||
+                      disabled={gearDisabled || (!isAttuned && amount < 1) ||
                         (Boolean(restriction || (isAttuned && isCursedAttunement)) && (!canManageActorRules || !curseBreakReason.trim()))}
                       onClick={() => void runOperation(
                         `${isAttuned ? isCursedAttunement ? "Break curse and unattune" : "Unattune" : "Attune"} ${item.name}`,
@@ -549,10 +565,10 @@ function LoadoutItems({
               </div>
               {gear && physicalItem && doseControls && data.consumable === true && <ConsumableControls
                 key={item.updatedAt} actor={actor} item={item} combat={commerce?.combat} controls={doseControls}
-                disabled={!canUpdateActor || mutationPending || actor.updatedAt !== sheetActor.updatedAt}
+                disabled={!canUpdateActor || mutationPending || !actorInSync}
                 active={!requiresAttunement || (isAttuned && !inactive)} />}
               {gear && physicalItem && <GearControls
-                item={item} layout={layout} gear={gear} disabled={!canUpdateActor || mutationPending}
+                item={item} layout={layout} gear={gear} disabled={gearDisabled}
                 attuned={isAttuned} canSpend={!requiresAttunement || (isAttuned && !inactive)} recipients={recipients}
                 give={(recipient, count) => void runOperation(`Give ${item.name} to ${recipient.name}`, () => assignItemToActor(item, recipient, count))}
               />}

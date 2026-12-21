@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { GearControls, GearSummary } from "./dnd-gear-controls.js";
-import { canPack, gearDrop, inventoryLayout, looseInventoryItem, merchantUnit, type DndGearContext } from "./dnd-gear.js";
+import { canPack, gearDrop, gearReadyDuringRefresh, inventoryLayout, looseInventoryItem, merchantUnit, type DndGearContext } from "./dnd-gear.js";
 import { itemDropMime, readItemDropData } from "./token-drag.js";
 import { useInventoryActions } from "./use-inventory-actions.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
@@ -65,6 +65,18 @@ afterEach(() => {
 });
 
 describe("inventory controls", () => {
+  it("keeps matching gear usable on a read but blocks a shot against stale or missing ammunition", () => {
+    const linked = { ...bow, data: { ...bow.data, dnd5eInventory: { ammunitionSourceItemId: arrows.id } } };
+    const ring = item("Ring", { requiresAttunement: true });
+    const layout = inventoryLayout([linked, arrows, ring]);
+    const ready = (...items: Item[]) => gearReadyDuringRefresh(actor, items, layout);
+    expect(ready(linked, arrows, ring)).toEqual(new Set([linked.id, arrows.id, ring.id]));
+    expect(ready(linked, { ...arrows, updatedAt: later }, ring)).toEqual(new Set([ring.id]));
+    expect(ready(linked, ring)).toEqual(new Set([ring.id]));
+    expect(ready({ ...linked, updatedAt: later }, arrows, { ...ring, updatedAt: later })).toEqual(new Set([arrows.id]));
+    expect(ready(linked, { ...arrows, actorId: second.id }, { ...ring, campaignId: "elsewhere" })).toEqual(new Set());
+  });
+
   it("accepts protected dragover by type, then resolves an exact item revision only on drop", async () => {
     const { controls, snapshot, setStatus } = ownerSheet();
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ source: actor, destination: second, movedItems: [] });
@@ -156,7 +168,7 @@ describe("inventory controls", () => {
       attunement: { activeAttunedItemIds: ["ring"], inactiveAttunedItemIds: [], limit: 3, restrictions: [] },
       partyStashItems: [], merchants: [], lootItems: [], warnings: [],
     };
-    const gear: DndGearContext = { overview, busy: false, patch: vi.fn(), split: vi.fn(), stash: vi.fn(), consume: vi.fn(), sell: vi.fn(), refresh: vi.fn() };
+    const gear: DndGearContext = { overview, loading: false, writing: false, patch: vi.fn(), split: vi.fn(), stash: vi.fn(), consume: vi.fn(), sell: vi.fn(), refresh: vi.fn() };
     const layout = inventoryLayout(overview.actorItems);
     const html = renderToStaticMarkup(<>
       <GearSummary gear={gear} />

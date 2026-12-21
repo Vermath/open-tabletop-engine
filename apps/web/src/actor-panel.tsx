@@ -1485,6 +1485,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               onSearchChange={setLoadoutSearch}
               onFilterChange={setLoadoutFilter}
               updateItemData={props.updateItemData}
+              onActorUpdated={props.onActorUpdated}
               changeActorAttunement={props.changeActorAttunement}
               assignItemToActor={props.assignItemToActor}
               onSpellPreparationApplied={props.onSpellPreparationApplied}
