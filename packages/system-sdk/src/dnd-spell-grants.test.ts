@@ -1,7 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
-  dnd5eSrdActionFormula, dnd5eSrdActionRolls, dnd5eSrdClassSpellGrantData, dnd5eSrdCompendiumEntry,
+  dnd5eSrdActionFormula, dnd5eSrdActionRolls, dnd5eSrdClassSpellGrantData, dnd5eSrdCompendiumEntry, dnd5eSrdCurrentSpellGrant,
   dnd5eSrdAdvancementSpells, dnd5eSrdMulticlassTraining, dnd5eSrdSpellcastingClassProfile,
   dnd5eSrdWeaponMasteryEligibleWeaponIds, previewDnd5eSrdRules, type Dnd5eSrdSpellAdvancementPlan
 } from "./index.js";
@@ -119,6 +119,27 @@ describe("class spell grant provenance", () => {
     expect(dnd5eSrdActionFormula(source, [item], "spell-wizard-damage")).toBe("1d8+2");
     expect(dnd5eSrdActionFormula(source, [item], "spell-wizard-damage", { spellSlotLevel: 2 })).toBe("1d8+2+1d8");
     expect(dnd5eSrdActionFormula(source, [item], "spell-wizard-secondary-damage")).toBe("1d4-1");
+  });
+
+  it("keeps a Forest Gnome Druid's always-prepared class spell available on a combined sheet", () => {
+    const entry = dnd5eSrdCompendiumEntry("speak-with-animals")!;
+    const actor: Actor = { ...multiclassActor, data: { class: "Druid", level: 1, attributes: { wisdom: 16, intelligence: 10 },
+      spellcasting: { alwaysPreparedSpells: [entry.id], preparedSpells: ["cure-wounds", "entangle", "faerie-fire", "goodberry"] }
+    } };
+    // The original guided creator stored both grants on the same item.
+    const grant = dnd5eSrdClassSpellGrantData({ className: "Druid", compendiumEntryId: entry.id,
+      selectedAtLevel: 1, prepared: true, alwaysPrepared: true });
+    const pool = "gnomeSpeakWithAnimals";
+    const saved: Item = { ...spell("nature", grant), name: entry.name, data: {
+      ...entry.data, ...grant, speciesSpell: true, originSpell: "gnome", gnomeLineage: "forest-gnome",
+      spellSources: [...grant.spellSources, { kind: "species", speciesId: "gnome", lineageId: "forest-gnome", selectedAtLevel: 1 }],
+      spellcastingAbilities: ["wisdom", "intelligence"], speciesSpellResource: pool, freeCastResource: pool, freeCastResources: [pool]
+    } };
+    const current = dnd5eSrdCurrentSpellGrant(actor, saved);
+    expect(current.data).toMatchObject({ prepared: true, alwaysPrepared: true, spellcastingAbility: "wisdom" });
+    expect(current.data.freeCastResource).toBeUndefined();
+    expect(dnd5eSrdActionRolls(actor, [saved]).map((roll) => roll.id)).toContain("spell-nature-effect");
+    expect(saved.data.speciesSpellResource).toBe(pool);
   });
 
   it("rejects incomplete or non-SRD class provenance", () => {

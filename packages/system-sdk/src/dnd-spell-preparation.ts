@@ -383,7 +383,9 @@ export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item, atLevel?: nu
   if (!feat) {
     const source = eligibilityForSpell(item, actorSpellcastingClasses(actor), spellbookIds(actor)).assignedClass;
     if (!source) return item;
-    data.prepared = item.data.prepared !== false && dnd5eSrdPreparedSpellIdsForClass(actor, source.className).includes(entryId);
+    data.alwaysPrepared = sourceForClass(item, source.className)?.selection === "always-prepared";
+    data.prepared = data.alwaysPrepared ||
+      (item.data.prepared !== false && dnd5eSrdPreparedSpellIdsForClass(actor, source.className).includes(entryId));
   }
   delete data.minimumCharacterLevel;
   delete data.speciesSpellResource;
