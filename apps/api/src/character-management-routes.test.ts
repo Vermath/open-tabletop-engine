@@ -79,7 +79,10 @@ describe("private advancement timeline", () => {
     const { actor, original } = await multiclass();
     const advanced = structuredClone(current(actor));
     expect(owned(actor)).toHaveLength(6);
-    expect(owned(actor).find((row) => row.id === original.id)?.name).not.toBe(original.name);
+    expect(owned(actor).find((row) => row.id === original.id)).toMatchObject({
+      name: original.name,
+      data: { preparedForClass: "Wizard", prepared: true, inSpellbook: true, privateText: original.data.privateText },
+    });
     const available = await history(actor);
     expect(available.entries).toHaveLength(1);
     const entry = available.entries[0]!;

@@ -37,6 +37,8 @@ OpenTabletop Engine is an API-first virtual tabletop platform for campaigns, wor
 
 ## Documentation
 
+[Build a character and run a first encounter](docs/dogfood/character-to-combat.md) with a player and a GM. Try an approved character plan, a weapon strike with a defensive reaction, a custom rule and a shared rest.
+
 - Public documentation index: `docs/site/index.md`
 - Versioned changelog: `CHANGELOG.md`
 - v1.0 release notes: `docs/release/v1.0.md`

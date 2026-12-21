@@ -28,6 +28,46 @@ function start(actor: Actor) {
 }
 
 describe("personal level plans", () => {
+  it("counts the incoming Rogue proficiency for Expertise, persists only choices and catches a changed entry skill", () => {
+    const { model, plan, id } = start(hero({ Monk: 1 }, { skillProficiencies: ["stealth", "acrobatics"] }));
+    const rogue = id("Rogue");
+    plan.steps[2] = { classId: rogue, multiclassSkillId: "perception", skillExpertiseChoices: ["perception", "stealth"] };
+    plan.steps[3] = { classId: id("Bard"), multiclassSkillId: "history" };
+    const loaded = JSON.parse(JSON.stringify(plan));
+    expect(isAdvancementPlan(loaded)).toBe(true);
+    const [entry, bard, bard2] = forecast(model, loaded);
+    expect(entry).toMatchObject({ problems: [], entrySkill: "perception", skillGrant: { title: "Expertise", count: 2 } });
+    expect(entry?.skillGrant?.options).toContain("perception");
+    expect(bard?.entryTraining?.skillChoices).not.toContain("perception");
+    expect(bard2?.skillGrant?.options).toEqual(["acrobatics", "history"]);
+    expect(model.skillPool?.proficient).toEqual(["acrobatics", "stealth"]);
+    plan.steps[2].multiclassSkillId = "insight";
+    expect(forecast(model, plan)[0]?.problems).toContainEqual(expect.stringContaining("without Expertise"));
+    for (const skillExpertiseChoices of [["stealth", "stealth"], ["stealth", "perception", "arcana"], ["a name"], [{ name: "stealth" }]]) {
+      expect(isAdvancementPlan({ ...plan, steps: { 2: { classId: rogue, skillExpertiseChoices } } })).toBe(false);
+    }
+  });
+
+  it("allows future Scholar expertise in a Lore proficiency and removes it when that earlier plan changes", () => {
+    const { model, plan, id } = start(hero({ Bard: 2 }, {
+      skillProficiencies: ["persuasion", "performance"], skillExpertise: ["persuasion", "performance"],
+    }));
+    const lore = { classId: id("Bard"), subclassId: "college-of-lore", bonusSkillChoices: ["arcana", "nature", "stealth"] };
+    plan.steps[3] = lore;
+    plan.steps[4] = { classId: id("Wizard") };
+    plan.steps[5] = { classId: id("Wizard"), skillExpertiseChoices: ["arcana"] };
+    expect(isAdvancementPlan(plan)).toBe(true);
+    const [third, , fifth] = forecast(model, plan);
+    expect(third?.skillGrant?.options).not.toContain("persuasion");
+    expect(fifth).toMatchObject({ problems: [], skillGrant: { count: 1, options: ["arcana", "nature"] } });
+    lore.bonusSkillChoices[0] = "perception";
+    expect(forecast(model, plan)[2]?.problems).toContainEqual(expect.stringContaining("without Expertise"));
+    lore.bonusSkillChoices.pop();
+    expect(forecast(model, plan)[0]?.problems).toContainEqual(expect.stringContaining("3 distinct skills"));
+    plan.steps[3].subclassId = "campaign-item:other";
+    expect(forecast(model, plan)[0]?.skillGrant).toBeUndefined();
+  });
+
   it("carries unlearned Fighting Styles forward and flags stale choices when the earlier plan changes", () => {
     const { model, plan, id } = start(hero({ Fighter: 6, Ranger: 1 }, {
       subclasses: { Fighter: "champion" }, levelOneChoices: { fightingStyle: { id: "defense" } },

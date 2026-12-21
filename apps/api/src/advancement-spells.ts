@@ -1,8 +1,9 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { campaignCompendiumEntry, compendiumItemData } from "./campaign-compendium.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { cloneRecord, hashStableJson } from "./stable-json.js";
 import { createTimestamped, type Actor, type Item, type CompendiumCatalogEntry } from "@open-tabletop/core";
-import { dnd5eSrdCantripProgression, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
+import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdCantripProgression, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 import { spellCompendiumId } from "./actor-spells.js";
 
@@ -39,26 +40,22 @@ export function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdS
     return undefined;
   if (profile.className !== "Wizard" && (value.wizardSpellbookAdditions.length > 0 || value.resultingSpellbookSpellIds.length > 0))
     return undefined;
+  if (value.wizardSpellbookRecovery !== undefined) {
+    const recovered = value.wizardSpellbookRecovery;
+    if (profile.className !== "Wizard" || profile.classLevel < 2 || !stringArray(recovered) || !recovered.length ||
+        new Set(recovered).size !== recovered.length) return undefined;
+    for (const id of recovered) {
+      if (!value.resultingSpellbookSpellIds.includes(id) || value.wizardSpellbookAdditions.includes(id)) return undefined;
+    }
+  }
   if (value.cantripIds !== undefined && (!stringArray(value.cantripIds) || !value.cantripIds.length ||
       value.cantripIds.length !== dnd5eSrdCantripProgression(profile.className, profile.classLevel).additions)) return undefined;
-  const cantrips = value.cantripIds ?? [];
-  const materialized = [...(profile.className === "Wizard" ? value.resultingSpellbookSpellIds : value.preparedSpellIds), ...cantrips];
-  if (new Set(materialized).size !== materialized.length) return undefined;
-  if (hashStableJson(value.materializedSpellIds) !== hashStableJson(materialized)) return undefined;
-  if (!Array.isArray(value.spellGrants) || value.spellGrants.length !== materialized.length) return undefined;
-  const prepared = new Set(value.preparedSpellIds);
-  const expectedGrants = materialized.map((compendiumEntryId) => ({
-    compendiumEntryId,
-    itemData: dnd5eSrdClassSpellGrantData({
-      compendiumEntryId,
-      className: profile.className,
-      selectedAtLevel: profile.classLevel,
-      prepared: prepared.has(compendiumEntryId),
-      cantrip: cantrips.includes(compendiumEntryId),
-      inSpellbook: profile.className === "Wizard",
-    }),
-  }));
-  if (hashStableJson(value.spellGrants) !== hashStableJson(expectedGrants)) return undefined;
+  const expected = dnd5eSrdAdvancementSpellGrants(profile, value.preparedSpellIds, value.resultingSpellbookSpellIds, value.cantripIds ?? []);
+  if (new Set(expected.materializedSpellIds).size !== expected.materializedSpellIds.length) return undefined;
+  if (value.alwaysPreparedSpellIds !== undefined && !stringArray(value.alwaysPreparedSpellIds)) return undefined;
+  if (hashStableJson(value.alwaysPreparedSpellIds ?? []) !== hashStableJson(profile.alwaysPreparedSpellIds)) return undefined;
+  if (hashStableJson(value.materializedSpellIds) !== hashStableJson(expected.materializedSpellIds)) return undefined;
+  if (!Array.isArray(value.spellGrants) || hashStableJson(value.spellGrants) !== hashStableJson(expected.spellGrants)) return undefined;
   return structuredClone(value) as Dnd5eSrdSpellAdvancementPlan;
 }
 
@@ -77,6 +74,7 @@ export function planAdvancementSpells(
 ): { changes: SpellMutation[] } | { error: string } {
   const spellItemMutations: SpellMutation[] = [];
   const cantrips = new Set(spellAdvancement.cantripIds ?? []);
+  const classFeatures = new Set(spellAdvancement.alwaysPreparedSpellIds ?? []);
   const selectedSpellIds = new Set(spellAdvancement.preparedSpellIds);
   const materializedSpellIds = new Set(spellAdvancement.materializedSpellIds);
 
@@ -91,14 +89,18 @@ export function planAdvancementSpells(
     if (!entryId) continue;
     // One item has one preparation state and casting ability. A spell on
     // two class lists needs two independent items. Legacy merged records
-    // keep their assigned class. Origin-only grants can still be enriched.
+    // keep their assigned class. An automatic grant must never repurpose
+    // a separate origin or GM spell with the same catalog id.
     const classes = Array.isArray(item.data.spellSources)
       ? item.data.spellSources.filter((source) => isRecord(source) && source.kind === "class")
       : [];
+    if (!classes.length && dnd5eIndependentSpellOrigin(item.data)) continue;
     const assigned = normalizeNonEmptyString(item.data.preparedForClass) ?? normalizeNonEmptyString(item.data.spellcastingClass);
     if (classes.length || item.data.classSpell === true) {
       if (assigned ? assigned.toLowerCase() !== classKey : classes.some((source) => !matchesClass(source))) continue;
     }
+    if (classFeatures.has(entryId) && !classes.some(matchesClass) &&
+        !(item.data.classSpell === true && assigned?.toLowerCase() === classKey)) continue;
     const group = existingByEntryId.get(entryId);
     if (group) group.push(item);
     else existingByEntryId.set(entryId, [item]);
@@ -121,13 +123,20 @@ export function planAdvancementSpells(
       return { error: `${entry.name} is no longer eligible for this ${spellAdvancement.className} advancement; preview the advancement again` };
     }
     const existingItems = existingByEntryId.get(entryId) ?? [];
+    // Older quick-start Rangers carried an untagged copy. Reuse only the
+    // untouched starter, never a renamed, edited or separately granted spell.
+    if (!existingItems.length && entryId === "hunters-mark" && actor.data.class === "Ranger" && spellAdvancement.classLevel > 1) {
+      const original = hashStableJson({ ...entry.data, compendiumId: entryId, quantity: 1 });
+      const starter = currentSpellItems.find((item) => item.name === entry.name && hashStableJson(item.data) === original);
+      if (starter) existingItems.push(starter);
+    }
     const targets: Array<Item | undefined> = existingItems.length > 0 ? existingItems : [undefined];
     for (const existing of targets) {
       const sources =
         existing && Array.isArray(existing.data.spellSources)
           ? (structuredClone(existing.data.spellSources).filter((source) => isRecord(source)) as Record<string, unknown>[])
           : [];
-      const alwaysPrepared = existing?.data.alwaysPrepared === true;
+      const alwaysPrepared = classFeatures.has(entryId) || existing?.data.alwaysPrepared === true;
       const grantData = dnd5eSrdClassSpellGrantData({
         compendiumEntryId: entryId,
         className: spellAdvancement.className,
@@ -137,8 +146,11 @@ export function planAdvancementSpells(
         alwaysPrepared,
         inSpellbook: spellAdvancement.className === "Wizard",
       });
-      if (!sources.some(matchesClass)) {
+      const held = sources.find(matchesClass);
+      if (!held) {
         sources.push({ ...grantData.spellSources[0]! });
+      } else if (classFeatures.has(entryId)) {
+        held.selection = "always-prepared";
       }
       const data = {
         ...(existing ? cloneRecord(existing.data) : {}),
@@ -168,7 +180,6 @@ export function writeAdvancementSpells(store: StateStore, actor: Actor, spellIte
         name: mutation.entry.name,
         data: mutation.data,
       });
-    item.name = mutation.entry.name;
     item.data = mutation.data;
     item.updatedAt = changedAt;
     if (!mutation.existing) {

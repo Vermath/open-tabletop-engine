@@ -115,7 +115,17 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     const review = reviewer(gm);
     await review.getByText("Request changes", { exact: true }).click();
     const note = "Choose the full name your Wizard uses at the academy.";
-    await review.getByRole("textbox", { name: "Note for the player" }).fill(note);
+    const feedback = review.getByRole("textbox", { name: "Note for the player" });
+    await feedback.fill(note);
+    // Rebuilding the choices should not clear the unsent note or allow approval.
+    await review.locator(".creator-steps").getByRole("button", { name: /Background$/ }).click();
+    await button(review, "Fill choices").click();
+    await expect(feedback).toHaveValue(note);
+    await expect(button(review, "Approve and create")).toBeDisabled();
+    await button(review, "Undo suggestions").click();
+    await expect(review.getByRole("group", { name: "Background choices", exact: true })).toBeVisible();
+    await button(review, "Next").click();
+    await expect(feedback).toHaveValue(note);
     await expect(button(review, "Approve and create")).toBeDisabled();
     const received = player.waitForResponse(async (response) =>
       response.ok() && response.url().includes(campaign.id + "/snapshot") &&
@@ -123,6 +133,20 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     await button(review, "Send feedback").click();
     await expect(review).toBeHidden();
     await received;
+
+    // A new invitation for the same account and role on a second device
+    // must keep the submitted choices and the GM's private feedback intact.
+    const secondDevice = await browser.newPage();
+    try {
+      await campaign.invitePlayer(secondDevice);
+      await open(secondDevice, campaign.live, table);
+      await command(secondDevice, "Plan a character");
+      await expect(dialog(secondDevice, "Your character plan")).toContainText(note);
+    } finally {
+      await secondDevice.close();
+    }
+    await player.reload();
+    await expectCurrentCampaign(player, table);
     await command(player, "Plan a character");
     const inbox = dialog(player, "Your character plan");
     await expect(inbox).toContainText(note);
@@ -220,6 +244,59 @@ test("withdrawing a plan closes stale GM approval and the downloaded choices req
     await expect(button(local, "Create character")).toBeDisabled();
     await owner.selectOption("usr_demo_player");
     await expect(button(local, "Create character")).toBeEnabled();
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
+});
+
+test("a player checks Party before sending again after a lost plan response and GM approval", async ({ page: gm, browser }, info) => {
+  test.setTimeout(90_000);
+  const table = "Echo " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, table);
+  const player = await browser.newPage();
+  try {
+    await campaign.invitePlayer(player);
+    await Promise.all([open(gm, campaign.live, table), open(player, campaign.live, table)]);
+    await command(player, "Plan a character");
+    const panel = playerEditor(player);
+    const name = "Fern " + randomUUID().slice(0, 8);
+    await button(panel, "Quick build").click();
+    await title(panel).fill(name);
+    await expect(preview(panel)).toBeVisible();
+    const plans = "**/campaigns/" + campaign.id + "/character-plans";
+    const submissions: string[] = [];
+    player.on("request", request => {
+      if (request.url().endsWith("/character-plans")) submissions.push(request.method());
+    });
+    // Commit the player's request but disconnect before the browser gets its receipt.
+    await player.route(plans, async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+    }, { times: 1 });
+    const failure = player.waitForEvent("requestfailed", request => request.url().endsWith("/character-plans"));
+    await button(panel, "Send to GM").click();
+    await failure;
+    await inspect(gm, name);
+    const created = gm.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/characters"));
+    await button(reviewer(gm), "Approve and create").click();
+    expect((await created).ok()).toBe(true);
+    await expect(reviewer(gm)).toBeHidden();
+    await player.reload();
+    await expectCurrentCampaign(player, table);
+    const party = player.getByRole("region", { name: "Party", exact: true });
+    await expect(party.getByRole("button").filter({ hasText: name })).toHaveCount(1);
+    await button(party, "Plan a character").click();
+    const recovery = dialog(player, "Recover character draft?");
+    await expect(recovery).toContainText("Check Party");
+    await capture(player, info, "check-party");
+    await button(recovery, "Resume saved draft").click();
+    await expect(title(panel)).toHaveValue(name);
+    await expect(preview(panel)).toBeVisible();
+    await expect(panel).toContainText("Check Party");
+    expect(submissions).toEqual(["POST"]);
+    await expect(button(gm, "Review character plans")).toHaveCount(0);
   } finally {
     await player.close();
     await campaign.remove();

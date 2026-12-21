@@ -75,7 +75,7 @@ it("requires a live manager and rejects stale reviews without publishing private
   expect(output).not.toMatch(/disabled=""[^>]*>Complete short rest/);
   expect(render(gm, review, true)).toMatch(/disabled=""[^>]*>Complete short rest/);
   const stale = render(gm, { ...review, participants: [{ ...review.participants[0]!, stale: true }] });
-  expect(stale).toContain("Sheet or owner changed");
+  expect(stale).toContain("Sheet, owner or linked combat changed");
   expect(stale).not.toContain("Rage ended");
   expect(stale).toMatch(/disabled=""[^>]*>Complete short rest/);
   for (const data of [{ hp: { current: 0 } }, { lifeState: "dead" }, { lifeState: "Defeated" }, { conditions: [{ id: "dead" }] }]) {

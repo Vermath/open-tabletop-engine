@@ -108,7 +108,24 @@ function dismiss(board: StoredTableRules, rule: StoredTableRule, prompt: StoredT
   record(board, rule, prompt.reason, "dismissed", detail);
 }
 
-export function receiveTrigger(runtime: RuleRuntime, board: StoredTableRules, rule: StoredTableRule, prompt: StoredTableRulePrompt) {
+/** Run a command's automatic effects in event order, then decide which
+ * reviews are still eligible and bind them to that final state. Older
+ * prompts retain their original revision guard. */
+export function deliverRuleTriggers(runtime: RuleRuntime, board: StoredTableRules, prompts: StoredTableRulePrompt[]) {
+  if (!prompts.length) return false;
+  const definitions = new Map(board.rules.map((rule) => [rule.id, rule]));
+  let changed = false;
+  for (const mode of ["automatic", "review"] as const) {
+    for (const prompt of prompts) {
+      const rule = definitions.get(prompt.ruleId);
+      if (rule?.authorization && rule.mode === mode && receiveTrigger(runtime, board, rule, prompt)) changed = true;
+    }
+  }
+  if (changed) saveRules(runtime, board);
+  return changed;
+}
+
+function receiveTrigger(runtime: RuleRuntime, board: StoredTableRules, rule: StoredTableRule, prompt: StoredTableRulePrompt) {
   const waiting = board.pending.find((item) => item.ruleId === rule.id);
   if (waiting && promptStillApplies(runtime.store, board.campaignId, rule, waiting)) return false;
   const access = authorizedRule(runtime.store, board.campaignId, rule);

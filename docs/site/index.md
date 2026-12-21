@@ -14,6 +14,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 
 ## GM and Player Guides
 
+- [From a new character to the first encounter](../dogfood/character-to-combat.md)
 - [Try the Ember Vault with two seats](../dogfood/ember-vault-tour.md)
 - [What stays on this device](../api/device-storage.md)
 - [Run a two-floor encounter](../dogfood/gm-map-guide.md)

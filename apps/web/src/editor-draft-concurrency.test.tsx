@@ -66,7 +66,10 @@ import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./a
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { createDeviceDraft } from "./use-device-draft.js";
+import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates } from "../../../packages/system-sdk/src/index.js";
 import { CharacterCreatorDialog } from "./character-creator-dialog.js";
+import type { CharacterPlanAccess } from "./character-plan.js";
+import { suggestCharacter } from "./character-recommendations.js";
 import { characterDraftKey } from "./character-draft-store.js";
 import { ContentImportPanel } from "./content-import-panel.js";
 import { emptyImportDraft, queueImportEntry } from "./content-import-draft.js";
@@ -601,6 +604,50 @@ describe("discarding unpublished builder content", () => {
     call(button(view(), "Remove"), "onClick");
     expect(readLocalDraft(draftKey)).toBeUndefined();
     expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it.each(["disconnected", "rejected", "confirmed"])("marks player sends until delivery is known, including on reload · %s", async (outcome) => {
+    const player: CampaignMemberInfo = { ...seat, role: "player", permissions: ["campaign.read", "actor.read", "actor.updateOwned"] };
+    const origins = dnd5eSrdCharacterOrigins();
+    const templates = dnd5eSrdCharacterTemplates();
+    const key = characterDraftKey(player, true)!;
+    const input = suggestCharacter("wizard", origins, { name: "Juniper", ownerUserId: player.userId })!;
+    writeLocalDraft(key, { templateId: "wizard", stepIndex: 3, input });
+    const notice = "Your GM may already have this plan. Check Party or your shared plan before sending again.";
+    const onClose = vi.fn();
+    const update = vi.fn<CharacterPlanAccess["update"]>(async (_command, accept) => {
+      if (outcome === "disconnected") throw new TypeError("Offline");
+      if (outcome === "rejected") throw new ApiError("Rejected", 409, {}, "");
+      accept?.();
+    });
+    const view = () => render(() => {
+      const dialog = CharacterCreatorDialog({
+        campaignId, currentUserId: player.userId, deviceSeat: player, members: [player],
+        templates, origins, planning: { gm: false, seat: player, plans: [], update }, onClose, onCreate: asyncNoop
+      });
+      return typeof dialog.type === "function" ? innerEditor(dialog) : dialog;
+    });
+    expect(text(view())).not.toContain(notice);
+    call(button(view(), "Resume saved draft"), "onClick");
+    call(button(view(), "Send to GM"), "onClick");
+    expect(update).toHaveBeenCalledOnce();
+    expect(JSON.stringify(update.mock.calls[0]?.[0])).not.toContain("planSendUnconfirmed");
+    if (outcome !== "confirmed") expect(readLocalDraft(key)).toMatchObject({ planSendUnconfirmed: true });
+    await Promise.resolve();
+    if (outcome === "confirmed") {
+      expect(readLocalDraft(key)).toBeUndefined();
+      expect(onClose).toHaveBeenCalledOnce();
+      return;
+    }
+    const uncertain = outcome === "disconnected";
+    expect(text(view()).includes(notice)).toBe(uncertain);
+    expect(readLocalDraft(key)).toMatchObject({ input: { name: "Juniper" } });
+    hooks.values = []; // Reopen from the device copy after reconnecting.
+    expect(text(view()).includes(notice)).toBe(uncertain);
+    call(button(view(), "Resume saved draft"), "onClick");
+    expect(text(view()).includes(notice)).toBe(uncertain);
+    expect(update).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it.each(["failed", "conflict", "empty"])("discards character creation against the reviewed device state (%s)", (reason) => {

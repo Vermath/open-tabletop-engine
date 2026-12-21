@@ -6,7 +6,7 @@ import type { StoredDetection } from "./detection.js";
 import type { StoredPartyRest } from "./party-rest.js";
 import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
-import type { StoredAreaSpell } from "./area-spells.js";
+import type { AreaSpellSlot, StoredAreaSpell } from "./area-spells.js";
 import type { StoredCombatZone } from "./combat-zones.js";
 import type { StoredOpportunityAttack } from "./opportunity-attacks.js";
 export type ID = string;
@@ -2886,11 +2886,11 @@ export type StrikeDefenseChoice = "pass" | "shield" | "dodge" | "deflect";
 export interface StrikeDefense {
   actorId: ID;
   actorName: string;
-  shieldSlots: (number | "pact")[];
+  shieldSlots: AreaSpellSlot[];
   uncannyDodge: boolean;
   deflectFormula?: string;
   choice?: StrikeDefenseChoice;
-  slot?: number | "pact";
+  slot?: AreaSpellSlot;
   reduction?: number;
   summary?: string;
 }
@@ -2898,7 +2898,7 @@ export interface StrikeDefenseInput {
   expectedUpdatedAt: string;
   expectedUserId: ID;
   choice: StrikeDefenseChoice;
-  slot?: number | "pact";
+  slot?: AreaSpellSlot;
 }
 
 export interface CombatAction extends Timestamps {

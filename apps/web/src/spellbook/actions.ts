@@ -1,12 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { actorActionOptions, type ActorSheetQuickRoll } from "../actor-sheet-data.js";
 import { stringValue } from "../sheet-format.js";
-import { compareSpells, eligibleRitual, futureSpell, ownedSpell, spellLevel, spellLevelLabel, spellSource } from "./spells.js";
-
-const variants = [
-  ["attack", "Attack"], ["damage", "Damage"], ["healing", "Healing"],
-  ["effect", "Effect"], ["secondary-damage", "Secondary damage"]
-] as const;
+import { compareSpells, eligibleRitual, futureSpell, ownedSpell, spellActionVariants, spellDisplaySource, spellLevel, spellLevelLabel } from "./spells.js";
 
 export interface BookSpell {
   item: Item;
@@ -25,7 +20,7 @@ export function bookSpells(actor: Actor, items: Item[], quickRolls?: ActorSheetQ
   const available = new Set(quickRolls && actorActionOptions(actor, owned, quickRolls).map((action) => action.rollId));
   return owned.map((item) => {
     const future = futureSpell(actor, item);
-    const actions = future ? [] : variants.flatMap(([suffix, label]) => {
+    const actions = future ? [] : spellActionVariants.flatMap(([suffix, label]) => {
       const roll = rolls.get("spell-" + item.id + "-" + suffix);
       if (!roll || !available.has(roll.id)) return [];
       const source = roll.metadata?.sourceItemId;
@@ -38,7 +33,7 @@ export function bookSpells(actor: Actor, items: Item[], quickRolls?: ActorSheetQ
       : spellLevel(item) === 0 ? "Cantrip"
       : item.data.alwaysPrepared === true ? "Always prepared"
       : item.data.prepared === true ? "Prepared" : "Known";
-    const source = spellSource(item) ?? (item.data.speciesSpell === true ? "Species" : undefined);
+    const source = spellDisplaySource(item);
     return { item, actions, future, status, ritual, source };
   });
 }

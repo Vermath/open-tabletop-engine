@@ -1,4 +1,4 @@
-import type { Actor, Combat } from "@open-tabletop/core";
+import type { Actor, Combat, CombatAction } from "@open-tabletop/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +40,7 @@ function fixture() {
     snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
   };
   const realtimeSelectionRef = { current: { userId: "gm", campaignId, sceneId } };
-  const state = { snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes: vi.fn(), setStatus: vi.fn() };
+  const state = { snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes: vi.fn(), setStatus: vi.fn(), showCombatTracker: vi.fn() };
   const refresh = vi.fn(async () => snapshotRef.current);
   let actions!: ReturnType<typeof useCombatSession>;
   function Probe() {
@@ -48,7 +48,7 @@ function fixture() {
     const records = useActorRecords(state);
     actions = useCombatSession({
       ...state, requests, records, refresh, activeCombat: combat, hasPermission: () => true,
-      showCombatTracker: vi.fn(), selectSingleToken: vi.fn(), reportError: vi.fn(), setLastDndRulesUndo: vi.fn()
+      selectSingleToken: vi.fn(), reportError: vi.fn(), setLastDndRulesUndo: vi.fn()
     });
     return null;
   }
@@ -81,6 +81,60 @@ describe("combat revision handling", () => {
       expectedUpdatedAt, turnIndex: 1, round: 1
     })));
     expect(snapshotRef.current.combats).toEqual([result]);
+  });
+
+  function review(combat: Combat): CombatAction {
+    return {
+      id: "review", campaignId: combat.campaignId, combatId: combat.id, actorId: "hero", actorName: "Jade",
+      requestedByUserId: "player", status: "pending_gm", rollId: "heal", actionLabel: "Cure Wounds",
+      targetActorIds: ["ally"], applyEffect: true, consumeResources: true, rolls: [], actorUpdates: [],
+      expectedCombatUpdatedAt: revision, createdAt: revision, updatedAt: revision
+    };
+  }
+
+  it.each(["live", "conflict"] as const)("pauses for a new review received by %s, leaving deliberate advance available", async channel => {
+    const { actions, combat, snapshotRef, setStatus, showCombatTracker } = fixture();
+    const updated = { ...combat, updatedAt: revision, actions: [review(combat)] };
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...updated, updatedAt: newest, turnIndex: 1 });
+    if (channel === "live") snapshotRef.current.combats = [updated];
+    else patch.mockRejectedValueOnce(stale(updated));
+    await actions.advanceCombatTurn(combat, 1);
+    expect(patch).toHaveBeenCalledTimes(channel === "live" ? 0 : 1);
+    expect(snapshotRef.current.combats).toEqual([updated]);
+    expect(showCombatTracker).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Turn paused"));
+
+    await actions.advanceCombatTurn(updated, 1);
+    expect(patch.mock.calls.at(-1)?.[1]).toEqual({ expectedUpdatedAt: revision, turnIndex: 1, round: 1 });
+    expect(snapshotRef.current.combats[0]?.turnIndex).toBe(1);
+  });
+
+  it("treats a freshly answered defense on the same action as a new GM review", async () => {
+    const { actions, combat, snapshotRef, showCombatTracker } = fixture();
+    const defense = { actorId: "ally", actorName: "Mira", shieldSlots: [1], uncannyDodge: false };
+    const initial = { ...review(combat), defense, expectedCombatUpdatedAt: combat.updatedAt };
+    combat.actions = [initial];
+    snapshotRef.current.combats = [{ ...combat, updatedAt: revision, actions: [{
+      ...initial, expectedCombatUpdatedAt: revision, updatedAt: revision, defense: { ...defense, choice: "shield", slot: 1 },
+    }] }];
+    const patch = vi.spyOn(api, "apiPatch");
+    await actions.advanceCombatTurn(combat, 1);
+    expect(patch).not.toHaveBeenCalled();
+    expect(showCombatTracker).toHaveBeenCalledOnce();
+  });
+
+  it("still retries an unrelated change with only expired and resolved actions", async () => {
+    const { actions, combat, showCombatTracker } = fixture();
+    const current: Combat = { ...combat, updatedAt: revision, actions: [
+      { ...review(combat), expectedCombatUpdatedAt: start },
+      { ...review(combat), id: "resolved", status: "confirmed" }
+    ] };
+    const patch = vi.spyOn(api, "apiPatch").mockRejectedValueOnce(stale(current))
+      .mockResolvedValueOnce({ ...current, turnIndex: 1, updatedAt: newest });
+    await actions.advanceCombatTurn(combat, 1);
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: revision, turnIndex: 1 });
+    expect(showCombatTracker).not.toHaveBeenCalled();
   });
 
   it.each(["swapped", "defeated", "ended", "advanced"] as const)("does not advance again after a %s turn or roster", async change => {

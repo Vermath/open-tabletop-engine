@@ -1,15 +1,15 @@
-import type { AreaSpellAim, AreaSpellReview, AreaSpellTarget } from "@open-tabletop/api-contracts";
+import type { AreaSpellAim, AreaSpellCover, AreaSpellReview, AreaSpellTarget } from "@open-tabletop/api-contracts";
 import {
   directedSpellCount, tokenCenter, weaponCover, weaponDistance,
   type Actor, type AreaSpellProfile, type Combat, type Item, type Scene, type Token,
 } from "@open-tabletop/core";
 import {
-  dnd5eInventoryMetadata, dnd5eSrdCharacterLevel, dnd5eSrdItemModifiersAreActive, dnd5eSrdShieldActive,
+  dnd5eInventoryMetadata, dnd5eSrdCharacterLevel, dnd5eSrdFormulaOverride, dnd5eSrdItemModifiersAreActive, dnd5eSrdShieldActive,
   dnd5eSrdShieldSpell, dnd5eSrdTargetArmorClass, resolveDnd5eSrdAction, type QuickRoll,
 } from "@open-tabletop/system-sdk";
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
 import { spellReactionSeat, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
-import { AreaSpellError, fallen, resolveShieldSpell } from "./area-spell-actions.js";
+import { AreaSpellError, fallen, shieldFor, spellResourceOptions } from "./area-spell-actions.js";
 import type { CreatureSight } from "./creature-sight.js";
 import type { StateStore } from "./store.js";
 import { systemActionFormula } from "./system-catalog.js";
@@ -27,6 +27,7 @@ interface Allocation {
   casterToken: Token;
   profile: AreaSpellProfile;
   level: number;
+  empoweredBonus: number;
   roll: QuickRoll;
   combat?: Combat;
   visible: SpellVisibility;
@@ -35,24 +36,17 @@ interface Allocation {
 }
 
 export interface ShieldReaction {
-  action: ReturnType<typeof resolveShieldSpell>;
+  action: NonNullable<ReturnType<typeof shieldFor>>;
   participant?: InvitedSeat;
 }
 
 function shieldReaction(input: Allocation, actor: Actor, token: Token, items: Item[]): ShieldReaction | undefined {
   const { store, scene, visible, combat } = input;
-  const spells = items.filter(dnd5eSrdShieldSpell);
-  if (!spells.length || actor.id === input.caster.id) return;
+  if (actor.id === input.caster.id || !items.some(dnd5eSrdShieldSpell)) return;
   const seat = spellReactionSeat(store, scene, actor, token, items, visible);
   if (!seat) return;
-  for (const item of spells) {
-    try {
-      const action = resolveShieldSpell(store, actor, items, item, combat);
-      if (action.slots.length) return { action, participant: seat.participant };
-    } catch (error) {
-      if (!(error instanceof AreaSpellError)) throw error;
-    }
-  }
+  const action = shieldFor(store, actor, items, combat);
+  if (action) return { action, participant: seat.participant };
 }
 
 function missileImmunity(actor: Actor, items: Item[]) {
@@ -66,9 +60,17 @@ function missileImmunity(actor: Actor, items: Item[]) {
 function damagePerHit(input: Allocation, count: number) {
   const { caster, inventory, aim, profile } = input;
   const items = inventory.get(caster.id) ?? [];
-  const options = aim.slot === "pact" ? { usePactSlot: true } : aim.slot ? { spellSlotLevel: aim.slot } : {};
-  const formula = systemActionFormula(caster, items, "spell-" + aim.spellItemId + "-damage",
-    options, calculationOverrideContextForActor(input.store, caster, items));
+  const options = spellResourceOptions(aim.slot);
+  const rollId = "spell-" + aim.spellItemId + "-damage";
+  const context = calculationOverrideContextForActor(input.store, caster, items);
+  const override = dnd5eSrdFormulaOverride(context, rollId);
+  if (override && profile.unit !== "attack") throw new AreaSpellError("Review this spell's custom damage on the sheet.");
+  let formula = systemActionFormula(caster, items, rollId, options, context);
+  if (input.empoweredBonus) {
+    const suffix = "+" + input.empoweredBonus;
+    if (!formula?.endsWith(suffix)) throw new AreaSpellError("Check the Evocation bonus on this sheet.");
+    formula = formula.slice(0, -suffix.length);
+  }
   // The regular sheet sums every dart or beam into one damage expression.
   // Only split standard formulas. A customized total belongs to the GM.
   if (profile.unit === "dart") return "1d4+1";
@@ -77,10 +79,42 @@ function damagePerHit(input: Allocation, count: number) {
   return formula;
 }
 
+/** Use the proposer's token permissions, even when the GM later applies.
+ * A guessed private token is indistinguishable from a stale public one. */
+function assigned(input: Allocation, assignment: NonNullable<AreaSpellAim["assignments"]>[number], previous: AreaSpellTarget[]) {
+  const { actors, aim, casterToken, scene, sight, store, tokens, userId, visible } = input;
+  const token = tokens.find(row => row.id === assignment.tokenId);
+  const actor = token?.actorId && actors.get(token.actorId);
+  if (!token || !actor || !visible(store, userId, scene.campaignId, token) || token.updatedAt !== assignment.expectedUpdatedAt ||
+      fallen(actor) || previous.some(row => row.actorId === actor.id)) {
+    throw new AreaSpellError("Choose one visible, current token per target.", 409);
+  }
+  const center = tokenCenter(token);
+  if (!previous.length && (Math.abs(aim.point.x - center.x) > 1e-6 || Math.abs(aim.point.y - center.y) > 1e-6)) {
+    throw new AreaSpellError("Aim at the first assigned token.");
+  }
+  const cover = weaponCover(scene, casterToken, token);
+  const level: AreaSpellCover = cover.level === "three_quarters" ? "three-quarters" : cover.level;
+  const distanceFt = weaponDistance(scene, casterToken, token);
+  const views = weaponSight(scene, casterToken, token, sight, cover.lineOfSight);
+  return { token, actor, cover, level, distanceFt, views };
+}
+
+export function singleSpellSaveTarget(input: Allocation) {
+  const assignments = input.aim.assignments;
+  if (assignments?.length !== 1 || assignments[0]?.count !== 1) throw new AreaSpellError("Choose one visible target for this spell.");
+  const { token, cover, level, distanceFt, views } = assigned(input, assignments[0], []);
+  const obscured = !views.sourceCanSeeTarget;
+  return {
+    targets: [{ token, clear: cover.clear, cover: level, visible: !obscured }], distance: distanceFt, obscured,
+    blocked: cover.onWall || level === "total" || (input.profile.singleSave === "sight" && obscured),
+  };
+}
+
 /** Resolve the target-aware d20 from the normal SDK action, without spending
  * again or granting any follow-up damage actions. */
 export function directedSpellTargets(input: Allocation) {
-  const { store, scene, userId, aim, tokens, actors, inventory, caster, casterToken, profile, level, roll, combat, visible, sight, now } = input;
+  const { store, scene, userId, aim, inventory, caster, casterToken, profile, level, roll, combat, visible, sight, now } = input;
   const count = directedSpellCount(profile, level, dnd5eSrdCharacterLevel(caster));
   if (!profile.unit || !aim.assignments?.length || aim.assignments.reduce((n, row) => n + row.count, 0) !== count) {
     throw new AreaSpellError("Assign exactly " + count + " to targets on the map.");
@@ -93,21 +127,8 @@ export function directedSpellTargets(input: Allocation) {
   const threatened = !darts && !profile.melee && rangedAttackThreatened(store, userId, scene, casterToken, { sight, visible });
   let distance = 0, blocked = false, obscured = false;
   for (const assignment of aim.assignments) {
-    const token = tokens.find(row => row.id === assignment.tokenId);
-    const actor = token?.actorId && actors.get(token.actorId);
-    // Do not distinguish a guessed private token from a deleted or stale one.
-    if (!token || !actor || !visible(store, userId, scene.campaignId, token) || token.updatedAt !== assignment.expectedUpdatedAt ||
-        fallen(actor) || targets.some(row => row.actorId === actor.id)) {
-      throw new AreaSpellError("Choose one visible, current token per target.", 409);
-    }
-    const center = tokenCenter(token);
-    if (!targets.length && (Math.abs(aim.point.x - center.x) > 1e-6 || Math.abs(aim.point.y - center.y) > 1e-6)) {
-      throw new AreaSpellError("Aim at the first assigned token.");
-    }
+    const { token, actor, cover, level: protection, distanceFt, views } = assigned(input, assignment, targets);
     const items = inventory.get(actor.id) ?? [];
-    const cover = weaponCover(scene, casterToken, token);
-    const distanceFt = weaponDistance(scene, casterToken, token);
-    const views = weaponSight(scene, casterToken, token, sight, cover.lineOfSight);
     const shielded = dnd5eSrdShieldActive(actor, combat);
     const immune = darts && missileImmunity(actor, items);
     const strike: NonNullable<AreaSpellTarget["strike"]> = {
@@ -134,7 +155,7 @@ export function directedSpellTargets(input: Allocation) {
     blocked ||= cover.onWall || (darts && !views.sourceCanSeeTarget);
     obscured ||= !views.sourceCanSeeTarget;
     targets.push({
-      actorId: actor.id, tokenId: token.id, cover: cover.level === "three_quarters" ? "three-quarters" : cover.level,
+      actorId: actor.id, tokenId: token.id, cover: protection,
       clear: cover.clear, visible: views.sourceCanSeeTarget, strike,
     });
   }

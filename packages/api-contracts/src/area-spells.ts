@@ -1,7 +1,9 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { DiceRoll, DndRulesMutationUndoDescriptor, ID, Timestamps, VisionPoint } from "./domain-types.js";
 
-export type AreaSpellSlot = number | "pact";
+/** A numeric slot (0 for a cantrip), Pact Magic, or one use of the
+ * feature granted to this spell. Only the server determines its resource. */
+export type AreaSpellSlot = number | "pact" | "feature";
 export type AreaSpellCover = "none" | "half" | "three-quarters" | "total";
 export type AreaSpellSave = "success" | "failure";
 
@@ -10,6 +12,8 @@ export interface AreaSpellAim {
   casterTokenId: ID;
   spellItemId: ID;
   point: VisionPoint;
+  /** Additional impact centers for multi-point spells. */
+  morePoints?: VisionPoint[];
   slot: AreaSpellSlot;
   /** Ordered allocations for a directed spell. Every token must be visible to the requesting player. */
   assignments?: Array<{ tokenId: ID; expectedUpdatedAt: string; count: number }>;
@@ -19,13 +23,19 @@ export interface AreaSpellAim {
   expectedItemUpdatedAt: string;
 }
 
+export interface AreaSpellDamage {
+  damageType: string;
+  amount: number;
+}
+
 export interface AreaSpellTargetRuling {
   actorId: ID;
   exclude?: boolean;
   cover?: AreaSpellCover;
   save?: AreaSpellSave | "sculpt";
-  /** Damage after the save, before typed defenses. */
+  /** Damage after the save, before typed defenses. Enter split spells by type. */
   damage?: number;
+  components?: AreaSpellDamage[];
   concentration?: AreaSpellSave;
   /** One-based index within this target's allocation. A manual d20 always includes its natural result. */
   strikes?: Array<{ index: number; natural?: number; total?: number; damage?: number; concentration?: AreaSpellSave }>;
@@ -35,6 +45,7 @@ export interface AreaSpellRulings {
   note?: string;
   allowPosition?: boolean;
   damage?: number;
+  components?: AreaSpellDamage[];
   targets?: AreaSpellTargetRuling[];
   shields?: Array<{ actorId: ID; slot: AreaSpellSlot }>;
   separateDarts?: boolean;
@@ -75,6 +86,7 @@ export interface AreaSpellTarget {
   saveFormula?: string;
   strike?: { count: number; distance: number; ac?: number; formula?: string; immune?: boolean; shielded?: boolean; threatened?: boolean };
   automaticFailure?: boolean;
+  ignoresPartialCover?: boolean;
   evasion?: boolean;
   sculpt?: boolean;
 }
@@ -93,6 +105,8 @@ export interface AreaSpellImpact {
   cover: AreaSpellCover;
   incoming: number;
   defense: string;
+  components?: Array<AreaSpellDamage & { defense: string; adjustedAmount: number }>;
+  condition?: "blinded" | "immune" | "manual";
   damage: number;
   hpBefore: number;
   hpAfter: number;
@@ -122,6 +136,7 @@ export interface AreaSpellResult {
   countered: boolean;
   attempts: Array<{ actorId: ID; slot: AreaSpellSlot; save: AreaSpellCheck }>;
   damage?: number;
+  components?: AreaSpellDamage[];
   impacts: AreaSpellImpact[];
   strikes?: AreaSpellStrike[];
   /** Assigned darts and actual hits that would allow a new Shield reaction. */
@@ -135,6 +150,9 @@ export interface AreaSpellReview {
   level: number;
   damageType: string;
   formula: string;
+  components?: Array<{ damageType: string; formula: string }>;
+  empoweredBonus?: number;
+  potent?: boolean;
   ability: string;
   dc: number;
   distance: number;
@@ -193,38 +211,43 @@ const choice = (...values: string[]) => ({ type: "string", enum: values });
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
   ({ type: "object", additionalProperties: false, properties, required });
 const array = (items: unknown, maxItems = 48) => ({ type: "array", items, maxItems });
-const slot = { oneOf: [integer(0, 9), choice("pact")] };
-const react = { oneOf: [integer(1, 9), choice("pact", "pass")] };
+const slot = { oneOf: [integer(0, 9), choice("pact", "feature")] };
+const react = { oneOf: [integer(1, 9), choice("pact", "feature", "pass")] };
 const commonAim = {
   sceneId: id, casterTokenId: id, spellItemId: id, slot, point: object({ x: numeric, y: numeric }),
   expectedSceneUpdatedAt: date, expectedTokenUpdatedAt: date, expectedActorUpdatedAt: date, expectedItemUpdatedAt: date,
 };
 const aim = object({
-  ...commonAim, assignments: { ...array(object({ tokenId: id, expectedUpdatedAt: date, count: integer(1, 11) }), 11), minItems: 1 },
+  ...commonAim, morePoints: { ...array(object({ x: numeric, y: numeric }), 9), minItems: 1 },
+  assignments: { ...array(object({ tokenId: id, expectedUpdatedAt: date, count: integer(1, 11) }), 11), minItems: 1 },
 }, Object.keys(commonAim));
 const cover = choice("none", "half", "three-quarters", "total");
 const save = choice("success", "failure");
 const damage = integer(0, 9999);
+const component = { damageType: text(50), amount: damage };
+const components = { ...array(object(component), 2), minItems: 1 };
 const shields = array(object({ actorId: id, slot }), 11);
 const index = integer(1, 11);
 const total = integer(-999, 9999);
 const natural = integer(1, 20);
 const rulings = object({
-  note: text(240), allowPosition: flag, damage,
+  note: text(240), allowPosition: flag, damage, components,
   targets: array(object({
-    actorId: id, exclude: flag, cover, save: choice("success", "failure", "sculpt"), damage, concentration: save,
+    actorId: id, exclude: flag, cover, save: choice("success", "failure", "sculpt"), damage, components, concentration: save,
     strikes: array(object({ index, natural, total, damage, concentration: save }, ["index"]), 11),
   }, ["actorId"])),
   shields, separateDarts: flag,
   counters: array(object({ actorId: id, slot, save }, ["actorId", "slot"]), 16),
 }, []);
-const offer = { actorId: id, dc: numeric, reaction: choice("shield"), invited: flag, invitedAt: date, slots: array(slot, 10), choice: react };
+const offer = { actorId: id, dc: numeric, reaction: choice("shield"), invited: flag, invitedAt: date, slots: array(slot, 11), choice: react };
 const offerRequired = ["actorId", "slots", "invited"];
 const gmOffer = object({ ...offer, player: flag }, [...offerRequired, "player"]);
 const check = object({ passed: flag, dc: numeric, total: numeric, automatic: flag }, ["passed"]);
 const impact = object({
   actorId: id, strikeIndex: index, save: check, cover, incoming: numeric, defense: text(80), damage: numeric,
   hpBefore: numeric, hpAfter: numeric, absorbed: numeric, lifeState: text(80), deathSaveFailures: numeric,
+  components: array(object({ ...component, adjustedAmount: numeric, defense: text(80) }), 2),
+  condition: choice("blinded", "immune", "manual"),
   massiveDamage: flag, concentration: check, linkedActorIds: { type: "array", items: id },
 }, ["actorId", "cover", "incoming", "defense", "damage", "hpBefore", "hpAfter", "absorbed"]);
 const result = object({
@@ -233,14 +256,14 @@ const result = object({
     actorId: id, index, count: index, outcome: choice("hit", "miss", "critical-hit", "shielded", "immune", "skipped"),
     natural, total, ac: numeric, formula: text(512), damageFormula: text(512),
   }, ["actorId", "index", "count", "outcome"]), 11),
-  shields, shieldTargets: array(id, 11),
+  shields, shieldTargets: array(id, 11), components,
 }, ["countered", "attempts", "impacts"]);
 const review = {
   aim, casterId: id, level: numeric, formula: text(512), damageType: text(80), ability: text(80), dc: numeric,
   distance: numeric, range: numeric, blocked: flag, obscured: flag, inCombat: flag, ignored: numeric,
   targets: array(object({
     actorId: id, tokenId: id, cover, clear: integer(0, 5), visible: flag,
-    saveFormula: text(512), automaticFailure: flag, evasion: flag, sculpt: flag,
+    saveFormula: text(512), automaticFailure: flag, ignoresPartialCover: flag, evasion: flag, sculpt: flag,
     strike: object({ count: index, distance: numeric, ac: numeric, formula: text(512), immune: flag, shielded: flag, threatened: flag }, ["count", "distance"]),
   }, ["actorId", "tokenId", "cover", "clear", "visible"])),
   counters: array(gmOffer, 16),
@@ -262,6 +285,7 @@ export const areaSpellSchemas = {
     id, campaignId: id, createdAt: date, updatedAt: date, stage: choice(...stages), mine: { const: true }, spellName: text(512),
     offers: array(object(offer, offerRequired), 16), review: object({
       ...review, manualReason: text(512), rulings, result,
+      components: array(object({ damageType: text(50), formula: text(512) }), 2), empoweredBonus: numeric, potent: flag,
       directed: object({ unit: choice("attack", "ray", "beam", "dart"), shields: array(gmOffer, 11) }),
     }, Object.keys(review)),
   }, ["id", "campaignId", "createdAt", "updatedAt", "stage"]),

@@ -1,12 +1,12 @@
 import type { StrikeDefense, StrikeDefenseInput } from "@open-tabletop/api-contracts";
-import type { Actor, Combat, CombatAction, Item } from "@open-tabletop/core";
+import type { Actor, Combat, CombatAction } from "@open-tabletop/core";
 import {
-  abilityModifier, dnd5eSrdActorConditions, dnd5eSrdClassLevel, dnd5eSrdRuleReaction, dnd5eSrdShieldSpell,
+  abilityModifier, dnd5eSrdActorConditions, dnd5eSrdClassLevel, dnd5eSrdRuleReaction,
   resolveDnd5eSrdAction, type RulesActionResolutionResult,
 } from "@open-tabletop/system-sdk";
 import { dnd5eSrdResolutionWithConcentrationCleanups } from "./actor-action-resolution.js";
 import { calculationOverrideContextForActor, systemActionOptions } from "./actor-runtime.js";
-import { AreaSpellError, resolveShieldSpell } from "./area-spell-actions.js";
+import { shieldFor } from "./area-spell-actions.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
@@ -26,18 +26,6 @@ import { canThreaten, describeWeaponTargeting, pendingWeaponTargetConflict, reso
 type Resolution = RulesActionResolutionResult;
 const changed = { error: "The strike, combatants or equipment changed. Review the attack again." };
 const unavailable = { error: "That defense is no longer available." };
-
-function shieldFor(store: StateStore, target: Actor, items: Item[], combat: Combat) {
-  for (const item of items) {
-    if (!dnd5eSrdShieldSpell(item)) continue;
-    try {
-      const spell = resolveShieldSpell(store, target, items, item, combat);
-      if (spell.slots.length) return spell;
-    } catch (error) {
-      if (!(error instanceof AreaSpellError)) throw error;
-    }
-  }
-}
 
 function participant(store: StateStore, campaignId: string, userId?: string) {
   const seat = userId && rulesReviewSeat(store, campaignId, userId);
@@ -75,9 +63,9 @@ export function offerStrikeDefense(
   store: StateStore, combat: Combat, source: Actor, target: Actor, requestedBy: string,
   resolution: Resolution, targetCanSeeSource?: boolean,
 ): StrikeDefense | undefined {
-  const outcome = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes)
-    .find(row => row.targetActorId === target.id)?.outcome;
-  if ((outcome !== "hit" && outcome !== "critical-hit") || !canThreaten(target) ||
+  const hitRoll = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes)
+    .find(row => row.targetActorId === target.id);
+  if (!hitRoll || (hitRoll.outcome !== "hit" && hitRoll.outcome !== "critical-hit") || !canThreaten(target) ||
       !combat.combatants.some(row => row.actorId === target.id && !row.defeated) ||
       dnd5eSrdRuleReaction(target, combat, combat.updatedAt).blocked) return;
   const campaign = store.state.campaigns.find(row => row.id === target.campaignId);
@@ -92,11 +80,15 @@ export function offerStrikeDefense(
   if (!shieldSlots.length && !uncannyDodge && !canDeflect) return;
   const dexterity = isRecord(target.data.attributes) ? target.data.attributes.dexterity : undefined;
   const bonus = monk + abilityModifier(typeof dexterity === "number" ? dexterity : 10);
+  // A close hit on a paralyzed target also counts as critical, but higher AC
+  // can still turn that one into a miss. Keep the private dice off the card.
+  const unavoidable = hitRoll.naturalD20 !== undefined && hitRoll.naturalD20 >= hitRoll.criticalMinimum;
   resolution.action.metadata.defenseBinding = binding(store, source, target, requestedBy);
   return {
     actorId: target.id, actorName: target.name, shieldSlots, uncannyDodge,
     ...(canDeflect && { deflectFormula: "1d10" + (bonus < 0 ? "" : "+") + bonus }),
-    summary: (outcome === "critical-hit" ? "Critical hit" : "Hit") + " · " + (hit?.amount ?? 0) + " damage before your reaction",
+    summary: (hitRoll.finalCritical ? "Critical hit" : "Hit") + " · " + (hit?.amount ?? 0) + " damage before your reaction" +
+      (unavoidable && shieldSlots.length ? ". Shield cannot stop this hit, but can protect against later attacks." : ""),
   };
 }
 
@@ -148,18 +140,22 @@ export function stageStrikeDefense(
   });
   if (targeting.error) return changed;
   const offer = offerStrikeDefense(store, combat, source, target, action.requestedByUserId, structuredClone(original), targeting.target?.targetCanSeeSource);
-  if (!offer || hashStableJson(offer) !== hashStableJson(defense)) return changed;
+  // A wording change must not invalidate a saved decision. Every option and
+  // its cost still has to match the offer approved by the server.
+  if (!offer || hashStableJson({ ...offer, summary: defense.summary }) !== hashStableJson(defense)) return changed;
 
   const reaction = dnd5eSrdRuleReaction(target, combat, now);
   if (reaction.blocked) return unavailable;
   let staged = { ...target, data: reaction.data };
   let reduction: number | "half" | undefined;
   let evidence: Record<string, unknown> = {};
+  let shieldRollId: string | undefined;
   if (body.choice === "shield") {
     const shield = shieldFor(store, target, targetItems, combat);
     if (!shield || !body.slot || !shield.slots.includes(body.slot)) return unavailable;
     const paid = shield.use(body.slot, now);
     staged = paid.actor;
+    shieldRollId = shield.rollId;
     evidence = { cost: paid.cost };
   } else if (body.choice === "dodge" && offer.uncannyDodge) {
     reduction = "half";
@@ -190,6 +186,7 @@ export function stageStrikeDefense(
   describeWeaponTargeting(result, targeting);
   result.action.metadata.strikeEquipment = equipment;
   result.action.metadata.defenseBinding = original.action.metadata.defenseBinding;
+  if (shieldRollId) result.action.metadata.defenseRollId = shieldRollId;
   const reason = "strike-defense-" + body.choice;
   const update = result.actorUpdates.find(row => row.actorId === target.id);
   if (update) {

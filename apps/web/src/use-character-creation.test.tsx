@@ -5,6 +5,9 @@ import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import type { CharacterImportDialog } from "./character-import-dialog.js";
 import type { CharacterCreatorDialog } from "./character-creator-dialog.js";
+import { characterDraftStore } from "./character-draft-store.js";
+import type { DraftStorage } from "./local-draft-storage.js";
+import { planDraft, planEditor, sendCharacterPlan } from "./character-plan.js";
 import { abilityRollFormula } from "@open-tabletop/api-contracts/character-scores";
 import { useCharacterCreation } from "./use-character-creation.js";
 import { useWorkspaceRequests, type RefreshWorkspace, type WorkspaceRequests } from "./use-workspace-requests.js";
@@ -69,7 +72,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each(["account", "abort", "current"])("only lets a confirmed plan close its own editor after a refresh · %s", async (change) => {
+async function playerTable() {
   const t = table();
   t.deviceSeat.role = "player";
   t.deviceSeat.permissions = ["campaign.read", "actor.read", "actor.updateOwned"];
@@ -77,6 +80,105 @@ it.each(["account", "abort", "current"])("only lets a confirmed plan close its o
   await t.render().openCharacterCreator(true);
   renderToStaticMarkup(t.render().renderCharacterDialogs());
   expect(creator.planning?.gm).toBe(false);
+  return t;
+}
+
+function memoryStorage(): DraftStorage {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+    removeItem: (key) => { values.delete(key); }
+  };
+}
+
+function holdRefresh(t: ReturnType<typeof table>) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  t.refresh.mockImplementationOnce(async () => { await held; return createBlankCanvasDemoSnapshot(); });
+  return release;
+}
+
+it.each(["quota", "other tab", "disabled", "blocked removal", "unconfirmed"])("retires an older GM draft if saving the pending marker fails · %s", async (change) => {
+  const t = table();
+  t.deviceSeat.permissions = ["campaign.read", "actor.create"];
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  await t.create.openCharacterCreator();
+  renderToStaticMarkup(t.render().renderCharacterDialogs());
+  const storage = memoryStorage();
+  const open = () => characterDraftStore(t.deviceSeat, storage);
+  const draft = planDraft({ templateId: template.id, name: t.actor.name }, t.userId);
+  const newer = planDraft({ templateId: template.id, name: "Marigold" }, t.userId);
+  if (change === "disabled") vi.spyOn(storage, "getItem").mockImplementation(() => { throw new Error("Disabled"); });
+  const local = open();
+  if (change !== "disabled") expect(local.change(draft)).toBe("saved");
+  vi.spyOn(storage, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
+  if (change === "blocked removal") vi.spyOn(storage, "removeItem").mockImplementation(() => { throw new Error("Denied"); });
+  const pending = { systemId: template.systemId, idempotencyKey: "create:dfb7a503-96ad-4b82-9c76-a1818cc1041b" };
+  expect(local.change({ ...draft, pending })).toBe("failed");
+  const prior = open().initial;
+  const release = holdRefresh(t);
+  t.post.mockResolvedValueOnce({ actor: { ...t.actor, systemId: template.systemId } });
+  const created = creator.onCreate(template, draft.input,
+    { idempotencyKey: pending.idempotencyKey, replayOnly: change === "unconfirmed" }, undefined, local.clearSubmitted);
+  expect(open().initial).toEqual(prior);
+  if (change === "unconfirmed") {
+    await expect(created).rejects.toThrow("Could not confirm");
+    expect(open().initial).toEqual(prior);
+    expect(t.refresh).not.toHaveBeenCalled();
+    return;
+  }
+  if (change === "other tab") expect(open().change(newer)).toBe("saved");
+  await vi.waitFor(() => expect(t.refresh).toHaveBeenCalledOnce());
+  if (change === "quota") {
+    expect(open().initial.status).toBe("missing");
+    expect(open().change(newer)).toBe("saved");
+  }
+  release();
+  await created;
+  if (change === "quota" || change === "other tab") expect(open().initial).toMatchObject({ status: "ready", value: newer });
+  else expect(open().initial).toEqual(prior);
+  if (change !== "quota") expect(t.setStatus).toHaveBeenCalledWith(expect.stringContaining("Check the party"));
+  expect(t.post).toHaveBeenCalledOnce();
+});
+
+it.each(["saved", "other tab", "failed", "changed seat"])("retires only the acknowledged player draft before the next snapshot · %s", async (change) => {
+  const t = await playerTable();
+  const storage = memoryStorage();
+  const open = () => characterDraftStore(t.deviceSeat, storage, true);
+  const submitted = { templateId: template.id, name: "Juniper" };
+  const newer = planDraft({ ...submitted, name: "Hazel" }, t.userId);
+  const local = open();
+  expect(local.change(planDraft(submitted, t.userId))).toBe("saved");
+  const saved = open().initial;
+  if (change === "failed") t.post.mockRejectedValueOnce(new Error("Offline"));
+  else t.post.mockResolvedValueOnce({ updated: true });
+
+  const release = holdRefresh(t);
+  const sent = sendCharacterPlan(planEditor(creator.planning!), submitted, local.clearSubmitted);
+  expect(open().initial).toEqual(saved);
+  if (change === "changed seat") t.seat.userId = "other";
+  if (change === "failed" || change === "changed seat") {
+    await expect(sent).rejects.toThrow(change === "failed" ? "Offline" : "Reopen character plans");
+    expect(t.refresh).not.toHaveBeenCalled();
+    expect(open().initial).toEqual(saved);
+    return;
+  }
+  if (change === "other tab") expect(open().change(newer)).toBe("saved");
+  await vi.waitFor(() => expect(t.refresh).toHaveBeenCalledOnce());
+  if (change === "saved") {
+    expect(open().initial.status).toBe("missing");
+    expect(open().change(newer)).toBe("saved");
+  }
+  expect(open().initial).toMatchObject({ status: "ready", value: newer });
+  release();
+  await sent;
+  expect(open().initial).toMatchObject({ status: "ready", value: newer });
+  expect(t.post).toHaveBeenCalledOnce();
+});
+
+it.each(["account", "abort", "current"])("only lets a confirmed plan close its own editor after a refresh · %s", async (change) => {
+  const t = await playerTable();
   t.post.mockResolvedValueOnce({ updated: true });
   t.refresh.mockImplementationOnce(async () => {
     if (change === "account") {

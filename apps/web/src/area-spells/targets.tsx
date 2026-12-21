@@ -10,11 +10,32 @@ type Target = CombatZoneHit & Partial<AreaSpellTarget>;
 
 interface TargetProps {
   snapshot: Snapshot;
-  review: { ability: string; targets: Target[]; ignored?: number; directed?: AreaSpellReview["directed"]; result?: AreaSpellReview["result"] };
+  review: Pick<AreaSpellReview, "ability" | "directed" | "components" | "result"> & { targets: Target[]; aim?: AreaSpellReview["aim"]; ignored?: number };
   name: Name;
   mode: Automation | "zone";
   rulings: AreaSpellRulings;
   setRulings(next: AreaSpellRulings): void;
+}
+
+function TypedInputs({ parts, value, change, target }: {
+  parts: NonNullable<AreaSpellReview["components"]>;
+  value: AreaSpellRulings["components"];
+  change(components: AreaSpellRulings["components"]): void;
+  target?: string;
+}) {
+  return <>{parts.map(({ damageType, formula }) => {
+    const amount = value?.find(row => row.damageType === damageType)?.amount;
+    return <label key={damageType}>
+      {target ? "After save · " + damageType + " damage" : "Shared " + damageType + " damage"}
+      <input type="number" step={1} min={0} max={9999} placeholder={target ? "Automatic" : "Roll " + formula}
+        aria-label={target ? damageType + " damage for " + target : undefined} value={amount ?? ""}
+        onChange={e => {
+          const next = value?.filter(row => row.damageType !== damageType) ?? [];
+          if (e.target.value !== "") next.push({ damageType, amount: e.target.valueAsNumber });
+          change(next.length ? next : undefined);
+        }} />
+    </label>;
+  })}</>;
 }
 
 function Creature({ snapshot, review, name, mode, rulings, setRulings, target }: TargetProps & { target: Target }) {
@@ -27,7 +48,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
   const cover = decision.cover ?? target.cover;
   const { strike } = target;
   const unit = review.directed?.unit;
-  const bonus = (review.ability === "dexterity" || strike?.ac !== undefined) && (cover === "half" ? 2 : cover === "three-quarters" ? 5 : 0);
+  const bonus = !target.ignoresPartialCover && (review.ability === "dexterity" || strike?.ac !== undefined) && (cover === "half" ? 2 : cover === "three-quarters" ? 5 : 0);
   const applies = !skippedTarget(target, decision);
   const notation = target.automaticFailure ? "Automatic failure" : (target.saveFormula ?? "Current sheet") + (bonus ? " +" + bonus : "");
   const label = name(actorId);
@@ -45,6 +66,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
         {strike.threatened && " · Nearby enemy"}
         {strike.shielded && " · Shield active"}
         {strike.immune && " · Immune to Magic Missile"}</>}
+      {target.ignoresPartialCover && cover !== "total" && " · Ignores partial cover"}
       {target.evasion && " · Evasion"}</small>
     {applies && !strike && <select aria-label={"Save for " + label} value={decision.save ?? ""}
       onChange={e => change({ save: (e.target.value || undefined) as AreaSpellTargetRuling["save"] })}>
@@ -55,7 +77,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
     </select>}
     {!decision.exclude && <details open={strike && mode === "manual" ? true : undefined}>
       <summary>Cover and damage{concentrating && " · Concentrating"}</summary>
-      <label>Cover from {strike ? "caster" : "area"}
+      <label>Cover from {review.aim?.assignments ? "caster" : "area"}
         <select aria-label={"Cover for " + label} value={decision.cover ?? ""}
           onChange={e => change({ cover: (e.target.value || undefined) as AreaSpellTargetRuling["cover"] })}>
           <option value="">Estimated · {coverLabel[target.cover]}</option>
@@ -66,10 +88,11 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
         <StrikeInputs label={label} count={unit === "dart" && !rulings.separateDarts ? 1 : strike.count} unit={unit}
           concentrating={!!concentrating} current={decision.strikes ?? []} change={change} />}
       {applies && !strike && decision.save !== "sculpt" && <>
-        <label>Damage after save, before defenses
+        {review.components ? <TypedInputs parts={review.components} value={decision.components} target={label}
+          change={components => change({ components })} /> : <label>Damage after save, before defenses
           <input aria-label={"Damage for " + label} min={0} max={9999} type="number" step={1} value={decision.damage ?? ""}
             placeholder="Automatic" onChange={e => change({ damage: e.target.value === "" ? undefined : e.target.valueAsNumber })} />
-        </label>
+        </label>}
         {concentrating && <label>Concentration · <bdi>{concentrating}</bdi>
           <select aria-label={"Concentration for " + label} value={decision.concentration ?? ""}
             onChange={e => change({ concentration: (e.target.value || undefined) as AreaSpellTargetRuling["concentration"] })}>
@@ -101,15 +124,19 @@ export function SpellTargets(props: TargetProps & {
           onChange={e => setRulings({ ...rulings, separateDarts: e.target.checked })} />Separate hits per dart</label>
       </> : <small>Cover raises AC by 2 or 5. Each attack has its own damage and concentration check. Review nearby enemies and cover.</small>}
     </> : <>
-    <label>Shared {props.damageType} damage
+    {review.components ? <>
+      <small>Roll each type once. On a save, halve each part before defenses. Check concentration once on the combined damage.</small>
+      <TypedInputs parts={review.components} value={rulings.components} change={components => setRulings({ ...rulings, components })} />
+    </> : <label>Shared {props.damageType} damage
       <input type="number" step={1} min={0} max={9999} placeholder={"Roll " + props.formula}
         value={rulings.damage ?? ""} onChange={e => setRulings({
           ...rulings, damage: e.target.value === "" ? undefined : e.target.valueAsNumber,
         })} />
-    </label>
-    <h3>{review.targets.length} {props.mode === "zone" ? "at contact" : "in the area"}</h3>
+    </label>}
+    <h3>{review.targets.length} {props.mode === "zone" ? "at contact" : review.aim?.assignments ? "target" : "in the area"}</h3>
     {review.targets.length === 0 ? <p>No characters here. Continuing still uses spell resources.</p>
       : props.mode === "zone" ? <small>Verify cover and eligibility at the time of contact. Saves use the current sheets.</small>
+      : review.aim?.assignments ? <small>Check the path from the caster. Total cover prevents a direct hit.</small>
       : <small>Cover from the area’s origin. Total cover prevents a hit. Partial cover adds +2 or +5 to Dexterity saves.
         Walls are sampled. Check creatures, furniture and light at the table.</small>}
     </>}

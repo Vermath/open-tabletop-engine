@@ -28,7 +28,7 @@ export type * from "./dnd-homebrew.js";
 import { characterChoiceProperties, characterPlanSchemas } from "./character-plans.js";
 export type * from "./character-plans.js";
 export type * from "./character-scores.js";
-import { characterProgressionSchema } from "./character-progression.js";
+import { advancementSkillPoolSchema, characterProgressionSchema } from "./character-progression.js";
 export type * from "./character-progression.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
 import { dnd5eAbilities, terrainSurfaces } from "./domain-types.js";
@@ -8006,6 +8006,19 @@ const componentSchemas = {
     required: ["expectedUpdatedAt"],
     properties: {
       expectedUpdatedAt: { type: "string", format: "date-time" },
+      endPotionEffect: {
+        type: "object", additionalProperties: false,
+        description: "End one active SRD drink effect. Send alone with expectedUpdatedAt and an Idempotency-Key. No dose is refunded.",
+        required: ["id", "expectedUserId", "confirm"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 4096 },
+          expectedUserId: idSchema,
+          expectedCombatUpdatedAt: {
+            type: "string", format: "date-time", description: "Current combat revision when ending a tracked Invisible condition.",
+          },
+          confirm: { type: "boolean", enum: [true] },
+        },
+      },
       manualOverrideReason: { type: "string", maxLength: 500 },
       worldId: idSchema,
       systemId: idSchema,
@@ -8968,7 +8981,7 @@ const componentSchemas = {
       undo: schemaRef("DndRulesMutationUndoDescriptor"),
     },
   },
-  StrikeDefenseSlot: { oneOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "string", enum: ["pact"] }] },
+  StrikeDefenseSlot: { oneOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "string", enum: ["pact", "feature"] }] },
   StrikeDefenseChoice: { type: "string", enum: ["pass", "shield", "dodge", "deflect"] },
   StrikeDefense: {
     type: "object", additionalProperties: false,
@@ -11867,6 +11880,7 @@ const componentSchemas = {
       options: arrayOf({ type: "object", additionalProperties: true }),
       advancementClassName: stringSchema,
       progression: schemaRef("CharacterProgression"),
+      skillPool: advancementSkillPoolSchema,
       nextClassLevel: { type: "integer", minimum: 1, maximum: 20 },
       grantsFeat: { type: "boolean" },
       requiresSubclass: { type: "boolean" },
@@ -12135,6 +12149,8 @@ const componentSchemas = {
           multiclassSkillId: idSchema,
           multiclassToolId: idSchema,
           fightingStyle: idSchema,
+          skillExpertiseChoices: { type: "array", minItems: 1, maxItems: 2, uniqueItems: true, items: idSchema },
+          bonusSkillChoices: { type: "array", minItems: 3, maxItems: 3, uniqueItems: true, items: idSchema },
           weaponMasteryChoices: {
             type: "array",
             maxItems: 10,
@@ -12146,6 +12162,14 @@ const componentSchemas = {
             description: "Optional new class cantrips only. If supplied choose the exact gain at this class level.",
             maxItems: 4,
             minItems: 1,
+            uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: 120 },
+          },
+          wizardSpellbookRecovery: {
+            type: "array",
+            description: "Recover only the prior Wizard spellbook gap offered on this class path, separate from new additions.",
+            minItems: 1,
+            maxItems: 23,
             uniqueItems: true,
             items: { type: "string", minLength: 1, maxLength: 120 },
           },

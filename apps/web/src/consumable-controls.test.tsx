@@ -1,6 +1,7 @@
 import type { Actor, Combat, Item } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { ActivePotions } from "./active-potions.js";
 import { ConsumableControls } from "./consumable-controls.js";
 import type { PreparedActorActionResponse } from "./actor-action-review.js";
 import { checkPreparedConsumable, type ConsumableCheck } from "./consumable-review.js";
@@ -35,13 +36,14 @@ function markup({ gear = {}, data = {}, active = true, disabled = false, turn = 
 
 it("shows what a drink costs and offers alternate recipients even at full HP", () => {
   expect(markup()).toContain("2d4+2 HP · 1 dose · Bonus Action");
-  expect(markup()).not.toMatch(/<button[^>]*disabled[^>]*Drink Remedy/);
+  expect(markup()).toContain('aria-label="Drink now · Remedy"');
+  expect(markup()).not.toMatch(/<button[^>]*disabled[^>]*Drink now · Remedy/);
   expect(markup()).toContain("Administer to another");
   const full = markup({ data: { hp: { current: 24, max: 24 } } });
   expect(full).toContain("Full HP");
-  expect(full).toMatch(/<button[^>]*disabled[^>]*Drink Remedy/);
+  expect(full).toMatch(/<button[^>]*disabled[^>]*Drink now · Full HP · Remedy/);
   expect(full).toContain("Jade");
-  expect(markup({ disabled: true })).toMatch(/<button[^>]*disabled[^>]*Drink Remedy/);
+  expect(markup({ disabled: true })).toMatch(/<button[^>]*disabled[^>]*Drink now · Remedy/);
 });
 
 it("avoids treating missing, depleted, charged or unrelated gear as quick doses", () => {
@@ -64,20 +66,42 @@ it("blocks both delivery paths when the source cannot use the item", () => {
     [markup({ turn: { ...combat, turnIndex: 1 } }), "Wait for your turn"],
   ] as const) {
     expect(html).toContain(reason);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*Drink Remedy/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*Drink now · Remedy/);
     expect(html).not.toContain("Administer to another");
   }
   expect(markup({ data: bonusUsed(2) })).not.toContain("already used");
 });
 
 it("asks for a supported resistance instead of silently picking a type", () => {
-  const gear = { healingFormula: undefined };
+  const gear = { healingFormula: undefined, magicItemCategory: "potion", compendiumId: "potion-of-resistance", duration: "1 hour" };
   const html = markup({ gear, metadata: { resistanceChoice: ["fire", "cold"], duration: "1 hour" } });
   expect(html).toContain("Resistance · 1 hour");
   expect(html).toContain("Choose damage type");
   expect(html).toContain('value="cold"');
-  expect(html).toMatch(/<button[^>]*disabled[^>]*Drink Remedy/);
-  expect(markup({ gear, metadata: { condition: "Invisible" } })).toContain("Invisible · 1 dose");
+  expect(html).toMatch(/<button[^>]*disabled[^>]*Drink now · Remedy/);
+  expect(markup({ gear: { ...gear, compendiumId: "potion-of-invisibility" }, metadata: { condition: "Invisible" } })).toContain("Invisible · 1 dose");
+  expect(markup({ gear: { ...gear, compendiumId: "potion-of-invulnerability", duration: "1 minute" },
+    metadata: { resistance: ["all"] } })).toContain("Resistance to all damage types");
+  expect(markup({ gear: { healingFormula: undefined, area: "10-foot Emanation" }, metadata: { condition: "Invisible" } })).toBe("");
+});
+
+it("shows only supported active drinks, their own combat's expiry and authorized controls", () => {
+  const ward = {
+    id: "ward", srdPotionId: "potion-of-resistance", rollId: "item-hollow-effect", duration: "1 hour",
+    resistance: ["fire"], potionCombatId: "battle", expiresAtRound: 601,
+  };
+  const render = (activeEffects: unknown[], canUpdate = true, turn = combat) => renderToStaticMarkup(
+    <ActivePotions actor={{ ...actor, data: { rulesEngine: { activeEffects } } }} userId="user"
+      canUpdate={canUpdate} combat={turn} onUpdated={() => {}} />,
+  );
+  const html = render([ward, { ...ward, id: "fake", srdPotionId: "custom", label: "Custom ward" }]);
+  expect(html).toContain("Resistance to fire · 1 hour · Until round 601");
+  expect(html).toContain("End effect of Potion of Resistance");
+  expect(html).not.toContain("Custom ward");
+  const readonly = render([ward], false, { ...combat, id: "other" });
+  expect(readonly).toContain("Resistance to fire");
+  expect(readonly).not.toMatch(/<button|Until round/);
+  expect(render([{ ...ward, concentration: true }, { ...ward, srdPotionId: undefined }])).toBe("");
 });
 
 it("checks the host's item, sheet, turn, price and effect before taking a dose", () => {
@@ -104,6 +128,9 @@ it("checks the host's item, sheet, turn, price and effect before taking a dose",
   prepared.resolution.effects = [{ ...effect, targetActorId: "ally" }];
   expect(checkPreparedConsumable(prepared, { ...input, targetActorId: "ally" })).toBe(false);
   prepared.resolution.effects = [effect];
+  prepared.resolution.actorUpdates = [{ actorId: "other", reason: "new consequence" }];
+  expect(checkPreparedConsumable(prepared, input)).toBe(false);
+  prepared.resolution.actorUpdates = [];
   prepared.resolution.resourceConsumption = [price, { ...price, type: "resource", key: "slot" }];
   expect(checkPreparedConsumable(prepared, input)).toBe(false);
 });

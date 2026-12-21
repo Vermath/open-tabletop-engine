@@ -54,7 +54,7 @@ export function AllocationOverlay({ caster, targets, cursor }: { caster: Token; 
 }
 
 export function AssignTargets({ scene, source, targets, limit, unit, range, change, stale, reset }: {
-  scene: Scene; source: Token; targets: Target[]; limit: number; unit: AreaSpellUnit; range: number;
+  scene: Scene; source: Token; targets: Target[]; limit: number; unit: AreaSpellUnit | "target"; range: number;
   change(token: Token, delta: number): void; stale: boolean; reset(): void;
 }) {
   const assigned = targets.reduce((sum, row) => sum + row.count, 0);
@@ -63,7 +63,8 @@ export function AssignTargets({ scene, source, targets, limit, unit, range, chan
     <strong role="status">{assigned} of {limit} {unit}{limit > 1 ? "s" : ""} assigned</strong>
     {stale && <span role="alert">A target moved or left view. Check the map and reassign.</span>}
     <small>{limit > 1 ? "Tap once per " + unit + " or adjust the count below." : "Tap a token or pick a target."}
-      {" "}{unit === "dart" ? "Requires sight. Shield can stop all darts." : "Roll each attack separately against AC."}</small>
+      {" "}{unit === "target" ? "The GM reviews the saving throw." :
+        unit === "dart" ? "Requires sight. Shield can stop all darts." : "Roll each attack separately against AC."}</small>
     {targets.map(({ token, count }) => {
       const cover = weaponCover(scene, source, token);
       const distance = weaponDistance(scene, source, token);

@@ -1,6 +1,11 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
+import { dnd5ePotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
 import { expect, it } from "vitest";
-import { dnd5eGearStack, dnd5eInventoryMetadata, dnd5eSrdActionRolls, dnd5eSrdCompendiumEntry, resolveDnd5eSrdAction } from "./index.js";
+import {
+  DND_5E_SRD_DAMAGE_TYPE_IDS, dnd5eGearStack, dnd5eInventoryMetadata, dnd5eSrdActionRolls, dnd5eSrdActorDamageDefenses,
+  dnd5eSrdCompendiumEntry, dnd5eSrdResolveDamageComponents, resolveDnd5eSrdAction,
+  advanceDnd5eSrdEffectLifecycle, applyDnd5eSrdRest, endDnd5eSrdPotionEffects, evaluateDnd5eSrdEffectSchedules,
+} from "./index.js";
 import { timestampedFixture } from "./test-fixtures.js";
 
 const actor: Actor = timestampedFixture({
@@ -85,6 +90,12 @@ it("keeps a pure roll separate, rejects free healing and conditions, empty stack
   }
   const last = resolveDnd5eSrdAction(dose("potion-of-invisibility", 1));
   expect(last.effects[0]).toMatchObject({ type: "condition", conditionId: "invisible" });
+  const invisible = { ...actor, data: last.actorUpdates[0]!.after };
+  expect(invisible.data).toMatchObject({
+    rulesEngine: { activeEffects: [{ srdPotionId: "potion-of-invisibility", potionCombatId: combat.id, expiresAtRound: 601 }] },
+  });
+  const expiry = advanceDnd5eSrdEffectLifecycle([invisible], { ...combat, round: 601 }, { phase: "start_round", now: "2026-12-20T22:00:00Z" });
+  expect(expiry.actorUpdates[0]!.after.conditions).toEqual([]);
   expect(dnd5eSrdActionRolls(actor, last.itemUpdates)).toEqual([]);
   const empty = resolveDnd5eSrdAction({ ...dose("potion-of-invisibility"), items: last.itemUpdates });
   expect(empty.blocked?.code).toBe("resource_unavailable");
@@ -101,6 +112,73 @@ it("applies the agreed resistance and duration to one target at the displayed co
   expect(result.rolls[0]?.formula).toBe(use.roll.formula);
   expect(result.effects).toMatchObject([{ type: "utility", effectChoice: "fire", duration: "1 hour" }]);
   expect(result.actorUpdates[0]?.after).toMatchObject({
-    rulesEngine: { activeEffects: [{ resistance: ["fire"], duration: "1 hour" }] },
+    rulesEngine: { activeEffects: [{ resistance: ["fire"], duration: "1 hour", potionCombatId: combat.id, expiresAtRound: 601 }] },
   });
+});
+
+it("grants resistance on drinking a dose, never by carrying the stack", () => {
+  const use = dose("potion-of-invulnerability");
+  const carried = { ...use.items[0]!, data: { ...use.items[0]!.data, resistance: ["fire"], equipped: true } };
+  expect(dnd5eSrdActorDamageDefenses(actor, [carried, ...use.items]).resistance).toEqual([]);
+  expect(use.roll.metadata).toMatchObject({ resistance: ["all"], duration: "1 minute" });
+  const result = resolveDnd5eSrdAction(use);
+  expect(result.effects).toMatchObject([{ type: "utility", duration: "1 minute" }]);
+  const recipient = { ...actor, data: result.actorUpdates[0]!.after };
+  expect(dnd5eSrdActorDamageDefenses(recipient, result.itemUpdates).resistance).toEqual(DND_5E_SRD_DAMAGE_TYPE_IDS);
+  expect(dnd5eSrdResolveDamageComponents(recipient, [], [
+    { amount: 5, damageType: "fire" }, { amount: 8, damageType: "piercing" },
+  ])).toMatchObject({ totalDamage: 6 });
+  const phase = { phase: "start_round" as const, now: "2026-12-20T22:00:00Z" };
+  for (const current of [{ ...combat, id: "another", round: 11 }, { ...combat, round: 10 }, { ...combat, round: 11 }]) {
+    const due = current.id === combat.id && current.round === 11;
+    const tick = advanceDnd5eSrdEffectLifecycle([recipient], current, phase);
+    const preview = evaluateDnd5eSrdEffectSchedules([recipient], current, phase);
+    expect(preview.actorUpdates).toHaveLength(due ? 1 : 0);
+    expect(tick.actorUpdates).toHaveLength(due ? 1 : 0);
+    if (due) expect(dnd5eSrdActorDamageDefenses({ ...actor, data: tick.actorUpdates[0]!.after }).resistance).toEqual([]);
+  }
+});
+
+function drink(source: Actor, entry: string, second: number) {
+  const use = dose(entry);
+  const result = resolveDnd5eSrdAction({
+    ...use, actor: source, targets: [{ actor: source, rollTotal: 0 }], combat: undefined,
+    now: "2026-12-20T22:00:0" + second + "Z",
+    options: { ...use.options, ...(entry === "potion-of-resistance" && { effectChoice: "fire" }) },
+  });
+  expect(result.blocked).toBeUndefined();
+  const next = { ...source, data: result.actorUpdates[0]!.after };
+  const effects = (next.data.rulesEngine as { activeEffects: unknown[] }).activeEffects;
+  const effect = dnd5ePotionEffect(effects.at(-1));
+  expect(effect?.srdPotionId).toBe(entry);
+  return { next, id: effect!.id };
+}
+
+it("removes only the chosen source, including on a rest, while preserving passive and magical defenses", () => {
+  const base = { ...actor, data: { ...actor.data, resistance: ["cold"], rulesEngine: {
+    activeEffects: [{ id: "spell", rollId: "spell-ward-effect", resistance: ["acid"] }],
+  } } };
+  const fire = drink(base, "potion-of-resistance", 1);
+  const all = drink(fire.next, "potion-of-invulnerability", 2);
+  expect(endDnd5eSrdPotionEffects(all.next.data, { id: "spell" }).ended).toEqual([]);
+  const ended = endDnd5eSrdPotionEffects(all.next.data, { id: all.id });
+  expect(ended.ended).toEqual(["Potion of Invulnerability"]);
+  expect(dnd5eSrdActorDamageDefenses({ ...actor, data: ended.data }).resistance).toEqual(["cold", "acid", "fire"]);
+  expect(endDnd5eSrdPotionEffects(ended.data, { id: all.id }).ended).toEqual([]);
+  for (const kind of ["short", "long"] as const) {
+    const rested = applyDnd5eSrdRest(all.next, kind);
+    expect(rested.recovered.potionsEnded).toEqual(["Potion of Resistance", "Potion of Invulnerability"]);
+    expect(dnd5eSrdActorDamageDefenses({ ...actor, data: rested.data }).resistance).toEqual(["cold", "acid"]);
+  }
+});
+
+it("removes Invisible only when it was granted by a drink and its last owner ends", () => {
+  const original = drink({ ...actor, data: { ...actor.data, conditions: ["invisible"] } }, "potion-of-invisibility", 1);
+  expect(endDnd5eSrdPotionEffects(original.next.data, "rest").data.conditions).toMatchObject([{ id: "invisible" }]);
+  const first = drink(actor, "potion-of-invisibility", 1);
+  const second = drink(first.next, "potion-of-invisibility", 2);
+  const one = endDnd5eSrdPotionEffects(second.next.data, { id: first.id });
+  expect(one.data.conditions).toMatchObject([{ id: "invisible" }]);
+  expect(endDnd5eSrdPotionEffects(one.data, { id: second.id }).data.conditions).toEqual([]);
+  expect(applyDnd5eSrdRest(second.next, "short").data.conditions).toEqual([]);
 });

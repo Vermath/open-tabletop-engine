@@ -289,6 +289,14 @@ describe("api contracts", () => {
   });
 
   it("requires exact revisions and documents audited manual overrides for raw actor and item patches", () => {
+    expect(openApiSpec.components.schemas.ActorPatchRequest.properties.endPotionEffect).toMatchObject({
+      additionalProperties: false,
+      required: ["id", "expectedUserId", "confirm"],
+      properties: {
+        confirm: { type: "boolean", enum: [true] },
+        expectedCombatUpdatedAt: { type: "string", format: "date-time" },
+      },
+    });
     for (const schema of [
       openApiSpec.components.schemas.ActorPatchRequest,
       openApiSpec.components.schemas.ItemPatchRequest,
@@ -745,6 +753,7 @@ describe("api contracts", () => {
       content: { "application/json": { schema: { $ref: "#/components/schemas/SystemActorAdvancementInfo" } } },
     });
     expect(openApiSpec.components.schemas.SystemActorAdvancementInfo.properties).toMatchObject({
+      skillPool: { required: ["untrained", "proficient"] },
       requiresSubclass: { type: "boolean" },
       subclassOptions: { type: "array", items: { $ref: "#/components/schemas/Dnd5eSrdAdvancementSubclassOption" } },
     });
@@ -756,6 +765,9 @@ describe("api contracts", () => {
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf[0]).toMatchObject({
       properties: {
         fightingStyle: { type: "string" },
+        skillExpertiseChoices: { type: "array", minItems: 1, maxItems: 2, uniqueItems: true },
+        bonusSkillChoices: { type: "array", minItems: 3, maxItems: 3, uniqueItems: true },
+        wizardSpellbookRecovery: { type: "array", minItems: 1, maxItems: 23, uniqueItems: true },
         wizardSpellbookAdditions: { type: "array", maxItems: 6, uniqueItems: true },
         classPreparedSpellChoices: { type: "array", maxItems: 25, uniqueItems: true },
       },

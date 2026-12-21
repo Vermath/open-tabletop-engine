@@ -3,6 +3,9 @@ import { StrikeDefenseCard } from "./strike-defense.js";
 import { defenseForSeat } from "./strike-defense-access.js";
 import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
+import { hasCurrentCombatReview } from "./combat-conflict.js";
+import { MonsterRecharge } from "./monster-recharge.js";
+import { pendingMonsterDamage } from "./monster-damage.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { EncounterRewards, type RewardControls } from "./encounter-rewards.js";
@@ -31,7 +34,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
   const activeCombatant = combatTurnCombatant(props.combat, "current");
   const readyCount = combatants.filter((combatant) => combatant.readiness === "ready").length;
   const defeatedCount = combatants.filter((combatant) => combatant.defeated).length;
-  const pendingActions = props.combat?.actions?.filter((action) => action.status === "pending_gm") ?? [];
+  const pendingActions = props.combat?.actions?.filter((action) => action.status === "pending_gm").reverse() ?? [];
   const turnPending = props.combat ? pendingControls.has(`turn:${props.combat.id}`) : false;
   const previousTurn = props.combat ? nextCombatTurnPosition(props.combat, -1) : undefined;
   const canGoPrevious = Boolean(props.combat && previousTurn && (previousTurn.round !== props.combat.round || previousTurn.turnIndex !== props.combat.turnIndex));
@@ -94,15 +97,20 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             <span>{formatNumber(defeatedCount)} defeated</span>
             {readyCount > 0 && <span>{formatNumber(readyCount)} ready</span>}
           </p>
+          {props.canManage && activeCombatant && <MonsterRecharge combat={props.combat} actor={combatantActor(activeCombatant)} />}
           {pendingActions.length > 0 && (
             <section className="admin-list" aria-label="Pending combat actions">
               <div className="section-title">Pending GM Confirmation</div>
+              {props.canManage && hasCurrentCombatReview(props.combat) && (
+                <p>Changing the turn{pendingActions.length > 1 ? " or rejecting an older review" : ""} expires the current review.</p>
+              )}
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);
+                const split = props.canManage && pendingMonsterDamage(action.resolution);
                 const defense = defenseForSeat(action, props.actors, props.currentUserId, props.canManage);
                 const waitingForDefense = Boolean(defense && !defense.choice);
-                const staleDefense = Boolean(defense && action.expectedCombatUpdatedAt !== props.combat?.updatedAt);
+                const staleAction = action.expectedCombatUpdatedAt !== props.combat?.updatedAt;
                 const decideForPlayer = Boolean(defense && props.canManage &&
                   actorById.get(defense.actorId)?.ownerUserId !== props.currentUserId);
                 return (
@@ -112,16 +120,18 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <span>{action.actorName}</span>
                         <strong>{action.actionLabel}</strong>
                       </div>
-                      <span className="status-pill">{staleDefense ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
+                      <span className="status-pill">{staleAction ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
                     </div>
                     {strike ? <>
                       <p>{[strike.target, strike.outcome, strike.amount, strike.hp].filter(Boolean).join(" · ")}</p>
                       {strike.concentration && <p>{strike.concentration}</p>}
                       {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
                     </> : (action.resultSummary || !defense?.summary) && <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
+                    {split && <small>{split}</small>}
+                    {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? "Reject it and request a new action if needed." : "Ask the GM to reject it before trying again."}</p>}
                     {defense && props.combat && <StrikeDefenseCard
                       key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}
-                      defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleDefense}
+                      defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleAction}
                       reply={answer => runPendingControl(`action:${action.id}`, "Send defense", () =>
                         props.onDefendAction(props.combat!, action, {
                           ...answer, expectedUpdatedAt: props.combat!.updatedAt, expectedUserId: props.currentUserId,
@@ -136,7 +146,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <button className="ghost-button" onClick={() => runPendingControl(`action:${action.id}`, `Reject ${action.actionLabel}`, () => props.onRejectAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
                           <X size={14} /> Reject
                         </button>
-                        <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleDefense}>
+                        <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleAction}>
                           <Check size={14} /> Confirm
                         </button>
                       </div>

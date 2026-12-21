@@ -1,19 +1,18 @@
 import { dnd5eFightingStyles, dnd5eFightingStyleChoices } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import {
-  progressionBoost, progressionResourceMaximum, unmetClassRequirements,
-  type CharacterProgression, type ProgressionClass, type ProgressionFeat,
+  progressionBoost, progressionResourceMaximum, reviewAdvancementSkills, unmetClassRequirements,
+  type AdvancementTrainingSelection, type CharacterProgression, type ProgressionClass, type ProgressionFeat,
 } from "@open-tabletop/api-contracts/character-progression";
 import { abilityAllocationStatus } from "./advancement-ability.js";
 import { titleCaseLabel } from "./sheet-format.js";
 
 /** A device draft contains only decisions. Scores, XP, names and derived
  * information always come from the latest authorized sheet. */
-export interface PlannedStep {
+export interface PlannedStep extends Omit<AdvancementTrainingSelection, "multiclassToolId"> {
   classId: string;
   subclassId?: string;
   featId?: string;
-  fightingStyle?: string;
   abilityChoices?: Record<string, number>;
 }
 
@@ -28,12 +27,23 @@ function record(value: unknown): value is Record<string, unknown> {
 function id(value: unknown) {
   return typeof value === "string" && value.length > 0 && value.length <= 256;
 }
+function skillId(value: unknown) {
+  return typeof value === "string" && value.length <= 20 && /^[a-z]+(-[a-z]+)*$/.test(value);
+}
+function skillSelections(value: unknown, maximum: number) {
+  return value === undefined || (Array.isArray(value) && value.length > 0 && value.length <= maximum &&
+    new Set(value).size === value.length && value.every(skillId));
+}
 function validChoice(value: unknown): value is PlannedStep {
   if (!record(value) || !id(value.classId) || (value.subclassId !== undefined && !id(value.subclassId)) ||
       (value.fightingStyle !== undefined && !dnd5eFightingStyles.some(({ id }) => id === value.fightingStyle)) ||
       (value.featId !== undefined && !id(value.featId))) return false;
+  if ((value.multiclassSkillId !== undefined && !skillId(value.multiclassSkillId)) ||
+      !skillSelections(value.skillExpertiseChoices, 2) || !skillSelections(value.bonusSkillChoices, 3)) return false;
   const points = value.abilityChoices;
-  return Object.keys(value).every((key) => ["classId", "subclassId", "featId", "fightingStyle", "abilityChoices"].includes(key)) &&
+  return Object.keys(value).every((key) => [
+    "classId", "subclassId", "featId", "fightingStyle", "abilityChoices", "multiclassSkillId", "skillExpertiseChoices", "bonusSkillChoices",
+  ].includes(key)) &&
     (points === undefined || (record(points) && Object.entries(points)
       .every(([ability, amount]) => dnd5eAbilities.some((name) => name === ability) && (amount === 1 || amount === 2))));
 }
@@ -152,6 +162,7 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
   let hp = model.hitPointMaximum;
   const features = new Set([...model.prerequisitesMet, ...path.flatMap(learnedFeatures)]);
   const learnedStyles = [...(model.learnedFightingStyles ?? [])];
+  let skillPool = model.skillPool;
   const taken = new Set(model.feats.filter((feat) => feat.alreadySelected).map((feat) => feat.id));
   let firstIncomplete: number | undefined;
   return Array.from({ length: 20 - start }, (_, index) => {
@@ -172,6 +183,22 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
     if (entry) Object.assign(entry, next);
     else path.push(next);
     const gained = learnedFeatures(next).filter((feature) => !features.has(feature));
+    const entryTraining = !entry && profile.training ? {
+      ...profile.training,
+      skillChoices: profile.training.skillChoices.filter((id) => !skillPool || skillPool.untrained.includes(id)),
+    } : undefined;
+    const skillId = choice?.multiclassSkillId;
+    const entrySkill = skillId && entryTraining?.skillChoices.includes(skillId) ? skillId : undefined;
+    if (skillId && !entrySkill) problems.push("This new skill is no longer available. Choose another skill or clear this level.");
+    const skills = skillPool && reviewAdvancementSkills(skillPool, profile.name, classLevel, subclass?.id,
+      { ...choice, multiclassSkillId: entrySkill });
+    if (skills) {
+      skillPool = skills.next;
+      if (skills.issue) problems.push(skills.issue.message);
+      else if (skills.grant && choice?.[skills.grant.field]) {
+        gained.push(skills.grant.title + ": " + choice[skills.grant.field]!.map(titleCaseLabel).join(", "));
+      }
+    }
     const styleChoices = dnd5eFightingStyleChoices(profile.name, classLevel, subclass?.id, learnedStyles);
     const style = styleChoices?.find(({ id }) => id === choice?.fightingStyle);
     if (choice?.fightingStyle && !style) problems.push("This Fighting Style is already learned or unavailable. Choose another or clear this level.");
@@ -207,7 +234,7 @@ export function forecast(model: CharacterProgression, plan: AdvancementPlan) {
     if (problems.length) firstIncomplete ??= level;
     return {
       level, classLevel, profile, milestone, needsSubclass, subclasses, subclass, styleChoices, feats, feat, allocation, scores,
-      before, gained, hp, hpGain, problems, firstIncomplete, entryTraining: entry ? undefined : profile.training,
+      before, gained, hp, hpGain, problems, firstIncomplete, entryTraining, entrySkill, skillGrant: skills?.grant,
       classes: path.map((held) => ({ name: held.profile.name, level: held.level, hitDie: held.profile.hitDie })),
       ...summarize(model, path, level, scores, features),
     };

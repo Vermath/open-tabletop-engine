@@ -13,6 +13,50 @@ const bite = "monster-bite-attack";
 const claw = "monster-claw-attack";
 
 describe("reviewed monster turns", () => {
+  it.each(["confirm", "reject"])("holds a player's separate Bite damage roll until the GM can %s it", async (decision) => {
+    const t = await duel(16);
+    Object.assign(t.actor("hero"), { type: "monster", data: dnd5eSrdMonsterActorData("giant-spider")! });
+    expect((await t.review(player, { rollId: bite, strike: false })).statusCode).toBe(200);
+    const hit = await t.apply(player);
+    expect(hit.statusCode, hit.body.slice(0, 220)).toBe(200);
+    const continuationId = hit.json().resolution.action.metadata.continuationId;
+    expect(continuationId).toBeTruthy();
+    const damage = {
+      expectedUpdatedAt: t.actor("hero").updatedAt, rollId: "monster-bite-damage", targetActorId: "foe",
+      applyEffect: true, consumeResources: true, commit: false,
+    };
+    const review = { ...damage, prepare: true };
+    const prepared = await t.post(route, review, player, "review-damage");
+    expect(prepared.statusCode, prepared.body.slice(0, 220)).toBe(200);
+    const commit = { expectedUpdatedAt: damage.expectedUpdatedAt, preparedPreviewKey: "review-damage" };
+    const pending = await t.post(route, commit, player, "send-damage");
+    expect(pending.statusCode, pending.body.slice(0, 220)).toBe(200);
+    const combat = t.store.state.combats[0]!;
+    const action = combat.actions![0]!;
+    expect(action).toMatchObject({ status: "pending_gm", continuationId, rollId: damage.rollId, expectedCombatUpdatedAt: combat.updatedAt });
+    expect((await t.post(route, commit, player, "send-damage")).body).toBe(pending.body);
+    // The player's preview masks details about a privately controlled target.
+    expect((await t.post(route, damage, player)).json().resolution.blocked).toMatchObject({ code: "resolution_blocked" });
+    expect((await t.post(route, damage, gm)).json().resolution.blocked).toMatchObject({ code: "continuation_pending" });
+    const second = await t.post(route, { ...review, continuationId }, player);
+    expect(second.statusCode).toBe(409);
+    expect(second.json().message).toContain("awaiting GM confirmation");
+    expect(combat.actions).toHaveLength(1);
+    expect(combat.updatedAt).toBe(action.expectedCombatUpdatedAt);
+    expect(t.actor("foe").data.hp).toMatchObject({ current: 30 });
+    expect(t.generated).toHaveBeenCalledTimes(2);
+    if (decision === "reject") {
+      expect((await t.post("/api/v1/combats/fight/actions/" + action.id + "/reject", { expectedUpdatedAt: combat.updatedAt })).statusCode).toBe(200);
+      expect((await t.post(route, review, player)).statusCode).toBe(200);
+      expect(t.generated).toHaveBeenCalledTimes(3);
+    } else {
+      expect((await t.confirm(action)).statusCode).toBe(200);
+      expect((await t.confirm(action)).statusCode).toBe(200);
+      expect(t.actor("foe").data.hp).toMatchObject({ current: 30 - prepared.json().rolls[0].total });
+      expect(t.generated).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it("defers the player's combined Bite, including its Multiattack cost, to GM approval", async () => {
     const t = await duel(20);
     const bear = t.actor("hero");

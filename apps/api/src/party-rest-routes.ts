@@ -5,6 +5,7 @@ import { broadcastActorUpdated } from "./campaign-record-write.js";
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 import { planPartyRest, RestConflict, validPartyRestCommand } from "./party-rest-plan.js";
 import { partyCharacter, partyRestBinding, partyRestSeat } from "./party-rest-scope.js";
+import { clearPotionMarkers } from "./potion-tracker.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
@@ -57,6 +58,7 @@ export function registerPartyRestRoutes(app: FastifyInstance, deps: Authenticate
     // any rules, audit entries and idempotency receipt, only after the save.
     store.state.partyRests = store.state.partyRests.filter(plan => plan.campaignId !== campaignId);
     store.state.partyRests.push(next);
+    const publishTracker = clearPotionMarkers(deps, userId, updates);
     const changes = updates.map(({ actor, data }) => {
       const before = actor.updatedAt;
       actor.data = data;
@@ -71,11 +73,13 @@ export function registerPartyRestRoutes(app: FastifyInstance, deps: Authenticate
       campaignId, action: "partyRest." + command.action, targetType: "partyRest", targetId: next.id,
       after: { phase: next.phase, updatedAt: next.updatedAt, restType: next.restType },
     });
-    for (const { actor, eventId } of changes) dispatchRuleAction(deps, {
+    const short = next.restType === "short";
+    dispatchRuleAction(deps, ...changes.map(({ actor, eventId }) => ({
       campaignId, sourceActorId: actor.id, targetActorIds: [actor.id], eventId,
-      event: next.restType === "short" ? "shortRest" : "longRest", label: next.restType === "short" ? "Short rest" : "Long rest",
-    });
+      event: short ? "shortRest" as const : "longRest" as const, label: short ? "Short rest" : "Long rest",
+    })));
     store.save();
+    publishTracker();
     for (const { actor } of changes) broadcastActorUpdated(broadcast, actor);
     broadcast(createEvent({ campaignId, type: "partyRest.updated", payload: {} }), {
       refreshFor: viewer => audience.has(viewer) || !!partyRestSeat(store, campaignId, viewer)?.manager,

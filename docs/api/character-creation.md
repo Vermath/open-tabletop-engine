@@ -13,6 +13,10 @@ For your own build, choose **Next**. On **Origin** or **Background**, **Fill cho
 3. Open **Plan a character** again to read feedback. **Edit plan** and **Resend to GM** replace your previous submission. **Withdraw plan** removes it and the feedback. A stale review cannot create a character.
 4. After approval, open your character in **Party**. If you’re viewing someone else’s private profile in **Actors**, you can switch directly to your own sheet there.
 
+Accepting a new invitation as the same active player keeps the submitted plan and any GM feedback, even on another device. Your unsent edits stay in the browser where you made them. Changing roles or leaving the table invalidates the submitted plan.
+
+If your connection drops while sending, check **Party** and your shared plan after reconnecting. The GM may have approved the character before your browser received confirmation. You can resume a saved draft without sending it. Send again only if the GM still needs it.
+
 For a separate copy, **Download plan** on Finish saves the name and choices in a JSON file. From a fresh Class step choose **Load plan**. Choose the owner again when creating directly. Recorded rolls become manual scores in the file because the receipt belongs to the original seat. Share the file privately.
 
 ## Choose scores on Background

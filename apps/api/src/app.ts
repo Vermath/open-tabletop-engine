@@ -1,15 +1,19 @@
+import {
+  combatActionPayloadForUser, combatantPayloadForUser, isRulesActionResolutionResult, rulesResolutionPayloadForUser,
+} from "./combat-action-projection.js";
 import { describeWeaponTargeting, pendingWeaponTargetConflict, resolveWeaponTargeting } from "./weapon-targeting.js";
 import { rollReviewedAction } from "./reviewed-action.js";
 import { planWeaponStrike } from "./weapon-strike.js";
 import {
-  applyPendingCombatAction, isStrikeResolution, strikeEquipmentRevision,
+  applyPendingCombatAction, strikeEquipmentRevision,
   combatActionEffectSummary,
   createPendingCombatAction,
   dnd5eSrdCriticalOutcomesForCombatAction,
   type SystemRollPoolEffectResult, type SystemRollEffectResult,
 } from "./pending-combat-action.js";
-import { alwaysPreparedAtNextLevel, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
+import { advancementSpellContext, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice, pendingAdvancementForActor } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
+import { clearPotionMarkers, potionTrackerRevision } from "./potion-tracker.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
 import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
 import {
@@ -39,13 +43,13 @@ import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compend
 import { campaignActorsInOrder, findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
-import { characterPlanEventForReader, characterPlansForReader, registerCharacterPlanRoutes } from "./character-plan-routes.js";
+import { activePlayerPlan, characterPlanEventForReader, characterPlansForReader, registerCharacterPlanRoutes } from "./character-plan-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
 import { registerCharacterManagementRoutes } from "./character-management-routes.js";
 import { detectionAccess, detectionSeat } from "./detection.js";
 import { detectionReplayAllowed, registerDetectionRoutes } from "./detection-routes.js";
 import { registerStrikeDefenseRoutes } from "./strike-defense-routes.js";
-import { canAnswerDefense, defenseParticipantsCurrent, offerStrikeDefense } from "./strike-defense.js";
+import { defenseParticipantsCurrent, offerStrikeDefense } from "./strike-defense.js";
 import { registerPartyRestRoutes } from "./party-rest-routes.js";
 import { partyRestForUser, partyRestReplayAllowed } from "./party-rest-scope.js";
 import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions, systemCastingRequestError, controlledCreatureSlotLevel } from "./actor-runtime.js";
@@ -128,7 +132,6 @@ import {
   inventoryEventForUser,
   itemAudienceChange,
   canReadItemPrivateData,
-  canReadItemPrivateDataById,
   itemPayloadForUser,
   canReadEncounter,
   encounterPayloadForUser,
@@ -376,7 +379,7 @@ import {
   type Dnd5eSrdRestPreviewRequest,
 } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
-import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration } from "@open-tabletop/system-sdk";
+import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
   DND5E_INVENTORY_METADATA_KEY,
@@ -388,6 +391,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import { combatEnvironmentView, environmentMechanicAuditSummary, normalizeCombatEnvironmentMechanic, type CombatEnvironmentMechanicBody } from "./combat-environment.js";
 import { legendaryView, planLegendaryUse, type LegendaryInput } from "./dnd-legendary-combat.js";
+import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -505,7 +509,7 @@ import {
   pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
 } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
-import { dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
+import { reactionSpellEvents, dispatchResolvedAction, dispatchRuleAction, dispatchRuleTurn } from "./table-rule-actions.js";
 import { expireRuleModifiers } from "./table-rule-modifiers.js";
 import { canExportTableRules, ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
@@ -707,7 +711,7 @@ interface CampaignOwnershipTransferBody {
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
-type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
+type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown; endPotionEffect?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type AiMemoryPatchBody = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy">> & { worldId?: string | null; subject?: string | null; confidence?: number | null; status?: AiMemoryFactStatus; expectedUpdatedAt: string };
 interface StructuredSessionRecap {
@@ -2907,8 +2911,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const role = assignableInviteRole(request.body?.role);
     if (!role) return badRequest(reply, "role must be gm, assistant_gm, player, or observer");
     const before = { role: member.role };
-    member.role = role;
-    member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+    updateCampaignMemberRole(store, member, role);
     appendServerAuditLog(store, userId, { campaignId: member.campaignId, action: "campaign.member.update", targetType: "campaign_member", targetId: member.id, before, after: { role: member.role, userId: member.userId } });
     store.save();
     broadcast(createEvent({ campaignId: member.campaignId, type: "campaign.member.updated", actorUserId: userId, targetId: member.id, payload: member }));
@@ -3066,8 +3069,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         member = createTimestamped("mem", { campaignId: invite.campaignId, userId: user.id, role: invite.role }) satisfies CampaignMember;
         store.state.members.push(member);
       } else if (member.role !== "owner") {
-        member.role = invite.role;
-        member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+        updateCampaignMemberRole(store, member, invite.role);
       }
       invite.acceptedAt = nowIso();
       invite.acceptedByUserId = user.id;
@@ -5382,6 +5384,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!canUpdate) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D actor fields");
     }
     const patch = actorPatchFromBody(request.body);
+    const ending = request.body.endPotionEffect;
+    if (ending !== undefined) {
+      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+      if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || !opaqueHeaderText(request.headers["idempotency-key"]) ||
+          Object.keys(request.body).some(key => key !== "expectedUpdatedAt" && key !== "endPotionEffect") ||
+          !isRecord(ending) || ending.confirm !== true || typeof ending.id !== "string" || !ending.id || ending.id.length > 4096 ||
+          (ending.expectedCombatUpdatedAt !== undefined && (typeof ending.expectedCombatUpdatedAt !== "string" || !Number.isFinite(Date.parse(ending.expectedCombatUpdatedAt)))) ||
+          Object.keys(ending).some(key => !["id", "confirm", "expectedUserId", "expectedCombatUpdatedAt"].includes(key))) {
+        return badRequest(reply, "Confirm one D&D potion effect with a separate keyed request.");
+      }
+      if (ending.expectedUserId !== userId) return forbidden(reply, "The active account changed. Review the sheet again.");
+      const result = endDnd5eSrdPotionEffects(actor.data, { id: ending.id });
+      if (!result.ended.length) return conflict(reply, "That potion effect is no longer active. Check the sheet again.");
+      const trackerRevision = potionTrackerRevision(store, actor, result.data);
+      if (trackerRevision && trackerRevision !== ending.expectedCombatUpdatedAt) return conflict(reply, "Combat changed. Refresh and review the potion effect again.");
+      patch.data = result.data;
+    }
     if (request.body.ownerUserId !== undefined) {
       const ownerUserId = campaignActorOwnerUserId(store, actor.campaignId, request.body.ownerUserId);
       if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
@@ -5390,18 +5409,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const candidateActor = { ...structuredClone(actor), ...patch } as Actor;
     if (patch.systemId !== undefined && !findRegisteredSystem(store.state, candidateActor.systemId)) return badRequest(reply, "Actor systemId must reference an installed system");
     assertDeclarativeSystemRecord(store.state, "actors", candidateActor);
-    if ((request.body.data !== undefined || request.body.systemId === DND_5E_SRD_SYSTEM_ID) && candidateActor.systemId === DND_5E_SRD_SYSTEM_ID) {
+    if ((patch.data !== undefined || request.body.systemId === DND_5E_SRD_SYSTEM_ID) && candidateActor.systemId === DND_5E_SRD_SYSTEM_ID) {
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdActorManagedData(candidateActor), Boolean(manualOverrideReason.value));
       if (validationError) return badRequest(reply, validationError);
     }
     const previousUpdatedAt = actor.updatedAt;
     const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId, patch.permissions);
     const updatedAt = nextRevisionTimestamp(actor.updatedAt);
+    const publishTracker = ending === undefined ? undefined : clearPotionMarkers({ store, broadcast }, userId, [{ actor, data: candidateActor.data }]);
     Object.assign(actor, patch, { updatedAt });
+    if (ending !== undefined) appendServerAuditLog(store, userId, {
+      campaignId: actor.campaignId, action: "actor.potionEnded", targetType: "actor", targetId: actor.id,
+      before: { updatedAt: previousUpdatedAt }, after: { updatedAt },
+    });
     if (uniqueDndManagedRoots.length > 0) {
       appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.dndManualOverride", targetType: "actor", targetId: actor.id, before: { updatedAt: previousUpdatedAt, managedRoots: uniqueDndManagedRoots }, after: { updatedAt, managedRoots: uniqueDndManagedRoots, reason: manualOverrideReason.value } });
     }
     store.save();
+    publishTracker?.();
     broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }), audienceChange);
     return actorPayloadForUser(store, userId, actor);
   });
@@ -5920,7 +5945,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const shares = rewardShares(totalXp, totalGp, recipients.length);
     const changedAt = nextRevisionTimestamp([combat.updatedAt, ...recipients.map((actor) => actor.updatedAt)].sort().at(-1)!);
     for (const actor of recipients) {
-      actor.data = rewardedData(actor, shares.xpPerActor, shares.gpPerActor);
+      actor.data = rewardedData(store, userId, actor, shares);
       actor.updatedAt = changedAt;
     }
     const reward = createTimestamped("rwrd", {
@@ -5988,7 +6013,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);
     if (source && isRulesActionResolutionResult(action.resolution) && isRecord(action.resolution.action?.metadata)) {
-      dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution });
+      const defenseRollId = action.resolution.action.metadata.defenseRollId;
+      const reactions = action.defense?.choice === "shield" && typeof defenseRollId === "string"
+        ? reactionSpellEvents(combat.campaignId, mutation.id, action.defense.actorId, action.defense.actorId, "Shield", defenseRollId)
+        : [];
+      dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution }, reactions);
     }
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
@@ -6118,12 +6147,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
     store.state.combats.push(combat);
+    const notifyRecharges = checkMonsterRecharge(store, userId, combat);
     dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     store.state.rolls.push(...rolls);
     store.state.chat.push(...chatMessages);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.started", targetType: "combat", targetId: combat.id, after: { ...combatAuditSummary(combat), sceneId: scene.id, rolledInitiativeCount: rolls.length } });
     store.save();
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.started", actorUserId: userId, targetId: combat.id, payload: combat }));
     for (const roll of rolls) {
       broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
@@ -6172,6 +6203,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ),
     }) satisfies Combat;
     store.state.combats.push(combat);
+    const notifyRecharges = checkMonsterRecharge(store, userId, combat);
     dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.started", targetType: "combat", targetId: combat.id, after: combatAuditSummary(combat) });
@@ -6179,6 +6211,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     for (const deactivatedCombat of deactivatedCombats) {
       broadcast(createEvent({ campaignId: deactivatedCombat.campaignId, type: "combat.ended", targetId: deactivatedCombat.id, payload: deactivatedCombat }));
     }
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.started", targetId: combat.id, payload: combat }));
     if (campaignRevision) broadcast(createEvent({ campaignId: campaignRevision.id, type: "campaign.updated", actorUserId: userId, targetId: campaignRevision.id, payload: campaignRevision }));
     return combatPayloadForUser(store, userId, combat);
@@ -6245,6 +6278,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return badRequest(reply, "saveOutcomes may only be supplied while advancing the combat turn or round");
     }
     let rulesProgression: DndCombatTurnProgression | undefined;
+    let notifyRecharges: ReturnType<typeof checkMonsterRecharge>;
     let updatedActors: Actor[] = [];
     if (forwardTurnProgression) {
       const actorAllowed = requireCampaignPermission(store, reply, request.headers, combat.campaignId, "actor.update");
@@ -6254,11 +6288,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return reply.code(422).send({ error: "combat_progression_outcomes_required", message: "Resolve every due repeat save before advancing combat.", phases: rulesProgression.results.map((result) => result.phase), events: rulesProgression.results.flatMap((result) => result.events), unresolvedEventIds: rulesProgression.results.flatMap((result) => result.unresolvedEventIds), canApply: false, combatUpdatedAt: combat.updatedAt });
       }
       nextCombat = rulesProgression.combat;
+      notifyRecharges = checkMonsterRecharge(store, userId, nextCombat, rulesProgression.actors);
       updatedActors = rulesProgression.actors.flatMap((nextActor) => {
         const actor = store.state.actors.find((candidate) => candidate.id === nextActor.id && candidate.campaignId === combat.campaignId);
         if (!actor || stableJson(actor.data) === stableJson(nextActor.data)) return [];
         actor.data = structuredClone(nextActor.data);
-        actor.updatedAt = changedAt;
+        // An independent sheet edit may already be at or ahead of the combat revision.
+        actor.updatedAt = Date.parse(actor.updatedAt) >= Date.parse(changedAt) ? nextRevisionTimestamp(actor.updatedAt) : changedAt;
         return [actor];
       });
     }
@@ -6271,6 +6307,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();
     for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.turnChanged") : "combat.ended", targetId: combat.id, payload: combat }));
     return combatPayloadForUser(store, userId, combat);
   });
@@ -8795,8 +8832,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.optionId !== undefined && typeof body.optionId !== "string") return "Advancement optionId must be a string";
       if (body.className !== undefined && typeof body.className !== "string") return "Advancement className must be a string";
       if (body.featId !== undefined && typeof body.featId !== "string") return "Advancement featId must be a string";
+      for (const field of ["skillExpertiseChoices", "bonusSkillChoices"]) {
+        const ids = body[field];
+        if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement " + field + " must contain non-empty skill IDs";
+      }
       if (body.weaponMasteryChoices !== undefined && (!Array.isArray(body.weaponMasteryChoices) || body.weaponMasteryChoices.some((weaponId) => typeof weaponId !== "string" || !weaponId.trim()))) return "Advancement weaponMasteryChoices must contain non-empty weapon IDs";
       if (body.classCantripChoices !== undefined && (!Array.isArray(body.classCantripChoices) || body.classCantripChoices.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement classCantripChoices must contain non-empty spell IDs";
+      if (body.wizardSpellbookRecovery !== undefined && (!Array.isArray(body.wizardSpellbookRecovery) || body.wizardSpellbookRecovery.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement wizardSpellbookRecovery must contain non-empty spell IDs";
       if (body.wizardSpellbookAdditions !== undefined && (!Array.isArray(body.wizardSpellbookAdditions) || body.wizardSpellbookAdditions.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement wizardSpellbookAdditions must contain non-empty spell IDs";
       if (body.classPreparedSpellChoices !== undefined && (!Array.isArray(body.classPreparedSpellChoices) || body.classPreparedSpellChoices.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement classPreparedSpellChoices must contain non-empty spell IDs";
       if (body.serverAlwaysPreparedSpellIds !== undefined) return "Advancement always-prepared spell state is server-owned";
@@ -8844,8 +8886,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.operation === "advancement") {
       let advancementRoll: ReturnType<typeof rollFormula> | undefined;
       const preparedBody: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> = { ...previewBody } as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">;
-      const spellChoicesRequested = preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
-      const serverAlwaysPreparedSpellIds = spellChoicesRequested ? alwaysPreparedAtNextLevel(store, actor) : [];
+      const spellChoicesRequested = preparedBody.wizardSpellbookRecovery !== undefined || preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
+      const spells = spellChoicesRequested ? advancementSpellContext(store, actor, preparedBody.className) : undefined;
+      const previewAdvancement = () => previewDnd5eSrdRules({
+        ...preparedBody, actor, ...(spells ? { serverAlwaysPreparedSpellIds: spells.alwaysPreparedSpellIds } : {}),
+      }, spells);
       if (body.prepare === true) {
         const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
         if (!idempotencyKey) return badRequest(reply, "Prepared advancement preview requires an Idempotency-Key header");
@@ -8856,21 +8901,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           advancementRoll = rollFormula(`1${dnd5eSrdClassHitDieSize(path.className, actor)}`);
           preparedBody.hitPointRoll = advancementRoll.total;
         }
-        const preview = previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
+        const preview = previewAdvancement();
         const durableIncompleteChoice = preview.status === "blocked" && preview.blockers.length > 0 && preview.blockers.every((blocker) => blocker.code === "rules.choice_required");
-        const previous = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
-        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: previous ? nextRevisionTimestamp(previous.updatedAt) : nowIso() } : undefined;
+        const previous = pendingAdvancementForActor(store, actor);
+        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: previous ? nextRevisionTimestamp(previous.updatedAt) : nowIso() } : undefined;
         if (pendingAdvancement) {
           rememberAdvancement(store.state, pendingAdvancement);
           appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: preview.status === "ready" ? "actor.advancementPrepared" : "actor.advancementDrafted", targetType: "actor", targetId: actor.id, before: previous ? { pendingAdvancementId: previous.id, preparedPreviewKey: previous.preparedPreviewKey } : undefined, after: { pendingAdvancementId: pendingAdvancement.id, status: pendingAdvancement.status, preparedPreviewKey: pendingAdvancement.preparedPreviewKey, actorUpdatedAt: actor.updatedAt } });
           store.save();
         }
-        const spellItemUpdatedAt = isRecord(preview.details) && isRecord(preview.details.spellAdvancement)
-          ? Object.fromEntries(actorItems(store, actor).filter((item) => item.type === "spell").map((item) => [item.id, item.updatedAt]))
+        const spellItemUpdatedAt = spells && isRecord(preview.details) && isRecord(preview.details.spellAdvancement)
+          ? Object.fromEntries(spells.spellItems.map((item) => [item.id, item.updatedAt]))
           : undefined;
         return preview.status === "ready" ? { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, ...(spellItemUpdatedAt ? { itemUpdatedAt: spellItemUpdatedAt } : {}), request: structuredClone(preparedBody), ...(pendingAdvancement ? { pendingAdvancement } : {}), ...(advancementRoll ? { advancementRoll } : {}) } } : { ...preview, ...(pendingAdvancement ? { draft: { pendingAdvancement } } : {}) };
       }
-      return previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
+      return previewAdvancement();
     }
     if (body.operation === "rest") {
       const preparedBody: Omit<Dnd5eSrdRestPreviewRequest, "actor"> = { ...previewBody } as Omit<Dnd5eSrdRestPreviewRequest, "actor">;
@@ -8890,7 +8935,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           }
         }
         const preview = previewDnd5eSrdRules({ ...preparedBody, actor });
-        return { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, request: structuredClone(preparedBody) } };
+        const combatUpdatedAt = potionTrackerRevision(store, actor);
+        return { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, ...(combatUpdatedAt && { combatUpdatedAt }), request: structuredClone(preparedBody) } };
       }
       return previewDnd5eSrdRules({ ...preparedBody, actor });
     }
@@ -9453,6 +9499,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     if (actionBody.expectedUpdatedAt !== undefined && (typeof actionBody.expectedUpdatedAt !== "string" || !actionBody.expectedUpdatedAt.trim())) {
       return badRequest(reply, "expectedUpdatedAt must be a non-empty string");
+    }
+    if (actor.systemId === DND_5E_SRD_SYSTEM_ID && actionBody.rechargeCheck !== undefined) {
+      if (!canCampaign(store, userId, actor.campaignId, "combat.manage") || !canUpdateActorForUser(store, userId, actor)) {
+        return forbidden(reply, "A manual recharge check requires combat and actor management.");
+      }
+      if (!Number.isInteger(actionBody.rechargeCheck) || actionBody.rechargeCheck < 1 || actionBody.rechargeCheck > 6) {
+        return badRequest(reply, "A manual recharge check must be a whole d6 result from 1 to 6.");
+      }
     }
     if (actionBody.strike !== undefined && typeof actionBody.strike !== "boolean") return badRequest(reply, "strike must be a boolean");
     if (actionBody.lightExtraAttack !== undefined && (typeof actionBody.lightExtraAttack !== "boolean" || actor.systemId !== DND_5E_SRD_SYSTEM_ID)) return badRequest(reply, "lightExtraAttack must be a D&D weapon attack option");
@@ -18565,6 +18619,14 @@ function campaignVisibility(value: unknown, fallback?: Campaign["visibility"]): 
   return fallback;
 }
 
+function updateCampaignMemberRole(store: StateStore, member: CampaignMember, role: CampaignMember["role"]) {
+  const plan = member.role === "player" && role === "player"
+    ? activePlayerPlan(store, member.campaignId, member.userId) : undefined;
+  member.role = role;
+  member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+  if (plan) plan.memberUpdatedAt = member.updatedAt;
+}
+
 function assignableInviteRole(value: unknown): Exclude<UserRole, "owner" | "plugin" | "ai_assistant"> | undefined {
   if (value === "player" || value === "observer" || value === "assistant_gm" || value === "gm") return value;
   return undefined;
@@ -18951,95 +19013,6 @@ function combatPayloadForUser(store: StateStore, userId: string, combat: Combat)
       )
     : Math.min(combat.turnIndex, Math.max(0, visibleCombatants.length - 1));
   return { ...combat, turnIndex: visibleTurnIndex, turnPresentation, combatants: visibleCombatants.map((combatant) => combatantPayloadForUser(store, userId, combat.campaignId, combatant)), ...(combat.actions ? { actions: combat.actions.map((action) => combatActionPayloadForUser(store, userId, combat.campaignId, action)) } : {}), ...environment.visible, ...(combat.effectScheduleEvents ? { effectScheduleEvents: combat.effectScheduleEvents.filter((event) => canManage || canReadActorPrivateDataById(store, userId, combat.campaignId, event.actorId)) } : {}), ...(combat.legendaryActionPrompts ? { legendaryActionPrompts: legendary?.prompts ?? [] } : {}) };
-}
-
-function combatantPayloadForUser(store: StateStore, userId: string, campaignId: string, combatant: Combat["combatants"][number]): Combat["combatants"][number] {
-  if (!combatant.actorId || canReadActorPrivateDataById(store, userId, campaignId, combatant.actorId)) return combatant;
-  const redacted = { ...combatant };
-  delete redacted.conditions;
-  delete redacted.deathSaveSuccesses;
-  delete redacted.deathSaveFailures;
-  delete redacted.deathSaveOutcome;
-  delete redacted.resourceKey;
-  delete redacted.resourceLabel;
-  delete redacted.resourceUsed;
-  delete redacted.resourceSpent;
-  return redacted;
-}
-
-function combatActionPayloadForUser(store: StateStore, userId: string, campaignId: string, action: CombatAction): CombatAction {
-  const canModerate = canCampaign(store, userId, campaignId, "combat.manage") || canCampaign(store, userId, campaignId, "chat.moderate");
-  const canReadRoll = (visibility: CombatAction["rolls"][number]["visibility"]): boolean => visibility === "public" || canModerate || (visibility === "whisper" && action.requestedByUserId === userId);
-  const rolls = action.rolls.filter((roll) => canReadRoll(roll.visibility));
-  const privateStrike = isStrikeResolution(action.resolution) && !canCampaign(store, userId, campaignId, "combat.manage");
-  const actorUpdates = action.actorUpdates
-    .filter((row) => !privateStrike || row.actorId === action.actorId || action.targetActorIds.includes(row.actorId))
-    .map((update) => (canReadActorPrivateDataById(store, userId, campaignId, update.actorId) ? update : { ...update, before: {}, after: {} }));
-  const itemUpdates = action.itemUpdates?.filter((update) => canReadItemPrivateDataById(store, userId, campaignId, update.itemId));
-  const hiddenRoll = rolls.length !== action.rolls.length;
-  const resolution = hiddenRoll ? undefined : rulesResolutionPayloadForUser(store, userId, campaignId, action.resolution);
-  const { defense, ...base } = action;
-  const visibleDefense = defense && canAnswerDefense(store, userId, action) && defenseParticipantsCurrent(store, action);
-  return {
-    ...base, ...(visibleDefense && { defense }), rolls, resolution,
-    actorUpdates: hiddenRoll ? [] : actorUpdates,
-    ...(privateStrike && { expectedActorUpdatedAt: undefined, expectedItemUpdatedAt: undefined }),
-    ...(action.itemUpdates && { itemUpdates: hiddenRoll ? [] : itemUpdates }),
-    ...(hiddenRoll && { resultSummary: undefined, effects: [], criticalOutcomes: undefined, continuationId: undefined }),
-  };
-}
-
-function rulesResolutionPayloadForUser(store: StateStore, userId: string, campaignId: string, value: unknown): RulesActionResolutionResult | undefined {
-  if (!isRulesActionResolutionResult(value)) return undefined;
-  const sourceVisible = canReadActorPrivateDataById(store, userId, campaignId, value.actorId);
-  const strike = isStrikeResolution(value);
-  const actorUpdates = value.actorUpdates
-    .filter((row) => !strike || row.actorId === value.actorId || value.rolls.some((roll) => roll.targetActorId === row.actorId)
-      || canReadActorPrivateDataById(store, userId, campaignId, row.actorId))
-    .map((update) => (canReadActorPrivateDataById(store, userId, campaignId, update.actorId) ? update : { ...update, before: {}, after: {} }));
-  const itemUpdates = value.itemUpdates.filter((item) => canReadItemPrivateData(store, userId, campaignId, item));
-  const referencedActorIds = [value.actorId, ...value.actorUpdates.map((update) => update.actorId), ...value.effects.map((effect) => effect.targetActorId), ...value.conditions.map((condition) => condition.actorId), ...value.pendingSaves.map((pendingSave) => pendingSave.actorId), ...value.pendingReactions.map((pendingReaction) => pendingReaction.actorId), ...value.rolls.map((roll) => roll.targetActorId), ...(value.concentrationCleanups ?? []).flatMap((cleanup) => [cleanup.sourceActorId, ...cleanup.targetActorIds]), ...value.auditEvents.flatMap((auditEvent) => [auditEvent.actorId, auditEvent.targetActorId])].filter((actorId): actorId is string => typeof actorId === "string" && actorId.length > 0);
-  const hiddenActorIds = new Set(referencedActorIds.filter((actorId) => !canReadActorPrivateDataById(store, userId, campaignId, actorId)));
-  const effects = value.effects.map((effect) => {
-    if (!hiddenActorIds.has(effect.targetActorId)) return effect;
-    return { type: effect.type, targetActorId: effect.targetActorId, targetActorName: effect.targetActorName, ...(typeof effect.amount === "number" ? { amount: effect.amount } : {}), ...(typeof effect.damageType === "string" ? { damageType: effect.damageType } : {}), ...(Array.isArray(effect.damageTypes) ? { damageTypes: effect.damageTypes } : {}), ...(typeof effect.effectChoice === "string" ? { effectChoice: effect.effectChoice } : {}), ...(effect.choiceKind ? { choiceKind: effect.choiceKind } : {}), ...(typeof effect.conditionId === "string" ? { conditionId: effect.conditionId } : {}), ...(typeof effect.conditionName === "string" ? { conditionName: effect.conditionName } : {}), ...(typeof effect.duration === "string" ? { duration: effect.duration } : {}) };
-  });
-  const rolls = value.rolls.map((roll) => {
-    const rollActorVisible = roll.targetActorId ? !hiddenActorIds.has(roll.targetActorId) : sourceVisible;
-    return rollActorVisible ? roll : { ...roll, baseFormula: "", formula: "", d20Mode: undefined, advantageSources: [], disadvantageSources: [], saveOutcome: undefined };
-  });
-  const auditEvents = value.auditEvents.filter((row) => !strike || !hiddenActorIds.has(row.actorId) && (!row.targetActorId || !hiddenActorIds.has(row.targetActorId))).map((auditEvent) => {
-    const hiddenActor = auditEvent.actorId ? hiddenActorIds.has(auditEvent.actorId) : !sourceVisible;
-    const hiddenTarget = auditEvent.targetActorId ? hiddenActorIds.has(auditEvent.targetActorId) : false;
-    return hiddenActor || hiddenTarget ? { ...auditEvent, message: "Resolution event redacted", data: undefined } : auditEvent;
-  });
-  const { defenseBinding: _binding, defenseReceipt: _receipt, ...metadata } = value.action.metadata ?? {};
-  return {
-    ...value,
-    action: sourceVisible ? { ...value.action, metadata } : { ...value.action, metadata: {}, ledger: undefined },
-    rolls,
-    resourceConsumption: sourceVisible ? value.resourceConsumption : [],
-    usage: sourceVisible ? value.usage : undefined,
-    attunement: sourceVisible ? value.attunement : undefined,
-    actorUpdates,
-    itemUpdates,
-    effects,
-    conditions: value.conditions.filter((condition) => !hiddenActorIds.has(condition.actorId)),
-    pendingSaves: value.pendingSaves.map((pendingSave) => (hiddenActorIds.has(pendingSave.actorId) ? { ...pendingSave, reason: "Save required", success: undefined, conditionIds: undefined } : pendingSave)),
-    pendingReactions: value.pendingReactions.filter((pendingReaction) => !hiddenActorIds.has(pendingReaction.actorId)),
-    concentrationCleanups: sourceVisible ? value.concentrationCleanups?.filter((cleanup) => !strike || !hiddenActorIds.has(cleanup.sourceActorId)).map((cleanup) => ({ ...cleanup, targetActorIds: cleanup.targetActorIds.filter((actorId) => !hiddenActorIds.has(actorId)) })) : undefined,
-    warnings: sourceVisible && hiddenActorIds.size === 0 ? value.warnings :
-      sourceVisible && typeof value.action.metadata.weaponMapSummary === "string" ? [value.action.metadata.weaponMapSummary] : [],
-    auditEvents,
-    blocked: value.blocked ? (sourceVisible && hiddenActorIds.size === 0 ? value.blocked : { code: "resolution_blocked", reason: "Resolution blocked" }) : undefined,
-    pendingChoice: sourceVisible ? value.pendingChoice : undefined,
-    deathSave: sourceVisible ? value.deathSave : undefined,
-    manualResolutionRequired: value.manualResolutionRequired ? (sourceVisible && hiddenActorIds.size === 0 ? value.manualResolutionRequired : { reason: "Manual resolution required", metadata: {} }) : undefined,
-  };
-}
-
-function isRulesActionResolutionResult(value: unknown): value is RulesActionResolutionResult {
-  return Boolean(isRecord(value) && typeof value.systemId === "string" && typeof value.actorId === "string" && typeof value.rollId === "string" && Array.isArray(value.rolls) && Array.isArray(value.actorUpdates) && Array.isArray(value.itemUpdates) && Array.isArray(value.effects) && Array.isArray(value.conditions) && Array.isArray(value.pendingSaves) && Array.isArray(value.pendingReactions) && Array.isArray(value.auditEvents));
 }
 
 // Apply the same visibility before pagination and in the snapshot. A change

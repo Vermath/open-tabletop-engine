@@ -2,6 +2,7 @@ import type {
   AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
 } from "@open-tabletop/api-contracts";
 import type { Actor, Item } from "@open-tabletop/core";
+import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
 import type { SpellLaunch } from "./launcher.js";
 
@@ -16,17 +17,21 @@ export const coverLabel: Record<AreaSpellCover, string> = {
 };
 
 export function slotLabel(slot: AreaSpellSlot) {
+  if (slot === "feature") return "Feature use · no slot";
   return slot === "pact" ? "Pact Magic" : slot ? "Level " + slot + " slot" : "Cantrip · no slot";
 }
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
-  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + (spell.data.spellAttack ? "-attack" : "-damage"), true, undefined, undefined, launch.quickRoll);
+  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + (dnd5eSpellUsesAttack(spell.data) ? "-attack" : "-damage"), true, undefined, undefined, launch.quickRoll);
   if (plan.control?.kind !== "cast") return [];
   return plan.control.choices.flatMap(({ value, label, pool }): Array<{ slot: AreaSpellSlot; label: string; empty: boolean }> => {
-    if (value !== "pact" && !/^[1-9]$/.test(value)) return [];
+    if (value !== "pact" && value !== "feature" && !/^[1-9]$/.test(value)) return [];
+    // On a merged grant, the current sheet can provide the class spell
+    // before the character reaches the level for its lineage use.
+    if (value === "feature" && launch.quickRoll && !launch.quickRoll.metadata?.freeCastResource) return [];
     return [{
-      slot: value === "pact" ? value : Number(value), empty: pool?.current === 0,
+      slot: value === "pact" || value === "feature" ? value : Number(value), empty: pool?.current === 0,
       label: label + (pool ? " · " + pool.current + "/" + pool.max + " left" : " · check on cast"),
     }];
   });
@@ -47,14 +52,16 @@ export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellT
   if (skippedTarget(target, next)) {
     delete next.strikes;
     delete next.damage;
+    delete next.components;
     delete next.save;
     delete next.concentration;
   }
   if (next.save === "sculpt") {
     delete next.damage;
+    delete next.components;
     delete next.concentration;
   }
-  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.concentration || next.strikes?.length) targets.push(next);
+  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.components || next.concentration || next.strikes?.length) targets.push(next);
   return { ...current, targets };
 }
 
@@ -100,7 +107,8 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
       }
     }
     if (!interrupted && !review.directed) {
-      if (rulings.damage === undefined) return "Enter shared damage from your dice.";
+      if (review.components ? review.components.some(part => !rulings.components?.some(row => row.damageType === part.damageType))
+        : rulings.damage === undefined) return "Enter shared damage from your dice.";
       if (review.targets.some(target => {
         const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
         return !target.automaticFailure && !skippedTarget(target, row) && !row.save;
@@ -117,8 +125,8 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
 export function rulingProblem(rulings: AreaSpellRulings) {
   if (rulings.note?.trim()) return;
   const targets = rulings.targets ?? [];
-  if (rulings.allowPosition || rulings.damage !== undefined || rulings.counters?.some(choice => choice.save) ||
-      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration || row.strikes?.length)) {
+  if (rulings.allowPosition || rulings.damage !== undefined || rulings.components || rulings.counters?.some(choice => choice.save) ||
+      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.components || row.concentration || row.strikes?.length)) {
     return "Record a short GM note for manual rolls or rulings.";
   }
 }

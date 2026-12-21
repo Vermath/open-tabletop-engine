@@ -1306,6 +1306,28 @@ describe("OpenTabletopClient", () => {
     expect(captured[1]?.init?.body).toBeUndefined();
   });
 
+  it("ends only the selected potion effect with the actor revision, user and replay key", async () => {
+    let sent: Request | undefined;
+    const client = new OpenTabletopClient("http://api.test", {
+      token: "ots_test",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent = new Request(input, init);
+        return Response.json({ id: actorId });
+      }) as typeof fetch,
+    });
+    const body = {
+      expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+      endPotionEffect: {
+        id: "ward", expectedUserId: "usr_owner", expectedCombatUpdatedAt: "2026-07-13T00:00:00.000Z", confirm: true as const,
+      },
+    };
+    await client.updateActor(actorId, body, "end-ward");
+    expect(sent?.method).toBe("PATCH");
+    expect(sent?.url).toBe("http://api.test/api/v1/actors/" + actorId);
+    expect(sent?.headers.get("Idempotency-Key")).toBe("end-ward");
+    expect(await sent?.json()).toEqual(body);
+  });
+
   it("sends compendium filters, actor revisions, conflict choices, and replay keys", async () => {
     const captured: Array<{ url: string; init?: RequestInit }> = [];
     const client = new OpenTabletopClient("http://api.test", {

@@ -18,7 +18,19 @@ After a Giant Spider hits, select **Bite Damage** for that target. The sheet sho
 
 The same flow works for 88 attacks across 84 SRD stat blocks. The server checks the original attack against the catalog and records both amounts in `resolution.action.metadata.damageBreakdown`. Confirmation reuses the reviewed dice. Older sheets qualify when the original action still matches. The separate attack and damage steps let the GM check the hit first.
 
+When a player sends the roll for approval, **Combat → Pending combat actions** shows the GM the rolled amounts, the defenses that applied and the target’s HP change. If equipment changes before confirmation, reject the outdated request and review the damage again.
+
 If the action needs a save or another ruling, uses a modified formula, or lacks a verified split, roll the damage and use **Reviewed typed damage** to enter each amount. The combined total alone cannot establish what an immunity blocks.
+
+## Recharge
+
+Try the Ape’s **Rock Attack**. A hit or miss spends Rock during combat. Review the damage separately on a hit. At the start of the ape’s next turn, **Combat** shows the GM a d6 roll. A 6 brings Rock back. Choose **Verify die** to check the saved result against its recorded seed.
+
+The host checks each spent d6 power whose charge matches a current stat-block action. This includes opening turns in a new fight. A failed check waits for the next round. Stepping back and forward in the same round, retrying a request or reloading a sheet gives no extra chance. A Short or Long Rest restores these powers. Daily and rest-only counters keep their own schedules.
+
+To honor a physical die instead, go to **Actors → Actions** on the monster’s turn. Choose the spent power, open **Use a table roll** and select the d6 result. A successful ruling recharges and spends that power when you confirm the reviewed action. Closing the choice before review cancels the ruling. You cannot use it to spend a power twice this turn. The original roll remains verifiable.
+
+The manager needs actor edit, private-sheet and dice permissions. The roll log is GM-only. The current check and availability are part of the private actor record. A reviewed actor roll accepts an integer `rechargeCheck` from 1 to 6 for the table ruling. Custom recharge rules outside the supported ranges require manual resolution.
 
 ## Legendary turns
 

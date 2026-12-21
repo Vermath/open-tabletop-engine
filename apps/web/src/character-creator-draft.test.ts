@@ -88,6 +88,8 @@ describe("character creator draft recovery", () => {
 
   it.each([
     { ...validDraft, stepIndex: 99 },
+    { ...validDraft, planSendUnconfirmed: "yes" },
+    { ...validDraft, planSendUnconfirmed: true, pending: { systemId: "dnd-5e-srd", idempotencyKey: "create:dfb7a503-96ad-4b82-9c76-a8cf6d5e8d5c" } },
     { ...validDraft, input: { ...validDraft.input, name: 4 } },
     { ...validDraft, input: { ...validDraft.input, classSkillProficiencies: ["athletics", 4] } },
     { ...validDraft, input: { ...validDraft.input, classEquipmentChoices: { weapon: 4 } } },
@@ -152,7 +154,7 @@ describe("character creator draft recovery", () => {
     expect(move.resume(validDraft)).toBe(true);
     expect(readLocalDraft(current, storage)).toEqual(validDraft);
     expect(storage.getItem(old)).toBeNull();
-    expect(move.change()).toBe("idle");
+    expect(move.clearSubmitted()).toBe(true);
     expect(characterDraftStore(member, storage).initial.status).toBe("missing");
   });
 

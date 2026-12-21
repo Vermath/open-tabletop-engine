@@ -36,7 +36,7 @@ const workspaceModules = [
   ["use-board-history.ts", "useBoardHistory"],
   ["use-board-sync.ts", "useBoardSync"],
   ["use-actor-actions.ts", "useActorActions"],
-  ["templates/actions.ts", "templateActions"],
+  ["templates/actions.ts", "templateActions", "annotation-settings.tsx"],
   ["use-roll-damage.tsx", "useRollDamage"],
   ["campaign-plugin-actions.ts", "campaignPluginActions"],
   ["canvas-asset-dock.tsx", "useAssetPicker"],
@@ -69,9 +69,10 @@ describe("App shell architecture budget", () => {
     }
   });
 
-  it.each(workspaceModules)("keeps %s independent of the shell", (file, entry) => {
+  it.each(workspaceModules)("keeps %s independent of the shell", (file, entry, caller?: string) => {
     const implementation = source(file);
-    expect(appSource).toContain(`${entry}(`);
+    expect(caller ? source(caller) : appSource).toContain(`${entry}(`);
+    if (caller) expect(appSource).not.toContain(`from "./${file.replace(/\.ts$/, ".js")}"`);
     expect(implementation).toContain(`export function ${entry}(`);
     expect(implementation).not.toMatch(/from ["']\.\/App(?:\.js)?["']/);
     expect(implementation.trimEnd().split("\n").length).toBeLessThanOrEqual(3_500);

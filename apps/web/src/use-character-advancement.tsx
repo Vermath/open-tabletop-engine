@@ -47,6 +47,7 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
     pendingAdvancement, xp: xpProgress, loadState: advancementLoadState, loadError: advancementLoadError, setPendingAdvancement
   } = advancementCatalog;
   const advancementFields = {
+    skillPool: advancementCatalog.skillPool,
     advancementOptions, advancementGrantsFeat, advancementFeats, multiclassOptions, advancementClassName,
     nextClassLevel: advancementNextClassLevel, requiresSubclass: advancementRequiresSubclass,
     subclassOptions: advancementSubclassOptions, weaponMastery: advancementWeaponMastery, spellAdvancementPaths,
@@ -66,17 +67,21 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
         ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
         ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
         ...(choices.multiclassSkillId ? { multiclassSkillId: choices.multiclassSkillId } : {}),
+        ...(choices.skillExpertiseChoices ? { skillExpertiseChoices: choices.skillExpertiseChoices } : {}),
+        ...(choices.bonusSkillChoices ? { bonusSkillChoices: choices.bonusSkillChoices } : {}),
         ...(choices.fightingStyle ? { fightingStyle: choices.fightingStyle } : {}),
         ...(choices.multiclassToolId ? { multiclassToolId: choices.multiclassToolId } : {}),
         ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
         ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),
+        ...(choices.wizardSpellbookRecovery ? { wizardSpellbookRecovery: choices.wizardSpellbookRecovery } : {}),
         ...(choices.wizardSpellbookAdditions ? { wizardSpellbookAdditions: choices.wizardSpellbookAdditions } : {}),
         ...(choices.classCantripChoices ? { classCantripChoices: choices.classCantripChoices } : {}),
         ...(choices.classPreparedSpellChoices ? { classPreparedSpellChoices: choices.classPreparedSpellChoices } : {}),
         ...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})
       }, { signal: request.controller.signal, idempotencyKey });
       if (!workspaceBoundRequestIsCurrent(request)) throw new Error("The selected campaign changed while advancement was being reviewed.");
-      setPendingAdvancement(preview.preparation?.pendingAdvancement ?? preview.draft?.pendingAdvancement);
+      const saved = preview.preparation?.pendingAdvancement ?? preview.draft?.pendingAdvancement;
+      if (saved) setPendingAdvancement(saved);
       return preview;
     } finally {
       finishWorkspaceBoundRequest(request);
@@ -133,17 +138,26 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
   }
 
   async function cancelSelectedActorPendingAdvancement(pending: Dnd5eSrdPendingAdvancement) {
-    if (!selectedActor || selectedActor.id !== pending.actorId) throw new Error("The saved advancement belongs to a different actor.");
+    if (!selectedActor || selectedActor.id !== pending.actorId || selectedActor.systemId !== pending.systemId ||
+      selectedActor.campaignId !== campaignId || pending.campaignId !== campaignId) {
+      throw new Error("The saved advancement belongs to a different actor.");
+    }
     const actor = selectedActor;
-    const cancelled = await apiDelete<{ cancelled: true; actorId: string; pendingAdvancementId: string }>(
-      `/api/v1/campaigns/${campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement/pending`,
-      {
-        body: { pendingAdvancementId: pending.id, expectedUpdatedAt: actor.updatedAt },
-        idempotencyKey: `advancement-cancel:${browserUuid()}`
+    await runWorkspaceBoundAction(
+      (request) => apiDelete<{ cancelled: true; actorId: string; pendingAdvancementId: string }>(
+        `/api/v1/campaigns/${campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement/pending`,
+        {
+          body: { pendingAdvancementId: pending.id, expectedUpdatedAt: actor.updatedAt },
+          signal: request.controller.signal,
+          idempotencyKey: `advancement-cancel:${browserUuid()}`
+        }
+      ),
+      (cancelled) => {
+        if (cancelled.actorId !== actor.id || cancelled.pendingAdvancementId !== pending.id) return;
+        setPendingAdvancement(undefined, pending.id);
+        setStatus(`${actor.name}'s saved advancement cancelled`);
       }
     );
-    if (cancelled.pendingAdvancementId === pending.id) setPendingAdvancement(undefined);
-    setStatus(`${actor.name}'s saved advancement cancelled`);
   }
 
   async function previewSelectedActorRest(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope> {

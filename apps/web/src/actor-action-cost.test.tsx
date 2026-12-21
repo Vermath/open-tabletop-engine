@@ -182,6 +182,26 @@ describe("actor sheet casting costs", () => {
     expect(dnd5eSrdSheet(wizard, [onlyElf]).quickRolls.some((roll) => roll.id === rollId)).toBe(false);
   });
 
+  it("uses a verified Magic Initiate entry on an older sheet before the lineage unlocks", () => {
+    const entry = "ray-of-sickness";
+    const name = "backgroundMagicInitiate";
+    const fighter = { ...actor, data: { class: "Fighter", level: 1, origin: {
+      [name]: { spell: entry, ability: "intelligence", freeCastResource: name }
+    }, resources: { [name]: { current: 1, max: 1 } } } };
+    const old = spell(entry, { compendiumId: entry, originFeatSpell: true, speciesSpell: true, minimumCharacterLevel: 3,
+      alwaysPrepared: true, spellcastingAbility: "intelligence", freeCastResource: name, freeCastResourceLabel: "Magic Initiate",
+      speciesSpellResource: "tieflingLegacyLevel3" });
+    const sheet = dnd5eSrdSheet(fighter, [old]);
+    const view = actorSheetItems(fighter, [old], sheet.spells);
+    const rollId = "spell-ray-of-sickness-attack";
+    expect(actorActionOptions(fighter, view, sheet.quickRolls).map((action) => action.rollId)).toContain(rollId);
+    expect(view[0]!.data.speciesSpellResource).toBeUndefined();
+    const plan = actorActionResourcePlan(fighter, view, rollId, true, "feature");
+    expect(plan.input).toEqual({ useFreeResource: true });
+    expect(render(plan)).toContain("Magic Initiate · no slot · 1/1 left");
+    expect(old.data.minimumCharacterLevel).toBe(3);
+  });
+
   it("uses only the chosen follow-up allowance, binding the committed level even if that slot is now empty", () => {
     const orb = spell("chromatic-orb");
     const damageId = "spell-chromatic-orb-damage";
@@ -228,6 +248,38 @@ describe("actor sheet casting costs", () => {
 });
 
 describe("server-derived roll modes", () => {
+  it("distinguishes class copies in Actions without leaking formula placeholders or changing roll IDs", () => {
+    const multi = { ...actor, data: { ...actor.data, classes: [{ className: "Cleric", level: 2 }, { className: "Bard", level: 1 }] } };
+    const cleric = spell("healing-word", { preparedForClass: "Cleric", spellcastingAbility: "wisdom" });
+    const bard = { ...spell("healing-word", { preparedForClass: "Bard", spellcastingAbility: "charisma" }), id: "healing-word-bard" };
+    const items = [cleric, bard];
+    const rolls = dnd5eSrdSheet(multi, items).quickRolls;
+    const actions = actorActionOptions(multi, items, rolls).filter((option) => option.rollId.startsWith("spell-"));
+    expect(actions.map(({ rollId, label }) => [rollId, label])).toEqual([
+      [action, "Healing Word Healing · Cleric"], ["spell-healing-word-bard-healing", "Healing Word Healing · Bard"]
+    ]);
+    expect(actions.map(actorActionDiceFormula)).toEqual(["2d4+3", "2d4+0"]);
+    const current = actionRollDisplay(actions[1]!, rolls.find((roll) => roll.id === actions[1]!.rollId),
+      { rollId: actions[1]!.rollId, formula: "2d4+0+2d4" });
+    expect(current.description).toBe("Healing Word Healing: 2d4+0+2d4");
+    const single = actorActionOptions(multi, [cleric, { ...bard, data: { ...bard.data, prepared: false } }], rolls);
+    expect(single.find((row) => row.rollId === action)?.label).toBe("Healing Word Healing");
+  });
+
+  it("keeps class-specific utility labels and the Magic Initiate ability through sheet review", () => {
+    const charm = spell("charm-person", { preparedForClass: "Wizard", spellcastingAbility: "intelligence" });
+    const bard = { ...spell("charm-person", { preparedForClass: "Bard", spellcastingAbility: "charisma" }), id: "charm-bard" };
+    const gift = spell("healing-word", { originFeat: "Magic Initiate (Cleric)", spellcastingAbility: "intelligence" });
+    const items = [charm, bard, gift];
+    const rolls = dnd5eSrdSheet(actor, items).quickRolls;
+    const actions = actorActionOptions(actor, items, rolls);
+    expect(actions.filter((row) => row.rollId.endsWith("-effect")).map((row) => row.label))
+      .toEqual(expect.arrayContaining(["Charm Person Effect · Wizard", "Charm Person Effect · Bard"]));
+    const local = actions.find((row) => row.rollId === action)!;
+    expect(local.description).toBe("Healing Word Healing: 2d4+1");
+    expect(actionRollDisplay(local, rolls.find((roll) => roll.id === action)).description).toBe(local.description);
+  });
+
   it("keeps the true formula and source on actions, including target-specific cancellation", () => {
     const strike = { rollId: "item-lance-attack", description: "Lance Attack: 1d20+4", label: "Lance Attack" };
     const quick = { id: strike.rollId, label: strike.label, formula: "2d20kl1+4", metadata: { d20Mode: "disadvantage", disadvantageSources: ["Poisoned"] } };

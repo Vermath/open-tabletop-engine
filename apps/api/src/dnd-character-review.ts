@@ -27,8 +27,6 @@ const volatileDataKeys = new Set([
   "conditions",
   "rulesEngine",
   "deathSaves",
-  "temporaryHitPoints",
-  "tempHp",
   "current",
   "used",
   "spent",
@@ -83,17 +81,35 @@ export function dndCharacterReviewFingerprint(actor: Actor, items: Item[]): stri
   const fingerprint = buildFingerprint(actor, owned, "current");
   const previous = readDndCharacterReview(actor)?.fingerprint;
   if (!previous || previous === fingerprint) return fingerprint;
-  // Honor only an exact match to a full previous format. Neither historical
-  // format omitted the actor's stored preparation lists.
-  if (isRecord(actor.data.spellcasting) && buildFingerprint(actor, owned, "with-preparation") === previous) return previous;
-  if ((actor.data.attunedItemIds || owned.some((item) => item.data.dnd5eInventory)) &&
-      buildFingerprint(actor, owned, "legacy-inventory") === previous) return previous;
+  // Honor only a full matching digest. Older approvals can predate the first
+  // hit on a sheet, or already include the lifecycle written by that hit.
+  const formats: ReviewFormat[] = ["current"];
+  if (isRecord(actor.data.spellcasting)) formats.push("with-preparation");
+  if (actor.data.attunedItemIds || owned.some((item) => item.data.dnd5eInventory)) formats.push("legacy-inventory");
+  const hasVitals = actor.data.lifeState !== undefined || actor.data.defeated !== undefined || actor.data.temporaryHp !== undefined;
+  for (const format of formats) {
+    if (format !== "current" && buildFingerprint(actor, owned, format) === previous) return previous;
+    if (hasVitals && buildFingerprint(actor, owned, format, true) === previous) return previous;
+  }
   return fingerprint;
 }
 
-function buildFingerprint(actor: Actor, items: Item[], format: "current" | "with-preparation" | "legacy-inventory"): string {
+type ReviewFormat = "current" | "with-preparation" | "legacy-inventory";
+
+function buildFingerprint(actor: Actor, items: Item[], format: ReviewFormat, keepOldVitals = false): string {
   const legacy = format === "legacy-inventory";
   const data = { ...actor.data };
+  // Only the actor's live pools are transient. A form or an item may define
+  // temporary hit points, and a pool's maximum is still part of the build.
+  if (!keepOldVitals) {
+    if (typeof data.lifeState === "string" && ["conscious", "unconscious", "stable", "dead", "defeated"].includes(data.lifeState)) delete data.lifeState;
+    if (typeof data.defeated === "boolean") delete data.defeated;
+  }
+  for (const key of ["temporaryHitPoints", "temporaryHp", "tempHp"]) {
+    if (keepOldVitals && key === "temporaryHp") continue;
+    const value = data[key];
+    if (typeof value === "number" || (isRecord(value) && typeof value.current === "number" && Object.keys(value).length === 1)) delete data[key];
+  }
   if (!legacy) delete data.attunedItemIds;
   if (format === "current" && isRecord(data.spellcasting)) {
     // The same owned spell can be prepared or put away. Retain book

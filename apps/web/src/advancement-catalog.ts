@@ -1,3 +1,4 @@
+import type { AdvancementSkillPool } from "@open-tabletop/api-contracts/character-progression";
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "./api.js";
@@ -16,6 +17,7 @@ export interface XpProgressInfo {
 }
 
 interface AdvancementCatalogData {
+  skillPool?: AdvancementSkillPool;
   actorId: string;
   options: AdvancementOptionInfo[];
   grantsFeat: boolean;
@@ -32,6 +34,7 @@ interface AdvancementCatalogData {
 }
 
 interface AdvancementCatalogResponse {
+  skillPool?: AdvancementSkillPool;
   actorId: string;
   options: AdvancementOptionInfo[];
   advancementClassName?: string;
@@ -82,7 +85,7 @@ export function useAdvancementCatalog(input: { campaignId: string; actor?: Actor
     apiGet<AdvancementCatalogResponse>(`/api/v1/campaigns/${input.campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement`)
       .then((result) => {
         if (cancelled) return;
-        setData({ actorId: result.actorId, options: result.options, grantsFeat: result.grantsFeat ?? false, feats: result.feats ?? [], multiclassOptions: result.multiclassOptions ?? [], className: result.advancementClassName ?? "", nextClassLevel: result.nextClassLevel, requiresSubclass: result.requiresSubclass ?? false, subclassOptions: result.subclassOptions ?? [], weaponMastery: result.weaponMastery, spellAdvancementPaths: result.spellAdvancement?.paths ?? [], pendingAdvancement: result.pendingAdvancement, xp: result.xp });
+        setData({ actorId: result.actorId, skillPool: result.skillPool, options: result.options, grantsFeat: result.grantsFeat ?? false, feats: result.feats ?? [], multiclassOptions: result.multiclassOptions ?? [], className: result.advancementClassName ?? "", nextClassLevel: result.nextClassLevel, requiresSubclass: result.requiresSubclass ?? false, subclassOptions: result.subclassOptions ?? [], weaponMastery: result.weaponMastery, spellAdvancementPaths: result.spellAdvancement?.paths ?? [], pendingAdvancement: result.pendingAdvancement, xp: result.xp });
         setLoadState("ready");
       })
       .catch((error) => {
@@ -94,7 +97,13 @@ export function useAdvancementCatalog(input: { campaignId: string; actor?: Actor
     return () => { cancelled = true; };
   }, [input.actor?.id, input.actor?.systemId, input.actor?.updatedAt, input.campaignId, input.disabled, reloadVersion]);
 
-  const setPendingAdvancement = useCallback((pending: Dnd5eSrdPendingAdvancement | undefined) => setData((current) => ({ ...current, pendingAdvancement: pending })), []);
+  const setPendingAdvancement = useCallback((pending: Dnd5eSrdPendingAdvancement | undefined, expectedId?: string) => {
+    setData((current) => {
+      if (pending && current.actorId !== pending.actorId) return current;
+      if (expectedId && current.pendingAdvancement?.id !== expectedId) return current;
+      return { ...current, pendingAdvancement: pending };
+    });
+  }, []);
   const reset = useCallback(() => { setData(emptyCatalog()); setLoadState("idle"); setLoadError(""); }, []);
   return { ...data, loadState, loadError, retry: () => setReloadVersion((version) => version + 1), setPendingAdvancement, reset };
 }

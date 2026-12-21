@@ -4,7 +4,7 @@ import type { ActionPreviewContinuationTicket } from "./action-preview-state.js"
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { dnd5eSrdActorClassLevels } from "./dnd-class-levels.js";
 import { numericValue, recordValue, stringValue } from "./sheet-format.js";
-import { eligibleRitual } from "./spellbook/spells.js";
+import { eligibleRitual, spellActionVariants } from "./spellbook/spells.js";
 
 /** Inputs accepted by the system roll endpoint. Permission, availability, costs
  * and the final roll are always checked by the server. */
@@ -16,6 +16,7 @@ export interface ActorActionResourceInput {
   usePactSlot?: boolean;
   sneakAttackEligible?: boolean;
   lightExtraAttack?: boolean;
+  rechargeCheck?: number;
   weaponTargeting?: DndWeaponTargetingInput;
   strike?: boolean;
 }
@@ -83,7 +84,7 @@ function actionSpell(actor: Actor, items: Item[], rollId: string, metadata?: Rec
   if (!rollId.startsWith("spell-")) return;
   return items.find((item) => item.type === "spell" && item.systemId === actor.systemId &&
     item.actorId === actor.id && item.campaignId === actor.campaignId && (item.data.prepared !== false || eligibleRitual(actor, item, metadata)) &&
-    ["attack", "damage", "healing", "effect", "secondary-damage"].some((suffix) => rollId === "spell-" + item.id + "-" + suffix));
+    spellActionVariants.some(([suffix]) => rollId === "spell-" + item.id + "-" + suffix));
 }
 
 export function actorActionResourcePlan(

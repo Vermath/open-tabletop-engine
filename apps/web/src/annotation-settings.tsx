@@ -10,10 +10,12 @@ import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js"
 import { DrawingPalette } from "./sketch/palette.js";
 import { DrawingEditor } from "./sketch/drawing-editor.js";
 import { GroupPanel } from "./sketch/groups.js";
+import { templateActions, type TemplateActionOptions } from "./templates/actions.js";
 import { TemplatePalette } from "./templates/palette.js";
 import { TemplateReview, type TemplateActions } from "./templates/review.js";
 
-export interface AnnotationPanelActions extends TemplateActions {
+export interface AnnotationPanelActions extends Pick<TemplateActions, "setTokenTargets"> {
+  templateOptions: TemplateActionOptions;
   selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null;
 }
 
@@ -140,7 +142,8 @@ export default function AnnotationSettings({
         <div role="region" aria-label="Area template automation">
           {area && selectedScene ? <TemplateReview key={area.id + ":" + area.updatedAt} area={area} scene={selectedScene}
             reviewer={options.reviewer}
-            tokens={snapshot.tokens} actions={actions} local={!!options.localGeometry} report={reportError}
+            tokens={snapshot.tokens} local={!!options.localGeometry} report={reportError}
+            actions={{ setTokenTargets: actions.setTokenTargets, ...templateActions(actions.templateOptions) }}
             canRoll={hasPermission("dice.roll")} canApply={hasPermission("actor.update") || hasPermission("token.update")}
             refresh={async () => { await editMark(area, "refresh", { radius: area.radius }); }}
             reuse={() => {

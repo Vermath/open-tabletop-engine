@@ -90,16 +90,36 @@ describe("advancement ability allocation", () => {
   });
 
   it("maps server blocker paths to the exact choice field and deduplicates invalidations", () => {
+    expect(advancementChoiceFieldForPath("/skillExpertiseChoices/0")).toBe("skills");
+    expect(advancementChoiceFieldForPath("/bonusSkillChoices")).toBe("skills");
     expect(advancementChoiceFieldForPath("/fightingStyle")).toBe("fightingStyle");
     expect(advancementChoiceFieldForPath("/weaponMasteryChoices/1")).toBe("weaponMastery");
     expect(advancementChoiceFieldForPath("/abilityChoices/strength")).toBe("abilityChoices");
     expect(advancementChoiceFieldForPath("/classPreparedSpellChoices/1")).toBe("preparedSpells");
+    expect(advancementChoiceFieldForPath("/wizardSpellbookRecovery/0")).toBe("spellbookRecovery");
     expect(advancementChoiceFieldForPath("/wizardSpellbookAdditions/0")).toBe("spellbookAdditions");
     expect(invalidatedAdvancementChoiceFields([
       { path: "/featId", code: "invalid", message: "Feat changed" },
       { path: "/abilityChoices/strength", code: "invalid", message: "Ability changed" },
       { path: "/featId", code: "invalid", message: "Feat still changed" }
     ])).toEqual(["feat", "abilityChoices"]);
+  });
+
+  it("offers recovery and cancellation instead of a ready result after the actor changes", () => {
+    const html = renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, campaignId: "camp-a", updatedAt: "current" },
+      advancementOptions: [], advancementGrantsFeat: false, advancementFeats: [], multiclassOptions: [], subclassOptions: [],
+      onAdvanceActor: () => undefined, canAdvanceActor: true, onCancelPendingAdvancement: () => undefined,
+      pendingAdvancement: {
+        id: "review-1", campaignId: "camp-a", actorId: actor.id, systemId: "dnd-5e-srd",
+        status: "ready", preparedPreviewKey: "review-key", actorUpdatedAt: "prior",
+        request: { hitPointMode: "fixed" }, createdByUserId: "gm", createdAt: "prior", updatedAt: "prior",
+      }
+    }));
+    expect(html).toContain("Sheet changed since this advancement was saved");
+    expect(html).toContain("Cancel saved advancement");
+    expect(html).toContain("Resume saved advancement");
+    expect(html).not.toContain("Saved advancement ready for review");
   });
 
   it("shows an actionable load failure instead of silently removing advancement state", () => {
@@ -121,6 +141,21 @@ describe("advancement ability allocation", () => {
     expect(html).toContain("Retry advancement load");
   });
 
+  it("shows only trained Scholar options, with a manual fallback when all are already expert", () => {
+    const render = (proficient: string[]) => renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, data: { ...actor.data, class: "Wizard" } },
+      advancementOptions: [{ id: "level-up", systemId: "dnd-5e-srd", name: "Level Up", summary: "Gain a level", nextValue: 2 }],
+      advancementClassName: "Wizard", nextClassLevel: 2, advancementGrantsFeat: false, advancementFeats: [],
+      multiclassOptions: [], subclassOptions: [], onAdvanceActor: () => undefined, canAdvanceActor: true,
+      skillPool: { untrained: ["medicine"], proficient },
+    }));
+    const options = render(["stealth", "nature"]);
+    expect(options).toContain('aria-label="Scholar · Expertise"');
+    expect(options).toContain("Nature");
+    expect(options).not.toMatch(/Stealth|Medicine/);
+    expect(render([])).toContain("Too few eligible skills");
+  });
+
   it("offers only unlearned styles at Champion 7 and explains manual options at Paladin 2", () => {
     const advance = (className: string, nextClassLevel: number) => renderToStaticMarkup(createElement(AdvancementFlow, {
       actor: { ...actor, data: { ...actor.data, class: className, subclasses: { Fighter: "champion" }, features: ["Defense"] } },
@@ -135,6 +170,24 @@ describe("advancement ability allocation", () => {
     expect(advance("Fighter", 8)).not.toContain('aria-label="Advancement Fighting Style"');
     expect(advance("Paladin", 2)).toContain("Blessed Warrior");
     expect(advance("Ranger", 2)).toContain("Druidic Warrior");
+  });
+
+  it("respects an empty class projection and falls back to the stored list only on an older catalog", () => {
+    const id = "speak-with-animals";
+    const render = (alwaysPreparedSpellIds?: string[]) => renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, data: { ...actor.data, class: "Warlock", level: 2, spellcasting: { alwaysPreparedSpells: [id] } } },
+      advancementOptions: [{ id: "level-up", systemId: "dnd-5e-srd", name: "Level Up", summary: "Gain a level", nextValue: 3 }],
+      advancementGrantsFeat: false, advancementFeats: [], multiclassOptions: [], advancementClassName: "Warlock", nextClassLevel: 2,
+      subclassOptions: [], onAdvanceActor: () => undefined, canAdvanceActor: true,
+      spellAdvancementPaths: [{ className: "Warlock", nextClassLevel: 2, spellcastingAbility: "charisma",
+        acquisitionMode: "prepared-class-level", maxSpellLevel: 1, preparedSpellCapacity: 3, spellbookAdditions: 0,
+        alwaysPreparedSpellIds, eligibleSpells: [{ id, name: "Speak with Animals", level: 1, ritual: true, classes: ["Warlock"], source: "SRD" }] }]
+    }));
+    expect(render([])).toContain("<strong>Speak with Animals</strong>");
+    for (const html of [render(), render([id])]) {
+      expect(html).toContain("Always prepared without using these choices: Speak with Animals");
+      expect(html).not.toContain("<strong>Speak with Animals</strong>");
+    }
   });
 
   it("renders the active class spell profile inside the complete advancement flow", () => {

@@ -32,7 +32,7 @@ function Review({ table, plan, disabled, send }: { table: RestTable; plan: Party
     <ul className="party-rest-list" aria-label="Recovery by character">
       {rows.map(({ actor, stale, blocked, row }) => <li key={row.actorId}>
         <strong>{actor?.name ?? "Unavailable character"}</strong>
-        {stale || blocked || !row.recovery ? <small className="table-danger">{blocked ?? "Sheet or owner changed"}</small>
+        {stale || blocked || !row.recovery ? <small className="table-danger">{blocked ?? "Sheet, owner or linked combat changed"}</small>
           : <Recovery summary={row.recovery} />}
       </li>)}
     </ul>

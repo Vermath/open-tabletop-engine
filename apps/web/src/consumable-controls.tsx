@@ -1,4 +1,4 @@
-import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eGearUses, dnd5eInventoryItem, dnd5eInventoryMetadata, dnd5eTimedPotionId } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Actor, Combat, Item } from "@open-tabletop/core";
 import { FlaskRound } from "lucide-react";
 import { useState } from "react";
@@ -19,6 +19,7 @@ function doseForItem(actor: Actor, item: Item, rolls: DoseControls["rolls"]) {
   if (item.actorId !== actor.id || item.campaignId !== actor.campaignId || actor.systemId !== "dnd-5e-srd" ||
     item.data.consumable !== true || !dnd5eInventoryItem(item) || dnd5eGearUses(item) || dnd5eInventoryMetadata(item).container) return;
   const healing = !!item.data.healingFormula && !item.data.temporaryHitPoints && !item.data.temporaryHitPointsFormula;
+  if (item.data.area || (!healing && !dnd5eTimedPotionId(item))) return;
   const roll = rolls.get("item-" + item.id + (healing ? "-healing" : "-effect"));
   if (!roll?.metadata || roll.metadata.sourceItemId !== item.id) return;
   const action = String(roll.metadata.action).toLowerCase();
@@ -27,7 +28,8 @@ function doseForItem(actor: Actor, item: Item, rolls: DoseControls["rolls"]) {
   const kind: ConsumableCheck["kind"] = bonus ? "bonusAction" : "action";
   const choices = stringArrayValue(roll.metadata.resistanceChoice) ?? stringArrayValue(roll.metadata.resistanceChoices) ?? [];
   const invisible = roll.metadata.condition === "Invisible";
-  if (!healing && !invisible && !choices.length) return;
+  const allTypes = stringArrayValue(roll.metadata.resistance)?.includes("all");
+  if (!healing && !invisible && !choices.length && !allTypes) return;
   const effect: ConsumableCheck["effect"] = healing ? "healing" : invisible ? "condition" : "utility";
   return { roll, kind, choices, effect };
 }
@@ -62,9 +64,11 @@ export function ConsumableControls({ actor, item, combat, controls, active, disa
   const other = controls.recipients.find(candidate => candidate.id === recipient);
   const hp = recordValue(actor.data.hp);
   const full = effect === "healing" && hp.current === hp.max;
+  const drinkLabel = full ? "Drink now · Full HP" : "Drink now";
   const problem = doseBlock(actor, combat, item, kind, active);
   const blocked = disabled || !!problem || (choices.length > 0 && !choices.includes(resistance));
-  const benefit = effect === "healing" ? roll.formula + " HP" : effect === "condition" ? "Invisible" : "Resistance";
+  const benefit = effect === "healing" ? roll.formula + " HP" : effect === "condition" ? "Invisible" :
+    choices.length ? "Resistance" : "Resistance to all damage types";
   const duration = typeof roll.metadata?.duration === "string" ? " · " + roll.metadata.duration : "";
   function use(targetActorId: string) {
     const self = targetActorId === actor.id;
@@ -74,7 +78,8 @@ export function ConsumableControls({ actor, item, combat, controls, active, disa
       ...(resistance && { effectChoice: resistance }),
       ...(!self && other && { reviewActorNames: { [targetActorId]: other.name } }),
       consumable: { actorId: actor.id, actorUpdatedAt: actor.updatedAt, targetActorId, itemId: item.id, itemUpdatedAt: item.updatedAt,
-        combatUpdatedAt: combat?.active ? combat.updatedAt : undefined, quantity, kind, effect, formula: roll.formula },
+        combatUpdatedAt: combat?.active ? combat.updatedAt : undefined, quantity, kind, effect, formula: roll.formula,
+        ...(resistance && { effectChoice: resistance }) },
     });
   }
   return <div className="dose-controls" role="group" aria-label={item.name + " use"}>
@@ -86,7 +91,7 @@ export function ConsumableControls({ actor, item, combat, controls, active, disa
       </select>
     </label>}
     <button type="button" className="primary-button small" disabled={blocked || full} onClick={() => use(actor.id)}
-      aria-label={"Drink " + item.name}><FlaskRound size={15} aria-hidden="true" />Drink now{full ? " · Full HP" : ""}</button>
+      aria-label={drinkLabel + " · " + item.name}><FlaskRound size={15} aria-hidden="true" />{drinkLabel}</button>
     {problem && <small>{problem}</small>}
     {!problem && controls.recipients.length > 0 && <details>
       <summary>Administer to another</summary>

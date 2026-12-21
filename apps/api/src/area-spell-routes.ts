@@ -82,7 +82,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
             (shield ? !entry.review.result?.shieldTargets?.includes(input.actorId) || entry.stage !== "rolled"
               : entry.stage !== "invited")) throw changedSpell();
         currentSpellContext(store, entry, visible, sight, now);
-        if (input.choice !== "pass" && !option.slots.includes(input.choice)) return badRequest(reply, "Choose an offered slot.");
+        if (input.choice !== "pass" && !option.slots.includes(input.choice)) return badRequest(reply, "Choose an offered slot or feature.");
         option.choice = input.choice;
         entry.updatedAt = next;
         return finish(entry);

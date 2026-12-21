@@ -15,8 +15,13 @@ const setup = {
 
 function sessionFixture(starting = false) {
   const snapshot = createBlankCanvasDemoSnapshot(timestamp);
+  snapshot.session!.user.id = "gm";
+  snapshot.session!.session!.userId = "gm";
+  snapshot.members[0]!.userId = "gm";
+  snapshot.members[0]!.user.id = "gm";
   const selectedScene = snapshot.scenes[0]!;
   const { campaignId, id: sceneId } = selectedScene;
+  snapshot.membershipScope = { campaignId, userId: "gm", sessionEpoch: api.getSessionTransportEpoch() };
   const combat: Combat = {
     id: "fight", campaignId, active: true, round: 1, turnIndex: 0,
     combatants: [
@@ -40,6 +45,8 @@ function sessionFixture(starting = false) {
   };
   const selectSingleToken = vi.fn();
   const showCombatTracker = vi.fn();
+  const setLastDndRulesUndo = vi.fn();
+  const setStatus = vi.fn();
   let session!: ReturnType<typeof useCombatSession>;
   function Probe() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
@@ -47,27 +54,174 @@ function sessionFixture(starting = false) {
       activeCombat: snapshot.combats[0], selectedScene, snapshotRef, setSnapshot: vi.fn(),
       realtimeSelectionRef, requests, records, refresh, invalidateInFlightRefreshes: vi.fn(),
       hasPermission: () => true, showCombatTracker, selectSingleToken,
-      setLastDndRulesUndo: vi.fn(), setStatus: vi.fn(), reportError: vi.fn()
+      setLastDndRulesUndo, setStatus, reportError: vi.fn()
     });
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh, get, snapshot };
+  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh, get, snapshot, setLastDndRulesUndo, setStatus };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("combat session commands", () => {
-  function pendingDefense(combat: Combat) {
+  function pendingAction(combat: Combat) {
     const action: CombatAction = {
       id: "incoming", campaignId: combat.campaignId, combatId: combat.id, actorId: "archer", actorName: "Archer",
       rollId: "sword", actionLabel: "Sword", targetActorIds: ["hero"], applyEffect: true, consumeResources: true,
       status: "pending_gm", requestedByUserId: "gm", createdAt: timestamp, updatedAt: timestamp, expectedCombatUpdatedAt: timestamp,
-      actorUpdates: [], rolls: [], defense: { actorId: "hero", actorName: "Hero", shieldSlots: [1], uncannyDodge: false },
+      actorUpdates: [], rolls: [], preparedPreviewKey: "review-key",
+      expectedActorUpdatedAt: { archer: timestamp, hero: timestamp }, expectedItemUpdatedAt: {},
     };
     combat.actions = [action];
     return action;
   }
+
+  function pendingDefense(combat: Combat) {
+    const action = pendingAction(combat);
+    action.defense = { actorId: "hero", actorName: "Hero", shieldSlots: [1], uncannyDodge: false };
+    return action;
+  }
+
+  it("retries the same GM confirmation on its original revision but only rejects an undone action at the live revision", async () => {
+    const { session, combat, refresh, snapshot, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const action = pendingAction(combat);
+    const undo = { mutationId: "resolve", expectedCombatUpdatedAt: later };
+    const post = vi.spyOn(api, "apiPost").mockRejectedValueOnce(new Error("Lost receipt")).mockResolvedValue({ undo });
+    await expect(session.confirmCombatAction(combat, action)).rejects.toThrow("Lost receipt");
+    refresh.mockImplementationOnce(async () => {
+      snapshot.combats = [{
+        ...combat, updatedAt: "2026-07-17T12:00:01.100Z", // a table effect followed this action
+        actions: [{ ...action, status: "confirmed", updatedAt: later, confirmedAt: later }]
+      }];
+      return snapshot;
+    });
+    await session.confirmCombatAction(combat, action);
+    expect(post.mock.calls[0]).toEqual(["/api/v1/combats/fight/actions/incoming/confirm", {
+      expectedUpdatedAt: timestamp, expectedActorUpdatedAt: action.expectedActorUpdatedAt, expectedItemUpdatedAt: {}
+    }, { idempotencyKey: expect.any(String) }]);
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    expect(setLastDndRulesUndo).toHaveBeenCalledWith(undo);
+    expect(setStatus).toHaveBeenLastCalledWith("Sword confirmed");
+
+    const restored = { ...combat, updatedAt: "2026-07-17T12:00:02.000Z" };
+    snapshot.combats = [restored];
+    await session.confirmCombatAction(combat, action); // captured Retry
+    await session.confirmCombatAction(restored, action);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(setLastDndRulesUndo).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Combat changed"));
+    await session.rejectCombatAction(combat, action);
+    expect(post).toHaveBeenLastCalledWith("/api/v1/combats/fight/actions/incoming/reject",
+      { expectedUpdatedAt: restored.updatedAt }, { idempotencyKey: expect.any(String) });
+  });
+
+  it("does not advertise a replayed success or a spent undo after the GM restored the pending action elsewhere", async () => {
+    const { session, combat, refresh, snapshot, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const action = pendingAction(combat);
+    vi.spyOn(api, "apiPost").mockResolvedValue({ undo: { mutationId: "resolve", expectedCombatUpdatedAt: later } });
+    refresh.mockImplementationOnce(async () => {
+      snapshot.combats = [{ ...combat, updatedAt: "2026-07-17T12:00:02.000Z" }];
+      return snapshot;
+    });
+    await session.confirmCombatAction(combat, action);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(setLastDndRulesUndo).not.toHaveBeenCalled();
+    expect(setStatus).not.toHaveBeenCalledWith("Sword confirmed");
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Combat changed"));
+  });
+
+  it("retries only the read after a confirmed spend, even when realtime removes the pending row", async () => {
+    const { session, combat, refresh, snapshot, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const action = pendingAction(combat);
+    const undo = { mutationId: "resolve", expectedCombatUpdatedAt: later };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ undo });
+    refresh.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new Error("Still offline"));
+    const retry = () => session.confirmCombatAction(combat, action);
+    await expect(retry()).rejects.toThrow("Offline");
+    await expect(retry()).rejects.toThrow("Still offline");
+    expect(post).toHaveBeenCalledOnce();
+    expect(setLastDndRulesUndo).not.toHaveBeenCalled();
+    snapshot.combats = [{
+      ...combat, updatedAt: "2026-07-17T12:00:01.100Z",
+      actions: [{ ...action, status: "confirmed", confirmedAt: later, updatedAt: later }]
+    }];
+    await retry();
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(setLastDndRulesUndo).toHaveBeenCalledExactlyOnceWith(undo);
+    expect(setStatus).toHaveBeenLastCalledWith("Sword confirmed");
+  });
+
+  it("keeps a receipt when a superseded refresh returns the old pending row, but rejects a newer confirmation", async () => {
+    const { session, combat, refresh, snapshot, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const action = pendingAction(combat);
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ undo: { mutationId: "resolve", expectedCombatUpdatedAt: later } });
+    const retry = () => session.confirmCombatAction(combat, action);
+    await expect(retry()).rejects.toThrow("Retry");
+    // A delayed read contains the original confirmation. Realtime has already
+    // delivered a second confirmation of the same action following an undo.
+    const confirmed: Combat = {
+      ...combat, updatedAt: later, actions: [{ ...action, status: "confirmed", confirmedAt: later, updatedAt: later }]
+    };
+    refresh.mockResolvedValueOnce({ ...snapshot, combats: [confirmed] });
+    const newer = "2026-07-17T12:00:03.000Z";
+    snapshot.combats = [{
+      ...combat, updatedAt: newer, actions: [{ ...action, status: "confirmed", confirmedAt: newer, updatedAt: newer }]
+    }];
+    await retry();
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(setLastDndRulesUndo).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Combat changed"));
+  });
+
+  it("does not replace a newer action's Undo when an earlier validation finishes last", async () => {
+    const { session, combat, refresh, snapshot, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const first = pendingAction(combat);
+    const confirmed: CombatAction = { ...first, status: "confirmed", confirmedAt: later, updatedAt: later };
+    const next: CombatAction = { ...first, id: "next", actionLabel: "Spear", expectedCombatUpdatedAt: later };
+    const second = { ...combat, updatedAt: later, actions: [confirmed, next] };
+    const newer = "2026-07-17T12:00:02.000Z";
+    const undo = { mutationId: "second", expectedCombatUpdatedAt: newer };
+    vi.spyOn(api, "apiPost").mockResolvedValueOnce({ undo: { mutationId: "first", expectedCombatUpdatedAt: later } })
+      .mockResolvedValueOnce({ undo });
+    refresh.mockImplementationOnce(async () => {
+      snapshot.combats = [second];
+      await session.confirmCombatAction(second, next);
+      return snapshot;
+    }).mockImplementationOnce(async () => {
+      snapshot.combats = [{
+        ...combat, updatedAt: newer, actions: [confirmed, { ...next, status: "confirmed", confirmedAt: newer, updatedAt: newer }]
+      }];
+      return snapshot;
+    });
+    await session.confirmCombatAction(combat, first);
+    expect(setLastDndRulesUndo).toHaveBeenCalledExactlyOnceWith(undo);
+    expect(setStatus).toHaveBeenLastCalledWith("Spear confirmed");
+  });
+
+  it.each(["campaign", "account", "session", "seat"] as const)("ignores a receipt if the %s changes during validation", async (change) => {
+    const { session, combat, refresh, snapshot, realtimeSelectionRef, setLastDndRulesUndo, setStatus } = sessionFixture();
+    const action = pendingAction(combat);
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ undo: { mutationId: "resolve", expectedCombatUpdatedAt: later } });
+    refresh.mockRejectedValueOnce(new Error("Offline")).mockImplementationOnce(async () => {
+      if (change === "campaign") realtimeSelectionRef.current.campaignId = "another";
+      if (change === "account") realtimeSelectionRef.current.userId = "another";
+      if (change === "session") snapshot.session!.session!.id = "another";
+      if (change === "seat") snapshot.members[0]!.id = "another";
+      snapshot.combats = [{
+        ...combat, updatedAt: later, actions: [{ ...action, status: "confirmed", confirmedAt: later, updatedAt: later }]
+      }];
+      return snapshot;
+    });
+    await expect(session.confirmCombatAction(combat, action)).rejects.toThrow("Offline");
+    await session.confirmCombatAction(combat, action);
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(setLastDndRulesUndo).not.toHaveBeenCalled();
+    expect(setStatus).not.toHaveBeenCalledWith("Sword confirmed");
+  });
 
   it("uses one seat-bound defense intent across retries and reloads current combat after a replay", async () => {
     const { session, combat, records, refresh } = sessionFixture();

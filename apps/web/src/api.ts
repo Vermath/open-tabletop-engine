@@ -692,13 +692,14 @@ export async function apiAnalyzePdfContentImport(
   return readApiJson<ContentImportBatch>(response);
 }
 
-export async function apiPatch<T>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<T> {
+export async function apiPatch<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void } = {}): Promise<T> {
   const response = await apiFetch(`${baseUrl}${path}`, {
     method: "PATCH",
     headers: { ...mutationHeaders(options), ...(await sessionHeaders()) },
     body: JSON.stringify(body),
     signal: options.signal
   });
+  if (response.ok && options.onReplay && response.headers?.get?.("idempotency-replayed") === "true") options.onReplay();
   return readApiJson<T>(response);
 }
 

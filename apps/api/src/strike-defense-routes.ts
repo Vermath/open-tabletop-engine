@@ -22,7 +22,7 @@ interface Dependencies extends AuthenticatedCampaignRoutes {
 function validDefense(value: unknown): value is StrikeDefenseInput {
   if (!isRecord(value) || Object.keys(value).some(key => !["expectedUpdatedAt", "expectedUserId", "choice", "slot"].includes(key)) ||
       typeof value.expectedUpdatedAt !== "string" || !value.expectedUpdatedAt.trim() || typeof value.expectedUserId !== "string") return false;
-  if (value.choice === "shield") return value.slot === "pact" ||
+  if (value.choice === "shield") return value.slot === "pact" || value.slot === "feature" ||
     (typeof value.slot === "number" && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 9);
   return value.slot === undefined && (value.choice === "pass" || value.choice === "dodge" || value.choice === "deflect");
 }

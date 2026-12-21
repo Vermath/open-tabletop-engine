@@ -28,6 +28,11 @@ export function fallen(actor: Actor) {
     dnd5eSrdActorConditions(actor).some(row => row.id === "dead");
 }
 
+export function spellResourceOptions(slot: AreaSpellSlot) {
+  if (slot === "feature") return { useFreeResource: true };
+  return slot === "pact" ? { usePactSlot: true } : slot ? { spellSlotLevel: slot } : {};
+}
+
 /** The standard quick roll supplies the actual DC, class ability, upcasting,
  * preparation checks, slot pool, turn ledger and reaction availability. */
 export function spellAction(
@@ -45,6 +50,7 @@ export function spellAction(
     throw new AreaSpellError("Choose an available spell on a living caster's sheet.");
   }
   const level = item.data.level;
+  const grant = roll.metadata?.freeCastResource;
   const pact = dnd5eSrdPactLevel(actor);
   const purePact = pact && (dnd5eSrdActorClassLevels(actor).length === 1 ||
     !isRecord(actor.data.spellSlots) || !Object.keys(actor.data.spellSlots).length);
@@ -53,27 +59,31 @@ export function spellAction(
   else {
     if (!purePact) for (let i = level; i <= 9; i++) slots.push(i);
     if (pact && pact >= level) slots.push("pact");
+    if (typeof grant === "string" && grant) slots.push("feature");
   }
-  function use(slot: AreaSpellSlot, now: string, spend = true) {
-    if (!slots.includes(slot)) throw new AreaSpellError("Choose an eligible slot at or above the spell's level.");
-    const options = slot === "pact" ? { usePactSlot: true } : slot ? { spellSlotLevel: slot } : {};
+  function use(slot: AreaSpellSlot, now: string, completed = true) {
+    if (!slots.includes(slot)) throw new AreaSpellError("Choose an eligible slot or spell feature.");
+    const options = spellResourceOptions(slot);
     const formula = systemActionFormula(actor, items, rollId, options, context) ?? roll!.formula;
-    // Interrupting a concentration spell spends the Action but never starts its effects.
-    const metadata = spend ? roll!.metadata : { ...roll!.metadata, concentration: false };
+    // Counterspell preserves the slot, not a separate feature use. An
+    // interrupted spell spends its Action without starting concentration.
+    const consumeResources = level > 0 && (completed || slot === "feature");
+    const metadata = completed ? roll!.metadata : { ...roll!.metadata, concentration: false };
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
-      options: { ...options, commit: true, applyEffect: false, consumeResources: spend && level > 0 } });
+      options: { ...options, commit: true, applyEffect: false, consumeResources } });
     if (action.blocked) throw new AreaSpellError(action.blocked.reason);
     if (action.action.kind !== (reaction ? "reaction" : "action") || action.itemUpdates.length ||
         action.actorUpdates.some(row => row.actorId !== actor.id) || action.concentrationCleanups?.length) {
       throw new AreaSpellError("Resolve this spell with the sheet's standard action instead.");
     }
     const cost = action.resourceConsumption[0];
-    if (spend && level && (action.resourceConsumption.length !== 1 ||
-        cost?.type !== (slot === "pact" ? "pactSlot" : "spellSlot") || cost.amount !== 1)) {
-      throw new AreaSpellError("Check the spell cost and remaining slots on this sheet.");
+    const expected = slot === "feature" ? "resource" : slot === "pact" ? "pactSlot" : "spellSlot";
+    if (consumeResources && (action.resourceConsumption.length !== 1 || cost?.type !== expected ||
+        cost.amount !== 1 || (slot === "feature" && cost.key !== grant))) {
+      throw new AreaSpellError("Check the spell cost and available resources on this sheet.");
     }
     const update = action.actorUpdates[0];
-    return { formula, level: slot === "pact" ? pact! : slot, cost, actor: update ? { ...actor, data: update.after } : undefined };
+    return { formula, level: slot === "pact" ? pact! : slot === "feature" ? level : slot, cost, actor: update ? { ...actor, data: update.after } : undefined };
   }
   function availableSlots(now: string) {
     return slots.filter(slot => {
@@ -98,12 +108,29 @@ export function resolveShieldSpell(store: StateStore, actor: Actor, items: Item[
   const action = spellAction(store, actor, items, item, combat, "shield");
   const slots = action.availableSlots(new Date().toISOString());
   const use = (slot: AreaSpellSlot, now: string) => {
-    if (!slots.includes(slot)) throw new AreaSpellError("Choose an available slot for Shield.");
+    if (!slots.includes(slot)) throw new AreaSpellError("Choose an available slot or feature for Shield.");
     const result = action.use(slot, now);
-    if (!result.actor || !result.cost) throw new AreaSpellError("Shield needs one spell slot.");
+    if (!result.actor || !result.cost) throw new AreaSpellError("Shield needs one spell slot or feature use.");
     return { actor: dnd5eSrdWithShield(result.actor, item, combat), cost: result.cost };
   };
-  return { slots, use };
+  return { slots, use, rollId: action.rollId };
+}
+
+/** A separate class copy must not hide a feat's eligible Shield. All
+ * copies give +5 AC, and the defender still chooses the payment. */
+export function shieldFor(store: StateStore, target: Actor, items: Item[], combat?: Combat) {
+  let standard: ReturnType<typeof resolveShieldSpell> | undefined;
+  for (const item of items) {
+    if (!dnd5eSrdShieldSpell(item) || (standard && !item.data.freeCastResource && !item.data.speciesSpellResource)) continue;
+    try {
+      const spell = resolveShieldSpell(store, target, items, item, combat);
+      if (spell.slots.includes("feature")) return spell;
+      if (spell.slots.length) standard ??= spell;
+    } catch (error) {
+      if (!(error instanceof AreaSpellError)) throw error;
+    }
+  }
+  return standard;
 }
 
 function condition(actor: Actor, ...ids: string[]) {
@@ -123,19 +150,23 @@ function sources(value: unknown) {
 export function spellSave(store: StateStore, actor: Actor, items: Item[], ability: string, spellId?: string): QuickRoll {
   const base = dnd5eSrdSavingThrow(actor, ability, items);
   if (base.metadata?.automaticFailure) return base;
+  const monster = isRecord(actor.data.monster) ? actor.data.monster : {};
+  const stats = isRecord(monster.statBlock) ? monster.statBlock : {};
+  const creatureType = String(stats.creatureType ?? actor.data.creatureType);
+  if (spellId === "blight" && /^plant\b/i.test(creatureType)) {
+    return { ...base, metadata: { ...base.metadata, automaticFailure: true } };
+  }
   const context = calculationOverrideContextForActor(store, actor, items);
   if (context?.effective.length) {
     const [override] = applyDnd5eSrdCalculationOverridesToRolls([base], context);
     if (override?.metadata?.calculationOverride) return override;
   }
-  const monster = isRecord(actor.data.monster) ? actor.data.monster : {};
-  const stats = isRecord(monster.statBlock) ? monster.statBlock : {};
   const advantage = sources(base.metadata?.advantageSources);
   const disadvantage = sources(base.metadata?.disadvantageSources);
   if (spellId && Array.isArray(stats.traits) && stats.traits.some(entry => isRecord(entry) && entry.name === "Magic Resistance")) {
     advantage.push("Magic Resistance");
   }
-  if (spellId === "shatter" && /^construct\b/i.test(String(stats.creatureType ?? actor.data.creatureType))) {
+  if (spellId === "shatter" && /^construct\b/i.test(creatureType)) {
     disadvantage.push("Construct");
   }
   const mode = combineDnd5eSrdD20RollMode(advantage, disadvantage);
@@ -144,7 +175,8 @@ export function spellSave(store: StateStore, actor: Actor, items: Item[], abilit
 
 export function spellImpact(hit: DamageBatchOutcome, detail: Pick<AreaSpellImpact, "save" | "cover" | "incoming" | "strikeIndex">): AreaSpellImpact {
   return {
-    actorId: hit.actorId, ...detail, damage: hit.totalDamage, defense: hit.components[0]!.defense,
+    actorId: hit.actorId, ...detail, damage: hit.totalDamage,
+    ...(hit.components.length > 1 ? { defense: "by type", components: hit.components } : { defense: hit.components[0]!.defense }),
     hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
     ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
     ...(hit.concentration && { concentration: hit.concentration }),

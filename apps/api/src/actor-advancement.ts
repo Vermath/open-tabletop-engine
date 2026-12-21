@@ -1,18 +1,20 @@
 import { advancementOptionsForActor } from "./system-catalog.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
-import { actorSpellItems, spellCompendiumId } from "./actor-spells.js";
+import { actorSpellItems } from "./actor-spells.js";
 import type { Actor } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdAdvancementCantrips,
+  dnd5eSrdAdvancementSkillPool,
+  dnd5eSrdAdvancementWizardBook,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
   dnd5eSrdAdvancementFeatGrant,
   dnd5eSrdCanMulticlassInto,
   dnd5eSrdClassHitDieSize,
   dnd5eSrdSubclassOptionsForActor,
-  dnd5eSrdCharacterLevel,
+  dnd5eSrdAdvancementAlwaysPrepared,
   dnd5eSrdCharacterProgression,
   dnd5eSrdClassAdvancementProfile,
   dnd5eSrdClassLevel,
@@ -34,15 +36,11 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 
-/** A future lineage grant is free only when this advancement unlocks it. */
-export function alwaysPreparedAtNextLevel(store: StateStore, actor: Actor): string[] {
-  const level = dnd5eSrdCharacterLevel(actor) + 1;
-  return actorSpellItems(store, actor).flatMap((item) => {
-    const { minimumCharacterLevel, alwaysPrepared } = item.data;
-    if (alwaysPrepared !== true || (typeof minimumCharacterLevel === "number" && Number.isInteger(minimumCharacterLevel) && minimumCharacterLevel > level)) return [];
-    const entryId = spellCompendiumId(item);
-    return entryId ? [entryId.toLowerCase()] : [];
-  });
+export function advancementSpellContext(store: StateStore, actor: Actor, className?: string) {
+  const path = dnd5eSrdAdvancementPath(actor, className);
+  const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
+  const spellItems = actorSpellItems(store, actor);
+  return { spellItems, alwaysPreparedSpellIds: profile ? [...dnd5eSrdAdvancementAlwaysPrepared(actor, spellItems, profile.spellcastingAbility)] : [] };
 }
 
 export function dnd5eSrdAdvancementPath(
@@ -116,10 +114,17 @@ export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ clas
   return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: rollFormula(formula).total }));
 }
 
+// Keep stale choices available for recovery or cancellation. Only commit needs the original sheet revision.
+export function pendingAdvancementForActor(store: StateStore, actor: Actor) {
+  return store.state.pendingAdvancements.find((entry) =>
+    entry.actorId === actor.id && entry.campaignId === actor.campaignId && entry.systemId === actor.systemId,
+  );
+}
+
 export function actorAdvancementInfo(store: StateStore, actor: Actor, includeProgression = false) {
   const options = advancementOptionsForActor(actor);
   if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return { actorId: actor.id, options };
-  const pendingAdvancement = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
+  const pendingAdvancement = pendingAdvancementForActor(store, actor);
   const summary = {
     actorId: actor.id,
     options,
@@ -175,10 +180,11 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
         ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {}),
       })),
     );
-  const alwaysPreparedSpellIds = alwaysPreparedAtNextLevel(store, actor);
+  const spellItems = actorSpellItems(store, actor);
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
+    const alwaysPreparedSpellIds = [...dnd5eSrdAdvancementAlwaysPrepared(actor, spellItems, profile.spellcastingAbility, profile.alwaysPreparedSpellIds)];
     const cantrips = dnd5eSrdAdvancementCantrips(actor, profile.className, profile.classLevel, alwaysPreparedSpellIds);
     const replacementLimit = profile.classLevel > 1
       ? dnd5eSrdSpellReplacementLimit(profile.className) : undefined;
@@ -190,16 +196,20 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
       maxSpellLevel: profile.maxSpellLevel,
       preparedSpellCapacity: profile.preparedSpellCapacity,
       spellbookAdditions: profile.spellbookAdditions,
+      ...(profile.className === "Wizard" && profile.classLevel > 1 ? {
+        wizardBook: dnd5eSrdAdvancementWizardBook(actor, spellItems, alwaysPreparedSpellIds),
+      } : {}),
       ...(cantrips ? { cantrips } : {}),
       currentPreparedSpellIds: dnd5eSrdPreparedSpellIdsForClass(actor, profile.className).filter((id) => !alwaysPreparedSpellIds.includes(id)),
       ...(typeof replacementLimit === "number" ? { replacementLimit } : {}),
-      ...(alwaysPreparedSpellIds.length ? { alwaysPreparedSpellIds } : {}),
+      alwaysPreparedSpellIds,
       eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel),
     }];
   });
   return {
     ...summary,
     advancementClassName: primaryPath.className,
+    skillPool: dnd5eSrdAdvancementSkillPool(actor),
     nextClassLevel: primaryPath.nextClassLevel,
     grantsFeat: primaryPath.grantsFeat,
     requiresSubclass: primary?.requiresSubclass ?? false,

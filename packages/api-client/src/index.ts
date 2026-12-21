@@ -8,7 +8,7 @@ import {
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
-import type { AdvancementCantrips, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
+import type { AdvancementCantrips, AdvancementWizardBook, AdvancementSkillPool, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
@@ -16,6 +16,8 @@ export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveRe
 import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
 export type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview, CampaignPluginInstallation } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+import type { Dnd5eEndPotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
+export type { Dnd5eEndPotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
 export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
@@ -2000,6 +2002,7 @@ export interface SystemActorAdvancementInfo {
   actorId: string;
   options: unknown[];
   progression?: CharacterProgression;
+  skillPool?: AdvancementSkillPool;
   pendingAdvancement?: Dnd5eSrdPendingAdvancement;
   xp?: Record<string, unknown>;
   advancementClassName?: string;
@@ -2027,6 +2030,7 @@ export interface Dnd5eSrdAdvancementSubclassOptionInfo {
 
 export interface Dnd5eSrdSpellAdvancementPathInfo {
   cantrips?: AdvancementCantrips;
+  wizardBook?: AdvancementWizardBook;
   className: string;
   currentPreparedSpellIds?: string[];
   alwaysPreparedSpellIds?: string[];
@@ -2240,6 +2244,7 @@ type Dnd5eSrdAdvancementPreviewInput = AdvancementTrainingSelection & {
   classCantripChoices?: string[];
   /** Six canonical spells on entering Wizard, then two at each later Wizard level. */
   wizardSpellbookAdditions?: string[];
+  wizardSpellbookRecovery?: string[];
   /** Complete normal prepared-spell list for the advanced class after advancement. */
   classPreparedSpellChoices?: string[];
 };
@@ -2368,6 +2373,7 @@ export interface Dnd5eSrdRulesPreviewResult {
       preparedSpellIds: string[];
       cantripIds?: string[];
       wizardSpellbookAdditions: string[];
+      wizardSpellbookRecovery?: string[];
       resultingSpellbookSpellIds: string[];
       materializedSpellIds: string[];
       spellGrants: Array<{ compendiumEntryId: string; itemData: Record<string, unknown> }>;
@@ -3956,7 +3962,8 @@ export class OpenTabletopClient {
       worldId?: string | null;
       expectedUpdatedAt: string;
       manualOverrideReason?: string;
-    },
+      endPotionEffect?: never;
+    } | { expectedUpdatedAt: string; endPotionEffect: Dnd5eEndPotionEffect },
     idempotencyKey: string,
   ): Promise<Actor> {
     return this.patch(routes.actor(actorId), input, {

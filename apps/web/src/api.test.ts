@@ -66,16 +66,17 @@ describe("abortable API requests", () => {
     await expect(apiChatExport("one", format, signal)).rejects.toMatchObject({ status: 403 });
   });
 
-  it("forwards AbortSignal through GET, PATCH, and DELETE requests", async () => {
+  it("forwards AbortSignal through GET, POST, PATCH and DELETE requests", async () => {
     const controller = new AbortController();
     const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
 
     await apiGet("/api/v1/test", { signal: controller.signal });
+    await apiPost("/api/v1/test", { value: 1 }, { signal: controller.signal });
     await apiPatch("/api/v1/test", { value: 1 }, { signal: controller.signal });
     await apiDelete("/api/v1/test", { signal: controller.signal });
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     for (const [, init] of fetchMock.mock.calls) expect(init?.signal).toBe(controller.signal);
   });
 
@@ -89,6 +90,35 @@ describe("abortable API requests", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get("idempotency-key")).toMatch(/^setup-step-/);
+  });
+
+  it("cancels a pending patch without notifying the old workspace of a replay", async () => {
+    const controller = new AbortController();
+    const onReplay = vi.fn();
+    const reason = new DOMException("Switched workspace", "AbortError");
+    vi.stubGlobal("fetch", vi.fn(async (_path: RequestInfo | URL, init?: RequestInit) => {
+      controller.abort(reason);
+      init?.signal?.throwIfAborted();
+      return jsonResponse({ ok: true });
+    }));
+    const patch = apiPatch("/api/v1/actors/hero", {}, { signal: controller.signal, idempotencyKey: "end-potion", onReplay });
+    await expect(patch).rejects.toBe(reason);
+    expect(onReplay).not.toHaveBeenCalled();
+  });
+
+  it("marks only successful replayed patches so consumers can request the latest sheet", async () => {
+    const options = { idempotencyKey: "end-potion", onReplay: vi.fn() };
+    const replay = { "idempotency-replayed": "true", "content-type": "application/json" };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(new Response('{"error":"stale"}', { status: 409, headers: replay }))
+      .mockResolvedValueOnce(new Response('{"ok":true}', { headers: replay })));
+    const patch = () => apiPatch("/api/v1/actors/hero", {}, options);
+    await patch();
+    await expect(patch()).rejects.toThrow();
+    expect(options.onReplay).not.toHaveBeenCalled();
+    await expect(patch()).resolves.toEqual({ ok: true });
+    expect(options.onReplay).toHaveBeenCalledTimes(1);
   });
 
   it("checks an uncertain creation by its original key without changing the request body", async () => {

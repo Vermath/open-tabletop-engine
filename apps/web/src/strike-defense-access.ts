@@ -8,12 +8,18 @@ export function defenseForSeat(action: CombatAction, actors: Actor[], userId: st
       actor.campaignId === action.campaignId && actor.ownerUserId === userId))) return defense;
 }
 
-export function pendingDefenseCount(combat: Combat | undefined, actors: Actor[], userId: string, manage: boolean) {
-  if (!combat?.active) return 0;
+/** One compact prompt. Only combat managers get the count of GM reviews.
+ * A defender sees just the decisions they can still make. */
+export function combatReviewPrompt(combat: Combat | undefined, actors: Actor[], userId: string, manage: boolean) {
+  if (!combat?.active) return;
   let count = 0;
+  let defensesOnly = true;
   for (const action of combat.actions ?? []) {
+    if (action.status !== "pending_gm") continue;
     const defense = defenseForSeat(action, actors, userId, manage);
-    if (defense && (manage || (!defense.choice && action.expectedCombatUpdatedAt === combat.updatedAt))) count++;
+    if (!manage && (!defense || defense.choice || action.expectedCombatUpdatedAt !== combat.updatedAt)) continue;
+    if (!defense) defensesOnly = false;
+    count++;
   }
-  return count;
+  if (count) return { count, defensesOnly };
 }

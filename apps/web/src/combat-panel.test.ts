@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Actor, Combat, CombatLegendaryActionPrompt } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { boundedCombatCounter, combatRosterPatch, combatTurnCombatant, CombatVitalsControls, LegendaryActionPromptCard, nextCombatTurnPosition, parseCombatantConditions } from "./combat-panel.js";
+import { boundedCombatCounter, CombatPanel, combatRosterPatch, combatTurnCombatant, CombatVitalsControls, LegendaryActionPromptCard, nextCombatTurnPosition, parseCombatantConditions } from "./combat-panel.js";
 
 const source = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -42,6 +42,66 @@ describe("combatant draft editing", () => {
     expect(source).toContain('runPendingControl("combat:start", "Start combat", props.onStart)');
     expect(source).toContain("<RetryableActionNotice");
     expect(source).not.toContain("console.error");
+  });
+
+  it("shows both rolled amounts and applied defenses only in the GM's pending damage review", () => {
+    const combat = testCombat();
+    const hit = { type: "damage", targetActorName: "Scout", amount: 3, before: 30, after: 27,
+      resistance: ["piercing"], immunity: ["poison"] };
+    const resolution = {
+      rollId: "monster-bite-damage",
+      action: { metadata: {
+        damageComponents: [{ formula: "1d8+3", damageType: "piercing" }, { formula: "2d6", damageType: "poison" }],
+        damageBreakdown: { piercing: 7, poison: 5 }
+      } },
+      effects: [hit]
+    };
+    combat.actions = [{
+      id: "bite", actorId: "spider", actorName: "Spider", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: resolution.rollId, actionLabel: "Bite Damage", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], preparedPreviewKey: "review",
+      expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {}, resolution,
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    }];
+    const panel = (canManage: boolean) => {
+      const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+        combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
+        actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+      };
+      return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
+    };
+    expect(panel(true)).toContain("Scout · 7 piercing + 5 poison before defenses · piercing resistance · poison immunity · 30 → 27 HP");
+    expect(panel(false)).not.toMatch(/poison immunity|piercing resistance|30 → 27 HP|before defenses/);
+    combat.actions[0]!.resolution = { ...resolution, effects: [{ type: "damage", amount: 3 }] };
+    expect(panel(true)).toContain("7 piercing + 5 poison before defenses</small>");
+  });
+
+  it("offers only Reject for a GM when Undo restores a pending review from an earlier revision", () => {
+    const combat = testCombat();
+    combat.actions = [{
+      id: "attack", actorId: "actor-a", actorName: "A", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "sword", actionLabel: "Sword", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], preparedPreviewKey: "review",
+      expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {},
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    }];
+    const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+      combat, campaignId: combat.campaignId, currentUserId: "gm", canManage: true,
+      actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+    };
+    const review = () => renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]))
+      .split('aria-label="Pending combat actions"')[1]!.split("</section>")[0]!;
+    const buttons = (html: string) => Array.from(html.matchAll(/<button([^>]*)>(.*?)<\/button>/g), match =>
+      [match[2]!.replace(/<[^>]*>/g, "").trim(), match[1]!.includes("disabled")]);
+    expect(buttons(review())).toEqual([["Reject", false], ["Confirm", false]]);
+    expect(review()).toContain("Changing the turn expires the current review.");
+    combat.updatedAt = "2026-07-17T00:00:02.000Z";
+    expect(review()).toContain("This review has expired");
+    expect(buttons(review())).toEqual([["Reject", false], ["Confirm", true]]);
+    combat.actions.push({ ...combat.actions[0]!, id: "new", actionLabel: "Torch", expectedCombatUpdatedAt: combat.updatedAt });
+    expect(review()).toContain("or rejecting an older review");
+    expect(review().indexOf("Torch")).toBeLessThan(review().indexOf("Sword"));
+    expect(combat.actions.map(row => row.id)).toEqual(["attack", "new"]);
   });
 
   it("preserves the active combatant when initiative sorting changes around a roster update", () => {

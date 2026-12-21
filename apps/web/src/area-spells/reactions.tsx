@@ -20,9 +20,9 @@ function Offer({ offer, name, entry, busy, send }: SpellActions & ReviewProps & 
       ? <p role="status">{offer.choice === "pass" ? "Passed" : "Offered " + slotLabel(offer.choice)} · Waiting for the GM.</p>
       : <>
         {shield ? <p>A spell would hit you or send darts your way. Shield gives +5 AC from that attack
-          until your next turn and stops Magic Missile. If the GM resolves it, you spend this slot and your Reaction in combat.
+          until your next turn and stops Magic Missile. If the GM resolves it, you spend the selected {slot === "feature" ? "feature use" : "slot"} and your Reaction in combat.
           Outside initiative, this review covers just this cast.</p> : <p>A creature in sight is casting a spell. The caster must make a DC {offer.dc} Constitution save.
-          If the GM resolves this reaction you spend the slot even on a successful save, plus your Reaction in combat.</p>}
+          If the GM resolves this reaction you spend the {slot === "feature" ? "feature use" : "slot"} even on a successful save, plus your Reaction in combat.</p>}
         <label>Use
           <select disabled={busy} value={slot} onChange={e => setSlot(offer.slots.find(level => String(level) === e.target.value)!)}>
             {offer.slots.map(level => <option key={level} value={level}>{slotLabel(level)}</option>)}
@@ -40,7 +40,7 @@ export function SpellInvitations(props: ReviewProps & SpellActions) {
   const { entry, busy, send } = props;
   return <>{entry.mine && <section className="spell-report">
     <h3><bdi>{entry.spellName}</bdi></h3>
-    <p>Sent to the GM. No slot or Action spent yet. You can close this window while the GM reviews the spell.</p>
+    <p>Sent to the GM. No resource or Action spent yet. You can close this window while the GM reviews the spell.</p>
     <button type="button" disabled={busy} className="ghost-button" onClick={() => send({
       id: entry.id, expectedUpdatedAt: entry.updatedAt, action: "cancel",
     })}>Withdraw spell</button>

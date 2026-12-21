@@ -22,13 +22,15 @@ export interface Dnd5eSrdSpellcastingClassProfile {
   acquisitionMode: Dnd5eSrdSpellAcquisitionMode;
   maxSpellLevel: number;
   preparedSpellCapacity: number;
+  /** Class features granted in addition to normal spell choices. */
+  alwaysPreparedSpellIds: string[];
   spellbookAdditions: number;
 }
 
 export interface Dnd5eSrdClassSpellGrantSource {
   kind: "class";
   className: Dnd5eSrdSpellcastingClassName;
-  selection: "prepared" | "spellbook" | "cantrip";
+  selection: "prepared" | "spellbook" | "cantrip" | "always-prepared";
   selectedAtLevel: number;
   spellcastingAbility: Dnd5eSrdSpellcastingAbility;
   acquisitionMode: Dnd5eSrdSpellAcquisitionMode;
@@ -66,6 +68,7 @@ export function dnd5eSrdSpellcastingClassProfile(classNameValue: string, classLe
     acquisitionMode,
     maxSpellLevel,
     preparedSpellCapacity: DND_5E_SRD_PREPARED_SPELL_CAPACITY[className]![classLevel - 1]!,
+    alwaysPreparedSpellIds: className === "Druid" ? ["speak-with-animals"] : className === "Ranger" ? ["hunters-mark"] : [],
     spellbookAdditions: className === "Wizard" ? (classLevel === 1 ? 6 : 2) : 0
   };
 }
@@ -91,7 +94,9 @@ export function dnd5eSrdClassSpellGrantData(input: {
   inSpellbook: boolean;
   cantrip?: true;
   known?: true;
-  preparationMode?: "known";
+  preparationMode?: "known" | "always-prepared";
+  freeCastResource?: string;
+  freeCastResourceLabel?: string;
   spellSources: Dnd5eSrdClassSpellGrantSource[];
 } {
   const profile = dnd5eSrdSpellcastingClassProfile(input.className, input.selectedAtLevel);
@@ -99,6 +104,7 @@ export function dnd5eSrdClassSpellGrantData(input: {
   const compendiumEntryId = input.compendiumEntryId.trim().toLowerCase();
   if (!compendiumEntryId) throw new Error("Class spell grant requires a compendium entry id");
   const cantrip = input.cantrip === true;
+  const classFeature = input.alwaysPrepared === true && profile.alwaysPreparedSpellIds.includes(compendiumEntryId);
   const inSpellbook = !cantrip && profile.className === "Wizard" && input.inSpellbook === true;
   if (!cantrip && profile.className === "Wizard" && !inSpellbook) throw new Error("A Wizard class-spell grant must be recorded in the spellbook");
   return {
@@ -108,17 +114,46 @@ export function dnd5eSrdClassSpellGrantData(input: {
     spellcastingAbility: profile.spellcastingAbility,
     acquisitionMode: profile.acquisitionMode,
     preparedForClass: profile.className,
-    prepared: cantrip || input.prepared,
+    prepared: cantrip || classFeature || input.prepared,
     alwaysPrepared: cantrip || input.alwaysPrepared === true,
     ...(cantrip ? { cantrip: true, known: true, preparationMode: "known" } : {}),
+    ...(classFeature ? { preparationMode: "always-prepared" } : {}),
+    ...(classFeature && compendiumEntryId === "hunters-mark" ? { freeCastResource: "favoredEnemy", freeCastResourceLabel: "Favored Enemy" } : {}),
     inSpellbook,
     spellSources: [{
       kind: "class",
       className: profile.className,
-      selection: cantrip ? "cantrip" : profile.className === "Wizard" ? "spellbook" : "prepared",
+      selection: cantrip ? "cantrip" : classFeature ? "always-prepared" : profile.className === "Wizard" ? "spellbook" : "prepared",
       selectedAtLevel: profile.classLevel,
       spellcastingAbility: profile.spellcastingAbility,
       acquisitionMode: profile.acquisitionMode
     }]
+  };
+}
+
+/** Rebuild the exact reviewed grants at commit, including spells a player never selects. */
+export function dnd5eSrdAdvancementSpellGrants(
+  profile: Dnd5eSrdSpellcastingClassProfile,
+  prepared: readonly string[],
+  spellbook: readonly string[],
+  cantrips: readonly string[]
+) {
+  const wizard = profile.className === "Wizard";
+  const materializedSpellIds = [...(wizard ? spellbook : prepared), ...cantrips, ...profile.alwaysPreparedSpellIds];
+  const spellGrants = materializedSpellIds.map((compendiumEntryId) => ({
+    compendiumEntryId,
+    itemData: dnd5eSrdClassSpellGrantData({
+      compendiumEntryId,
+      className: profile.className,
+      selectedAtLevel: profile.classLevel,
+      prepared: prepared.includes(compendiumEntryId),
+      alwaysPrepared: profile.alwaysPreparedSpellIds.includes(compendiumEntryId),
+      cantrip: cantrips.includes(compendiumEntryId),
+      inSpellbook: wizard
+    })
+  }));
+  return {
+    ...(profile.alwaysPreparedSpellIds.length ? { alwaysPreparedSpellIds: [...profile.alwaysPreparedSpellIds] } : {}),
+    materializedSpellIds, spellGrants
   };
 }

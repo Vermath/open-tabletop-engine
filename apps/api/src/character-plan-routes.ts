@@ -29,6 +29,13 @@ function activeSender(store: StateStore, plan: StoredCharacterPlan) {
   return seat && !seat.gm && seat.member.id === plan.memberId && seat.member.updatedAt === plan.memberUpdatedAt;
 }
 
+/** Only a plan visible immediately before a player seat refresh can follow
+ * that refresh. Never restore a plan hidden by removal or lost access. */
+export function activePlayerPlan(store: StateStore, campaignId: string, userId: string) {
+  return store.state.characterPlans.find((plan) =>
+    plan.campaignId === campaignId && plan.userId === userId && activeSender(store, plan));
+}
+
 export function characterPlansForReader(store: StateStore, campaignId: string, userId: string): CharacterPlan[] {
   const seat = planSeat(store, campaignId, userId);
   if (!seat) return [];

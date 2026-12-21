@@ -1,10 +1,16 @@
+import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import type { Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts";
 import type { Actor, Item } from "@open-tabletop/core";
-import type { RulesCompendiumEntry } from "../actor-sheet-data.js";
+import type { ActorActionOption, RulesCompendiumEntry } from "../actor-sheet-data.js";
 import { dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "../dnd-class-levels.js";
 import { numericValue, recordValue, stringValue } from "../sheet-format.js";
 
 type Spell = Pick<Item, "name" | "data">;
+
+export const spellActionVariants = [
+  ["attack", "Attack"], ["damage", "Damage"], ["healing", "Healing"],
+  ["effect", "Effect"], ["secondary-damage", "Secondary damage"]
+] as const;
 
 export function ownedSpell(actor: Actor, item: Item) {
   return item.type === "spell" && item.actorId === actor.id &&
@@ -13,6 +19,33 @@ export function ownedSpell(actor: Actor, item: Item) {
 
 export function spellSource({ data }: Spell) {
   return stringValue(data.preparedForClass) ?? stringValue(data.spellcastingClass);
+}
+
+export function spellDisplaySource(item: Spell) {
+  return spellSource(item) ?? stringValue(item.data.originFeat) ?? (item.data.speciesSpell === true ? "Species" : undefined);
+}
+
+/** Multiclass characters can have two independent copies of the same action.
+ * Disambiguate the visible choices while preserving the host's exact IDs. */
+export function duplicateSpellLabels(actor: Actor, items: Item[], options: ReadonlyMap<string, ActorActionOption>) {
+  const first = new Map<string, { id: string; label: string }>();
+  const labels = new Map<string, string>();
+  for (const item of items) {
+    if (!ownedSpell(actor, item)) continue;
+    const source = spellDisplaySource(item);
+    for (const [suffix] of spellActionVariants) {
+      const id = "spell-" + item.id + "-" + suffix;
+      const action = options.get(id);
+      if (!action) continue;
+      const label = source ? action.label + " · " + source : action.label;
+      const previous = first.get(action.label);
+      if (previous) {
+        labels.set(previous.id, previous.label);
+        labels.set(id, label);
+      } else first.set(action.label, { id, label });
+    }
+  }
+  return labels;
 }
 
 export function spellEntryId({ data }: Spell) {
@@ -68,6 +101,7 @@ export function classOptions(
     if (!ownedSpell(actor, item)) return false;
     const source = spellSource(item);
     if (source) return source.toLowerCase() === key;
+    if (dnd5eIndependentSpellOrigin(item.data, profile.ability)) return false;
     return !(item.data.speciesSpell === true && futureSpell(actor, item));
   }).map(spellEntryId));
   return entries.filter((entry) => {

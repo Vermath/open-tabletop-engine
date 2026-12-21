@@ -1,6 +1,7 @@
 import { captureAdvancement, recordAdvancement } from "./character-history.js";
 import { findSystemActor } from "./system-actor-access.js";
 import { dispatchRuleAction } from "./table-rule-actions.js";
+import { clearPotionMarkers, potionTrackerRevision } from "./potion-tracker.js";
 import { UnsupportedSystemCapabilityError, advancementOptionsForActor, applySystemAdvancement, applySystemRest } from "./system-catalog.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isStringRecord, isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -22,7 +23,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
-import { dnd5eSrdAdvancementPath, actorAdvancementInfo } from "./actor-advancement.js";
+import { dnd5eSrdAdvancementPath, actorAdvancementInfo, pendingAdvancementForActor } from "./actor-advancement.js";
 import { dnd5eSrdSpellAdvancementPlanFromValue, planAdvancementSpells, writeAdvancementSpells } from "./advancement-spells.js";
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 import { actorSpellItems, nextSpellRevision } from "./actor-spells.js";
@@ -72,7 +73,7 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
   let spellItems: Item[] = [];
   const storedSpellAdvancement = dnd5eSrdSpellAdvancementPlanFromValue(review.details.spellAdvancement);
   const requestHasSpellAdvancement =
-    preparation.request.classCantripChoices !== undefined || preparation.request.wizardSpellbookAdditions !== undefined || preparation.request.classPreparedSpellChoices !== undefined;
+    preparation.request.wizardSpellbookRecovery !== undefined || preparation.request.classCantripChoices !== undefined || preparation.request.wizardSpellbookAdditions !== undefined || preparation.request.classPreparedSpellChoices !== undefined;
   if (requestHasSpellAdvancement !== Boolean(storedSpellAdvancement)) {
     return { response: conflict(reply, "Prepared spell advancement is invalid; preview the advancement again") };
   }
@@ -87,6 +88,7 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
       return { response: conflict(reply, "Prepared spell advancement is missing exact item revisions; preview the advancement again") };
     if (
       hashStableJson(preparation.request.classCantripChoices ?? []) !== hashStableJson(storedSpellAdvancement.cantripIds ?? []) ||
+      hashStableJson(preparation.request.wizardSpellbookRecovery ?? []) !== hashStableJson(storedSpellAdvancement.wizardSpellbookRecovery ?? []) ||
       hashStableJson(preparation.request.wizardSpellbookAdditions ?? []) !== hashStableJson(storedSpellAdvancement.wizardSpellbookAdditions) ||
       hashStableJson(preparation.request.classPreparedSpellChoices ?? []) !== hashStableJson(storedSpellAdvancement.preparedSpellIds)
     ) {
@@ -110,11 +112,10 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
       };
     }
   }
-  const pending = store.state.pendingAdvancements.find(
-    (candidate) => candidate.actorId === actor.id && candidate.preparedPreviewKey === review.key,
-  );
+  const pending = pendingAdvancementForActor(store, actor);
   if (
-    !pending ||
+    !pending || pending.status !== "ready" || pending.preparedPreviewKey !== review.key ||
+    !isRecord(preparation.pendingAdvancement) || pending.id !== preparation.pendingAdvancement.id ||
     pending.actorUpdatedAt !== preparation.actorUpdatedAt ||
     hashStableJson(pending.request) !== hashStableJson(preparation.request)
   ) {
@@ -155,6 +156,9 @@ function reviewedRest(store: StateStore, editor: ActorEditor, review: ReviewedPr
   }
   if (preparation.actorUpdatedAt !== editor.actor.updatedAt) {
     return { response: staleActorRevision(store, reply, editor, preparation.actorUpdatedAt) };
+  }
+  if (preparation.combatUpdatedAt !== potionTrackerRevision(store, editor.actor)) {
+    return { response: conflict(reply, "The combat tracker changed. Review the rest again.") };
   }
   return {
     prepared: {
@@ -252,12 +256,16 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         return badRequest(reply, "Cancelling pending advancement requires an Idempotency-Key header");
       const pendingAdvancementId = normalizeNonEmptyString(request.body?.pendingAdvancementId);
       if (!pendingAdvancementId) return badRequest(reply, "pendingAdvancementId is required");
-      const pending = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id && candidate.id === pendingAdvancementId);
+      const pending = pendingAdvancementForActor(store, actor);
       if (!pending) return notFound(reply, "Pending advancement not found");
-      if (request.body?.expectedUpdatedAt !== pending.actorUpdatedAt || actor.updatedAt !== pending.actorUpdatedAt) {
-        return staleActorRevision(store, reply, { actor, userId }, pending.actorUpdatedAt);
+      if (pending.id !== pendingAdvancementId) {
+        if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return notFound(reply, "Pending advancement not found");
+        return conflict(reply, "Saved advancement was replaced. Review the latest choices before cancelling.");
       }
-      store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.id !== pending.id);
+      const { expectedUpdatedAt } = request.body;
+      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required");
+      if (expectedUpdatedAt !== actor.updatedAt) return staleActorRevision(store, reply, { actor, userId }, expectedUpdatedAt);
+      store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate !== pending);
       appendServerAuditLog(store, userId, {
         campaignId: actor.campaignId,
         action: "actor.advancementCancelled",
@@ -374,6 +382,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         const message = error instanceof Error ? error.message : "System rest recovery is unavailable";
         return conflict(reply, editor.privateDataVisible ? message : "System rest recovery is unavailable");
       }
+      const publishTracker = clearPotionMarkers(dependencies, editor.userId, [{ actor, data: rest.data }]);
       actor.data = rest.data;
       actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
 
@@ -392,6 +401,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
           ...(request.body?.preparedPreviewKey ? { preparedPreviewKey: request.body.preparedPreviewKey } : {}),
         },
       });
+      publishTracker();
       return {
         rest: editor.privateDataVisible ? rest : { systemId: rest.systemId, actorId: rest.actorId, restType: rest.restType },
         ...actorChangePayload(store, editor),

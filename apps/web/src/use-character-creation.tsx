@@ -122,7 +122,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     setCharacterCreatorOpen(true);
   }
 
-  async function updateCharacterPlan(command: CharacterPlanCommand) {
+  async function updateCharacterPlan(command: CharacterPlanCommand, onAccepted?: () => boolean) {
     if (!plannerKey || plannerKey !== planKey || !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) {
       throw new Error("The table changed. Reopen character plans.");
     }
@@ -132,16 +132,18 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       const attempt = beginAppendMutation(scope, command);
       const reply = await apiPost<{ updated: true }>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/character-plans`, command,
         { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal });
-      if (!reply?.updated || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
+      if (reply?.updated !== true || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
       completeAppendMutation(scope, attempt);
       let message = command.action === "send" ? "Character plan sent to the GM" :
         command.action === "return" ? "Feedback sent to the player" : "Character plan withdrawn";
+      // The GM can approve this plan while the next snapshot is still in flight.
+      if (command.action === "send" && onAccepted?.() === false) message += ". Check your local draft before sending again";
       try {
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       } catch {
         message += ". Reload for the latest plans.";
       }
-      // A resolved update lets the editor clear its local draft and close.
+      // Only close the original editor if its table is still active.
       if (!workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
       setStatus(message);
     } finally {
@@ -150,7 +152,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   }
 
   async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
-    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string) {
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string, onAccepted?: () => boolean) {
     const request = currentWorkspaceRequestIdentity();
     if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     if (plannerKey && (!gm || !sourcePlanId || plannerKey !== planKey)) throw new Error("Reopen character plans to review this choice.");
@@ -162,8 +164,12 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         (attempt.replayOnly && !replayed)) {
       throw new Error("Could not confirm this character. Check the party before trying again.");
     }
+    // Even when quota prevented saving the larger pending record, retire the
+    // bound draft as soon as the host confirms creation, before the next read.
+    const cleared = onAccepted?.();
     if (!workspaceIdentityIsCurrent(request)) return;
-    const successStatus = `${created.actor.name} joined the party`;
+    const successStatus = `${created.actor.name} joined the party` +
+      (cleared === false ? ". Check the party before using any remaining browser draft" : "");
     try {
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       if (!workspaceIdentityIsCurrent(request)) return;

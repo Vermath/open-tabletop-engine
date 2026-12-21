@@ -3,6 +3,7 @@ import type { Actor } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
 import type { FastifyRequest } from "fastify";
 import { availableRestHitDice } from "./actor-advancement.js";
+import { potionTrackerRevision } from "./potion-tracker.js";
 import { canCampaign, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { isRecord } from "./route-input.js";
@@ -30,8 +31,9 @@ export function partyCharacter(store: StateStore, campaignId: string, actorId: s
 /** Invites belong to a specific character and seat, including when the owner is offline. */
 export function partyRestBinding(store: StateStore, actor: Actor) {
   const owner = actor.ownerUserId ? partyRestSeat(store, actor.campaignId, actor.ownerUserId) : undefined;
+  const trackerRevision = potionTrackerRevision(store, actor);
   const binding = hashStableJson([actor.campaignId, actor.id, actor.createdAt, actor.updatedAt, actor.ownerUserId,
-    owner && [owner.member.id, owner.member.role, owner.member.createdAt, owner.canRoll]]);
+    owner && [owner.member.id, owner.member.role, owner.member.createdAt, owner.canRoll], ...(trackerRevision ? [trackerRevision] : [])]);
   return { binding, owner };
 }
 

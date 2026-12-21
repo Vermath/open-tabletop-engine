@@ -4,12 +4,13 @@ import {
   createTimestamped, makeArchive, seedState, type Actor, type Combat, type Item,
   type TableRuleAction, type TableRuleDraft, type TableRules,
 } from "@open-tabletop/core";
-import { dnd5eSrdAbilityCheck, dnd5eSrdSpeed } from "@open-tabletop/system-sdk";
+import { dnd5eSrdAbilityCheck, dnd5eSrdSpeed, type RulesResolutionEffectResult } from "@open-tabletop/system-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
-import { dispatchAreaImpact } from "./table-rule-actions.js";
+import { gameCheckpoint } from "./table-rule-characters.js";
+import { dispatchAreaImpact, dispatchRuleAction, reactionSpellEvents, dispatchResolvedAction } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
   const actual = await load<typeof import("./fair-dice.js")>();
@@ -89,7 +90,46 @@ async function table() {
   return { app, actor, store, post, act, send, current, arm, advance, prepareAttack };
 }
 
+function useLegacyReceipts(store: MemoryStateStore) {
+  for (const { reversal } of store.state.tableRules[0]!.history) {
+    if (!reversal?.expected) continue;
+    // Earlier servers included the participant timestamps in the revision itself.
+    reversal.revision = gameCheckpoint(store, campaignId, reversal.binding,
+      reversal.actors.map((row) => row.actorId), reversal.expected).revision;
+    delete reversal.expected;
+  }
+}
+
 describe("gameplay rules on the real mutation path", () => {
+  it("binds healing only to actual HP gains and still counts damage absorbed by temporary HP", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["healed", "damaged"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      const action = { label: "Remedy", kind: "action" as const, metadata: {} };
+      const emit = (effects: RulesResolutionEffectResult[]) =>
+        dispatchResolvedAction({ store, broadcast: vi.fn() }, {
+          eventId: randomUUID(), source: actor("hero"), targetActorIds: effects.map(row => row.targetActorId),
+          resolution: { action, rollId: "remedy", effects },
+        });
+      const full = { type: "healing" as const, targetActorId: "wolf", targetActorName: "The wolf",
+        pool: "hp", before: 36, after: 36, amount: 5 };
+      const temporary = { ...full, targetActorId: "ice", targetActorName: "The ice", pool: "temporaryHitPoints", before: 0, after: 5 };
+      emit([full, temporary]);
+      expect((await current()).history).toEqual([]);
+      emit([{ ...full, before: 34 }, temporary]);
+      expect((await current()).history.map(row => row.name)).toEqual(["healed"]);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 35 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 36 });
+      emit([{ ...full, type: "damage", targetActorId: "ice", targetActorName: "The ice" }]);
+      expect((await current()).history.map(row => row.name)).toEqual(["damaged", "healed"]);
+      expect(actor("ice").data.hp).toMatchObject({ current: 35 });
+    } finally { await app.close(); }
+  });
+
   it("dispatches a single cast, damage on actual losses only, and no second cast for an ongoing zone", async () => {
     const { app, arm, current, store, actor } = await table();
     try {
@@ -122,12 +162,29 @@ describe("gameplay rules on the real mutation path", () => {
       }
       dispatchAreaImpact({ store, broadcast: vi.fn() }, { campaignId, eventId: "rays", sourceActorId: "hero", cast: true, label: "Scorching Ray",
         strikes: [{ actorId: "ice", outcome: "miss" }, { actorId: "ice", outcome: "immune" }, { actorId: "hero", outcome: "skipped" },
-          { actorId: "wolf", outcome: "hit" }, { actorId: "wolf", outcome: "critical-hit" }],
+          { actorId: "wolf", outcome: "hit" }, { actorId: "wolf", outcome: "critical-hit" }, { actorId: "wolf", outcome: "shielded" }],
         impacts: [{ actorId: "wolf", damage: 4 }, { actorId: "wolf", damage: 10 }] });
       expect((await current()).history).toHaveLength(5);
-      expect(actor("wolf").data.hp).toMatchObject({ current: 32 });
+      expect(actor("wolf").data.hp).toMatchObject({ current: 31 });
       expect(actor("ice").data.hp).toMatchObject({ current: 34 });
       expect(actor("hero").data.hp).toMatchObject({ current: 36 });
+    } finally { await app.close(); }
+  });
+
+  it("applies reaction spell rules to the defender or countered caster exactly once per cast", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["spellCast", "actionUsed"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      const runtime = { store, broadcast: vi.fn() };
+      dispatchRuleAction(runtime, ...reactionSpellEvents(campaignId, "attack", "hero", "hero", "Shield", "spell-ward-effect"));
+      dispatchRuleAction(runtime, ...reactionSpellEvents(campaignId, "spell", "hero", "ice", "Counterspell", "spell-counter-effect"));
+      expect((await current()).history).toHaveLength(4);
+      expect(actor("hero").data.hp).toMatchObject({ current: 34 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 34 });
     } finally { await app.close(); }
   });
 
@@ -217,8 +274,8 @@ describe("gameplay rules on the real mutation path", () => {
     } finally { await app.close(); }
   });
 
-  it("undoes overlapping effects in order before restoring the parent action, without reusing stale versions", async () => {
-    const { app, arm, current, actor, prepareAttack, post, send, act } = await table();
+  it.each(["current", "legacy"])("undoes overlapping %s effects before restoring the parent action, without reusing stale versions", async (format) => {
+    const { app, arm, current, actor, prepareAttack, post, send, act, store } = await table();
     try {
       const spending = { ...frost, cost: { kind: "resource" as const, resource: "focus", amount: 1 } };
       await arm(definition(spending));
@@ -229,6 +286,7 @@ describe("gameplay rules on the real mutation path", () => {
       const { mutationId, ...descriptor } = response.json().undo;
       const undoBase = () => post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor);
       expect(actor("hero").data.resources).toMatchObject({ focus: { current: 0 } });
+      if (format === "legacy") useLegacyReceipts(store);
       const [latest, earlier] = (await current()).history;
       expect(latest?.status).toBe("ran");
       expect(earlier?.reversal?.problem).toBeTruthy();
@@ -254,6 +312,63 @@ describe("gameplay rules on the real mutation path", () => {
     } finally { await app.close(); }
   });
 
+  it.each(["restore", "external edit", "legacy undo", "legacy replay", "legacy stale"])("tracks alternating target, source and target receipts across inverses · %s", async mode => {
+    const { app, arm, current, actor, prepareAttack, post, send, act, store } = await table();
+    try {
+      const chill = (amount: string) => definition({
+        ...frost, limit: "none", steps: [{ kind: "damage", damageType: "cold", amount }],
+      }, { name: "Chill " + amount });
+      // New rules run first. Each receipt depends on both sheets but changes only one.
+      await arm(chill("1"));
+      await arm(definition({ target: "source", limit: "none", predicates: [],
+        steps: [{ kind: "resource", resource: "focus", delta: -1 }] }, { name: "Spend focus" }));
+      await arm(chill("2"));
+      const commit = await prepareAttack();
+      const response = await commit();
+      expect(response.statusCode).toBe(200);
+      const { mutationId, ...descriptor } = response.json().undo;
+      const undoBase = () => post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor);
+      const { history } = await current();
+      expect(history.map(event => event.name)).toEqual(["Chill 1", "Spend focus", "Chill 2"]);
+      const check = (hp: number, focus: number) => {
+        expect(actor("wolf").data.hp).toMatchObject({ current: hp });
+        expect(actor("hero").data.resources).toMatchObject({ focus: { current: focus } });
+      };
+      const step = (index: number, action: "undo" | "replay") => act({ action, eventId: history[index]!.id });
+      check(33, 1);
+      if (mode === "legacy stale") {
+        const older = store.state.tableRules[0]!.history[2]!.reversal!;
+        const source = older.expected!.actors.find((row) => row.actorId === "hero")!;
+        source.updatedAt = "2000-01-01T00:00:00.000Z";
+      }
+      if (mode === "legacy undo" || mode === "legacy stale") useLegacyReceipts(store);
+      await step(0, "undo");
+      check(34, 1);
+      await step(1, "undo");
+      check(34, 2);
+      if (mode === "external edit") {
+        const edit = await post("/api/v1/actors/hero", { expectedUpdatedAt: actor("hero").updatedAt, name: "Aster" }, gm, randomUUID(), "PATCH");
+        expect(edit.statusCode, edit.body.slice(0, 160)).toBe(200);
+      }
+      if (mode === "external edit" || mode === "legacy stale") {
+        expect((await send({ action: "undo", eventId: history[2]!.id })).statusCode).toBe(409);
+        expect((await undoBase()).statusCode).toBe(409);
+        check(34, 2);
+        return;
+      }
+      await step(2, "undo");
+      check(36, 2);
+      if (mode === "legacy replay") useLegacyReceipts(store);
+      for (const index of [2, 1, 0]) await step(index, "replay");
+      check(33, 1);
+      expect((await undoBase()).statusCode).toBe(409);
+      for (const index of [0, 1, 2]) await step(index, "undo");
+      check(36, 2);
+      expect((await undoBase()).statusCode).toBe(200);
+      expect((await send({ action: "replay", eventId: history[2]!.id })).statusCode).toBe(409);
+    } finally { await app.close(); }
+  });
+
   it("rejects an unrelated edit even after a linked effect has been reversed", async () => {
     const { app, arm, current, actor, prepareAttack, post, act } = await table();
     try {
@@ -263,6 +378,55 @@ describe("gameplay rules on the real mutation path", () => {
       await act({ action: "undo", eventId: (await current()).history[0]!.id });
       actor("hero").updatedAt = "2035-03-03T21:00:00.000Z";
       expect((await post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor)).statusCode).toBe(409);
+    } finally { await app.close(); }
+  });
+
+  it.each(["weaponHit", "actionUsed"] as const)("waits for automatic %s effects before binding the GM review", async (event) => {
+    const { app, current, actor, arm, prepareAttack, act } = await table();
+    try {
+      const chill = (amount: string): RuleProgram => ({
+        ...frost, limit: "none", steps: [{ kind: "damage", damageType: "cold", amount }],
+      });
+      // A review created last would be visited first for the same event.
+      await arm(definition(chill("2"), { name: "Automatic", trigger: { kind: "game", event, actorId: "hero" } }));
+      await arm(definition(chill("1"), { name: "Ask the GM", mode: "review" }));
+      const commit = await prepareAttack();
+      expect((await commit()).statusCode).toBe(200);
+      const { history, pending } = await current();
+      expect(history.map((row) => row.name)).toEqual(["Automatic"]);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 34 });
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.recipients).toEqual(["The wolf"]);
+      await act({ action: "approve", promptId: pending[0]!.id });
+      expect(actor("wolf").data.hp).toMatchObject({ current: 33 });
+      expect((await current()).pending).toHaveLength(0);
+    } finally { await app.close(); }
+  });
+
+  it("binds a Shield decision after the attack it stopped, without rebasing on a later action", async () => {
+    const { app, current, actor, arm, store, act, send } = await table();
+    try {
+      const spell = definition({
+        target: "source", limit: "none", predicates: [], steps: [{ kind: "resource", resource: "focus", delta: -1 }],
+      }, { name: "Pay for Shield", mode: "review", trigger: { kind: "game", event: "spellCast", actorId: "hero" } });
+      await arm(spell);
+      await arm(definition({
+        target: "target", limit: "none", predicates: [], steps: [{ kind: "damage", damageType: "cold", amount: "1" }],
+      }, { name: "Chill on miss", trigger: { kind: "game", event: "attackMiss", actorId: "wolf" } }));
+      const runtime = { store, broadcast: vi.fn() };
+      const missed = (id: string, shield: boolean) => dispatchAreaImpact(runtime, {
+        campaignId, sourceActorId: "wolf", eventId: id, label: "Scorching Ray", impacts: [],
+        strikes: [{ actorId: "hero", outcome: "miss" }], cast: true,
+      }, shield ? reactionSpellEvents(campaignId, id, "hero", "hero", "Shield", "spell-ward-effect") : []);
+      missed("first", true);
+      expect(actor("hero").data.hp).toMatchObject({ current: 35 });
+      await act({ action: "approve", promptId: (await current()).pending[0]!.id });
+      expect(actor("hero").data.resources).toMatchObject({ focus: { current: 1 } });
+      missed("second", true);
+      const prompt = (await current()).pending[0]!;
+      missed("third", false);
+      expect((await send({ action: "approve", promptId: prompt.id })).statusCode).toBe(409);
+      expect(actor("hero").data.resources).toMatchObject({ focus: { current: 1 } });
     } finally { await app.close(); }
   });
 

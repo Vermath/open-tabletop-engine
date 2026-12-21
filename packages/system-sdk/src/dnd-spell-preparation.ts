@@ -123,6 +123,24 @@ function classSources(item: Item): Record<string, unknown>[] {
   );
 }
 
+/** Distinguish the class that granted this spell from its catalog list. Older
+ * single-class sheets can still identify an otherwise untagged Wizard spell. */
+export function dnd5eSrdWizardSpellOrigin(actor: Actor, data: Item["data"]): boolean {
+  const classes = dnd5eSrdActorClassLevels(actor);
+  if (!classes.some(entry => entry.className === "Wizard")) return false;
+  const wizard = (name: unknown) => normalizedString(name)?.toLowerCase() === "wizard";
+  const explicit = [data.preparedForClass, data.spellcastingClass].filter(normalizedString);
+  if (explicit.some(name => !wizard(name))) return false;
+  if (Array.isArray(data.spellSources) && data.spellSources.length) {
+    const sources = data.spellSources.map(recordValue);
+    const grants = sources.filter(source => source.kind === "class" && wizard(source.className));
+    return grants.length > 0 && (explicit.length > 0 || grants.length === sources.length);
+  }
+  if (data.originFeatSpell || data.speciesSpell || data.featSpell || data.pactTomeSpell || data.classSpell === false) return false;
+  if (explicit.length) return true;
+  return classes.length === 1 && Array.isArray(data.classes) && data.classes.some(wizard);
+}
+
 function sourceForClass(item: Item, className: string): Record<string, unknown> | undefined {
   return classSources(item).find((source) => normalizedString(source.className)?.toLocaleLowerCase() === className.toLocaleLowerCase());
 }
@@ -334,23 +352,41 @@ export function dnd5eSrdPreparedSpellLists(actor: Actor, selected: Item[]): Reco
   return lists;
 }
 
-/** A merged item can be prepared by a class before its lineage grants a free
- * cast. Project just the active grant, preserving the stored item for later levels. */
-export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item): Item {
-  if (item.type !== "spell" || item.data.classSpell !== true || item.data.speciesSpell !== true ||
+/** Earlier sheets combined Magic Initiate and a future lineage spell. Verify
+ * the feat's own grant before making that item available ahead of the lineage. */
+function verifiedInitiateSpell(actor: Actor, item: Item, entryId: string): boolean {
+  const resource = item.data.freeCastResource;
+  if (item.data.originFeatSpell !== true || (resource !== "backgroundMagicInitiate" && resource !== "humanMagicInitiate")) return false;
+  const grant = recordValue(recordValue(actor.data.origin)[resource]);
+  return grant.spell === entryId && grant.ability === item.data.spellcastingAbility && grant.freeCastResource === resource;
+}
+
+/** Project the active grant without modifying the stored item. Legacy merged
+ * records cannot charge a lineage use at a different class casting ability. */
+export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item, atLevel?: number): Item {
+  if (item.type !== "spell" || item.data.speciesSpell !== true ||
+      (item.data.classSpell !== true && item.data.originFeatSpell !== true) ||
       item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return item;
   const minimum = positiveInteger(item.data.minimumCharacterLevel);
   const speciesResource = normalizedString(item.data.speciesSpellResource);
-  if (!minimum || !speciesResource) return item;
-  if (dnd5eSrdCharacterLevel(actor) >= minimum) {
+  if (!speciesResource) return item;
+  const separateAbility = item.data.classSpell === true && Array.isArray(item.data.spellcastingAbilities) &&
+    item.data.spellcastingAbilities.some((ability) => ability !== item.data.spellcastingAbility);
+  if (!separateAbility && (!minimum || (atLevel ?? dnd5eSrdCharacterLevel(actor)) >= minimum)) {
     return item.data.alwaysPrepared === true && item.data.prepared === false
       ? { ...item, data: { ...item.data, prepared: true } } : item;
   }
   const entryId = compendiumEntryId(item);
-  const source = eligibilityForSpell(item, actorSpellcastingClasses(actor), spellbookIds(actor)).assignedClass;
-  if (!entryId || !source) return item;
-  const prepared = dnd5eSrdPreparedSpellIdsForClass(actor, source.className);
-  const data: Record<string, unknown> = { ...item.data, alwaysPrepared: false, prepared: item.data.prepared !== false && prepared.includes(entryId) };
+  if (!entryId) return item;
+  const feat = verifiedInitiateSpell(actor, item, entryId);
+  const data: Record<string, unknown> = { ...item.data, alwaysPrepared: feat, prepared: feat };
+  if (!feat) {
+    const source = eligibilityForSpell(item, actorSpellcastingClasses(actor), spellbookIds(actor)).assignedClass;
+    if (!source) return item;
+    data.alwaysPrepared = sourceForClass(item, source.className)?.selection === "always-prepared";
+    data.prepared = data.alwaysPrepared ||
+      (item.data.prepared !== false && dnd5eSrdPreparedSpellIdsForClass(actor, source.className).includes(entryId));
+  }
   delete data.minimumCharacterLevel;
   delete data.speciesSpellResource;
   delete data.speciesSpellResourceLabel;

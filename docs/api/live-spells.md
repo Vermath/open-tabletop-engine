@@ -10,7 +10,15 @@ Open **Actors → Spellbook** on a private D&D character sheet. The header shows
 
 New SRD copies of **Healing Word** heal 2d4 plus the casting modifier at level 1. **Cure Wounds** uses 2d8. Add the same dice again for each higher slot level. Existing sheets keep their saved formulas, so check the preview on older characters.
 
+For a Life Domain Cleric, **Disciple of Life** adds 2 plus the slot level to a spell that restores HP. A free use of **Magic Initiate** keeps its own casting ability and costs no slot, so it gets no bonus. Temporary HP also receive no bonus.
+
 A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
+
+## When two sources grant the same spell
+
+Check the source next to the spell and the casting ability in its details. A Wizard might learn Ray of Sickness with Intelligence and also receive it from a Tiefling legacy with Charisma. The new character builder keeps separate entries when abilities or free uses differ. Choose the entry you want before picking a slot or a free use. A future lineage spell unlocks at its listed level. A spell you already know through Magic Initiate remains available in the meantime.
+
+If an older sheet combined grants and the Spellbook shows a warning, use the listed ability and cost for automatic rolls. Ask the GM to resolve the other lineage cast and track its use separately. Opening the sheet leaves existing entries and spent resources intact.
 
 ## Change prepared spells
 
@@ -19,6 +27,7 @@ Select **Prepare spells** in Spellbook or open **Loadout**. Choose when the chan
 - After a Long Rest, a Cleric or Druid can change multiple spells. A Paladin or Ranger can replace one. Browse the class list to add a new eligible spell, then uncheck an old one if you are at capacity.
 - A Wizard prepares spells from the recorded spellbook. For classes that change spells on a class level, use [advancement](character-progression.md) to acquire new ones.
 - Each class has its own capacity and spell level limit. Cantrips and always-prepared spells use no preparation capacity. A high shared slot alone does not allow a higher-level choice.
+- When you add Ranger or Druid, choose the full number of ordinary spells. Advancement adds **Hunter’s Mark** for a Ranger or **Speak with Animals** for a Druid. Both stay prepared. A Ranger can spend a Favored Enemy use to cast Hunter’s Mark without a slot.
 
 Select **Preview preparation**. Resolve any blockers, check the exact additions and removals, then confirm and choose **Apply prepared spells**. A newly added spell stays on your sheet when you unprepare it. An incomplete imported or custom spell may need GM review.
 

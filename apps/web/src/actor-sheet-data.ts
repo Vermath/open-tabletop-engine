@@ -1,10 +1,11 @@
 import { dnd5eDefenseStyleBonus, dnd5eHasFightingStyle } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { monsterDamageFormula, monsterDamageParts } from "./monster-damage.js";
-import { eligibleRitual } from "./spellbook/spells.js";
+import { duplicateSpellLabels, eligibleRitual } from "./spellbook/spells.js";
 import { numericValue, recordValue, slugId, stringValue, titleCaseLabel } from "./sheet-format.js";
 
 function tokenLayer(token?: Pick<Token, "layer">): Token["layer"] {
@@ -638,7 +639,7 @@ function dnd5eSrdItemOptionKind(items: Item[], option: ActorActionOption): Actor
     ?? dnd5eSrdActionKindFromValue(data.actionEconomy)
     ?? (data.reaction === true ? "reaction" : undefined);
   if (option.rollId.endsWith("-attack")) return declaredKind ?? "action";
-  const attackBound = data.spellAttack === true || dnd5eSrdIsWeaponData(data);
+  const attackBound = dnd5eSpellUsesAttack(data) || dnd5eSrdIsWeaponData(data);
   if (attackBound && (option.rollId.endsWith("-damage") || option.rollId.endsWith("-effect"))) return "free";
   return declaredKind ?? (actorActionDiceFormula(option) === "0" ? "free" : "action");
 }
@@ -676,13 +677,13 @@ export function actorActionSupportsEffect(action: ActorActionOption | undefined)
 }
 
 
-/** One stored spell may combine a class choice and a future lineage grant.
+/** One stored spell may combine an early choice and a future lineage grant.
  * Use the private sheet's level-specific view only for the exact item it read. */
 export function actorSheetItems(actor: Actor | undefined, items: Item[], spells?: Item[]): Item[] {
   if (!actor || actor.systemId !== "dnd-5e-srd" || !spells?.length) return items;
   const merged = new Map(spells.filter((item) => item.type === "spell" && item.actorId === actor.id &&
     item.campaignId === actor.campaignId && item.systemId === actor.systemId &&
-    item.data.classSpell === true && item.data.speciesSpell === true).map((item) => [item.id, item]));
+    (item.data.classSpell === true || item.data.originFeatSpell === true) && item.data.speciesSpell === true).map((item) => [item.id, item]));
   if (!merged.size) return items;
   return items.map((item) => {
     const view = merged.get(item.id);
@@ -722,7 +723,10 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
       options.set(roll.id, { rollId: roll.id, label: roll.label, description: details.filter(Boolean).join(" · ") || "Spell effect" });
     }
   }
-  return [...options.values()].map((option) => ({ ...option, actionKind: dnd5eSrdActionOptionKind(actor, items, option) }));
+  const spellLabels = duplicateSpellLabels(actor, items, options);
+  return [...options.values()].map((option) => ({
+    ...option, label: spellLabels.get(option.rollId) ?? option.label, actionKind: dnd5eSrdActionOptionKind(actor, items, option)
+  }));
 }
 
 
@@ -941,7 +945,7 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
     options.push({ rollId: "feature-draconic-companion", label: "Dragon Companion", description: "Dragon Companion: cast Summon Dragon without material components; one free cast per Long Rest" });
   }
   if (dnd5eSrdHasEvokerPotentCantrip(actor)) {
-    options.push({ rollId: "feature-evoker-potent-cantrip", label: "Potent Cantrip", description: `Potent Cantrip: save cantrips use DC ${dnd5eSrdSpellSaveDc(actor)} and deal half damage when a target would avoid damage` });
+    options.push({ rollId: "feature-evoker-potent-cantrip", label: "Potent Cantrip", description: `Potent Cantrip deals half damage and no other effect on a missed cantrip attack or a successful save` });
   }
   if (dnd5eSrdHasEvokerSculptSpells(actor)) {
     options.push({ rollId: "feature-evoker-sculpt-spells", label: "Sculpt Spells", description: "Sculpt Spells: protect 1 + spell level creatures from your Evocation spell damage" });
@@ -1790,7 +1794,7 @@ export function dnd5eSrdBerserkerSaveDc(actor: Actor): number {
 
 
 export function dnd5eSrdEvokerEmpoweredEvocationBonus(actor: Actor): number {
-  return Math.max(1, genericFantasyAttributeModifier(actor, "intelligence"));
+  return Math.max(0, genericFantasyAttributeModifier(actor, "intelligence"));
 }
 
 
@@ -2177,9 +2181,9 @@ export function genericFantasyActionOptions(actor: Actor, items: Item[]): ActorA
         });
       }
     }
-    if (actor.systemId === "dnd-5e-srd" && prefix === "spell" && data.spellAttack === true) {
-      const className = stringValue(actor.data.class) || "Fighter";
-      const spellcastingAbility = stringValue(data.spellcastingAbility) || dnd5eSrdPrimaryAbility(className);
+    const spellcastingAbility = actor.systemId === "dnd-5e-srd" && prefix === "spell"
+      ? stringValue(data.spellcastingAbility) || dnd5eSrdPrimaryAbility(stringValue(actor.data.class) || "Fighter") : undefined;
+    if (spellcastingAbility && dnd5eSpellUsesAttack(data)) {
       const attackFormula = appendActionFormulaBonus(
         "1d20",
         genericFantasyAttributeModifier(actor, spellcastingAbility) + dnd5eSrdProficiencyBonus(actor) + numericValue(data.spellAttackBonus, 0)
@@ -2191,14 +2195,15 @@ export function genericFantasyActionOptions(actor: Actor, items: Item[]): ActorA
       });
     }
     if (damage && ability) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${appendActionFormulaBonus(damage, genericFantasyAttributeModifier(actor, ability))}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
-    const damageFormula = stringValue(data.damageFormula);
-    if (damageFormula) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${resolveGenericFantasyActionFormula(damageFormula, actor)}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
+    const scaling = spellcastingAbility && data.level === 0 ? dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor)) : undefined;
+    const damageFormula = scaling ?? stringValue(data.damageFormula);
+    if (damageFormula) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${resolveGenericFantasyActionFormula(damageFormula, actor, spellcastingAbility)}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
     const secondaryDamageFormula = stringValue(data.secondaryDamageFormula);
-    if (secondaryDamageFormula) options.push({ rollId: `${prefix}-${item.id}-secondary-damage`, label: `${item.name} Secondary Damage`, description: `${item.name} Secondary Damage: ${resolveGenericFantasyActionFormula(secondaryDamageFormula, actor)}`, resolutionNote: "This is a separate rider roll; use Reviewed typed damage to combine components against defenses." });
+    if (secondaryDamageFormula) options.push({ rollId: `${prefix}-${item.id}-secondary-damage`, label: `${item.name} Secondary Damage`, description: `${item.name} Secondary Damage: ${resolveGenericFantasyActionFormula(secondaryDamageFormula, actor, spellcastingAbility)}`, resolutionNote: "This is a separate rider roll; use Reviewed typed damage to combine components against defenses." });
     const versatileDamage = stringValue(data.versatileDamage);
     if (versatileDamage && ability) options.push({ rollId: `${prefix}-${item.id}-versatile-damage`, label: `${item.name} Versatile`, description: `${item.name} Versatile: ${appendActionFormulaBonus(versatileDamage, genericFantasyAttributeModifier(actor, ability))}` });
     const healingFormula = stringValue(data.healingFormula);
-    if (healingFormula) options.push({ rollId: `${prefix}-${item.id}-healing`, label: `${item.name} Healing`, description: `${item.name} Healing: ${resolveGenericFantasyActionFormula(healingFormula, actor)}` });
+    if (healingFormula) options.push({ rollId: `${prefix}-${item.id}-healing`, label: `${item.name} Healing`, description: `${item.name} Healing: ${resolveGenericFantasyActionFormula(healingFormula, actor, spellcastingAbility)}` });
     const effectFormula = stringValue(data.effectFormula);
     const armorClassEffect = actor.systemId === "dnd-5e-srd" && item.type === "spell" && Number.isFinite(numericValue(data.effectArmorClassBonus, Number.NaN));
     const effectAbility = stringValue(data.saveDcAbility);
@@ -2265,8 +2270,10 @@ export function mysticNoirSkillModifier(actor: Actor, skill: string): number {
 }
 
 
-export function resolveGenericFantasyActionFormula(formula: string, actor: Actor): string {
-  return formula.replace(/([+-]?)@attributes\.([A-Za-z0-9_-]+)/g, (_match, operator: string, ability: string) => {
+export function resolveGenericFantasyActionFormula(formula: string, actor: Actor, spellcastingAbility?: string): string {
+  return formula.replace(/([+-]?)@(?:attributes\.([A-Za-z0-9_-]+)|spellcasting\b)/g, (match, operator: string, attribute?: string) => {
+    const ability = attribute ?? spellcastingAbility;
+    if (!ability) return match;
     const modifier = genericFantasyAttributeModifier(actor, ability);
     const signedModifier = operator === "-" ? -modifier : modifier;
     return operator ? formatSignedActionNumber(signedModifier) : String(signedModifier);

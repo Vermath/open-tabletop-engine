@@ -147,18 +147,34 @@ export function gamePlan(store: StateStore, campaignId: string, rule: StoredTabl
   return { game, world, plan: planRuleProgram(game, binding, world, rule.authorization?.uses) };
 }
 
-/** A delayed decision must see the same people, inventory and combat, including the true hidden turn. */
-export function gameRevision(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[], restored?: RuleRevisionPoint) {
+/** Keep the mutable timestamps separate for history. Only the inverse of
+ * another rule may move one of them without invalidating the whole event.
+ * Ordinary prompts and older receipts use a digest including every timestamp. */
+export function gameCheckpoint(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[],
+  versions: "separate" | "current" | RuleRevisionPoint = "separate") {
+  const restored = typeof versions === "object" ? versions : undefined;
   const ids = new Set([...binding.targetActorIds, ...extraIds, binding.sourceActorId].filter((id): id is string => !!id));
   const combat = ruleCombat(store, campaignId);
-  return hashStableJson([
-    binding, extraIds, combat && [combat.id, restored?.combat?.id === combat.id ? restored.combat.updatedAt : combat.updatedAt, combat.round, combat.combatants[combat.turnIndex]?.id],
+  const point: RuleRevisionPoint = { actors: [] };
+  if (combat) {
+    const updatedAt = restored?.combat?.id === combat.id ? restored.combat.updatedAt : combat.updatedAt;
+    point.combat = { id: combat.id, updatedAt };
+  }
+  const revision = hashStableJson([
+    binding, extraIds, combat && [combat.id, versions === "separate" ? null : point.combat?.updatedAt, combat.round, combat.combatants[combat.turnIndex]?.id],
     [...ids].sort().map((id) => {
       const actor = findRuleActor(store, campaignId, id);
-      const previous = restored?.actors.find((row) => row.actorId === id);
-      return actor && [actor.id, previous?.updatedAt ?? actor.updatedAt, actor.ownerUserId, actor.systemId];
+      if (!actor) return;
+      const updatedAt = restored?.actors.find((row) => row.actorId === id)?.updatedAt ?? actor.updatedAt;
+      point.actors.push({ actorId: id, updatedAt });
+      return [actor.id, versions === "separate" ? null : updatedAt, actor.ownerUserId, actor.systemId];
     }),
     store.state.items.filter((item) => item.campaignId === campaignId && item.actorId && ids.has(item.actorId))
       .map((item) => [item.id, item.actorId, item.updatedAt]).sort(),
   ]);
+  return { revision, point };
+}
+
+export function gameRevision(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[]) {
+  return gameCheckpoint(store, campaignId, binding, extraIds, "current").revision;
 }

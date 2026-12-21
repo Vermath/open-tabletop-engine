@@ -145,6 +145,32 @@ describe("D&D character review API", () => {
       expect(required.statusCode).toBe(200);
       expect(required.json()).toMatchObject({ policy: { mode: "required", configured: true } });
 
+      // The first real hit materializes lifeState on a newly created hero.
+      // That must not invalidate the DM's decision before the next encounter.
+      const route = `/api/v1/campaigns/${campaignId}/systems/dnd-5e-srd/actors/${actorId}`;
+      const hit = await app.inject({
+        method: "POST", url: `${route}/rules-preview`,
+        headers: { ...gmHeaders, "idempotency-key": "review-first-hit" },
+        payload: { operation: "typed-damage", prepare: true, damageType: "fire", amount: 1 },
+      });
+      expect(hit.statusCode, hit.body).toBe(200);
+      const preparation = hit.json().preparation;
+      const applied = await app.inject({
+        method: "POST", url: `${route}/typed-damage/apply`,
+        headers: { ...gmHeaders, "idempotency-key": "review-apply-first-hit" },
+        payload: {
+          preparedPreviewKey: preparation.preparedPreviewKey,
+          expectedActorUpdatedAt: preparation.actorUpdatedAt, expectedItemUpdatedAt: preparation.itemUpdatedAt,
+        },
+      });
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(applied.json().actors[0].data).toMatchObject({
+        hp: { current: created.json().actor.data.hp.current - 1 }, lifeState: "conscious",
+      });
+      const afterHit = await app.inject({ method: "GET", url: reviewRoute, headers: playerHeaders });
+      expect(afterHit.json<DndCharacterReviewListResponse>().entries.find(entry => entry.actor.id === actorId))
+        .toMatchObject({ effectiveStatus: "approved", stale: false, currentFingerprint: initialEntry.currentFingerprint });
+
       const approvedToken = await app.inject({
         method: "POST",
         url: "/api/v1/scenes/scn_vault_entry/tokens",

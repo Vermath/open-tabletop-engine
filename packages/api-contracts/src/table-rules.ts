@@ -119,6 +119,8 @@ export interface RuleRevisionPoint {
 export interface StoredRuleReversal {
   /** Revision of each modified root immediately before the most recent direction was applied. */
   returnPoint?: RuleRevisionPoint;
+  /** Current versions of all participants, including a source or target that only supplied a condition. */
+  expected?: RuleRevisionPoint;
   mutationId?: string;
   next: "undo" | "replay";
   revision: string;

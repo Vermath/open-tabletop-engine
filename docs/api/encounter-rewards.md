@@ -9,6 +9,8 @@ A GM can settle an active or recently ended D&D encounter from **Combat → Enco
 
 The working draft stays on the GM’s device under the current campaign, membership and combat. Opening the dialog fetches current data. Review sends the draft to the server without awarding anything. The GM sees opponent names and personal XP totals. The combat record includes recipients, awards, the note and loot names. The guided split is available once per combat. Quick awards remain available for additional objectives.
 
+An approved character keeps that decision when a GM with the permissions below grants only XP or gold, including through quick awards. Assigning an item to that character or editing a balance directly still makes the review stale. A reward cannot renew a stale or pending review.
+
 ## API
 
 Use `client.encounterRewards(combatId, command, idempotencyKey)` or `POST /api/v1/combats/{combatId}/dnd/settlement`. Supply an `Idempotency-Key` and an active owner, GM or assistant GM seat with `combat.manage`, `campaign.update`, `actor.read`, `actor.readPrivate`, `actor.update` and `token.reveal`. Each recipient must also be readable and editable by the GM.

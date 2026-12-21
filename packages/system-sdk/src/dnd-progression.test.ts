@@ -13,6 +13,7 @@ import {
   dnd5eSrdCharacterProgression,
   dnd5eSrdMulticlassTraining,
   dnd5eSrdQuickRolls,
+  dnd5eSrdSkillCheck,
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   previewDnd5eSrdRules,
   useDnd5eSrdAction,
@@ -138,6 +139,61 @@ describe("character progression from the reviewed class rules", () => {
     expect(recall.proposedData?.resources).toMatchObject({ bardicInspiration: { max: 3, current: 1 } });
     expect(previewDnd5eSrdRules({ ...base, featId: "boon-of-spell-recall", abilityChoices: { strength: 1 } }).status).toBe("blocked");
     expect(dnd5eSrdCharacterProgression(actor).feats).toContainEqual(expect.objectContaining({ id: "boon-of-fortitude", source: "Table option" }));
+  });
+
+  it("allows immediate Expertise in the skill learned on Rogue entry and rejects forged training", () => {
+    const actor = character({ Fighter: 1 }, { skillProficiencies: ["perception", "athletics", "table-lore"], skillExpertise: ["Athletics"] });
+    const base = { actor, operation: "advancement", hitPointMode: "fixed", className: "Rogue", multiclassSkillId: "stealth",
+      weaponMasteryChoices: dnd5eSrdWeaponMasteryEligibleWeaponIds("Rogue").slice(0, 2) } as const;
+    const review = previewDnd5eSrdRules({ ...base, skillExpertiseChoices: ["perception", "stealth"] });
+    expect(review.status, JSON.stringify(review.blockers)).toBe("ready");
+    expect(review.proposedData).toMatchObject({
+      skillProficiencies: ["perception", "athletics", "table-lore", "stealth"],
+      skillExpertise: ["Athletics", "perception", "stealth"],
+    });
+    expect(dnd5eSrdSkillCheck({ ...actor, data: review.proposedData! }, "stealth").formula).toBe("1d20+6");
+    for (const invalid of [["stealth"], ["stealth", "stealth"], ["stealth", "arcana"], ["athletics", "stealth"], ["stealth", "table-lore"]]) {
+      const denied = previewDnd5eSrdRules({ ...base, skillExpertiseChoices: invalid });
+      expect(denied.blockers).toContainEqual(expect.objectContaining({ path: "/skillExpertiseChoices" }));
+      expect(denied.proposedData).toBeUndefined();
+    }
+    expect(actor.data.skillExpertise).toEqual(["Athletics"]);
+    expect(previewDnd5eSrdRules(base).status).toBe("ready");
+  });
+
+  it.each([
+    { name: "Bard", level: 9, subclass: "college-of-lore", count: 2 },
+    { name: "Rogue", level: 6, subclass: "thief", count: 2 },
+    { name: "Ranger", level: 2, count: 1 },
+    { name: "Ranger", level: 9, subclass: "hunter", count: 2 },
+    { name: "Wizard", level: 2, count: 1 },
+  ])("gains $count new Expertise choices at $name $level, independently of total level", ({ name, level, subclass, count }) => {
+    const actor = character({ Fighter: 2, [name]: level - 1 }, {
+      subclasses: { [name]: subclass }, skillProficiencies: ["history", "arcana", "stealth", "insight"], skillExpertise: ["history"],
+    });
+    const skills = ["arcana", "insight"].slice(0, count);
+    const train = (ids: string[]) => applyDnd5eSrdMulticlassLevel(actor, name, { skillExpertiseChoices: ids });
+    const next = train(skills);
+    expect(next.skillExpertise).toEqual(["history", ...skills]);
+    expect(() => train(["history", "insight"].slice(0, count))).toThrow(/proficient skills/);
+    expect(() => train(["arcana", "insight", "stealth"].slice(0, count + 1))).toThrow(/distinct/);
+    if (name === "Wizard") expect(() => train(["stealth"])).toThrow(/proficient skills/);
+    expect(() => applyDnd5eSrdMulticlassLevel({ ...actor, data: next }, name, {
+      skillExpertiseChoices: ["stealth"], ...(level === 2 && { subclassId: name === "Wizard" ? "evoker" : "hunter" }),
+    })).toThrow(/does not grant/);
+  });
+
+  it("retains a legacy Bard’s implicit skills when adding Lore training", () => {
+    const actor = character({ Bard: 2 });
+    const learn = (bonusSkillChoices: string[]) => applyDnd5eSrdAdvancement(actor, "level-up", { subclassId: "college-of-lore", bonusSkillChoices });
+    const data = learn(["arcana", "survival", "stealth"]);
+    expect(data.skillProficiencies).toEqual(["performance", "persuasion", "perception", "arcana", "survival", "stealth"]);
+    expect(() => learn(["arcana", "survival", "performance"])).toThrow(/do not have/);
+    expect(() => learn(["arcana", "survival", "arcana"])).toThrow(/distinct/);
+    expect(() => learn(["arcana", "survival"])).toThrow(/distinct/);
+    expect(() => applyDnd5eSrdAdvancement(character({ Fighter: 2 }), "level-up", {
+      subclassId: "champion", bonusSkillChoices: ["arcana", "survival", "stealth"],
+    })).toThrow(/does not grant/);
   });
 
   it("requires new skill and instrument choices when entering Bard, not new starting gear or saving throws", () => {

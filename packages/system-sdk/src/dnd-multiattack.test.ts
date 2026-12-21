@@ -2,7 +2,7 @@ import type { Actor, Combat } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
   dnd5eSrdMonsterActorData, dnd5eSrdMonsterActionRolls, dnd5eSrdSheet, dnd5eSrdTurnActionLedger,
-  resolveDnd5eSrdAction, type Dnd5eSrdActionResolutionInput,
+  dnd5eSrdRecoverRechargeState, resolveDnd5eSrdAction, type Dnd5eSrdActionResolutionInput,
 } from "./index.js";
 import { DND_5E_SRD_MONSTER_STAT_BLOCKS } from "./dnd-monster-stat-blocks.js";
 import { multiattackProgress, resolveMultiattack } from "./dnd-multiattack.js";
@@ -33,6 +33,59 @@ function advance(actor: Actor, label: string, override?: Partial<Dnd5eSrdActionR
   expect(result.blocked, label).toBeUndefined();
   return { ...actor, data: result.actorUpdates.find((a) => a.actorId === actor.id)!.after };
 }
+
+describe("Monster recharge", () => {
+  it.each([["ape", "Rock", "6"], ["minotaur-of-baphomet", "Gore", "5-6"]] as const)(
+    "spends %s's rechargeable attack even on a miss and allows the matching damage once",
+    (id, name, recharge) => {
+      const attack = name + " Attack";
+      const damage = name + " Damage";
+      const key = "monster-" + name.toLowerCase() + "-damage";
+      const miss = advance(monster(id), attack, { targets: [{ ...first, naturalD20: 1, rollTotal: 1 }] });
+      expect(miss.data.rulesEngine).toMatchObject({
+        recharge: { [key]: { recharge, available: false, spentRound: 1, spentCombatId: combat.id } },
+      });
+      expect(attempt(miss, damage).blocked?.code).toBe("continuation_missing");
+      const nextTurn = { ...combat, round: 2 };
+      expect(attempt(miss, attack, { combat: nextTurn }).blocked?.code).toBe("recharge_unavailable");
+      const hit = advance(miss, attack, { combat: nextTurn, options: { rechargeCheck: 6 } });
+      const spent = advance(hit, damage, { combat: nextTurn, options: { applyEffect: true } });
+      expect(spent.data.rulesEngine).toMatchObject({
+        recharge: { [key]: { available: false, lastCheck: 6, spentRound: 2 } },
+      });
+      expect(attempt(spent, damage, { combat: nextTurn }).blocked?.code).toBe("continuation_missing");
+    },
+  );
+
+  it("restores spent d6 abilities at either rest and rejects a fractional manual check", () => {
+    const dragon = monster("young-red-dragon");
+    const breath = "Fire Breath Damage";
+    const bad = attempt(dragon, breath, { options: { rechargeCheck: 5.5 } });
+    expect(bad.blocked?.code).toBe("recharge_check_invalid");
+    const spent = advance(dragon, breath);
+    for (const rest of ["short", "long"] as const) {
+      const recovered = dnd5eSrdRecoverRechargeState(spent.data, rest);
+      expect(recovered.recoveredActionIds).toEqual(["monster-fire-breath-damage"]);
+      expect(recovered.data.rulesEngine).toMatchObject({
+        recharge: { "monster-fire-breath-damage": { available: true, recoveredBy: rest } },
+      });
+      expect(dnd5eSrdRecoverRechargeState(recovered.data, rest).recoveredActionIds).toEqual([]);
+    }
+    expect(spent.data.rulesEngine).toMatchObject({ recharge: { "monster-fire-breath-damage": { available: false } } });
+  });
+
+  it("counts Deflect Missile against the giant’s last turn, even when it fires off turn", () => {
+    const actor = monster("stone-giant");
+    const turns = combat.combatants;
+    for (const turnIndex of [0, 2]) {
+      const fight = { ...combat, combatants: [turns[1]!, turns[0]!, turns[2]!], round: 2, turnIndex };
+      const spent = advance(actor, "Deflect Missile Damage", { combat: fight });
+      expect(spent.data.rulesEngine).toMatchObject({ recharge: {
+        "monster-deflect-missile-damage": { spentCombatId: fight.id, spentRound: turnIndex === 0 ? 1 : 2 },
+      } });
+    }
+  });
+});
 
 describe("Monster Multiattack", () => {
   it("binds every bundled fixed routine to available named rolls, excluding variable Hydra heads", () => {
