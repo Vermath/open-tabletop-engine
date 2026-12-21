@@ -39,6 +39,7 @@ export interface ActorLoadoutPanelProps {
   canManageActorRules?: boolean;
   onSearchChange(value: string): void;
   onFilterChange(value: ActorLoadoutFilter): void;
+  onActorUpdated?(actor: Actor): void;
   updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>;
   changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>;
   assignItemToActor(item: Item, actor: Actor, quantity?: number): Promise<void>;
@@ -104,6 +105,7 @@ function LoadoutItems({
   canManageActorRules = false,
   onSearchChange,
   onFilterChange,
+  onActorUpdated,
   updateItemData,
   changeActorAttunement,
   assignItemToActor,
@@ -111,6 +113,13 @@ function LoadoutItems({
   onSpellPreparationApplied,
 }: ActorLoadoutPanelProps & { gear?: DndGearContext }) {
   const actor = gear?.overview.actor ?? sheetActor;
+  const sameActor = actor.id === sheetActor.id && actor.campaignId === sheetActor.campaignId;
+  const actorInSync = sameActor && actor.updatedAt === sheetActor.updatedAt;
+  // A stack transfer can refresh inventory before its live actor update arrives.
+  useEffect(() => {
+    if (sameActor && actor.updatedAt > sheetActor.updatedAt) onActorUpdated?.(actor);
+  }, [actor, sameActor, sheetActor.updatedAt, onActorUpdated]);
+
   const physical = gear?.overview.actorItems;
   const items = useMemo(() => physical
     ? [...sheetItems.filter((item) => item.actorId !== actor.id || !dnd5eInventoryItem(item)), ...physical]
@@ -513,7 +522,7 @@ function LoadoutItems({
                     <button
                       className="ghost-button"
                       type="button"
-                      disabled={!canUpdateActor || mutationPending || (commerce && !gear) || (!isAttuned && amount < 1) ||
+                      disabled={!canUpdateActor || mutationPending || !actorInSync || (commerce && !gear) || (!isAttuned && amount < 1) ||
                         (Boolean(restriction || (isAttuned && isCursedAttunement)) && (!canManageActorRules || !curseBreakReason.trim()))}
                       onClick={() => void runOperation(
                         `${isAttuned ? isCursedAttunement ? "Break curse and unattune" : "Unattune" : "Attune"} ${item.name}`,
@@ -549,7 +558,7 @@ function LoadoutItems({
               </div>
               {gear && physicalItem && doseControls && data.consumable === true && <ConsumableControls
                 key={item.updatedAt} actor={actor} item={item} combat={commerce?.combat} controls={doseControls}
-                disabled={!canUpdateActor || mutationPending || actor.updatedAt !== sheetActor.updatedAt}
+                disabled={!canUpdateActor || mutationPending || !actorInSync}
                 active={!requiresAttunement || (isAttuned && !inactive)} />}
               {gear && physicalItem && <GearControls
                 item={item} layout={layout} gear={gear} disabled={!canUpdateActor || mutationPending}
