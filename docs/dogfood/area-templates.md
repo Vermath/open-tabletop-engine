@@ -4,6 +4,8 @@ Use **Area template** to mark a circle, cone or line and check who would be affe
 
 For a prepared D&D spell such as Fireball, use [Cast on map](../api/area-spells.md) from the caster’s actions to include slot costs, Counterspell, saves and typed damage in a single GM review.
 
+Use [directed spells](../api/area-spells.md#split-a-spell-across-targets) to split darts, rays and beams or check Shield against a hit.
+
 For a lasting D&D spell, [Moonbeam](../api/area-spells.md#moonbeam-and-watched-areas) also tracks concentration, movement and new saves.
 
 ## Try a burst

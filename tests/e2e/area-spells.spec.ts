@@ -72,16 +72,17 @@ async function game(gm: Page, player: Page, title: string, table: Awaited<Return
     await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
     await expect(page.locator("#table-battle-map")).toBeVisible();
   }
-  async function start(playerCasts: boolean, spellId: "moonbeam" | "fireball" = "fireball") {
+  async function start(playerCasts: boolean, spellId: "moonbeam" | "fireball" | "magic-missile" | "scorching-ray" = "fireball") {
     const beam = spellId === "moonbeam";
+    const missiles = spellId === "magic-missile";
     const caster = await wizard("Starling", playerCasts ? playerId : gmId, 100, beam ? { class: "Druid" } : {});
     const guard = await wizard("Gatekeeper", playerCasts ? gmId : playerId, 600, { resistance: ["fire"], temporaryHitPoints: 2 });
     // The actor's roster name is public. Give the hidden token its own private label.
-    const hidden = await wizard("Secret shadow", gmId, 700, { vulnerability: ["fire"] }, true, beam ? "Visitor" : undefined);
-    if (!playerCasts && !beam) await guard.learn("counterspell");
+    const hidden = await wizard("Secret shadow", gmId, 700, { vulnerability: ["fire"] }, true, beam || missiles ? "Visitor" : undefined);
+    if (!playerCasts && !beam) await guard.learn(missiles ? "shield" : "counterspell");
     if (!beam) await caster.learn("burning-hands");
     const spell = await caster.learn(spellId);
-    if (beam) {
+    if (beam || missiles) {
       const combatants = [caster, guard].map(({ token }, i) => ({
         id: "circle-" + i, actorId: token.actorId, tokenId: token.id, name: token.name, initiative: 18 - i, defeated: false,
       }));
@@ -94,7 +95,7 @@ async function game(gm: Page, player: Page, title: string, table: Awaited<Return
     const inspector = seat.locator(".inspector");
     await expect(inspector.getByRole("heading", { name: "Starling", exact: true })).toBeVisible();
     await inspector.getByRole("tab", { name: "Actions", exact: true }).click();
-    await inspector.getByLabel("Choose an action").selectOption("spell-" + spell.id + "-damage");
+    await inspector.getByLabel("Choose an action").selectOption("spell-" + spell.id + (spellId === "scorching-ray" ? "-attack" : "-damage"));
     const preview = inspector.getByRole("region", { name: "Action resolution preview" });
     await preview.getByLabel("Spell slot or feature").selectOption("4");
     await preview.getByRole("button", { name: "Cast on map" }).click();
@@ -256,4 +257,76 @@ test("Moonbeam stays private until shared and prompts once on turn end and again
   await expect(zones).toContainText("Contact skipped");
   expect((await hidden.read()).data.hp).toMatchObject({ current: 40 });
   expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 }, level3: { current: 2 } });
+});
+
+test("split darts pause for a private Shield on a phone and spend each chosen slot once", async ({ page: gm, spellTable }) => {
+  const { player, start } = spellTable;
+  await player.setViewportSize({ width: 390, height: 844 });
+  const { caster, guard, hidden } = await start(false, "magic-missile");
+  const cast = dialog(gm);
+  const map = cast.getByRole("group", { name: /^Assign spell targets/ });
+  const box = await map.boundingBox();
+  await map.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
+  await expect(cast).toContainText("1 of 6 darts assigned");
+  await map.press("Enter");
+  await expect(cast).toContainText("2 of 6 darts assigned");
+  const submit = cast.getByRole("button", { name: "Review cast" });
+  await expect(submit).toBeDisabled();
+  await cast.getByRole("combobox", { name: "Assign target", exact: true }).selectOption(hidden.token.id);
+  await cast.getByRole("button", { name: "Add one to Secret shadow" }).click();
+  await cast.getByRole("button", { name: "Add remaining 2" }).first().click();
+  await expect(cast).toContainText("6 of 6 darts assigned");
+  await submit.click();
+  await cast.getByLabel("Resolution on this device").selectOption("fast");
+  await cast.getByRole("button", { name: "Roll and apply now" }).click();
+  await expect(cast.getByRole("button", { name: "Apply results" })).toBeDisabled();
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 1 } });
+  await cast.getByRole("button", { name: "Ask players about Shield · 1" }).click();
+  await player.getByRole("button", { name: "React to spell · 1" }).click();
+  const reply = dialog(player);
+  await expect(reply).not.toContainText(/Starling|Secret shadow|2 darts|4 darts|force damage/);
+  await reply.getByRole("button", { name: "Use Shield" }).click();
+  await expect(reply).toContainText("Offered Level 3 slot");
+  await cast.getByRole("button", { name: "Preview Shield · Gatekeeper" }).click();
+  await expect(cast.getByRole("region", { name: "Spell preview" })).toContainText("4 darts · shielded");
+  expect((await guard.read()).data.spellSlots).toMatchObject({ level3: { current: 2 } });
+  await cast.getByRole("button", { name: "Apply results" }).click();
+  await expect(cast.getByRole("region", { name: "Applied spell" })).toContainText("2d4+2 force");
+  await expect(reply).toContainText(/check chat.*receipt/i);
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 } });
+  const protectedTarget = (await guard.read()).data;
+  expect(protectedTarget.spellSlots).toMatchObject({ level3: { current: 1 } });
+  expect(protectedTarget.hp).toMatchObject({ current: 40 });
+  expect((await hidden.read()).data.hp).not.toMatchObject({ current: 40 });
+});
+
+test("a player upcasts Scorching Ray and the GM resolves a critical, misses and a hit from table dice", async ({ page: gm, spellTable }) => {
+  const { player, start } = spellTable;
+  const { caster, guard } = await start(true, "scorching-ray");
+  const cast = dialog(player), review = dialog(gm);
+  const select = cast.getByRole("combobox", { name: "Assign target", exact: true });
+  await expect(select).toContainText("Gatekeeper");
+  await expect(select).not.toContainText("Secret shadow");
+  await select.selectOption(guard.token.id);
+  await cast.getByRole("button", { name: "Add remaining 4" }).click();
+  await cast.getByRole("button", { name: "Ask GM to resolve" }).click();
+  await gm.getByRole("button", { name: "Area spells · 1" }).click();
+  await review.getByLabel("Resolution on this device").selectOption("manual");
+  for (let ray = 1; ray <= 5; ray++) {
+    const suffix = " for Gatekeeper · ray " + ray;
+    const natural = ray === 1 ? 20 : ray === 2 ? 16 : 1;
+    await review.getByLabel("Natural d20" + suffix).fill(String(natural));
+    await review.getByLabel("Attack total" + suffix).fill(String(natural + 7));
+    if (natural !== 1) await review.getByLabel("Damage" + suffix).fill(ray === 1 ? "18" : "10");
+  }
+  await review.getByLabel("GM note").fill("Table dice");
+  await review.getByRole("button", { name: "Review results" }).click();
+  const preview = review.getByRole("region", { name: "Spell preview" });
+  await expect(preview).toContainText("#1 · critical-hit");
+  await expect(preview).toContainText("#5 · miss");
+  await expect(preview).toContainText("33 → 28 HP");
+  await review.getByRole("button", { name: "Apply results" }).click();
+  await expect(cast).toContainText(/check chat.*receipt/i);
+  expect((await caster.read()).data.spellSlots).toMatchObject({ level4: { current: 0 } });
+  expect((await guard.read()).data.hp).toMatchObject({ current: 28 });
 });

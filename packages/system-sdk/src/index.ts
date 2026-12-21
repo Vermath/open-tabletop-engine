@@ -1,3 +1,25 @@
+import {
+  DND_5E_SRD_BACKGROUNDS,
+  DND_5E_SRD_SPECIES,
+  DND_5E_SRD_DRACONIC_ANCESTORS,
+  DND_5E_SRD_GIANT_ANCESTRIES,
+  type Dnd5eSrdElfLineageId,
+  type Dnd5eSrdGnomeLineageId,
+  type Dnd5eSrdTieflingLegacyId,
+  type Dnd5eSrdGnomeLineage,
+  DND_5E_SRD_SPECIES_SPELLCASTING_ABILITIES,
+  DND_5E_SRD_HIGH_ELF_WIZARD_CANTRIPS,
+  DND_5E_SRD_ELF_LINEAGES,
+  DND_5E_SRD_GNOME_LINEAGES,
+  DND_5E_SRD_TIEFLING_LEGACIES,
+  DND_5E_SRD_CLASS_SKILL_CHOICES,
+  DND_5E_SRD_LANGUAGE_OPTIONS,
+  DND_5E_SRD_ORIGIN_LANGUAGE_CHOICE,
+  DND_5E_SRD_CLASS_LANGUAGE_CHOICES,
+  DND_5E_SRD_MUSICAL_INSTRUMENT_IDS,
+  DND_5E_SRD_CLASS_STARTING_EQUIPMENT,
+  DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT,
+} from "./dnd-character-options.js";
 import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, DiceRollTerm, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
@@ -15,7 +37,8 @@ import {
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
-import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
+import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
+import { reviewedMonsterDamage } from "./dnd-monster-damage.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
   DND_5E_SRD_SUBCLASS_OPTIONS,
@@ -35,8 +58,11 @@ import { dnd5eSrdCastingProblem, dnd5eSrdPactLevel, dnd5eSrdCastingRolls, dnd5eS
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
-import { hasFightingStyle } from "./dnd-fighting-styles.js";
-import { applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { dnd5eFightingStyles as DND_5E_SRD_FIGHTING_STYLES, dnd5eFightingStyleChoices, dnd5eHasFightingStyle, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eGreatWeaponBonus } from "./dnd-fighting-styles.js";
+export { dnd5eGreatWeaponBonus };
+import { monsterMultiattackSheet, multiattackSpellAction } from "./dnd-multiattack.js";
+import { refreshMultiattack, applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import { sneakAttackWeaponDamageType, dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, dnd5eSrdWeaponRollMode, type Dnd5eSrdD20Automation, type Dnd5eSrdWeaponTargeting } from "./dnd-roll-mode.js";
@@ -62,6 +88,7 @@ import {
 import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.js";
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
+import { consumableProblem } from "./dnd-consumable-use.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
@@ -340,7 +367,7 @@ export interface Dnd5eSrdCharacterOrigins {
   spellOptions: Dnd5eSrdSpellChoiceOption[];
   classSpellChoices: Dnd5eSrdClassSpellChoice[];
   levelOneClassFeatureChoices: Dnd5eSrdLevelOneClassFeatureChoice[];
-  fightingStyles: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number }>;
+  fightingStyles: Array<{ id: string; name: string; summary: string; automation: "automatic"; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number }>;
   divineOrders: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: 37; sourcePdfPage: 36 }>;
   primalOrders: Array<{ id: string; name: string; summary: string; automation: "manual"; source: typeof DND_5E_SRD_VERSION; sourcePage: 42; sourcePdfPage: 41 }>;
   eldritchInvocations: Dnd5eSrdEldritchInvocationOption[];
@@ -542,6 +569,8 @@ export interface RulesResolutionTargetInput {
   rollTotal?: number;
   /** Server-rolled faces, before any Fighting Style adjustment. */
   rollTerms?: readonly DiceRollTerm[];
+  /** Verified defensive reaction, applied to one hit before damage type defenses. */
+  strikeReduction?: "half" | number;
   naturalD20?: number;
   damageTaken?: number;
 }
@@ -2123,6 +2152,7 @@ function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
     martialArtsDie: dnd5eSrdHasMartialArts(actor) ? dnd5eSrdMartialArtsDie(actor) : undefined,
     rage: dnd5eSrdActiveRageEffect(actor),
     sneakAttack: dnd5eSrdHasSneakAttack(actor),
+    archery: dnd5eHasFightingStyle(actor.data, "archery"),
     criticalMinimum: dnd5eSrdChampionCriticalMinimumD20(actor),
     conditionRoll: dnd5eSrdD20Automation(actor, "attack-roll"),
     weaponProficiencies: () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items))
@@ -2308,6 +2338,8 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   const weaponCategory = stringValue(data.weaponCategory);
   const range = stringValue(data.range);
   const mastery = stringValue(data.mastery);
+  const archery = context.archery && weaponKind === "ranged" ? 2 : 0;
+  if (archery) metadata.archeryBonus = archery;
   if (context.sneakAttack && sneakAttackWeaponDamageType(item)) metadata.sneakAttackWeapon = true;
   if (weaponKind) metadata.weaponKind = weaponKind;
   if (weaponCategory) metadata.weaponCategory = weaponCategory;
@@ -2326,7 +2358,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   return {
     id: `item-${item.id}-attack`,
     label: `${item.name} Attack`,
-    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + conditionRoll.modifier)}`,
+    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + archery + conditionRoll.modifier)}`,
     metadata
   };
 }
@@ -2670,6 +2702,8 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
   const statBlock = dnd5eSrdMonsterStatBlockFromActor(actor);
   if (!statBlock) return [];
   const actions = Array.isArray(statBlock.actions) ? statBlock.actions.flatMap((action) => [recordValue(action)]) : [];
+  const spell = multiattackSpellAction(actor.data);
+  if (spell) actions.push({ ...spell });
   const conditionRoll = dnd5eSrdD20Automation(actor, "attack-roll");
   return actions.flatMap((action) => {
     const name = stringValue(action.name);
@@ -2686,6 +2720,9 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
         effectKind: "attack" as const,
         continuation: dnd5eSrdAttackSourceContinuation(`monster:${id}`, sourceTags),
         attackType: "monster",
+        ...(stringValue(action.range) ? { range: action.range } : {}),
+        ...(stringValue(action.damageType) ? { damageType: action.damageType } : {}),
+        ...(stringValue(action.summary) || normalizeStringArray(action.effects).length > 0 ? { monsterRider: true } : {}),
         ...(kind && kind.toLowerCase() !== "action" ? { action: kind } : {})
       };
       rolls.push({
@@ -2698,7 +2735,8 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
     const damageFormula = stringValue(action.damageFormula);
     if (damageFormula) {
       const metadata = dnd5eSrdMonsterActionDamageMetadata(action, attackBound);
-      if (actor.data.dnd5eCompanion && action.damageType) metadata.damageType = action.damageType;
+      const parts = monsterDamageComponents(recordValue(actor.data.monster).threatId, action);
+      if (parts) metadata.damageComponents = parts;
       const activation = stringValue(metadata.activation)?.toLowerCase();
       rolls.push({
         id: `monster-${id}-damage`,
@@ -2755,7 +2793,10 @@ function dnd5eSrdMonsterActionDamageMetadata(action: Record<string, unknown>, at
   const kind = stringValue(action.kind);
   const includeSummary = booleanValue(action.summaryMetadata);
   const hasResolutionMetadata = Object.keys(save).length > 0 || Boolean(condition || recharge || (summary && includeSummary));
-  if (!hasResolutionMetadata) return attackBound ? { activation: "on-hit" } : kind ? { action: kind } : {};
+  if (!hasResolutionMetadata) return {
+    ...(attackBound ? { activation: "on-hit" } : kind ? { action: kind } : {}),
+    ...(stringValue(action.damageType) ? { damageType: action.damageType } : {})
+  };
   const metadata: Record<string, unknown> = {};
   const range = stringValue(action.range);
   const damageType = stringValue(action.damageType);
@@ -3799,7 +3840,7 @@ function dnd5eSrdApplyClassLevels(
       })
     : [];
   const combinedFeatures = dnd5eSrdCombinedClassFeatures(actor, normalizeStringArray(actor.data.features), classes, subclasses);
-  const advanced: Record<string, unknown> = {
+  let advanced: Record<string, unknown> = {
     ...actor.data, class: primary, classes, subclasses, level: totalLevel, attributes,
     hp: { ...recordValue(actor.data.hp), current: hp.current + hpGain, max: hp.max + hpGain },
     hitDice: hitDicePools.length > 0
@@ -3833,6 +3874,11 @@ function dnd5eSrdApplyClassLevels(
     const normalize = hasManualPact ? normalizeResourcePools : normalizeExactResourcePools;
     advanced.spellSlots = normalize(wasWarlock ? {} : actor.data.spellSlots, sharedDefaults, { raiseMaxToDefault: true });
     if (warlockLevel) advanced.pactSlots = advancedPactSlots(actor, warlockLevel);
+  }
+  if (choices.fightingStyle !== undefined) {
+    const styles = dnd5eFightingStyleChoices(leveledClassName, leveledClassLevel, subclasses[leveledClassName], dnd5eLearnedFightingStyles(actor.data));
+    if (!styles?.some(({ id }) => id === choices.fightingStyle)) throw new Error("Choose an unlearned Fighting Style when this class grants one.");
+    advanced = applyDnd5eSrdFeat({ ...actor, data: advanced }, "fighting-style-" + choices.fightingStyle);
   }
   if (choices.weaponMasteryChoices !== undefined || "weaponMasteries" in actor.data || "weaponMasteriesByClass" in actor.data) {
     return applyDnd5eSrdWeaponMasteryAdvancement({ ...actor, data: advanced }, leveledClassName, leveledClassLevel, choices.weaponMasteryChoices);
@@ -3907,6 +3953,7 @@ export function dnd5eSrdCharacterProgression(actor: Actor): CharacterProgression
     }),
     classes: dnd5eSrdClassProfilesForActor(actor).map((profile) => progressionClass(actor, profile)),
     feats,
+    learnedFightingStyles: dnd5eLearnedFightingStyles(actor.data),
     prerequisitesMet: uniqueStrings(feats.flatMap(({ requiresFeature }) => requiresFeature && features.includes(requiresFeature) ? [requiresFeature] : [])),
     spellSlots: dnd5eSrdMulticlassSlotTable.map((row) => [...row]),
     levels: dnd5eSrdXpThresholds.map((xp, index) => {
@@ -4031,9 +4078,9 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
-          ? { healingFormula: "1d4+@spellcasting", upcastFormula: "2d4" }
+          ? { school: "abjuration", duration: "instantaneous", healingFormula: "2d4+@spellcasting", upcastFormula: "2d4" }
           : entry.id === "cure-wounds"
-            ? { healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
+            ? { school: "abjuration", duration: "instantaneous", healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
             : entry.id === "fire-bolt"
               ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING) }
               : entry.id === "blessed"
@@ -4484,405 +4531,6 @@ export function dnd5eSrdAdvancementSpells(className: string, maxSpellLevel: numb
     .map((spell) => ({ ...spell, classes: [...spell.classes] }));
 }
 
-const DND_5E_SRD_BACKGROUNDS: Dnd5eSrdCharacterBackground[] = [
-  {
-    id: "acolyte",
-    name: "Acolyte",
-    abilityScores: ["intelligence", "wisdom", "charisma"],
-    feat: "Magic Initiate (Cleric)",
-    skillProficiencies: ["insight", "religion"],
-    toolProficiencies: ["calligraphers-supplies"],
-    startingGp: 50,
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "criminal",
-    name: "Criminal",
-    abilityScores: ["dexterity", "constitution", "intelligence"],
-    feat: "Alert",
-    skillProficiencies: ["sleight-of-hand", "stealth"],
-    toolProficiencies: ["thieves-tools"],
-    startingGp: 50,
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "sage",
-    name: "Sage",
-    abilityScores: ["constitution", "intelligence", "wisdom"],
-    feat: "Magic Initiate (Wizard)",
-    skillProficiencies: ["arcana", "history"],
-    toolProficiencies: ["calligraphers-supplies"],
-    startingGp: 50,
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "soldier",
-    name: "Soldier",
-    abilityScores: ["strength", "dexterity", "constitution"],
-    feat: "Savage Attacker",
-    skillProficiencies: ["athletics", "intimidation"],
-    toolProficiencies: ["gaming-set"],
-    startingGp: 50,
-    source: DND_5E_SRD_VERSION
-  }
-];
-
-const DND_5E_SRD_SPECIES: Dnd5eSrdCharacterSpecies[] = [
-  { id: "dragonborn", name: "Dragonborn", creatureType: "Humanoid", size: "Medium", speed: 30, traits: ["Draconic Ancestry", "Breath Weapon", "Damage Resistance", "Darkvision", "Draconic Flight"], senses: ["Darkvision 60 ft."], source: DND_5E_SRD_VERSION },
-  { id: "dwarf", name: "Dwarf", creatureType: "Humanoid", size: "Medium", speed: 30, traits: ["Darkvision", "Dwarven Resilience", "Dwarven Toughness", "Stonecunning"], senses: ["Darkvision 120 ft."], source: DND_5E_SRD_VERSION },
-  { id: "elf", name: "Elf", creatureType: "Humanoid", size: "Medium", speed: 30, traits: ["Darkvision", "Elven Lineage", "Fey Ancestry", "Keen Senses", "Trance"], senses: ["Darkvision 60 ft."], source: DND_5E_SRD_VERSION },
-  { id: "gnome", name: "Gnome", creatureType: "Humanoid", size: "Small", speed: 30, traits: ["Darkvision", "Gnomish Cunning", "Gnomish Lineage"], senses: ["Darkvision 60 ft."], source: DND_5E_SRD_VERSION },
-  { id: "goliath", name: "Goliath", creatureType: "Humanoid", size: "Medium", speed: 35, traits: ["Giant Ancestry", "Large Form", "Powerful Build"], source: DND_5E_SRD_VERSION },
-  { id: "halfling", name: "Halfling", creatureType: "Humanoid", size: "Small", speed: 30, traits: ["Brave", "Halfling Nimbleness", "Luck", "Naturally Stealthy"], source: DND_5E_SRD_VERSION },
-  { id: "human", name: "Human", creatureType: "Humanoid", size: "Medium or Small", speed: 30, traits: ["Resourceful", "Skillful", "Versatile"], source: DND_5E_SRD_VERSION },
-  { id: "orc", name: "Orc", creatureType: "Humanoid", size: "Medium", speed: 30, traits: ["Adrenaline Rush", "Darkvision", "Relentless Endurance"], senses: ["Darkvision 120 ft."], source: DND_5E_SRD_VERSION },
-  { id: "tiefling", name: "Tiefling", creatureType: "Humanoid", size: "Medium or Small", speed: 30, traits: ["Darkvision", "Fiendish Legacy", "Otherworldly Presence"], senses: ["Darkvision 60 ft."], source: DND_5E_SRD_VERSION }
-];
-
-const DND_5E_SRD_DRACONIC_ANCESTORS: Dnd5eSrdDraconicAncestor[] = [
-  { id: "black", name: "Black Dragon", damageType: "acid", source: DND_5E_SRD_VERSION },
-  { id: "blue", name: "Blue Dragon", damageType: "lightning", source: DND_5E_SRD_VERSION },
-  { id: "brass", name: "Brass Dragon", damageType: "fire", source: DND_5E_SRD_VERSION },
-  { id: "bronze", name: "Bronze Dragon", damageType: "lightning", source: DND_5E_SRD_VERSION },
-  { id: "copper", name: "Copper Dragon", damageType: "acid", source: DND_5E_SRD_VERSION },
-  { id: "gold", name: "Gold Dragon", damageType: "fire", source: DND_5E_SRD_VERSION },
-  { id: "green", name: "Green Dragon", damageType: "poison", source: DND_5E_SRD_VERSION },
-  { id: "red", name: "Red Dragon", damageType: "fire", source: DND_5E_SRD_VERSION },
-  { id: "silver", name: "Silver Dragon", damageType: "cold", source: DND_5E_SRD_VERSION },
-  { id: "white", name: "White Dragon", damageType: "cold", source: DND_5E_SRD_VERSION }
-];
-
-const DND_5E_SRD_GIANT_ANCESTRIES: Dnd5eSrdGiantAncestryChoice[] = [
-  {
-    id: "cloud",
-    name: "Cloud's Jaunt",
-    giantType: "Cloud Giant",
-    activation: "bonus-action",
-    summary: "Teleport up to 30 feet to an unoccupied space you can see.",
-    teleportRangeFt: 30,
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "fire",
-    name: "Fire's Burn",
-    giantType: "Fire Giant",
-    activation: "on-hit",
-    summary: "After an attack roll hits and deals damage, deal 1d10 additional Fire damage to that target.",
-    damageFormula: "1d10",
-    damageType: "fire",
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "frost",
-    name: "Frost's Chill",
-    giantType: "Frost Giant",
-    activation: "on-hit",
-    summary: "After an attack roll hits and deals damage, deal 1d6 additional Cold damage and reduce that target's Speed by 10 feet until your next turn starts.",
-    damageFormula: "1d6",
-    damageType: "cold",
-    speedReductionFt: 10,
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "hill",
-    name: "Hill's Tumble",
-    giantType: "Hill Giant",
-    activation: "on-hit",
-    summary: "After an attack roll hits and deals damage, give a Large or smaller target the Prone condition.",
-    condition: "Prone",
-    targetMaxSize: "Large",
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "stone",
-    name: "Stone's Endurance",
-    giantType: "Stone Giant",
-    activation: "reaction",
-    summary: "When you take damage, roll 1d12 and add your Constitution modifier to reduce that damage by the total.",
-    damageReductionFormula: "1d12",
-    damageReductionAbility: "constitution",
-    source: DND_5E_SRD_VERSION
-  },
-  {
-    id: "storm",
-    name: "Storm's Thunder",
-    giantType: "Storm Giant",
-    activation: "reaction",
-    summary: "When a creature within 60 feet damages you, deal 1d8 Thunder damage to it.",
-    damageFormula: "1d8",
-    damageType: "thunder",
-    triggerRangeFt: 60,
-    source: DND_5E_SRD_VERSION
-  }
-];
-
-type Dnd5eSrdElfLineageId = "drow" | "high-elf" | "wood-elf";
-type Dnd5eSrdGnomeLineageId = "forest-gnome" | "rock-gnome";
-type Dnd5eSrdTieflingLegacyId = "abyssal" | "chthonic" | "infernal";
-
-interface Dnd5eSrdElfLineage {
-  id: Dnd5eSrdElfLineageId;
-  name: string;
-  cantrip: string;
-  level3Spell: string;
-  level5Spell: string;
-  senses?: string[];
-  speed?: number;
-}
-
-interface Dnd5eSrdGnomeLineage {
-  id: Dnd5eSrdGnomeLineageId;
-  name: string;
-  cantrips: string[];
-  spell?: string;
-  clockworkDevice?: boolean;
-}
-
-interface Dnd5eSrdTieflingLegacy {
-  id: Dnd5eSrdTieflingLegacyId;
-  name: string;
-  resistance: string;
-  cantrip: string;
-  level3Spell: string;
-  level5Spell: string;
-}
-
-const DND_5E_SRD_SPECIES_SPELLCASTING_ABILITIES = ["intelligence", "wisdom", "charisma"];
-const DND_5E_SRD_HIGH_ELF_WIZARD_CANTRIPS = ["chill-touch", "dancing-lights", "elementalism", "fire-bolt", "mending", "minor-illusion", "poison-spray", "prestidigitation"];
-
-const DND_5E_SRD_ELF_LINEAGES: Record<Dnd5eSrdElfLineageId, Dnd5eSrdElfLineage> = {
-  drow: { id: "drow", name: "Drow", cantrip: "dancing-lights", level3Spell: "faerie-fire", level5Spell: "darkness", senses: ["Darkvision 120 ft."] },
-  "high-elf": { id: "high-elf", name: "High Elf", cantrip: "prestidigitation", level3Spell: "detect-magic", level5Spell: "misty-step" },
-  "wood-elf": { id: "wood-elf", name: "Wood Elf", cantrip: "druidcraft", level3Spell: "longstrider", level5Spell: "pass-without-trace", speed: 35 }
-};
-
-const DND_5E_SRD_GNOME_LINEAGES: Record<Dnd5eSrdGnomeLineageId, Dnd5eSrdGnomeLineage> = {
-  "forest-gnome": { id: "forest-gnome", name: "Forest Gnome", cantrips: ["minor-illusion"], spell: "speak-with-animals" },
-  "rock-gnome": { id: "rock-gnome", name: "Rock Gnome", cantrips: ["mending", "prestidigitation"], clockworkDevice: true }
-};
-
-const DND_5E_SRD_TIEFLING_LEGACIES: Record<Dnd5eSrdTieflingLegacyId, Dnd5eSrdTieflingLegacy> = {
-  abyssal: { id: "abyssal", name: "Abyssal", resistance: "poison", cantrip: "poison-spray", level3Spell: "ray-of-sickness", level5Spell: "hold-person" },
-  chthonic: { id: "chthonic", name: "Chthonic", resistance: "necrotic", cantrip: "chill-touch", level3Spell: "false-life", level5Spell: "ray-of-enfeeblement" },
-  infernal: { id: "infernal", name: "Infernal", resistance: "fire", cantrip: "fire-bolt", level3Spell: "hellish-rebuke", level5Spell: "darkness" }
-};
-
-const DND_5E_SRD_CLASS_SKILL_CHOICES: Dnd5eSrdClassSkillChoice[] = [
-  { templateId: "barbarian", className: "Barbarian", count: 2, skillIds: ["animal-handling", "athletics", "intimidation", "nature", "perception", "survival"], source: DND_5E_SRD_VERSION },
-  { templateId: "bard", className: "Bard", count: 3, skillIds: ["acrobatics", "animal-handling", "arcana", "athletics", "deception", "history", "insight", "intimidation", "investigation", "medicine", "nature", "perception", "performance", "persuasion", "religion", "sleight-of-hand", "stealth", "survival"], source: DND_5E_SRD_VERSION },
-  { templateId: "cleric", className: "Cleric", count: 2, skillIds: ["history", "insight", "medicine", "persuasion", "religion"], source: DND_5E_SRD_VERSION },
-  { templateId: "druid", className: "Druid", count: 2, skillIds: ["animal-handling", "arcana", "insight", "medicine", "nature", "perception", "religion", "survival"], source: DND_5E_SRD_VERSION },
-  { templateId: "fighter", className: "Fighter", count: 2, skillIds: ["acrobatics", "animal-handling", "athletics", "history", "insight", "intimidation", "persuasion", "perception", "survival"], source: DND_5E_SRD_VERSION },
-  { templateId: "monk", className: "Monk", count: 2, skillIds: ["acrobatics", "athletics", "history", "insight", "religion", "stealth"], source: DND_5E_SRD_VERSION },
-  { templateId: "paladin", className: "Paladin", count: 2, skillIds: ["athletics", "insight", "intimidation", "medicine", "persuasion", "religion"], source: DND_5E_SRD_VERSION },
-  { templateId: "ranger", className: "Ranger", count: 3, skillIds: ["animal-handling", "athletics", "insight", "investigation", "nature", "perception", "stealth", "survival"], source: DND_5E_SRD_VERSION },
-  { templateId: "rogue", className: "Rogue", count: 4, skillIds: ["acrobatics", "athletics", "deception", "insight", "intimidation", "investigation", "perception", "persuasion", "sleight-of-hand", "stealth"], source: DND_5E_SRD_VERSION },
-  { templateId: "sorcerer", className: "Sorcerer", count: 2, skillIds: ["arcana", "deception", "insight", "intimidation", "persuasion", "religion"], source: DND_5E_SRD_VERSION },
-  { templateId: "warlock", className: "Warlock", count: 2, skillIds: ["arcana", "deception", "history", "intimidation", "investigation", "nature", "religion"], source: DND_5E_SRD_VERSION },
-  { templateId: "wizard", className: "Wizard", count: 2, skillIds: ["arcana", "history", "insight", "investigation", "medicine", "nature", "religion"], source: DND_5E_SRD_VERSION }
-];
-
-const DND_5E_SRD_LANGUAGE_OPTIONS: Dnd5eSrdLanguageOption[] = [
-  { id: "common", label: "Common", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "common-sign-language", label: "Common Sign Language", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "draconic", label: "Draconic", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "dwarvish", label: "Dwarvish", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "elvish", label: "Elvish", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "giant", label: "Giant", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "gnomish", label: "Gnomish", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "goblin", label: "Goblin", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "halfling", label: "Halfling", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "orc", label: "Orc", category: "standard", source: DND_5E_SRD_VERSION },
-  { id: "abyssal", label: "Abyssal", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "celestial", label: "Celestial", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "deep-speech", label: "Deep Speech", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "druidic", label: "Druidic", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "infernal", label: "Infernal", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "primordial", label: "Primordial", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "sylvan", label: "Sylvan", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "thieves-cant", label: "Thieves' Cant", category: "rare", source: DND_5E_SRD_VERSION },
-  { id: "undercommon", label: "Undercommon", category: "rare", source: DND_5E_SRD_VERSION }
-];
-
-const DND_5E_SRD_ORIGIN_LANGUAGE_CHOICE: Dnd5eSrdOriginLanguageChoice = {
-  count: 2,
-  fixedLanguageIds: ["common"],
-  languageIds: DND_5E_SRD_LANGUAGE_OPTIONS.filter((language) => language.category === "standard" && language.id !== "common").map((language) => language.id),
-  source: DND_5E_SRD_VERSION
-};
-
-const DND_5E_SRD_CLASS_LANGUAGE_CHOICES: Dnd5eSrdClassLanguageChoice[] = DND_5E_SRD_CLASS_SKILL_CHOICES.map(({ templateId, className }) => ({
-  templateId,
-  className,
-  count: templateId === "rogue" ? 1 : 0,
-  fixedLanguageIds: templateId === "druid" ? ["druidic"] : templateId === "rogue" ? ["thieves-cant"] : [],
-  languageIds: templateId === "rogue" ? DND_5E_SRD_LANGUAGE_OPTIONS.filter((language) => language.id !== "thieves-cant").map((language) => language.id) : [],
-  source: DND_5E_SRD_VERSION
-}));
-
-const DND_5E_SRD_ARTISAN_TOOL_IDS = [
-  "alchemists-supplies", "brewers-supplies", "calligraphers-supplies", "carpenters-tools", "cartographers-tools",
-  "cobblers-tools", "cooks-utensils", "glassblowers-tools", "jewelers-tools", "leatherworkers-tools", "masons-tools",
-  "painters-supplies", "potters-tools", "smiths-tools", "tinkers-tools", "weavers-tools", "woodcarvers-tools"
-];
-const DND_5E_SRD_GAMING_SET_IDS = ["dice-set", "dragonchess-set", "playing-cards", "three-dragon-ante-set"];
-const DND_5E_SRD_MUSICAL_INSTRUMENT_IDS = ["bagpipes", "drum", "dulcimer", "flute", "horn", "lute", "lyre", "pan-flute", "shawm", "viol"];
-const DND_5E_SRD_HOLY_SYMBOL_IDS = ["holy-symbol-amulet", "holy-symbol-emblem", "holy-symbol-reliquary"];
-
-const equipmentGrant = (entryId: string, quantity?: number, data?: Record<string, unknown>): Dnd5eSrdEquipmentGrant => ({
-  entryId,
-  ...(quantity === undefined ? {} : { quantity }),
-  ...(data ? { data } : {})
-});
-const equipmentChoice = (
-  id: string,
-  label: string,
-  optionIds: string[],
-  matchSelection?: Dnd5eSrdEquipmentChoice["matchSelection"]
-): Dnd5eSrdEquipmentChoice => ({ id, label, count: 1, optionIds, ...(matchSelection ? { matchSelection } : {}) });
-const equipmentPackage = (
-  id: string,
-  label: string,
-  gp: number,
-  grants: Dnd5eSrdEquipmentGrant[] = [],
-  choices: Dnd5eSrdEquipmentChoice[] = []
-): Dnd5eSrdStartingEquipmentPackage => ({ id, label, gp, grants, choices });
-
-const DND_5E_SRD_CLASS_STARTING_EQUIPMENT: Dnd5eSrdClassStartingEquipment[] = [
-  {
-    templateId: "barbarian", className: "Barbarian", source: DND_5E_SRD_VERSION, sourcePage: 28, sourcePdfPage: 27,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Greataxe, four Handaxes, Explorer's Pack, and 15 GP", 15, [equipmentGrant("greataxe"), equipmentGrant("handaxe", 4), equipmentGrant("explorers-pack")]),
-      equipmentPackage("gold", "75 GP", 75)
-    ]
-  },
-  {
-    templateId: "bard", className: "Bard", source: DND_5E_SRD_VERSION, sourcePage: 31, sourcePdfPage: 30,
-    toolProficiencyChoice: { count: 3, optionIds: DND_5E_SRD_MUSICAL_INSTRUMENT_IDS }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Leather Armor, two Daggers, a Musical Instrument, Entertainer's Pack, and 19 GP", 19, [equipmentGrant("leather-armor"), equipmentGrant("dagger", 2), equipmentGrant("entertainers-pack")], [equipmentChoice("instrument", "Musical Instrument", DND_5E_SRD_MUSICAL_INSTRUMENT_IDS)]),
-      equipmentPackage("gold", "90 GP", 90)
-    ]
-  },
-  {
-    templateId: "cleric", className: "Cleric", source: DND_5E_SRD_VERSION, sourcePage: 36, sourcePdfPage: 35,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Chain Shirt, Shield, Mace, Holy Symbol, Priest's Pack, and 7 GP", 7, [equipmentGrant("chain-shirt"), equipmentGrant("shield-armor"), equipmentGrant("mace"), equipmentGrant("priests-pack")], [equipmentChoice("holy-symbol", "Holy Symbol", DND_5E_SRD_HOLY_SYMBOL_IDS)]),
-      equipmentPackage("gold", "110 GP", 110)
-    ]
-  },
-  {
-    templateId: "druid", className: "Druid", source: DND_5E_SRD_VERSION, sourcePage: 41, sourcePdfPage: 40,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: ["herbalism-kit"],
-    packages: [
-      equipmentPackage("equipment-a", "Leather Armor, Shield, Sickle, Druidic Focus (Quarterstaff), Explorer's Pack, Herbalism Kit, and 9 GP", 9, [equipmentGrant("leather-armor"), equipmentGrant("shield-armor"), equipmentGrant("sickle"), equipmentGrant("druidic-focus-wooden-staff"), equipmentGrant("explorers-pack"), equipmentGrant("herbalism-kit")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    templateId: "fighter", className: "Fighter", source: DND_5E_SRD_VERSION, sourcePage: 47, sourcePdfPage: 46,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Chain Mail, Greatsword, Flail, eight Javelins, Dungeoneer's Pack, and 4 GP", 4, [equipmentGrant("chain-mail"), equipmentGrant("greatsword"), equipmentGrant("flail"), equipmentGrant("javelin", 8), equipmentGrant("dungeoneers-pack")]),
-      equipmentPackage("equipment-b", "Studded Leather Armor, Scimitar, Shortsword, Longbow, 20 Arrows, Quiver, Dungeoneer's Pack, and 11 GP", 11, [equipmentGrant("studded-leather-armor"), equipmentGrant("scimitar"), equipmentGrant("shortsword"), equipmentGrant("longbow"), equipmentGrant("arrows"), equipmentGrant("quiver"), equipmentGrant("dungeoneers-pack")]),
-      equipmentPackage("gold", "155 GP", 155)
-    ]
-  },
-  {
-    templateId: "monk", className: "Monk", source: DND_5E_SRD_VERSION, sourcePage: 49, sourcePdfPage: 48,
-    toolProficiencyChoice: { count: 1, optionIds: [...DND_5E_SRD_ARTISAN_TOOL_IDS, ...DND_5E_SRD_MUSICAL_INSTRUMENT_IDS] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Spear, five Daggers, the chosen Artisan's Tools or Musical Instrument, Explorer's Pack, and 11 GP", 11, [equipmentGrant("spear"), equipmentGrant("dagger", 5), equipmentGrant("explorers-pack")], [equipmentChoice("chosen-tool", "Chosen Tool Proficiency", [...DND_5E_SRD_ARTISAN_TOOL_IDS, ...DND_5E_SRD_MUSICAL_INSTRUMENT_IDS], "class-tool-proficiency")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    templateId: "paladin", className: "Paladin", source: DND_5E_SRD_VERSION, sourcePage: 53, sourcePdfPage: 52,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Chain Mail, Shield, Longsword, six Javelins, Holy Symbol, Priest's Pack, and 9 GP", 9, [equipmentGrant("chain-mail"), equipmentGrant("shield-armor"), equipmentGrant("longsword"), equipmentGrant("javelin", 6), equipmentGrant("priests-pack")], [equipmentChoice("holy-symbol", "Holy Symbol", DND_5E_SRD_HOLY_SYMBOL_IDS)]),
-      equipmentPackage("gold", "150 GP", 150)
-    ]
-  },
-  {
-    templateId: "ranger", className: "Ranger", source: DND_5E_SRD_VERSION, sourcePage: 57, sourcePdfPage: 56,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Studded Leather Armor, Scimitar, Shortsword, Longbow, 20 Arrows, Quiver, Druidic Focus (sprig of mistletoe), Explorer's Pack, and 7 GP", 7, [equipmentGrant("studded-leather-armor"), equipmentGrant("scimitar"), equipmentGrant("shortsword"), equipmentGrant("longbow"), equipmentGrant("arrows"), equipmentGrant("quiver"), equipmentGrant("druidic-focus-sprig-of-mistletoe"), equipmentGrant("explorers-pack")]),
-      equipmentPackage("gold", "150 GP", 150)
-    ]
-  },
-  {
-    templateId: "rogue", className: "Rogue", source: DND_5E_SRD_VERSION, sourcePage: 61, sourcePdfPage: 60,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: ["thieves-tools"],
-    packages: [
-      equipmentPackage("equipment-a", "Leather Armor, two Daggers, Shortsword, Shortbow, 20 Arrows, Quiver, Thieves' Tools, Burglar's Pack, and 8 GP", 8, [equipmentGrant("leather-armor"), equipmentGrant("dagger", 2), equipmentGrant("shortsword"), equipmentGrant("shortbow"), equipmentGrant("arrows"), equipmentGrant("quiver"), equipmentGrant("thieves-tools"), equipmentGrant("burglars-pack")]),
-      equipmentPackage("gold", "100 GP", 100)
-    ]
-  },
-  {
-    templateId: "sorcerer", className: "Sorcerer", source: DND_5E_SRD_VERSION, sourcePage: 64, sourcePdfPage: 63,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Spear, two Daggers, Arcane Focus (crystal), Dungeoneer's Pack, and 28 GP", 28, [equipmentGrant("spear"), equipmentGrant("dagger", 2), equipmentGrant("arcane-focus-crystal"), equipmentGrant("dungeoneers-pack")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    templateId: "warlock", className: "Warlock", source: DND_5E_SRD_VERSION, sourcePage: 70, sourcePdfPage: 69,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Leather Armor, Sickle, two Daggers, Arcane Focus (orb), Book (occult lore), Scholar's Pack, and 15 GP", 15, [equipmentGrant("leather-armor"), equipmentGrant("sickle"), equipmentGrant("dagger", 2), equipmentGrant("arcane-focus-orb"), equipmentGrant("book", undefined, { subject: "occult lore" }), equipmentGrant("scholars-pack")]),
-      equipmentPackage("gold", "100 GP", 100)
-    ]
-  },
-  {
-    templateId: "wizard", className: "Wizard", source: DND_5E_SRD_VERSION, sourcePage: 77, sourcePdfPage: 76,
-    toolProficiencyChoice: { count: 0, optionIds: [] }, fixedToolProficiencyIds: [],
-    packages: [
-      equipmentPackage("equipment-a", "Two Daggers, Arcane Focus (Quarterstaff), Robe, Spellbook, Scholar's Pack, and 5 GP", 5, [equipmentGrant("dagger", 2), equipmentGrant("arcane-focus-staff"), equipmentGrant("robe"), equipmentGrant("spellbook"), equipmentGrant("scholars-pack")]),
-      equipmentPackage("gold", "55 GP", 55)
-    ]
-  }
-];
-
-const DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT: Dnd5eSrdBackgroundStartingEquipment[] = [
-  {
-    backgroundId: "acolyte", backgroundName: "Acolyte", source: DND_5E_SRD_VERSION, sourcePage: 83, sourcePdfPage: 82,
-    toolProficiencyChoice: { count: 0, optionIds: [] },
-    packages: [
-      equipmentPackage("equipment-a", "Calligrapher's Supplies, Book (prayers), Holy Symbol, ten Parchment sheets, Robe, and 8 GP", 8, [equipmentGrant("calligraphers-supplies"), equipmentGrant("book", undefined, { subject: "prayers" }), equipmentGrant("parchment", 10), equipmentGrant("robe")], [equipmentChoice("holy-symbol", "Holy Symbol", DND_5E_SRD_HOLY_SYMBOL_IDS)]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    backgroundId: "criminal", backgroundName: "Criminal", source: DND_5E_SRD_VERSION, sourcePage: 83, sourcePdfPage: 82,
-    toolProficiencyChoice: { count: 0, optionIds: [] },
-    packages: [
-      equipmentPackage("equipment-a", "Two Daggers, Thieves' Tools, Crowbar, two Pouches, Traveler's Clothes, and 16 GP", 16, [equipmentGrant("dagger", 2), equipmentGrant("thieves-tools"), equipmentGrant("crowbar"), equipmentGrant("pouch", 2), equipmentGrant("travelers-clothes")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    backgroundId: "sage", backgroundName: "Sage", source: DND_5E_SRD_VERSION, sourcePage: 83, sourcePdfPage: 82,
-    toolProficiencyChoice: { count: 0, optionIds: [] },
-    packages: [
-      equipmentPackage("equipment-a", "Quarterstaff, Calligrapher's Supplies, Book (history), eight Parchment sheets, Robe, and 8 GP", 8, [equipmentGrant("quarterstaff"), equipmentGrant("calligraphers-supplies"), equipmentGrant("book", undefined, { subject: "history" }), equipmentGrant("parchment", 8), equipmentGrant("robe")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  },
-  {
-    backgroundId: "soldier", backgroundName: "Soldier", source: DND_5E_SRD_VERSION, sourcePage: 83, sourcePdfPage: 82,
-    toolProficiencyChoice: { count: 1, optionIds: DND_5E_SRD_GAMING_SET_IDS },
-    packages: [
-      equipmentPackage("equipment-a", "Spear, Shortbow, 20 Arrows, chosen Gaming Set, Healer's Kit, Quiver, Traveler's Clothes, and 14 GP", 14, [equipmentGrant("spear"), equipmentGrant("shortbow"), equipmentGrant("arrows"), equipmentGrant("healers-kit"), equipmentGrant("quiver"), equipmentGrant("travelers-clothes")], [equipmentChoice("chosen-gaming-set", "Chosen Gaming Set Proficiency", DND_5E_SRD_GAMING_SET_IDS, "background-tool-proficiency")]),
-      equipmentPackage("gold", "50 GP", 50)
-    ]
-  }
-];
-
 const DND_5E_SRD_WEAPON_IDS = [
   "club", "dagger", "greatclub", "handaxe", "javelin", "light-hammer", "mace", "quarterstaff", "sickle", "spear",
   "dart", "light-crossbow", "shortbow", "sling", "battleaxe", "flail", "glaive", "greataxe", "greatsword", "halberd",
@@ -5114,13 +4762,6 @@ function dnd5eSrdClassSpellChoices(): Dnd5eSrdClassSpellChoice[] {
     source: DND_5E_SRD_VERSION
   }));
 }
-
-const DND_5E_SRD_FIGHTING_STYLES = [
-  { id: "archery", name: "Archery", summary: "+2 to attack rolls made with Ranged weapons.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 87 as const, sourcePdfPage: 86 as const },
-  { id: "defense", name: "Defense", summary: "+1 Armor Class while wearing Light, Medium, or Heavy armor.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const },
-  { id: "great-weapon-fighting", name: "Great Weapon Fighting", summary: "Treat a 1 or 2 on a two-handed or versatile melee weapon damage die as a 3.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const },
-  { id: "two-weapon-fighting", name: "Two-Weapon Fighting", summary: "Add the attack ability modifier to the extra attack damage granted by the Light property.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 88 as const, sourcePdfPage: 87 as const }
-];
 
 const DND_5E_SRD_DIVINE_ORDERS = [
   { id: "protector", name: "Protector", summary: "Gain Martial weapon proficiency and Heavy armor training.", automation: "manual" as const, source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION, sourcePage: 37 as const, sourcePdfPage: 36 as const },
@@ -7363,17 +7004,19 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   if (dnd5eSrdActorIsDead(actor)) throw new Error("A dead creature cannot start or finish a Short or Long Rest");
   const hpBeforeRest = normalizePool(actor.data.hp, 1);
   if (hpBeforeRest.current <= 0) throw new Error("A creature at 0 Hit Points cannot start or finish a Short or Long Rest");
-  const rest = applyGenericFantasyRest(actor, restType);
-  const restHitDice = dnd5eSrdApplyRestHitDice(actor, rest.data, restType, options);
-  const { hp: _genericHp, hitDiceSpent: _genericHitDiceSpent, hitDiceRecovered: _genericHitDiceRecovered, ...restRecovered } = rest.recovered;
+  // Reconcile old recovery flags before granting anything. A stored Bard 4
+  // pool does not know about Font of Inspiration at Bard 5, for example.
   const className = stringValue(actor.data.class) || "";
   const level = numericValue(actor.data.level, 1);
+  const resources = normalizeDnd5eSrdResources(actor.data.resources, className, level, actor.data, { raiseMaxToDefault: true });
+  const rest = applyGenericFantasyRest({ ...actor, data: { ...actor.data, resources } }, restType);
+  const restHitDice = dnd5eSrdApplyRestHitDice(actor, rest.data, restType, options);
+  const { hp: _genericHp, hitDiceSpent: _genericHitDiceSpent, hitDiceRecovered: _genericHitDiceRecovered, ...restRecovered } = rest.recovered;
   const classes = dnd5eSrdActorClassLevels(actor);
   const multiclass = classes.length > 1;
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
   const dataWithDefaults = {
     ...restHitDice.data,
-    resources: normalizeDnd5eSrdResources(restHitDice.data.resources, className, level, restHitDice.data, { raiseMaxToDefault: true }),
     spellSlots: multiclass
       ? normalizeExactResourcePools(restHitDice.data.spellSlots, dnd5eSrdMulticlassSpellSlots(classes, actor), { raiseMaxToDefault: true })
       : normalizeDnd5eSrdSpellSlots(restHitDice.data.spellSlots, className, level, { raiseMaxToDefault: true }),
@@ -7457,8 +7100,9 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const speedDetails = dnd5eSrdSpeed(actor, items);
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
+  const monsterMultiattack = monsterMultiattackSheet(actor.data);
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, passivePerception: dnd5eSrdPerception(actor).passive,
+    data: { ...actor.data, ...armorClassData, ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
       effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     ...(spellClasses.length ? { spellClasses } : {}),
@@ -7583,7 +7227,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         ? featureSource(armor.armorName)
         : systemSource;
   const shieldIds = [...armor.shieldItemIds].sort((left, right) => left.localeCompare(right));
-  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus;
+  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus - (armor.defenseStyleBonus ?? 0);
   const armorTerms: CalculationTerm[] = exactMonsterArmorClass !== undefined
     ? [{ label: "Monster stat-block Armor Class", signedValue: exactMonsterArmorClass, source: monsterStatBlockSource }]
     : [
@@ -7591,6 +7235,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         { label: "Dexterity modifier", signedValue: armor.dexModifier, source: actorSource },
         ...(extraArmorContribution !== 0 ? [{ label: `${armor.armorName} ability contribution`, signedValue: extraArmorContribution, source: armorSource }] : []),
         ...(armor.shieldBonus !== 0 ? [{ label: `Shield: ${itemById.get(shieldIds[0] ?? "")?.name ?? "equipped shield"}`, signedValue: armor.shieldBonus, source: shieldIds[0] ? itemSource(shieldIds[0]) : systemSource }] : []),
+        ...(armor.defenseStyleBonus ? [{ label: "Fighting Style: Defense", signedValue: armor.defenseStyleBonus, source: featureSource("Defense") }] : []),
         ...activeNumericItemTerms(armor.armorClassBonusItemIds ?? [], "armorClassBonus", "Armor class bonus")
       ];
   if (shieldSpell) armorTerms.push({ label: "Shield spell", signedValue: 5, source: systemSource });
@@ -8023,7 +7668,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     // temporary Hit Points are never bypassed by that presentation shortcut.
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
-  let blocked = dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
+  let blocked = consumableProblem(input, requestedItem) ?? dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
     requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
     : options.ignoreSourceActionRestrictions
@@ -8037,19 +7682,29 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   if (!blocked) blocked = classActionProblem(input);
-  const targetInputs = targets.length > 0 ? targets : [];
+  // Only a measured attack can establish the five-foot condition rider.
+  // Keep the natural die and the weapon's critical threshold unchanged.
+  const targetInputs = targets.map(target => ({
+    ...target,
+    criticalOnHit: dnd5eSrdCloseHitsCritical(target.actor, target.weaponTargeting?.distanceFt),
+  }));
   const weapon = metadata.attackType === "weapon" && input.roll.id.endsWith("-attack");
   const lightWeaponId = weapon && requestedItem?.type === "item" && input.roll.id === "item-" + requestedItem.id + "-attack"
     && normalizeStringArray(requestedItem.data.properties).some((property) => property.toLowerCase() === "light") ? requestedItem.id : undefined;
   const nick = dnd5eSrdNickExtraAttackRequested(metadata, options.weaponMastery);
   const light = nick || options.lightExtraAttack === true;
-  const omitPositiveModifier = light && !hasFightingStyle(input.actor, "two-weapon-fighting");
+  const omitPositiveModifier = light && !dnd5eHasFightingStyle(input.actor.data, "two-weapon-fighting");
   if (!blocked && light) {
     if (nick && options.lightExtraAttack) blocked = { code: "light_attack_choice", reason: "Choose either Nick or a Bonus Action for the Light extra attack." };
     else if (!input.combat?.active || !lightWeaponId || ordinaryKind !== "action" || options.reactionUse || targetInputs.length !== 1) {
       blocked = { code: "light_attack_unavailable", reason: "Choose one target and an attack with a Light weapon on your combat turn." };
     } else {
       metadata.lightExtraAttack = nick ? "nick" : "bonus";
+      if (requestedItem) {
+        const primary = "item-" + requestedItem.id + "-damage";
+        const damage = dnd5eSrdItemActionRolls(input.actor, items, [requestedItem], omitPositiveModifier).find((roll) => roll.id === primary);
+        if (damage) metadata.lightDamage = [damage.formula, stringValue(requestedItem.data.damageType)].filter(Boolean).join(" ");
+      }
       warnings.push(omitPositiveModifier ? "Light extra attack. Damage omits a positive ability modifier." : "Two-Weapon Fighting adds the normal ability modifier to this Light extra attack.");
     }
   }
@@ -8094,6 +7749,20 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked) blocked = dnd5eSrdWeaponMasteryPreflight({ actor: input.actor, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, metadata }, targets: targetInputs.map((target) => ({ ...target, armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat), proneImmune: dnd5eSrdConditionImmunities(target.actor, target.items).includes("prone") })), combat: input.combat, options: options.weaponMastery });
   const resolutionRoll = { ...input.roll, formula, metadata };
   const rolls = dnd5eSrdResolutionRolls(input.actor, targetInputs, resolutionRoll, options);
+  if (input.roll.id.startsWith("monster-") && input.roll.id.endsWith("-damage") && metadata.damageComponents) {
+    // Recheck the catalog against the current actor, including on confirmation.
+    // One hit has one target. Never borrow its numbers for another defender.
+    delete metadata.damageComponents;
+    delete metadata.damageBreakdown;
+    const actions = dnd5eSrdMonsterStatBlockFromActor(input.actor)?.actions;
+    const action = Array.isArray(actions) && actions.map(recordValue)
+      .find((row) => "monster-" + slugId(stringValue(row.name) ?? "") + "-damage" === input.roll.id);
+    if (action && action.damageFormula === formula && action.damageType === metadata.damageType &&
+        !metadata.calculationOverride && targetInputs.length === 1 && targetInputs[0] && rolls[0]) {
+      const parts = monsterDamageComponents(recordValue(input.actor.data.monster).threatId, action);
+      if (parts) Object.assign(metadata, reviewedMonsterDamage(parts, rolls[0].formula, targetInputs[0], commitMode === "preview"));
+    }
+  }
   const targetActorForResolution = (target: RulesResolutionTargetInput): Actor => ({
     ...target.actor,
     data: target.actor.id === input.actor.id ? actorData : targetDataByActorId.get(target.actor.id) ?? target.actor.data
@@ -8138,7 +7807,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       && rolls.slice(1).some((roll) => roll.targetActorId === options.weaponMastery?.secondaryTargetActorId);
     const actionResult = applyDnd5eSrdStandardActionUse(actorData, input.actor.id, input.roll.id, input.combat, now, {
       attacksPerAction: dnd5eSrdAttacksPerAction(input.actor),
-      attempts: rolls.length - (cleave ? 1 : 0),
+      attempts: input.roll.id.startsWith("monster-") ? Math.max(rolls.length, targetInputs.length) : rolls.length - (cleave ? 1 : 0),
       weapon, lightWeaponId,
       loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
       magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
@@ -8270,12 +7939,29 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     }
   }
 
+  const greatWeapon = !blocked && dnd5eGreatWeaponBonus(input.actor, requestedItem, input.roll.id) !== undefined;
+  if (greatWeapon && !targetInputs.some((target) => target.rollTerms)) {
+    warnings.push("Great Weapon Fighting counts each 1 or 2 on a weapon damage die as 3. The roll record keeps the original faces.");
+  }
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
       const criticalHit = authoritativeCriticalHitTargetActorIds === undefined ? options.criticalHit === true : authoritativeCriticalHitTargetActorIds.includes(target.actor.id);
       const targetOptions = { ...options, criticalHit };
-      const effectResult = dnd5eSrdApplyTargetEffectResolution(resolvedTarget, target.items ?? [], input.actor.id, resolutionRoll, metadata, target.rollTotal, dnd5eSrdTargetSaveOutcome(target.actor.id, target, targetOptions), targetOptions, input.combat, now);
+      let total = target.rollTotal;
+      if (greatWeapon && total !== undefined) {
+        const bonus = dnd5eGreatWeaponBonus(input.actor, requestedItem, input.roll.id, target.rollTerms);
+        if (bonus) {
+          total += bonus;
+          warnings.push(`Great Weapon Fighting counts 1s and 2s as 3. Rolled ${target.rollTotal}, +${bonus} for ${total} damage before defenses.`);
+        }
+      }
+      if (total !== undefined && target.strikeReduction !== undefined && dnd5eSrdRollEffectType(resolutionRoll) === "damage") {
+        const reduction = target.strikeReduction;
+        if (reduction === "half") total = Math.floor(total / 2);
+        else if (Number.isSafeInteger(reduction) && reduction > 0) total = Math.max(0, total - reduction);
+      }
+      const effectResult = dnd5eSrdApplyTargetEffectResolution(resolvedTarget, target.items ?? [], input.actor.id, resolutionRoll, metadata, total, dnd5eSrdTargetSaveOutcome(target.actor.id, target, targetOptions), targetOptions, input.combat, now);
       if (!effectResult) continue;
       effects.push(...effectResult.effects);
       conditions.push(...effectResult.conditions);
@@ -8298,6 +7984,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
         actorId: target.actor.id,
         rollTotal: target.rollTotal,
         naturalD20: target.naturalD20,
+        criticalOnHit: target.criticalOnHit,
         armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat),
         criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
     }));
@@ -8574,6 +8261,11 @@ function dnd5eSrdIsAttackRoll(roll: QuickRoll): boolean {
   return roll.id.endsWith("-attack") || stringValue(metadata.attackType) !== undefined;
 }
 
+export function dnd5eSrdCloseHitsCritical(actor: Actor, distanceFt?: number): boolean {
+  return distanceFt !== undefined && distanceFt >= 0 && distanceFt <= 5 &&
+    dnd5eSrdConditionEffects(normalizeConditionRecords(actor.data.conditions)).some(effect => effect.data.closeHitsCritical === true);
+}
+
 export function dnd5eSrdTargetArmorClass(target: RulesResolutionTargetInput, actor = target.actor, combat?: Combat): number {
   const base = dnd5eSrdArmorClassSheetData(actor, dnd5eSrdArmorClass(actor, target.items ?? [])).armorClass;
   return base + (target.weaponTargeting?.coverBonus ?? 0) + (dnd5eSrdShieldActive(actor, combat) ? 5 : 0);
@@ -8779,8 +8471,9 @@ function dnd5eSrdApplyBonusActionUse(
   bonusActions[combat.id] = { round: combat.round, turnIndex: combat.turnIndex, actorId, rollId, usedAt: now };
   actionEconomy.bonusActions = bonusActions;
   rules.actionEconomy = actionEconomy;
+  const updated = dnd5eSrdDataWithRulesEngineState(data, rules);
   return {
-    data: dnd5eSrdDataWithRulesEngineState(data, rules),
+    data: rollId === "monster-hasten-effect" ? refreshMultiattack(updated, actorId, combat) : updated,
     auditEvents: [{ code: "bonus_action.used", actorId, rollId, message: "Bonus Action used", data: { combatId: combat.id, round: combat.round, turnIndex: combat.turnIndex } }]
   };
 }
@@ -8973,7 +8666,7 @@ function dnd5eSrdManualResolution(roll: QuickRoll, metadata: Record<string, unkn
   if (unsupportedDamageTypes.length > 0) {
     return { reason: `${roll.label} uses unsupported damage type${unsupportedDamageTypes.length === 1 ? "" : "s"} ${unsupportedDamageTypes.join(", ")}; resolve it manually.`, metadata, supportStatus: "unsupported" };
   }
-  if (damageTypes.length > 1) {
+  if (damageTypes.length > 1 && !(options.commit === false && metadata.damageComponents)) {
     const resolvedComponents = dnd5eSrdDamageBreakdownComponents(metadata);
     if (resolvedComponents.length !== damageTypes.length) return { reason: `${roll.label} has multiple typed damage components without an authoritative total for each component.`, metadata, supportStatus: "manual" };
   }

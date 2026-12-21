@@ -4,12 +4,15 @@ import type { ReactNode } from "react";
 export const actionRuleSource = "D&D 5e SRD server resolver";
 
 interface ActionBoundaryInput {
+  rollId?: string;
+  effects?: { type: string }[];
+  resourceConsumption?: { amount: number }[];
   blocked?: { code: string; reason: string; supportStatus?: "automated" | "manual" | "unsupported" };
   pendingChoice?: { reason: string };
   pendingSaves?: Array<{ reason: string; requiredForCommit?: boolean }>;
   pendingReactions?: Array<{ reason: string }>;
   manualResolutionRequired?: { reason: string; supportStatus?: "manual" | "unsupported" };
-  rolls?: Array<{ advantageSources?: string[]; disadvantageSources?: string[] }>;
+  rolls?: Array<{ rollId?: string; advantageSources?: string[]; disadvantageSources?: string[] }>;
   weaponMastery?: { capability: "automatic" | "choice" | "manual"; status: "awaiting-roll" | "applied" | "not-triggered" | "choice-required" | "manual-step"; message: string; source?: string };
 }
 
@@ -42,7 +45,16 @@ export function rulesBoundaryFromAction(input: ActionBoundaryInput | undefined, 
   const requiredSave = input?.pendingSaves?.find((save) => save.requiredForCommit)?.reason;
   const pendingReason = input?.pendingChoice?.reason ?? requiredSave ?? input?.pendingReactions?.[0]?.reason;
   if (pendingReason) return boundary("manual", pendingReason, sources);
-  if (input?.blocked) return boundary("automated", `The supported rules resolver blocked this action: ${input.blocked.reason}`, sources);
+  if (input?.blocked) return boundary("automated", input.blocked.reason, sources);
+  // A healing or damage roll can spend a slot or points even with target changes off.
+  // Read the selected action, never a translated spell name or an attack's rider.
+  const roll = input?.rollId ?? input?.rolls?.[0]?.rollId;
+  if (!applyEffect && supportsEffect && !input?.effects?.length && roll && /-(healing|damage)$/.test(roll)) {
+    const cost = input?.resourceConsumption?.some((row) => row.amount > 0);
+    return boundary("automated", cost
+      ? "Apply to target is off. This spends the listed resources without changing HP."
+      : "Apply to target is off. This records the result without changing HP.", sources);
+  }
   return boundary("automated", applyEffect ? "The server applies the reviewed effects on use." : "The server records the roll on use.", sources);
 }
 
@@ -54,11 +66,12 @@ export function rulesBoundaryFromSpell(input: { supported: boolean; automation: 
   return boundary("automated", "The server produced a typed effect schedule from this reviewed spell helper.", [input.source]);
 }
 
-export function RulesSupportBoundaryNotice(props: { boundary: RulesSupportBoundary; children?: ReactNode }) {
+export function RulesSupportBoundaryNotice(props: { boundary: RulesSupportBoundary; blocked?: boolean; children?: ReactNode }) {
+  const label = props.blocked ? "Blocked" : props.boundary.label;
   return (
-    <div className={`rules-support-boundary rules-support-${props.boundary.status}`} role="note" aria-label={`Rules support: ${props.boundary.label}`}>
+    <div className={`rules-support-boundary rules-support-${props.boundary.status}`} data-blocked={props.blocked || undefined} role="note" aria-label={`Rules support: ${label}`}>
       <div className="combatant-header">
-        <strong>{props.boundary.label}</strong>
+        <strong>{label}</strong>
       </div>
       <p>{props.boundary.explanation}</p>
       {props.boundary.sources.length > 0 && <small>Source{props.boundary.sources.length === 1 ? "" : "s"}: {props.boundary.sources.join(", ")}</small>}

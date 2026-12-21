@@ -40,6 +40,10 @@ Open **Actions** on a combatant’s sheet. The turn display shows remaining Acti
 2. If an attack remains, use the same weapon again or change weapons or targets. A weapon with **Loading** can fire only once per Attack action. Each hit has its own damage follow-up. When two hits match, select the one you mean so its critical result carries through.
 3. To spend **Action Surge**, enable resource consumption and clear **Apply action effect**. The extra Action can start another full Attack action. It cannot grant a second Magic action.
 
+For two Light weapons, use a separate inventory row for each one. Attack with the first, then choose the other weapon and a target. **Light extra attack** spends your Bonus Action. If the second weapon has Nick mastery, you can declare Nick instead and keep your Bonus Action. You get one such extra attack each turn, even after Action Surge. On a hit, the damage keeps negative modifiers and item bonuses. Only Two-Weapon Fighting adds a positive ability modifier.
+
+**Archery** applies to Ranged weapons. **Defense** requires worn armor, so a shield alone gives no style bonus. With **Great Weapon Fighting**, choose the Versatile damage roll when using both hands on that weapon. The review counts 1s and 2s as 3s on eligible weapon damage dice and keeps the original roll visible.
+
 You can cast at most one spell using a slot on a turn, including a Pact Magic slot. A cantrip or an available free casting can still fit if you have the right action. Reactions refresh when your next turn starts. If a change needs GM confirmation, wait for approval before relying on the result.
 
 ## Review or use

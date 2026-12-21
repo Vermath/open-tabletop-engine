@@ -1,10 +1,10 @@
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import {
-  checkFire, describeWeaponPath, tokenCenter, weaponCover, weaponDistance, weaponRanges,
+  checkFire, describeWeaponPath, monsterAttackRanges, tokenCenter, weaponCover, weaponDistance, weaponRanges,
   type Actor, type CombatAction, type Item, type Scene, type Token,
 } from "@open-tabletop/core";
 import {
-  dnd5eSrdActorConditions, type Dnd5eSrdWeaponTargeting, type QuickRoll, type RulesActionResolutionResult,
+  dnd5eSrdActorConditions, dnd5eSrdMonsterActionRolls, type Dnd5eSrdWeaponTargeting, type QuickRoll, type RulesActionResolutionResult,
 } from "@open-tabletop/system-sdk";
 import { actorItems, canReadSceneRecord } from "./campaign-record-access.js";
 import type { CreatureSight } from "./creature-sight.js";
@@ -30,6 +30,7 @@ interface Binding {
   from: string;
   to: string;
   mode: NonNullable<DndWeaponTargetingInput["mode"]>;
+  ruling?: DndWeaponTargetingInput["ruling"];
   revision: string;
 }
 
@@ -67,8 +68,10 @@ export function weaponSight(scene: Scene, source: Token, target: Token, sight: C
 export function rangedAttackThreatened(store: StateStore, userId: string, scene: Scene, source: Token, checks: ReturnType<SightForRequest>) {
   if (source.disposition === "neutral") return false;
   const actors = new Map(store.state.actors.filter(row => row.campaignId === scene.campaignId).map(row => [row.id, row]));
+  const combat = store.state.combats.find(row => row.active && row.campaignId === scene.campaignId);
+  const defeated = new Set(combat?.combatants.filter(row => row.defeated).map(row => row.tokenId));
   return store.state.tokens.some(foe => {
-    if (foe.sceneId !== scene.id || foe.layer === "map" || !foe.actorId || foe.actorId === source.actorId ||
+    if (foe.sceneId !== scene.id || foe.layer === "map" || !foe.actorId || foe.actorId === source.actorId || defeated.has(foe.id) ||
         foe.disposition === "neutral" || foe.disposition === source.disposition || weaponDistance(scene, source, foe) > 5) return false;
     const actor = actors.get(foe.actorId);
     return actor && actor.systemId === "dnd-5e-srd" && canThreaten(actor) &&
@@ -83,14 +86,15 @@ const idKeys = ["sceneId", "sourceTokenId", "targetTokenId"];
 const revisions = ["expectedSceneUpdatedAt", "expectedSourceUpdatedAt", "expectedTargetUpdatedAt"];
 const fields = new Set([...idKeys, ...revisions, "mode", "ruling"]);
 const isMode = (value: unknown) => value === "melee" || value === "ranged" || value === "thrown";
+const validRuling = (value: unknown) =>
+  value === undefined || value === "normal" || value === "advantage" || value === "disadvantage";
 
 function validRequest(value: unknown): value is DndWeaponTargetingInput {
   return isRecord(value) && Object.keys(value).every(key => fields.has(key)) &&
     idKeys.every(key => typeof value[key] === "string" && value[key].length <= 256 && !!value[key].trim()) &&
     revisions.every(key => typeof value[key] === "string" && value[key].length <= 40 &&
       /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value[key]) && Number.isFinite(Date.parse(value[key]))) &&
-    (value.mode === undefined || isMode(value.mode)) &&
-    (value.ruling === undefined || value.ruling === "normal" || value.ruling === "advantage" || value.ruling === "disadvantage");
+    (value.mode === undefined || isMode(value.mode)) && validRuling(value.ruling);
 }
 
 /** This is opt-in. It never invents a source token when a sheet appears
@@ -107,8 +111,12 @@ export function resolveWeaponTargeting({ store, userId, actor, items, roll, targ
       victim.systemId !== "dnd-5e-srd") return { status: 400, error: "Select one other D&D character for a map attack." };
   const weapon = items.find(row => row.actorId === actor.id && row.campaignId === campaignId &&
     row.type !== "spell" && roll.id === "item-" + row.id + "-attack");
-  if (!weapon) return { status: 400, error: "Choose a weapon attack from this sheet." };
-  const ranges = weaponRanges(weapon);
+  // Re-read the same stat block for the initial roll and pending GM review.
+  // Never pick one of several similarly named attacks by guessing.
+  const monster = roll.id.startsWith("monster-") ? dnd5eSrdMonsterActionRolls(actor)
+    .filter(row => row.id === roll.id && row.metadata?.attackType === "monster") : [];
+  if (!weapon && monster.length !== 1) return { status: 400, error: "Choose a single weapon or monster attack from this sheet." };
+  const ranges = weapon ? weaponRanges(weapon) : monsterAttackRanges(monster[0]?.metadata?.range);
   const range = input.mode ? ranges.find(row => row.mode === input.mode) : ranges[0];
   if (!range) return { status: 400, error: "Check the weapon’s reach, range and attack type." };
 
@@ -150,7 +158,7 @@ export function resolveWeaponTargeting({ store, userId, actor, items, roll, targ
     actors: [actor, victim].map(row => [row.id, row.updatedAt]),
     inventory: [...items, ...actorItems(store, victim)].map(row => [row.id, row.updatedAt]).sort(),
   });
-  const binding = { from: tokenBinding(source), to: tokenBinding(target), mode: range.mode, revision };
+  const binding = { from: tokenBinding(source), to: tokenBinding(target), mode: range.mode, revision, ...(input.ruling && { ruling: input.ruling }) };
   return { target: facts, revision, summary, binding };
 }
 
@@ -169,7 +177,7 @@ export function pendingWeaponTargetConflict(store: StateStore, action: CombatAct
   if (!isRecord(resolution) || !isRecord(resolution.action) || !isRecord(resolution.action.metadata)) return;
   const saved = resolution.action.metadata.weaponPath;
   if (saved === undefined) return;
-  if (!isRecord(saved) || !isMode(saved.mode)) return stale;
+  if (!isRecord(saved) || !isMode(saved.mode) || !validRuling(saved.ruling)) return stale;
   const find = (id?: string) => store.state.actors.find(row => row.campaignId === action.campaignId && row.id === id);
   const actor = find(action.actorId), victim = find(action.targetActorIds[0]);
   if (!actor || !victim || action.targetActorIds.length !== 1) return stale;
@@ -180,7 +188,7 @@ export function pendingWeaponTargetConflict(store: StateStore, action: CombatAct
   const current = resolveWeaponTargeting({
     store, userId: action.requestedByUserId, actor, items: actorItems(store, actor), roll: { id: action.rollId }, targets: [victim], sightForRequest,
     input: {
-      sceneId: scene.id, sourceTokenId: source.id, targetTokenId: target.id, mode: saved.mode,
+      sceneId: scene.id, sourceTokenId: source.id, targetTokenId: target.id, mode: saved.mode, ruling: saved.ruling,
       expectedSceneUpdatedAt: scene.updatedAt, expectedSourceUpdatedAt: source.updatedAt, expectedTargetUpdatedAt: target.updatedAt,
     },
   });

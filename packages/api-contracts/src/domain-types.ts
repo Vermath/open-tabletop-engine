@@ -2880,7 +2880,29 @@ export interface Combatant {
   resourceSpent?: boolean;
 }
 
+/** The defender and GM see this choice on a pending strike. Spending is
+ * staged until the GM confirms the exact revised action. */
+export type StrikeDefenseChoice = "pass" | "shield" | "dodge" | "deflect";
+export interface StrikeDefense {
+  actorId: ID;
+  actorName: string;
+  shieldSlots: (number | "pact")[];
+  uncannyDodge: boolean;
+  deflectFormula?: string;
+  choice?: StrikeDefenseChoice;
+  slot?: number | "pact";
+  reduction?: number;
+  summary?: string;
+}
+export interface StrikeDefenseInput {
+  expectedUpdatedAt: string;
+  expectedUserId: ID;
+  choice: StrikeDefenseChoice;
+  slot?: number | "pact";
+}
+
 export interface CombatAction extends Timestamps {
+  defense?: StrikeDefense;
   id: ID;
   campaignId: ID;
   combatId: ID;

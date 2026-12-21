@@ -32,6 +32,28 @@ describe("structured consequence review", () => {
     expect(actorActionPreviewRequiresInput(undefined, { applyEffect: false, missingRequiredSaveOutcomes: true })).toBe(true);
   });
 
+  it("shows the cost and remaining uses before the decision and only reports server-visible HP", () => {
+    const options = { actorNames: new Map([["paladin", "Kit"]]) };
+    const resolution = {
+      commitMode: "preview" as const, rollId: "feature-lay-on-hands-healing",
+      rolls: [{ rollId: "feature-lay-on-hands-healing", label: "Lay On Hands", targetActorId: "paladin", formula: "3" }],
+      resourceConsumption: [{ label: "Lay On Hands", amount: 3, remaining: 2 }],
+      actorUpdates: [{ actorId: "paladin", reason: "action-resolution" }]
+    };
+    const result = actorActionConsequenceReview("Kit", { resolution }, options);
+    expect(result.summary).toContain("Spend 3 (2 left)");
+    expect(result.boundary?.explanation).toContain("without changing HP");
+    expect(result.sections.find((item) => item.id === "state")?.items[0]?.value).toBe("Update this character’s sheet");
+    const effect = { type: "healing" as const, targetActorId: "paladin", amount: 3 };
+    const applied = { ...options, applyEffect: true };
+    const healed = actorActionConsequenceReview("Kit", { resolution: { ...resolution,
+      effects: [{ ...effect, pool: "hp", before: 8, after: 10 }] } }, applied);
+    expect(healed.summary).toContain("Kit · HP 8 → 10");
+    expect(healed.boundary?.explanation).not.toContain("without changing HP");
+    const redacted = actorActionConsequenceReview("Kit", { resolution: { ...resolution, effects: [effect] } }, applied);
+    expect(redacted.summary).not.toContain("HP");
+  });
+
   it("orders typed action consequences without presenting raw JSON", () => {
     const review = actorActionConsequenceReview("Ari", {
       rolls: [{ label: "Longsword", formula: "1d20+6", total: 19, targetActorId: "actor-orc" }],

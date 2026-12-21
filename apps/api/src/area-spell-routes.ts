@@ -72,10 +72,15 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
       const entry = structuredClone(current);
       const next = nextRevisionTimestamp(entry.updatedAt);
       if (input.action === "react") {
-        const option = entry.review.counters.find(row => row.actorId === input.actorId);
-        const invited = entry.invitedSeats.find(row => row.actorId === input.actorId && row.memberId === seat.id && row.userId === userId);
+        const shield = input.reaction === "shield";
+        const offers = shield ? entry.review.directed?.shields : entry.review.counters;
+        const option = offers?.find(row => row.actorId === input.actorId);
+        const invited = entry.invitedSeats.find(row => row.actorId === input.actorId && row.reaction === input.reaction &&
+          row.memberId === seat.id && row.userId === userId);
         if (!player || !invited || !option?.invited) return forbidden(reply, "Only the invited player can answer.");
-        if (entry.stage !== "invited" || option.choice !== undefined || option.invitedAt !== input.expectedUpdatedAt) throw changedSpell();
+        if (option.choice !== undefined || option.invitedAt !== input.expectedUpdatedAt ||
+            (shield ? !entry.review.result?.shieldTargets?.includes(input.actorId) || entry.stage !== "rolled"
+              : entry.stage !== "invited")) throw changedSpell();
         currentSpellContext(store, entry, visible, sight, now);
         if (input.choice !== "pass" && !option.slots.includes(input.choice)) return badRequest(reply, "Choose an offered slot.");
         option.choice = input.choice;
@@ -90,16 +95,18 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
       const context = currentSpellContext(store, entry, visible, sight, now);
       entry.updatedAt = next;
       if (input.action === "invite") {
-        if (entry.stage !== "aimed" || entry.review.manualReason) throw changedSpell();
+        const shield = input.reaction === "shield";
+        if (entry.stage !== (shield ? "rolled" : "aimed") || entry.review.manualReason) throw changedSpell();
         for (const id of input.actorIds) {
-          const offer = entry.review.counters.find(row => row.actorId === id);
-          const participant = context.reactors.get(id)?.participant;
-          if (!offer || !participant) return badRequest(reply, "Invite only eligible players.");
+          const offer = (shield ? entry.review.directed?.shields : entry.review.counters)?.find(row => row.actorId === id);
+          const participant = (shield ? context.defenders : context.reactors).get(id)?.participant;
+          if (shield && !entry.review.result?.shieldTargets?.includes(id)) throw changedSpell();
+          if (!offer || offer.invited || !participant) return badRequest(reply, "Invite only eligible players.");
           entry.invitedSeats.push(participant);
           offer.invited = true;
           offer.invitedAt = next;
         }
-        entry.stage = "invited";
+        if (!shield) entry.stage = "invited";
         return finish(entry);
       }
       if (input.action === "apply" && entry.stage !== "rolled") return conflict(reply, "Review the rolls first.");
@@ -118,7 +125,14 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         }
       }
       entry.review.rulings = rulings;
-      if (input.action === "roll" && !input.applyNow) {
+      const targets = resolution.result.shieldTargets ?? [];
+      const pendingDefense = entry.review.directed?.shields.some(row => targets.includes(row.actorId) && row.player &&
+        row.choice !== "pass" && !rulings.shields?.some(shield => shield.actorId === row.actorId));
+      if (input.action === "apply" && pendingDefense && !rulings.note?.trim()) {
+        return badRequest(reply, "Invite eligible players, check their Shield choices or record why you are skipping reactions.");
+      }
+      // Even fast casting stops on an actual hit with an available defense.
+      if (input.action === "roll" && (!input.applyNow || targets.length)) {
         entry.stage = "rolled";
         entry.review.result = resolution.result;
         entry.dice = resolution.dice;

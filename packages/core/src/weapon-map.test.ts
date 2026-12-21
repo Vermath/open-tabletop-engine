@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { gridCellCenter } from "./scene-grid.js";
 import type { Scene, Token, Wall } from "./types.js";
-import { describeWeaponPath, weaponCover, weaponDistance, weaponRanges } from "./weapon-map.js";
+import { describeWeaponPath, monsterAttackRanges, weaponCover, weaponDistance, weaponRanges } from "./weapon-map.js";
 
 const grid = { gridType: "square", gridSize: 50 } as const;
 const piece = (id: string, x: number, y: number) => ({ id, x: x - 25, y: y - 25, width: 50, height: 50 }) as Token;
@@ -17,6 +17,19 @@ describe("measuring weapon attacks", () => {
     ]);
     for (const range of ["0/90", "40/20", "-12", "80/240 miles", "up to 30", 80, null]) {
       expect(weaponRanges({ data: { weaponKind: "ranged", range } })).toEqual([]);
+    }
+  });
+
+  it("uses measured monster reach and range without guessing through form or target restrictions", () => {
+    const melee = { mode: "melee", normal: 15, maximum: 15 };
+    const ranged = { mode: "ranged", normal: 20, maximum: 60 };
+    expect(monsterAttackRanges("reach 15 ft.")).toEqual([melee]);
+    expect(monsterAttackRanges("20/60 ft.")).toEqual([ranged]);
+    expect(monsterAttackRanges("reach 15 ft. or range 20/60 ft.")).toEqual([melee, ranged]);
+    expect(monsterAttackRanges("REACH 15 feet or 20/60 ft")).toEqual([melee, ranged]);
+    expect(monsterAttackRanges("90 ft.")).toEqual([{ mode: "ranged", normal: 90, maximum: 90 }]);
+    for (const invalid of ["reach 5 ft.; bear form only", "reach 5 ft. or special", "5 ft.", "40/20 ft.", "10 ft. cone", 5, null]) {
+      expect(monsterAttackRanges(invalid)).toEqual([]);
     }
   });
 

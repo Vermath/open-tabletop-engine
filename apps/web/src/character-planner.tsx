@@ -8,7 +8,7 @@ import {
   type AdvancementPlan, type PlannedStep, type ProjectedLevel,
 } from "./advancement-plan.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
-import { trainingSummary } from "./advancement-training.js";
+import { FightingStyleChoice, trainingSummary } from "./advancement-training.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import "./character-planner.css";
 
@@ -152,6 +152,8 @@ function PlanEditor(props: PlannerProps & { model: CharacterProgression; current
         {view.subclasses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
     </label>}
+    {view.styleChoices && <FightingStyleChoice planned className={profile.name} styles={view.styleChoices}
+      value={choice.fightingStyle} onChange={(fightingStyle) => replace({ ...choice, fightingStyle })} />}
     {milestone.feat && <label>
       <span>Planned feat for {profile.name} {classLevel}</span>
       <select aria-label={`Planned feat for ${profile.name} ${classLevel}`} value={choice.featId ?? ""} onChange={(event) => replace({ ...choice, featId: event.target.value || undefined, abilityChoices: undefined })}>

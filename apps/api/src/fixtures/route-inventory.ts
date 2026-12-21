@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 // the expected non-AI GET and mutation counts, including zero-route modules.
 const inventory = {
   "app.ts": [56, 133],
+  "strike-defense-routes.ts": [0, 1],
   "encounter-routes.ts": [3, 4],
   "actor-progression-routes.ts": [1, 3],
   "spell-preparation-routes.ts": [0, 2],

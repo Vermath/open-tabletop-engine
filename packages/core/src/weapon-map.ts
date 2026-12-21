@@ -29,6 +29,24 @@ export function weaponRanges(item: Pick<Item, "data">): WeaponRange[] {
   return modes;
 }
 
+/** Stat blocks distinguish Reach from range in one line. A form, target
+ * restriction or other unsupported qualifier needs a table ruling. */
+export function monsterAttackRanges(value: unknown): WeaponRange[] {
+  if (typeof value !== "string" || value.length > 96) return [];
+  const text = value.trim();
+  const reach = /^reach\s+([1-9]\d{0,2})\s*(?:ft\.?|feet)(?:\s+or\s+(.+))?$/i.exec(text);
+  const modes: WeaponRange[] = [];
+  if (reach) {
+    modes.push({ mode: "melee", normal: Number(reach[1]), maximum: Number(reach[1]) });
+    if (!reach[2]) return modes;
+  }
+  const range = reach?.[2] ?? text;
+  if (!/(?:ft\.?|feet)$/i.test(range)) return [];
+  const [ranged] = weaponRanges({ data: { weaponKind: "ranged", range } });
+  if (!ranged || (ranged.maximum <= 10 && !/^range\s/i.test(range))) return [];
+  return [...modes, ranged];
+}
+
 type Grid = Pick<Scene, "gridSize" | "gridOrigin" | "gridType">;
 
 /** Grid combat counts diagonal neighbors and each occupied square. On
@@ -69,7 +87,8 @@ export function describeWeaponPath(
   range: WeaponRange, distance: number, cover: ReturnType<typeof weaponCover>,
 ) {
   const label = range.mode === "melee" ? range.maximum + " ft reach"
-    : (range.mode === "thrown" ? "Thrown " : "Range ") + range.normal + "/" + range.maximum + " ft";
+    : (range.mode === "thrown" ? "Thrown " : "Range ") + range.normal +
+      (range.normal === range.maximum ? "" : "/" + range.maximum) + " ft";
   const obstruction = cover.level === "total" ? "total cover" : cover.level === "none" ? "no cover"
     : (cover.level === "half" ? "half cover" : "three-quarters cover") + " (+" + cover.bonus + " AC)";
   return Math.round(distance * 100) / 100 + " ft · " + label + " · " + (cover.manual ? "GM ruling · " : "") + obstruction;

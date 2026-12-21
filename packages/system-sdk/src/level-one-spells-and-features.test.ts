@@ -281,7 +281,7 @@ describe("D&D SRD level-one spell and feature choices", () => {
     expect(spellItems(druid).find((item) => item.entryId === "speak-with-animals")?.data).toEqual(expect.objectContaining({ alwaysPrepared: true, classSpell: true }));
 
     const fighter = dnd5eSrdApplyCharacterOrigins(dnd5eSrdCharacterTemplate("fighter")!, validOptions("fighter"));
-    expect(fighter.data.origin).toEqual(expect.objectContaining({ levelOneChoices: expect.objectContaining({ fightingStyle: expect.objectContaining({ id: "defense", automation: "manual" }) }) }));
+    expect(fighter.data.origin).toEqual(expect.objectContaining({ levelOneChoices: expect.objectContaining({ fightingStyle: expect.objectContaining({ id: "defense", automation: "automatic" }) }) }));
     const rogue = dnd5eSrdApplyCharacterOrigins(dnd5eSrdCharacterTemplate("rogue")!, validOptions("rogue"));
     expect(rogue.data.skillExpertise).toEqual(["acrobatics", "deception"]);
   });

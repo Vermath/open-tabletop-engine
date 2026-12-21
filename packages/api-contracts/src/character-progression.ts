@@ -10,6 +10,8 @@ export interface AdvancementTraining {
 export interface AdvancementTrainingSelection {
   multiclassSkillId?: string;
   multiclassToolId?: string;
+  /** Style gained at this class level. Omit for manual adjudication. */
+  fightingStyle?: string;
 }
 
 export interface AdvancementCantrips {
@@ -93,6 +95,7 @@ export interface CharacterProgression {
   hitPointMaximum: number;
   bonusHitPointsPerLevel: number;
   feats: ProgressionFeat[];
+  learnedFightingStyles?: string[];
   /** Explicitly granted features that affect feat eligibility outside class schedules. */
   prerequisitesMet: string[];
   /** Indexed by character level minus one. */
@@ -149,6 +152,7 @@ export const characterProgressionSchema = {
     } },
     feats: { type: "array", items: { type: "object", required: ["id", "name", "category"], properties: { id: text, name: text, category: text } } },
     prerequisitesMet: { type: "array", items: text },
+    learnedFightingStyles: { type: "array", items: text },
     attributes: totals,
     hitPointMaximum: count,
     bonusHitPointsPerLevel: count,

@@ -68,6 +68,8 @@
 .actor-action-setup .rules-support-automated .combatant-header { color: var(--green); }
 .consequence-review-content .rules-support-automated p,
 .actor-action-setup .rules-support-automated p { color: var(--muted); }
+.actor-action-setup .rules-support-boundary[data-blocked] { border-left-color: var(--red); }
+.actor-action-setup .rules-support-boundary[data-blocked] .combatant-header { color: var(--red); }
 
 .consequence-review-sections {
   display: grid;

@@ -90,6 +90,29 @@ describe("character progression from the reviewed class rules", () => {
     expect(next.resources).toMatchObject({ sorceryPoints: { max: 4 }, secondWind: { max: 2 } });
   });
 
+  it.each(["Paladin", "Ranger"])("grants one %s style at class level 2 even with previous levels in another class", (name) => {
+    const actor = character({ Cleric: 2, [name]: 1 });
+    const options = { fightingStyle: "great-weapon-fighting" };
+    const data = applyDnd5eSrdMulticlassLevel(actor, name, options);
+    expect(data.level).toBe(4);
+    expect(data.feats).toContain("fighting-style-great-weapon-fighting");
+    expect(data.features).toContain("Fighting Style: Great Weapon Fighting");
+    expect(dnd5eSrdCharacterProgression({ ...actor, data }).learnedFightingStyles).toEqual(["great-weapon-fighting"]);
+    expect(applyDnd5eSrdMulticlassLevel(actor, name).feats).toBeUndefined();
+    expect(() => applyDnd5eSrdMulticlassLevel(actor, name, { fightingStyle: "unknown" })).toThrow(/Fighting Style/);
+  });
+
+  it("offers one style on entry to Fighter and disallows a repeated or out-of-level choice", () => {
+    const actor = character({ Ranger: 2 }, { features: ["Fighting Style: Archery"] });
+    const add = (fightingStyle: string) => applyDnd5eSrdMulticlassLevel(actor, "Fighter", { fightingStyle });
+    expect(() => add("archery")).toThrow(/unlearned Fighting Style/);
+    const data = add("two-weapon-fighting");
+    expect(data.feats).toContain("fighting-style-two-weapon-fighting");
+    const advanced = { ...actor, data };
+    expect(dnd5eSrdCharacterProgression(advanced).learnedFightingStyles).toEqual(["archery", "two-weapon-fighting"]);
+    expect(() => applyDnd5eSrdMulticlassLevel(advanced, "Fighter", { fightingStyle: "defense" })).toThrow(/Fighting Style/);
+  });
+
   it("applies the class capstone and the Constitution modifier to all twenty levels", () => {
     const data = applyDnd5eSrdAdvancement(character({ Barbarian: 19 }, {
       subclass: "Path of the Berserker", attributes: { ...attributes, strength: 23, constitution: 20 },

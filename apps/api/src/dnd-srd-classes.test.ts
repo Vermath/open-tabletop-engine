@@ -328,7 +328,7 @@ describe("D&D SRD class progression", () => {
         expect.objectContaining({ id: "save-charisma", formula: "1d20+5" }),
         expect.objectContaining({ id: "skill-performance", formula: "1d20+5" }),
         expect.objectContaining({ id: "feature-bardic-inspiration", formula: "1d6", metadata: expect.objectContaining({ resource: "bardicInspiration", die: "d6", recovery: "long" }) }),
-        expect.objectContaining({ label: "Healing Word Healing", formula: "1d4+3" })
+        expect.objectContaining({ label: "Healing Word Healing", formula: "2d4+3" })
       ])
     );
 

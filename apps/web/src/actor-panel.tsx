@@ -17,6 +17,7 @@ import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { ActorEntry, type ActorEntryActions } from "./actor-entry.js";
 import { CharacterTools, type CharacterChangeActions } from "./character-tools.js";
 import { DetectionTools } from "./detection-tools.js";
 import { DndHomebrewRules } from "./dnd-homebrew-rules.js";
@@ -34,7 +35,7 @@ import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./t
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { TabButton, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
 import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, itemDisplayLabel, parseActorConditions, passiveSkillIds, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
-import { formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { formatNumber, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
 import type { TokenVisionPatch } from "./token-sight.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -45,6 +46,7 @@ import { HeroicInspirationCard } from "./heroic-inspiration-card.js";
 import { RulesSupportBoundaryNotice, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionForAction, weaponMasteryUseForSelection, type Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { ActorTurnActions } from "./actor-turn-actions.js";
+import { ActorMultiattack } from "./actor-multiattack.js";
 import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
 import { HitFeatures, weaponFeatureScopes, useSneakAttack, useLightAttack } from "./actor-hit-features.js";
 import { useWeaponPath } from "./actor-weapon-map.js";
@@ -233,7 +235,7 @@ export function ActionContinuationTicketPicker(props: {
   );
 }
 
-export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & CharacterChangeActions & { sheetAccess: "readable" | "private" | "choose"; setActionPick?(pick?: ActionMapPick): void; tokenNoteDrafts?: TokenNoteDrafts; deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(intent?: "plan"): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & CharacterChangeActions & ActorEntryActions & { sheetAccess: "readable" | "private" | "choose"; setActionPick?(pick?: ActionMapPick): void; tokenNoteDrafts?: TokenNoteDrafts; deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(intent?: "plan"): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -295,13 +297,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const [strikeScope, setStrikeScope] = useState<string>();
   const [spellOnlyScope, setSpellOnlyScope] = useState<string>();
   const actionConsumeResources = actionDraft.consumeResources;
+  const canUseDose = sheetView === "loadout" && standardSheet && props.canUseAction && !props.onDemoCheck && props.actor?.systemId === "dnd-5e-srd";
+  const needTargets = showActionList || canUseDose;
   const targets = useMemo(() => actorActionTargets({
-    actors: showActionList ? props.actors : [], tokens: showActionList ? props.tokens : [],
+    actors: needTargets ? props.actors : [], tokens: needTargets ? props.tokens : [],
     sourceActorId: props.actor?.id ?? "", sourceTokenId: props.token?.id, currentUserId: props.currentUserId,
     sceneId: props.scene?.id, sceneName: props.scene?.name,
-    combatActorIds: !props.scene && showActionList
+    combatActorIds: !props.scene && needTargets
       ? props.combat?.combatants.flatMap(({ actorId }) => actorId ? [actorId] : []) : undefined
-  }), [showActionList, props.actors, props.tokens, props.actor?.id, props.token?.id, props.currentUserId, props.scene?.id, props.scene?.name, props.combat?.combatants]);
+  }), [needTargets, props.actors, props.tokens, props.actor?.id, props.token?.id, props.currentUserId, props.scene?.id, props.scene?.name, props.combat?.combatants]);
   const { actors: actionTargetActors, labels: actionTargetNameOverrides, shortcuts: tokenActionTargetOptions } = targets;
   const actionTargetDisplayLabel = (actor: Actor): string => actionTargetNameOverrides[actor.id] ?? actor.name;
   const actionTargetActorId = !showActionList || targets.byId.has(actionDraft.targetActorId)
@@ -375,7 +379,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const weaponPath = useWeaponPath({
     seat: showActionControls && props.canUseAction && !props.onDemoCheck ? deviceSeat : undefined,
     actor: readableActor, target: selectedPreviewTarget, scene: props.scene, selected: props.token,
-    tokens: props.tokens, items: previewActorItems, rollId: selectedPreviewAction?.rollId, scope: resourceScope, turn: props.combat?.updatedAt,
+    tokens: props.tokens, items: previewActorItems, rollId: selectedPreviewAction?.rollId, quickRoll: selectedQuickRoll,
+    scope: resourceScope, turn: props.combat?.updatedAt,
   });
   const hit = showActionControls && props.canUseAction
     ? weaponFeatureScopes(resourceScope, props.combat, props.actor, selectedPreviewTarget, selectedQuickRoll, previewActorItems)
@@ -912,7 +917,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </details>
   );
   if (!props.actor) {
-    if (!props.token) return <div className="panel-empty">No actor selected.</div>;
+    if (!props.token) return <ActorEntry {...props} />;
     return (
       <div className="panel-stack actor-sidebar-summary actor-token-summary">
         <header className={`panel-hero actor-hero actor-identity actor-tone-${props.token.disposition}`}>
@@ -979,6 +984,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const previewAction = actionOptions.find((action) => action.rollId === selectedPreviewAction?.rollId);
   const previewWeaponMasterySelection = previewAction ? weaponMasterySelectionForAction(props.actor, actorItems, previewAction.rollId) : undefined;
   const previewWeaponMasteryUse = selectedPreviewWeaponMasteryUse;
+  const lightDamage = light.input.lightExtraAttack || previewWeaponMasteryUse?.nickExtraAttack;
+  const strikeLabel = lightDamage && !sheetRolls.get(previewAction?.rollId.replace(/-attack$/, "-damage") ?? "")?.metadata?.calculationOverride
+    ? stringValue(actionPreview?.action?.metadata?.lightDamage) ?? "Light weapon damage" : strike?.label;
   const actionPreviewStatus = actionPreviewStatusMessage(actionPreviewState, actionPreviewFingerprint);
   const previewActionSupportsEffect = strikeActive || actorActionSupportsEffect(previewAction);
   const requiredPendingSaves = actionPreview?.pendingSaves?.filter((save) => save.requiredForCommit === true) ?? [];
@@ -1071,7 +1079,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             invalidateActionPreview();
             setStrikeScope(event.target.checked ? strikeKey : undefined);
           }} />
-          <span><strong>On-hit damage</strong><small>{strike.label}</small></span>
+          <span><strong>On-hit damage</strong><small>{strikeLabel}</small></span>
         </label> : <label className="inline-check">
           <input aria-label="Apply action effect" type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
           <span><strong>Effect mode</strong><small>Apply to target</small></span>
@@ -1094,8 +1102,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </label>}
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
-      {props.canUseAction && previewAction && <AreaSpellLauncher
-        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + "-damage")}
+      {props.canUseAction && previewAction && !availableActionContinuations.length && <AreaSpellLauncher
+        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + (item.data.spellAttack ? "-attack" : "-damage"))}
         slot={resourcePlan.control?.kind === "cast" ? resourcePlan.control.selected.value : undefined}
         quickRoll={selectedQuickRoll} />}
     </div>
@@ -1160,11 +1168,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         onRetry={tokenAction.retryAction ? () => void tokenAction.retryAction?.() : undefined}
         onDismiss={tokenAction.clearAction}
       />
-      {!readableActor && <p className="empty-state compact" role="status" aria-label="Private character sheet">
-        {props.sheetAccess === "choose"
-          ? "This sheet is private. Choose a character from the map if your GM has offered one."
-          : "This sheet is private. Ask your GM to share it with you."}
-      </p>}
+      {!readableActor && <ActorEntry {...props} />}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && characterTools}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && <DeclarativeActorSheet key={actorSheetScope} campaignId={props.campaignId} currentUserId={props.currentUserId} actor={props.actor} sheet={currentSheet} canEdit={props.canUpdateActor} canRoll={props.canUseAction} onUpdated={(actor, sheet) => { props.onActorUpdated?.(actor); if (sheet) setRuntimeSheet({ scope: actorSheetScope, sheet }); setSheetRefresh((value) => value + 1); }} onRefresh={() => setSheetRefresh((value) => value + 1)} />}
       {readableActor && !standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label="Character sheet status"><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? "This system did not return a supported character sheet." : "Loading character sheet...")}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button>}</section>}
@@ -1424,6 +1428,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               actor={props.actor}
               actors={props.actors}
               items={sheetItems}
+              consumables={canUseDose ? {
+                rolls: sheetRolls, use: props.useActorAction,
+                recipients: actionTargetActors.filter(actor => actor.id !== props.actor?.id && actor.systemId === "dnd-5e-srd" &&
+                  (props.combat?.active || canManageActorRules || actor.ownerUserId === props.currentUserId))
+                  .map(actor => ({ id: actor.id, name: actionTargetDisplayLabel(actor) })),
+              } : undefined}
               commerce={props.actor.systemId === "dnd-5e-srd" ? {
                 combat: props.combat,
                 canManageCampaign: Boolean(viewer?.permissions.includes("campaign.update")),
@@ -1447,6 +1457,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         {sheetView === "actions" && (
           <section className="operator-section actor-actions" aria-label="Actor action sheet" ref={actionRegion} tabIndex={-1}>
             <ActorTurnActions actor={props.actor} combat={props.combat} />
+            {props.canUseAction && currentSheet?.kind === undefined && currentSheet?.data?.monsterMultiattack != null && (
+              <ActorMultiattack actor={props.actor} combat={props.combat} profile={currentSheet.data.monsterMultiattack}
+                actions={actionOptions} current={previewAction?.rollId} targetId={actionTargetActorId} select={selectActionPreview} />
+            )}
             {actionOptions.length === 0 ? (
               <div className="empty-state compact">No system actions are currently available.</div>
             ) : (
@@ -1517,7 +1531,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{actionPreview.weaponMastery.source}, page {formatNumber(actionPreview.weaponMastery.sourcePage)}</a></small>
                     </div>
                   )}
-                  {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} />}
+                  {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} blocked={!!actionPreview.blocked} />}
                   {actionPreview?.resourceConsumption && actionPreview.resourceConsumption.length > 0 && (
                     <div className="operator-row tool-call-row">
                       <span>Spend</span>
@@ -1581,7 +1595,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                   <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
                     data-ready={actionPreviewReady && canCommitPreview || undefined}>
                     <span>Resolver</span>
-                    <strong>{!props.canUseAction ? "View only" : actionPreviewReady ? "Preview ready - nothing committed"
+                    <strong>{!props.canUseAction ? "View only" : actionPreview?.blocked ? "Blocked - nothing committed"
+                      : actionPreviewReady && !canCommitPreview ? "Check your choices above"
+                      : actionPreviewReady ? "Preview ready - nothing committed"
                       : resourcePlan.problem || weaponPath.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
                     {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
                       <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
@@ -1591,7 +1607,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                     <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onUse={useCurrentActionPreviewNow} />
                     <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onCommit={commitCurrentActionPreview} />
                   </div>
-                  {actionPreviewReady && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
+                  {actionPreviewReady && canCommitPreview && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
                 </div>
                 <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
                 {actionOptions.map((action) => {
@@ -1786,7 +1802,7 @@ const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "toggleActorCondition", "updateItemData", "changeActorAttunement", "assignItemToActor",
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
   "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onDemoCheck", "onImportCompendiumEntry",
-  "onPurchaseCompendiumEntry", "onPlaceActor",
+  "onPurchaseCompendiumEntry", "onPlaceActor", "onCreateCharacter", "onPlanCharacter",
   "onOpenLamp", "onSwitchLamp", "onFaceChange",
 ]);
 

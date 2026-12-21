@@ -28,6 +28,26 @@ function start(actor: Actor) {
 }
 
 describe("personal level plans", () => {
+  it("carries unlearned Fighting Styles forward and flags stale choices when the earlier plan changes", () => {
+    const { model, plan, id } = start(hero({ Fighter: 6, Ranger: 1 }, {
+      subclasses: { Fighter: "champion" }, levelOneChoices: { fightingStyle: { id: "defense" } },
+    }));
+    plan.steps[8] = { classId: id("Fighter"), fightingStyle: "archery" };
+    plan.steps[9] = { classId: id("Ranger"), fightingStyle: "two-weapon-fighting" };
+    expect(isAdvancementPlan(plan)).toBe(true);
+    const [eighth, ninth] = forecast(model, plan);
+    expect(eighth!.problems).toEqual([]);
+    expect(eighth!.gained).toContain("Fighting Style: Archery");
+    expect(eighth!.styleChoices?.map(({ id }) => id)).not.toContain("defense");
+    expect(ninth!.styleChoices?.map(({ id }) => id)).toEqual(["great-weapon-fighting", "two-weapon-fighting"]);
+    expect(ninth!.gained).toContain("Fighting Style: Two-Weapon Fighting");
+    plan.steps[8].fightingStyle = "two-weapon-fighting";
+    expect(forecast(model, plan)[1]!.problems).toEqual([expect.stringMatching(/already learned/)]);
+    plan.steps[9].fightingStyle = "unreviewed";
+    expect(isAdvancementPlan(plan)).toBe(false);
+    expect(model.learnedFightingStyles).toEqual(["defense"]);
+  });
+
   it("projects the reviewed fixed HP result, then uses the planned score to qualify for a new class", () => {
     const actor = hero({ Fighter: 3 }, { subclasses: { Fighter: "champion" } });
     const { model, plan, id } = start(actor);

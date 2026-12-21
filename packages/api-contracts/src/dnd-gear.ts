@@ -1,3 +1,4 @@
+import { dndRuleDamageTypes } from "./dnd-table-rules.js";
 import type { Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
 
 // Use the same owner, stack and compatibility checks for drop targets, previews and commands.
@@ -147,4 +148,70 @@ export function dnd5eInventoryCanSupply(weapon: Item, stack: Item): boolean {
   // Older custom weapons may specify only ammunition and no category.
   return !dnd5eAmmunitionCapacity(weapon) && !dnd5eInventoryMetadata(weapon).container &&
     !weapon.data.amountPerPurchase && weapon.data.category !== "ammunition" && dnd5eAmmunitionFits(weapon, stack);
+}
+
+const fightingStyle = <Id extends string>(id: Id, name: string, summary: string, sourcePage = 88) =>
+  ({ id, name, summary, automation: "automatic", source: "SRD 5.2.1", sourcePage, sourcePdfPage: sourcePage - 1 } as const);
+
+/** The same four SRD choices power creation, advancement and equipment effects. */
+export const dnd5eFightingStyles = [
+  fightingStyle("archery", "Archery", "+2 to attack rolls made with Ranged weapons.", 87),
+  fightingStyle("defense", "Defense", "+1 Armor Class while wearing Light, Medium, or Heavy armor."),
+  fightingStyle("great-weapon-fighting", "Great Weapon Fighting", "Treat a 1 or 2 on a two-handed or versatile melee weapon damage die as a 3."),
+  fightingStyle("two-weapon-fighting", "Two-Weapon Fighting", "Add the attack ability modifier to the extra attack damage granted by the Light property.")
+] as const;
+type FightingStyle = (typeof dnd5eFightingStyles)[number];
+
+/** A selected style or its named feature counts once. "Fighting Style" alone grants no bonus. */
+export function dnd5eHasFightingStyle(data: Record<string, unknown>, id: FightingStyle["id"]): boolean {
+  const choice = recordValue(recordValue(data.levelOneChoices).fightingStyle);
+  if (choice.id === id || (Array.isArray(data.feats) && data.feats.includes(`fighting-style-${id}`))) return true;
+  const name = dnd5eFightingStyles.find((style) => style.id === id)?.name;
+  return Boolean(name && Array.isArray(data.features) && (data.features.includes(name) || data.features.includes(`Fighting Style: ${name}`)));
+}
+
+export function dnd5eLearnedFightingStyles(data: Record<string, unknown>): string[] {
+  return dnd5eFightingStyles.filter(({ id }) => dnd5eHasFightingStyle(data, id)).map(({ id }) => id);
+}
+
+/** Use class level. Champion receives another choice in addition to Fighter's first one. */
+export function dnd5eFightingStyleChoices(
+  className: string, classLevel: number | undefined, subclassId: string | undefined, known: readonly string[]
+): FightingStyle[] | undefined {
+  const earns = className === "Fighter" && (classLevel === 1 || (classLevel === 7 && subclassId?.toLowerCase() === "champion"))
+    || classLevel === 2 && (className === "Paladin" || className === "Ranger");
+  if (earns) return dnd5eFightingStyles.filter(({ id }) => !known.includes(id));
+}
+
+export function dnd5eDefenseStyleBonus(data: Record<string, unknown>, armor: Record<string, unknown>): number {
+  return ["light", "medium", "heavy"].includes(String(armor.armorType).toLowerCase()) && dnd5eHasFightingStyle(data, "defense") ? 1 : 0;
+}
+
+interface StrikeRoll {
+  id: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** A single server-derived attack and primary damage roll can be reviewed as
+ * one action. More complex riders and mixed damage retain separate choices. */
+export function dndStrikeDamage<T extends StrikeRoll>(
+  actorId: string, attack: StrikeRoll, items: readonly Item[], rolls: readonly T[],
+): { damage: T; type: string } | undefined {
+  const meta = attack.metadata;
+  const monster = meta?.attackType === "monster";
+  const weapon = !monster && meta?.attackType === "weapon"
+    ? items.find(row => row.actorId === actorId && row.type === "item" && attack.id === "item-" + row.id + "-attack")
+    : undefined;
+  if (!monster && weapon?.data.equipped !== true) return;
+  const type = monster ? meta.damageType : weapon?.data.damageType;
+  if (typeof type !== "string" || !dndRuleDamageTypes.some(name => name === type)) return;
+  const prefix = attack.id.replace(/-attack$/, "");
+  const damage = rolls.find(row => row.id === prefix + "-damage");
+  const details = damage?.metadata;
+  if (!damage || details?.damageTypeOptions || details?.damageBreakdown || details?.damageTypes) return;
+  if (monster && (!/^monster-.+-attack$/.test(attack.id) || meta.action || meta.monsterRider ||
+      rolls.filter(row => row.id === attack.id || row.id === damage.id).length !== 2 ||
+      details?.damageType !== type || details.activation !== "on-hit" || details.save || details.condition ||
+      details.recharge || details.summary || rolls.some(row => row.id === prefix + "-effect"))) return;
+  return { damage, type };
 }

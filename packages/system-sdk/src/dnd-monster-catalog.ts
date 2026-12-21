@@ -39,6 +39,18 @@ export function dnd5eSrdEncounterThreat(id: string): EncounterThreat | undefined
   return threat && copyThreat(threat);
 }
 
+/** Older sheets predate per-type formulas. Resolve from the complete original
+ * action, never from edited formulas or component annotations in a save. */
+export function monsterDamageComponents(threatId: unknown, action: Record<string, unknown>) {
+  if (typeof threatId !== "string" || typeof action.damageType !== "string" || !action.damageType.includes("/")) return;
+  const source = threatIndex().get(threatId)?.data.actions.find((entry) => entry.name === action.name);
+  if (!source?.damageComponents) return;
+  const keys = ["name", "kind", "range", "attackBonus", "damageFormula", "damageType"] as const;
+  if (keys.some((key) => action[key] !== source[key]) ||
+      Object.keys(action).some((key) => key !== "damageComponents" && !Object.hasOwn(source, key))) return;
+  return source.damageComponents.map((part) => ({ ...part }));
+}
+
 export function dnd5eSrdEncounterThreats(): EncounterThreat[] {
   return Array.from(threatIndex().values(), copyThreat);
 }
@@ -57,6 +69,7 @@ function copyThreat(threat: IndexedThreat): EncounterThreat {
       const copy = { ...action };
       if (action.save) copy.save = { ...action.save };
       if (action.effects) copy.effects = [...action.effects];
+      if (action.damageComponents) copy.damageComponents = [{ ...action.damageComponents[0] }, { ...action.damageComponents[1] }];
       return copy;
     }),
   };
@@ -170,10 +183,10 @@ function threatDescriptions(): ThreatDescription[] {
     ["lizard", "Lizard", "beast", "CR 0 climbing Tiny beast with Spider Climb and Bite pressure."],
     ["ghost", "Ghost", "undead", "CR 4 incorporeal undead with broad resistances, Withering Touch, Etherealness, Horrific Visage, and Possession."],
     ["gibbering-mouther", "Gibbering Mouther", "aberration", "CR 2 aberration with Aberrant Ground, Gibbering control, Bite, and Blinding Spittle."],
-    ["glabrezu", "Glabrezu", "fiend", "CR 9 demon with Legendary Resistance, Magic Resistance, Pincer grapples, Fists, and spellcasting."],
+    ["glabrezu", "Glabrezu", "fiend", "CR 9 demon with Legendary Resistance, Magic Resistance, Pincer grapples, Pummel, and spellcasting."],
     ["gladiator", "Gladiator", "humanoid", "CR 5 martial humanoid with three Spear attacks, Shield Bash prone pressure, and Parry."],
-    ["gnoll-warrior", "Gnoll Warrior", "fiend", "CR 1/2 fiendish warrior with darkvision and Spear or Longbow multiattack."],
-    ["gold-dragon-wyrmling", "Gold Dragon Wyrmling", "dragon", "Medium CR 3 amphibious metallic dragon with Fire immunity, Bite, and Fire Breath."],
+    ["gnoll-warrior", "Gnoll Warrior", "fiend", "CR 1/2 fiendish warrior with darkvision, Rend and Bone Bow."],
+    ["gold-dragon-wyrmling", "Gold Dragon Wyrmling", "dragon", "Medium CR 3 amphibious metallic dragon with Fire immunity, two Rends and two breath options."],
     ["young-gold-dragon", "Young Gold Dragon", "dragon", "Large CR 10 amphibious metallic dragon with Fire immunity, Rend multiattack, and Fire Breath."],
     ["adult-gold-dragon", "Adult Gold Dragon", "dragon", "Huge CR 17 metallic dragon with Legendary Resistance, Fire Breath, Weakening Breath, Spellcasting, and legendary action metadata."],
     ["ancient-gold-dragon", "Ancient Gold Dragon", "dragon", "Gargantuan CR 24 metallic dragon with apex Fire Breath, Weakening Breath, Spellcasting, and legendary action metadata."],
@@ -186,7 +199,7 @@ function threatDescriptions(): ThreatDescription[] {
     ["guardian-naga", "Guardian Naga", "celestial", "CR 10 celestial with restoration, poison and condition immunities, Bite, Poisonous Spittle, and spellcasting."],
     ["half-dragon", "Half-Dragon", "dragon", "CR 5 dragon with chosen Draconic Origin resistance, Claws, Dragon's Breath, and Leap."],
     ["harpy", "Harpy", "monstrosity", "CR 1 flying monstrosity with Claw and Luring Song charm control."],
-    ["hell-hound", "Hell Hound", "fiend", "CR 3 fiend with Pack Tactics, Fire immunity, Bite, and Fire Breath."],
+    ["hell-hound", "Hell Hound", "fiend", "CR 3 fiend with Pack Tactics, Fire immunity, two Rends and two breath options."],
     ["hezrou", "Hezrou", "fiend", "CR 8 demon with Demonic Restoration, Magic Resistance, Stench, poison Rend, and Leap."],
     ["hill-giant", "Hill Giant", "giant", "CR 5 Huge giant with Tree Club prone pressure and Trash Lob poison metadata."],
     ["hippogriff", "Hippogriff", "monstrosity", "CR 1 flying monstrosity with Flyby and Rend multiattack."],

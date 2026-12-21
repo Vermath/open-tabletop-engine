@@ -384,6 +384,8 @@ export const routes = {
     `/api/v1/combats/${pathPart(combatId)}/legendary-actions/${pathPart(actorId)}/spend`,
   dnd5eSpellHelperPreview: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/spell-helper/preview`,
+  combatActionDefense: (combatId: string, actionId: string) =>
+    `/api/v1/combats/${pathPart(combatId)}/actions/${pathPart(actionId)}/defense`,
   combatActionConfirm: (combatId: string, actionId: string) =>
     `/api/v1/combats/${pathPart(combatId)}/actions/${pathPart(actionId)}/confirm`,
   combatActionReject: (combatId: string, actionId: string) =>
@@ -1078,6 +1080,7 @@ const endpointSpecs = [
   ["POST", "/api/v1/combats/{combatId}/effects/preview"],
   ["POST", "/api/v1/combats/{combatId}/effects/advance"],
   ["POST", "/api/v1/combats/{combatId}/legendary-actions/{actorId}/spend"],
+  ["POST", "/api/v1/combats/{combatId}/actions/{actionId}/defense"],
   ["POST", "/api/v1/combats/{combatId}/actions/{actionId}/confirm"],
   ["POST", "/api/v1/combats/{combatId}/actions/{actionId}/reject"],
   ["POST", "/api/v1/combats/{combatId}/initiative/roll-npcs"],
@@ -1583,6 +1586,21 @@ const idSchema = {
   type: "string",
   minLength: 1,
 };
+
+const levelOneOption = (automation: "automatic" | "manual") => ({
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "name", "summary", "automation", "source", "sourcePage", "sourcePdfPage"],
+  properties: {
+    id: idSchema,
+    name: stringSchema,
+    summary: stringSchema,
+    automation: { type: "string", enum: [automation] },
+    source: stringSchema,
+    sourcePage: { type: "integer", minimum: 1 },
+    sourcePdfPage: { type: "integer", minimum: 0 },
+  },
+});
 
 const campaignRoleSchema = {
   type: "string",
@@ -8862,6 +8880,7 @@ const componentSchemas = {
       actorId: idSchema,
       actorName: stringSchema,
       requestedByUserId: idSchema,
+      defense: schemaRef("StrikeDefense"),
       status: {
         type: "string",
         enum: ["pending_gm", "confirmed", "rejected", "failed"],
@@ -8947,6 +8966,26 @@ const componentSchemas = {
       chatMessages: arrayOf(schemaRef("ChatMessage")),
       rulesMutationId: idSchema,
       undo: schemaRef("DndRulesMutationUndoDescriptor"),
+    },
+  },
+  StrikeDefenseSlot: { oneOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "string", enum: ["pact"] }] },
+  StrikeDefenseChoice: { type: "string", enum: ["pass", "shield", "dodge", "deflect"] },
+  StrikeDefense: {
+    type: "object", additionalProperties: false,
+    required: ["actorId", "actorName", "shieldSlots", "uncannyDodge"],
+    properties: {
+      actorId: idSchema, actorName: stringSchema, shieldSlots: arrayOf(schemaRef("StrikeDefenseSlot")),
+      uncannyDodge: { type: "boolean" }, deflectFormula: stringSchema,
+      choice: schemaRef("StrikeDefenseChoice"), slot: schemaRef("StrikeDefenseSlot"),
+      reduction: { type: "integer", minimum: 0 }, summary: stringSchema,
+    },
+  },
+  StrikeDefenseInput: {
+    type: "object", additionalProperties: false,
+    required: ["expectedUserId", "expectedUpdatedAt", "choice"],
+    properties: {
+      expectedUserId: idSchema, expectedUpdatedAt: { type: "string", format: "date-time" },
+      choice: schemaRef("StrikeDefenseChoice"), slot: schemaRef("StrikeDefenseSlot"),
     },
   },
   CombatActionConfirmRequest: {
@@ -11623,20 +11662,8 @@ const componentSchemas = {
     required: ["templateId", "field", "count", "optionIds", "source", "sourcePage", "sourcePdfPage"],
     properties: { templateId: idSchema, field: idSchema, count: { type: "integer", minimum: 1 }, optionIds: arrayOf(idSchema), source: stringSchema, sourcePage: { type: "integer", minimum: 1 }, sourcePdfPage: { type: "integer", minimum: 0 } },
   },
-  Dnd5eSrdManualLevelOneOption: {
-    type: "object",
-    additionalProperties: false,
-    required: ["id", "name", "summary", "automation", "source", "sourcePage", "sourcePdfPage"],
-    properties: {
-      id: idSchema,
-      name: stringSchema,
-      summary: stringSchema,
-      automation: { type: "string", enum: ["manual"] },
-      source: stringSchema,
-      sourcePage: { type: "integer", minimum: 1 },
-      sourcePdfPage: { type: "integer", minimum: 0 },
-    },
-  },
+  Dnd5eSrdFightingStyle: levelOneOption("automatic"),
+  Dnd5eSrdManualLevelOneOption: levelOneOption("manual"),
   Dnd5eSrdEldritchInvocationOption: {
     type: "object",
     additionalProperties: false,
@@ -11673,7 +11700,7 @@ const componentSchemas = {
       spellOptions: arrayOf(schemaRef("Dnd5eSrdSpellChoiceOption")),
       classSpellChoices: arrayOf(schemaRef("Dnd5eSrdClassSpellChoice")),
       levelOneClassFeatureChoices: arrayOf(schemaRef("Dnd5eSrdLevelOneClassFeatureChoice")),
-      fightingStyles: arrayOf(schemaRef("Dnd5eSrdManualLevelOneOption")),
+      fightingStyles: arrayOf(schemaRef("Dnd5eSrdFightingStyle")),
       divineOrders: arrayOf(schemaRef("Dnd5eSrdManualLevelOneOption")),
       primalOrders: arrayOf(schemaRef("Dnd5eSrdManualLevelOneOption")),
       eldritchInvocations: arrayOf(schemaRef("Dnd5eSrdEldritchInvocationOption")),
@@ -12107,6 +12134,7 @@ const componentSchemas = {
           subclassId: idSchema,
           multiclassSkillId: idSchema,
           multiclassToolId: idSchema,
+          fightingStyle: idSchema,
           weaponMasteryChoices: {
             type: "array",
             maxItems: 10,
@@ -16585,6 +16613,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Specialized D&D spell preview with SRD provenance", schemaRef("Dnd5eSpellHelperPreviewResponse")),
       "400": jsonResponse("Unsupported system or invalid spell-helper input", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/combats/{combatId}/actions/{actionId}/defense": {
+    parameters: [{
+      name: "Idempotency-Key", in: "header", required: true,
+      schema: { type: "string", minLength: 1, maxLength: 160 },
+      description: "Same key when resending a decision about a pending hit",
+    }],
+    requestBody: jsonRequestBody(schemaRef("StrikeDefenseInput")),
+    responses: {
+      "200": jsonResponse("Updated strike awaiting GM confirmation", schemaRef("CombatActionMutationResponse")),
+      "409": jsonResponse("The hit, actor or combat changed", schemaRef("StaleWriteConflictResponse")),
     },
   },
   "POST /api/v1/combats/{combatId}/actions/{actionId}/confirm": {

@@ -6,7 +6,9 @@ Open **Actors → Spellbook** on a private D&D character sheet. The header shows
 
 1. Choose the action you need. An attack and its damage can be separate rolls. Review the base dice, casting time, range and concentration.
 2. Choose an available resource. A higher slot can increase dice or targets. The sheet keeps an empty base slot selected until you choose what to spend. A prepared ritual, or a Wizard’s eligible unprepared ritual in their spellbook, can take 10 extra minutes to cast without a slot. Track the time and materials at the table.
-3. Select **Preview in Actions** and check the target, final formula and resource use. The preview spends nothing. Check **Consume action resources** before you confirm. For supported areas, **Cast on map** opens the separate [area spell review](area-spells.md).
+3. Select **Preview in Actions** and check the target, final formula and resource use. The preview spends nothing. **Spend on use** and **Apply to target** are separate. A healing roll can spend a slot without changing HP. For supported spells, **Cast on map** opens the separate [map review](area-spells.md).
+
+New SRD copies of **Healing Word** heal 2d4 plus the casting modifier at level 1. **Cure Wounds** uses 2d8. Add the same dice again for each higher slot level. Existing sheets keep their saved formulas, so check the preview on older characters.
 
 A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
 

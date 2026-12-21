@@ -4,7 +4,7 @@ import { turnAllowance } from "./actor-action-review.js";
 import { recordValue, stringValue } from "./sheet-format.js";
 import "./actor-turn-actions.css";
 
-export function ActorTurnActions({ actor, combat }: { actor: Actor; combat?: Combat }) {
+export function actorTurnBudget(actor: Actor, combat?: Combat) {
   if (actor.systemId !== "dnd-5e-srd" || !combat?.active || actor.campaignId !== combat.campaignId ||
       !combat.combatants.some((combatant) => combatant.actorId === actor.id)) return null;
   const acting = combatTurnCombatant(combat, "current")?.actorId === actor.id;
@@ -16,10 +16,17 @@ export function ActorTurnActions({ actor, combat }: { actor: Actor; combat?: Com
   const bonusUsed = bonus.round === combat.round && Boolean(stringValue(bonus.rollId));
   // Reactions reset when this actor starts a turn, not at the round boundary.
   const reacted = Boolean(stringValue(recordValue(recordValue(rules.reactions)[combat.id]).rollId));
+  return { acting, turn, bonusUsed, reacted, round: combat.round };
+}
+
+export function ActorTurnActions({ actor, combat }: { actor: Actor; combat?: Combat }) {
+  const budget = actorTurnBudget(actor, combat);
+  if (!budget) return null;
+  const { round, acting, turn, bonusUsed, reacted } = budget;
   return (
     <div className="actor-turn-actions" role="group" aria-label="Turn resources">
       <div>
-        <strong>Round {combat.round}</strong>
+        <strong>Round {round}</strong>
         <span>{acting ? "Acting now" : "Off turn"}</span>
       </div>
       <dl>

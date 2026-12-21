@@ -38,6 +38,8 @@ export interface OpportunityResult {
   outcome: "hit" | "miss" | "critical-hit";
   damageFormula?: string;
   raw?: number;
+  /** Increase to raw damage from kept 1s and 2s, before defenses. */
+  greatWeaponBonus?: number;
   damage?: number;
   absorbed?: number;
   hpAfter?: number;
@@ -97,7 +99,7 @@ const option = { type: "integer", minimum: 0, maximum: 95 };
 const fields = { tokenId: id, name: text(160), player: flag, step: number, reach: number, weapon: text(160),
   formula: text(512), damage: text(512), damageType: text(80) };
 const attack = { option, mode, formula: text(512), natural: number, total: number, ac: number, outcome: choice("hit", "miss", "critical-hit") };
-const result = object({ ...attack, damageFormula: text(512), raw: number, damage: number, absorbed: number, hpAfter: number,
+const result = object({ ...attack, damageFormula: text(512), raw: number, greatWeaponBonus: number, damage: number, absorbed: number, hpAfter: number,
   lifeState: text(80), concentration: object({ passed: flag, dc: number, total: number }, ["passed"]) }, Object.keys(attack));
 const review = object({
   mover: text(160), route: { type: "array", items: ref("VisionPoint"), maxItems: 256 },

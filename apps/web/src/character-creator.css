@@ -86,7 +86,7 @@
 .plan-inbox :is(.creator-body, .creator-plan) { min-width: 0; }
 .plan-inbox button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; }
 .plan-inbox .creator-header { flex-shrink: 0; }
-.plan-inbox .inline-actions { flex-wrap: wrap; }
+.plan-inbox .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .creator-plan {
   flex: none;
   display: grid;

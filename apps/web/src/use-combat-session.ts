@@ -1,4 +1,5 @@
 import { browserUuid } from "./browser-uuid.js";
+import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import type { Actor, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
@@ -235,6 +236,37 @@ export function useCombatSession(options: CombatSessionOptions) {
     await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
+  async function defendCombatAction(combat: Combat, action: CombatAction, input: StrikeDefenseInput) {
+    const request = currentWorkspaceRequestIdentity();
+    if (request.userId !== input.expectedUserId || request.campaignId !== combat.campaignId ||
+        combat.id !== action.combatId || action.campaignId !== combat.campaignId) return;
+    const current = snapshotRef.current.combats.find(row => row.id === combat.id && row.active);
+    const pending = current?.actions?.find(row => row.id === action.id && row.status === "pending_gm");
+    if (!current || current.updatedAt !== input.expectedUpdatedAt || !pending?.defense || pending.defense.choice ||
+        pending.expectedCombatUpdatedAt !== current.updatedAt) {
+      setStatus("That defense changed. Check the latest combat review.");
+      return;
+    }
+    const path = "/api/v1/combats/" + encodeURIComponent(combat.id) + "/actions/" + encodeURIComponent(action.id) + "/defense";
+    const idempotencyKey = sharedMutationIdempotencyKey("combat-action:defense:" + combat.id + ":" + action.id, input.expectedUpdatedAt, input);
+    try {
+      await apiPost(path, input, { idempotencyKey });
+    } catch (error) {
+      if (!workspaceIdentityIsCurrent(request)) return;
+      if (error instanceof ApiError && error.status === 409) {
+        setStatus("That defense changed. Check the latest combat review.");
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+        return;
+      }
+      reportCombatError(request, error);
+    }
+    if (!workspaceIdentityIsCurrent(request)) return;
+    setStatus("Defense sent for GM confirmation");
+    // Even a successful retry may predate a GM's decision. Load the
+    // current projection instead of restoring a superseded prompt.
+    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+  }
+
   async function confirmCombatAction(combat: Combat, action: CombatAction) {
     const request = currentWorkspaceRequestIdentity();
     if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !action.expectedActorUpdatedAt || !action.expectedItemUpdatedAt) {
@@ -339,6 +371,6 @@ export function useCombatSession(options: CombatSessionOptions) {
   return {
     combatSetupOpen, closeCombatSetup, openCombatSetup, openEncounterCombatSetup, startCombat,
     advanceCombatTurn, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
-    spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
+    spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, defendCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
   };
 }

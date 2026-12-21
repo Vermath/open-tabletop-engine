@@ -1,68 +1,38 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTimestamped, seedState, type Actor, type Item, type Combat, type CombatAction } from "@open-tabletop/core";
-import { dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
+import { describe, expect, it } from "vitest";
+import { createTimestamped } from "@open-tabletop/core";
+import { dnd5eSrdMonsterActorData } from "@open-tabletop/system-sdk";
 import * as dice from "./fair-dice.js";
-import { buildApp } from "./app.js";
-import { MemoryStateStore } from "./store.js";
-
-const gm = "usr_demo_gm", player = "usr_demo_player";
-const campaignId = "camp_demo", systemId = "dnd-5e-srd";
-const base = "/api/v1/campaigns/" + campaignId;
-const route = base + "/systems/" + systemId + "/actors/hero/roll";
-const request = { rollId: "item-sword-attack", strike: true, consumeResources: true, targetActorId: "foe" };
-const close: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  while (close.length) await close.pop()!();
-});
-
-async function duel(...rolls: number[]) {
-  const fair = dice.rollFormulaWithFairness;
-  const generated = vi.spyOn(dice, "rollFormulaWithFairness").mockImplementation((formula) => {
-    const desired = formula.includes("d20") ? rolls.shift() : undefined;
-    for (let i = 0; i < 500; i++) {
-      const result = fair(formula, { serverSeed: "strike-" + i });
-      if (!desired || dnd5eSrdNaturalD20FromRollTerms(result.rolled.terms) === desired) return result;
-    }
-    throw new Error("Test roll unavailable");
-  });
-  const state = seedState();
-  function fighter(id: string, ownerUserId: string): Actor {
-    return createTimestamped("act", { id, campaignId, systemId, ownerUserId, name: id, type: "character", permissions: {},
-      data: { class: "Fighter", level: 1, attributes: { strength: 18, constitution: 10, dexterity: 10 }, hp: { current: 30, max: 30 } },
-    });
-  }
-  const hero = fighter("hero", player);
-  const foe = fighter("foe", gm);
-  const blade: Item = createTimestamped("itm", { id: "sword", campaignId, systemId, actorId: hero.id, type: "item",
-    name: "Moonblade", data: { category: "weapon", damage: "1d8", damageType: "slashing", ability: "strength", equipped: true } });
-  const combat: Combat = createTimestamped("cmb", { id: "fight", campaignId, active: true, round: 1, turnIndex: 0,
-    combatants: [hero, foe].map(({ id, name }, index) => ({ id: "turn-" + id, name, actorId: id, tokenId: "tok-" + id, initiative: 15 - index, defeated: false })) });
-  state.combats = [combat];
-  state.actors.push(hero, foe);
-  state.items.push(blade);
-  const store = new MemoryStateStore(state);
-  const app = await buildApp({ store, rateLimit: { enabled: false } });
-  close.push(() => app.close());
-  const post = (url: string, payload: object, user = gm, key: string = randomUUID()) =>
-    app.inject({ method: "POST", url, headers: { "x-user-id": user, "idempotency-key": key }, payload });
-  const expectedUpdatedAt = hero.updatedAt;
-  const key = randomUUID();
-  function review(user = gm, options = {}) { return post(route, { ...request, ...options, prepare: true, expectedUpdatedAt }, user, key); }
-  function apply(user = gm) { return post(route, { preparedPreviewKey: key, expectedUpdatedAt }, user, "commit-strike"); }
-  function confirm(action: CombatAction) {
-    return post("/api/v1/combats/fight/actions/" + action.id + "/confirm", {
-      expectedUpdatedAt: action.expectedCombatUpdatedAt,
-      expectedActorUpdatedAt: action.expectedActorUpdatedAt,
-      expectedItemUpdatedAt: action.expectedItemUpdatedAt,
-    }, gm, "confirm-strike");
-  }
-  function actor(id: string) { return store.state.actors.find((entry) => entry.id === id)!; }
-  return { store, generated, actor, post, review, apply, confirm, key, expectedUpdatedAt };
-}
+import { base, campaignId, duel, gm, player, request, route, systemId } from "./fixtures/strike-duel.js";
 
 describe("one reviewed weapon strike", () => {
+  it("uses the monster's own critical and damage roll, never an equipped player weapon", async () => {
+    const t = await duel(20);
+    Object.assign(t.actor("hero"), { type: "monster", data: dnd5eSrdMonsterActorData("ogre")! });
+    const prepared = await t.review(gm, { rollId: "monster-greatclub-attack" });
+    expect(prepared.statusCode, prepared.body.slice(0, 300)).toBe(200);
+    const receipt = prepared.json();
+    expect(receipt.rolls).toHaveLength(2);
+    expect(receipt.resolution.effects).toContainEqual(expect.objectContaining({
+      targetActorId: "foe", type: "damage", damageType: "bludgeoning", amount: receipt.rolls[1].total,
+    }));
+    expect(receipt.resolution.action.metadata.criticalOutcomes[0].finalCritical).toBe(true);
+    const applied = await t.apply();
+    expect(applied.statusCode, applied.body.slice(0, 200)).toBe(200);
+    expect(t.actor("foe").data.hp).toMatchObject({ current: Math.max(0, 30 - receipt.rolls[1].total) });
+    expect(t.generated).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires a separate ruling when a monster's hit has a rider or mixed damage", async () => {
+    const t = await duel(20);
+    for (const [id, name] of [["wolf", "bite"], ["adult-red-dragon", "rend"]] as const) {
+      Object.assign(t.actor("hero"), { type: "monster", data: dnd5eSrdMonsterActorData(id)! });
+      const response = await t.post(route, { ...request, rollId: "monster-" + name + "-attack", prepare: true });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().message).toMatch(/one damage type/);
+    }
+    expect(t.generated).not.toHaveBeenCalled();
+  });
   it("rolls no damage on a miss, records one attack and cannot reroll on retry", async () => {
     const t = await duel(1);
     const preview = await t.post(route, { ...request, preview: true });
@@ -186,4 +156,45 @@ describe("one reviewed weapon strike", () => {
     expect(t.actor("foe").data).toMatchObject({ hp: { current: 0 }, lifeState: "unconscious" });
     expect(t.store.state.combats[0]!.combatants[1]).toMatchObject({ defeated: false, deathSaveFailures: 0, conditions: ["unconscious"] });
   });
+});
+
+it("resolves Light extra strike damage from the new hit ticket without charging a second Action", async () => {
+  const t = await duel(1, 20);
+  const blade = t.store.state.items.find((row) => row.id === "sword")!;
+  Object.assign(blade.data, { weaponKind: "melee", properties: ["light"] });
+  t.store.state.items.push({ ...structuredClone(blade), id: "other", name: "Off hand" });
+  const opening = await t.review();
+  expect(opening.statusCode).toBe(200);
+  expect((await t.apply()).statusCode).toBe(200);
+  const expectedUpdatedAt = t.actor("hero").updatedAt;
+  const preparedPreviewKey = randomUUID();
+  const ready = await t.post(route, { ...request, expectedUpdatedAt, prepare: true, rollId: "item-other-attack",
+    lightExtraAttack: true }, gm, preparedPreviewKey);
+  expect(ready.statusCode, ready.body.slice(0, 200)).toBe(200);
+  const { rolls, resolution } = ready.json();
+  expect(rolls[1].formula).toBe("2d8");
+  expect(resolution.action).toMatchObject({ kind: "bonusAction", ledger: { actionsUsed: 1, lightExtraAttack: "bonus" } });
+  const saved = await t.post(route, { preparedPreviewKey, expectedUpdatedAt });
+  expect(saved.statusCode, saved.body.slice(0, 200)).toBe(200);
+  expect(t.actor("foe").data.hp).toMatchObject({ current: 30 - rolls[1].total });
+  expect(t.generated).toHaveBeenCalledTimes(3);
+});
+
+it("applies Great Weapon Fighting to critical weapon dice before resistance and leaves the original roll verifiable", async () => {
+  const t = await duel(20);
+  const blade = t.store.state.items.find((row) => row.id === "sword")!;
+  // Every d2 face qualifies. The critical 4d2+4 always adjusts to 16 before resistance.
+  Object.assign(blade.data, { weaponKind: "melee", damage: "2d2", properties: ["two-handed"] });
+  t.actor("hero").data.features = ["Great Weapon Fighting"];
+  t.actor("foe").data.resistance = ["slashing"];
+  const ready = await t.review();
+  expect(ready.statusCode, ready.body.slice(0, 200)).toBe(200);
+  const { rolls, resolution } = ready.json();
+  expect(rolls[1].formula).toBe("4d2+4");
+  expect(rolls[1].total).toBeLessThan(16);
+  expect(resolution.warnings.join(" ")).toContain("for 16 damage before defenses");
+  expect((await t.apply()).statusCode).toBe(200);
+  expect(t.actor("foe").data.hp).toMatchObject({ current: 22 });
+  expect(t.store.state.rolls.every((row) => dice.verifyDiceRollRecord(row).verified)).toBe(true);
+  expect(t.generated).toHaveBeenCalledTimes(2);
 });

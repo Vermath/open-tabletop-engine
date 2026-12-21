@@ -74,10 +74,11 @@ it("makes a reviewed knockout, automatic loss of concentration and the cost of a
     player: false, step: 2, reach: 10, formula: "1d20+4", damage: "1d10+2", damageType: "slashing" };
   const attack = { option: 0, mode: "normal" as const, formula: option.formula, ac: 15 };
   const hit = renderToStaticMarkup(<OpportunityOutcome option={option} result={{
-    ...attack, total: 24, natural: 20, outcome: "critical-hit", damageFormula: "2d10+2", raw: 16,
+    ...attack, total: 24, natural: 20, outcome: "critical-hit", damageFormula: "2d10+2", raw: 14, greatWeaponBonus: 2,
     damage: 8, absorbed: 1, hpAfter: 0, lifeState: "unconscious", concentration: { passed: false },
   }} />);
   expect(hit).toContain("Critical hit · 24 vs AC 15");
+  expect(hit).toContain("rolled 14 + 2 from Great Weapon Fighting");
   expect(hit).toContain("8 slashing");
   expect(hit).toContain("1 absorbed by temporary HP · 0 HP remaining.");
   expect(hit).toContain("Stop here. The mover would be unconscious.");

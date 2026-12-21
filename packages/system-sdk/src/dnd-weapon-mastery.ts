@@ -110,6 +110,7 @@ export interface Dnd5eSrdWeaponMasteryTarget {
   rollTotal?: number;
   naturalD20?: number;
   armorClass?: number;
+  criticalOnHit?: boolean;
   saveOutcome?: "success" | "failure";
   proneImmune?: boolean;
 }
@@ -318,7 +319,8 @@ function attackOutcome(target: Dnd5eSrdWeaponMasteryTarget, criticalHitOn: numbe
   if (!Number.isFinite(target.rollTotal) || !Number.isFinite(target.armorClass)) return undefined;
   if (target.naturalD20 === 1) return "miss";
   if (target.naturalD20 === 20 || (target.naturalD20 !== undefined && criticalHitOn.includes(target.naturalD20))) return "critical-hit";
-  return target.rollTotal! >= target.armorClass! ? "hit" : "miss";
+  if (target.rollTotal! < target.armorClass!) return "miss";
+  return target.criticalOnHit ? "critical-hit" : "hit";
 }
 
 function currentActorId(combat: Pick<Combat, "turnIndex" | "combatants">): string | undefined {

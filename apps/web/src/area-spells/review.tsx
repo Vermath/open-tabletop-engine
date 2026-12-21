@@ -5,9 +5,10 @@ import { useDevicePreference } from "../device-preference.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "../table-seat.js";
 import { useDeviceDraft } from "../use-device-draft.js";
 import { blockedPoint, chosenCounters, isAutomation, reviewProblem, slotLabel, type Automation, type Counter } from "./choices.js";
+import { allocationTargets, AllocationOverlay } from "./allocation.js";
 import { SpellMap } from "./map.js";
 import { SpellOutcome } from "./outcome.js";
-import { Counters } from "./reactions.js";
+import { Counters, eligibleShields, Shields } from "./reactions.js";
 import { SpellTargets } from "./targets.js";
 import type { CastTable, Name, SpellActions } from "./types.js";
 
@@ -48,8 +49,10 @@ function Rulings({ name, entry, table, review, busy, send, back }: Props & { bac
         </select>
       </label>
       <small>{mode === "manual"
-        ? "Enter shared damage and save outcomes. Concentration rolls automatically unless overridden."
-        : immediate ? "One confirmation spends resources and applies all results immediately."
+        ? review.directed ? "Enter table rolls below. Any blank attack damage rolls automatically on a hit."
+        : "Enter shared damage and save outcomes. Concentration rolls automatically unless overridden."
+        : immediate ? review.directed ? "Spends resources and applies damage immediately, pausing if Shield is available."
+        : "One confirmation spends resources and applies all results immediately."
         : "Check reactions, saves, damage and concentration before spending anything."}</small>
       {blockedPoint(review) && <label className="inline-check">
         <input type="checkbox" checked={!!fields.allowPosition}
@@ -88,37 +91,45 @@ export function SpellReview(props: Props) {
   const spell = snapshot.items.find(row => row.id === aim.spellItemId && row.actorId === review.casterId);
   const profile = spell && areaSpellProfile(spell);
   const location = snapshot.scenes.find(row => row.id === aim.sceneId);
-  const valid = location?.updatedAt === aim.expectedSceneUpdatedAt && caster?.updatedAt === aim.expectedTokenUpdatedAt &&
+  const targets = allocationTargets(snapshot.tokens, aim.assignments ?? []);
+  const valid = targets.length === (aim.assignments?.length ?? 0) && location?.updatedAt === aim.expectedSceneUpdatedAt && caster?.updatedAt === aim.expectedTokenUpdatedAt &&
     spell?.updatedAt === aim.expectedItemUpdatedAt &&
     snapshot.actors.some(actor => actor.id === review.casterId && actor.updatedAt === aim.expectedActorUpdatedAt);
   const showMap = valid && scene?.id === aim.sceneId && caster && profile;
   const version = { id: entry.id, expectedUpdatedAt: entry.updatedAt };
   const locked = !valid || review.manualReason;
+  const needsShield = !review.rulings?.note && eligibleShields(review).some(offer => offer.player && offer.choice !== "pass" &&
+    !review.result?.shields?.some(choice => choice.actorId === offer.actorId));
 
   return <div className="spell-layout">
     {showMap ? <SpellMap scene={scene} caster={caster} snapshot={snapshot} visionStore={table.visionStore}
-      userId={table.seat.userId} point={aim.point} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens)} />
+      userId={table.seat.userId} point={aim.point} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens)}
+      overlay={review.directed && <AllocationOverlay caster={caster} targets={targets} />} />
       : <p role="status">{!valid ? "This cast is out of date." : "Open " + location?.name + " to see the placement."}</p>}
     <div className="spell-sidebar">
       <header>
         <strong><bdi>{entry.spellName}</bdi> · <bdi>{name(review.casterId)}</bdi></strong>
         <span>{slotLabel(aim.slot)}{review.inCombat ? " + Action" : " · outside initiative"}</span>
-        <span>{review.formula} {review.damageType} · DC {review.dc} {review.ability}</span>
+        <span>{review.formula} {review.damageType}{review.directed
+          ? " per " + review.directed.unit : " · DC " + review.dc + " " + review.ability}</span>
         <span>{review.range ? +review.distance.toFixed(1) + " / " + review.range + " ft" : "From caster"}
           {review.blocked && " · blocked path"}{review.obscured && " · obscured sight"}
           {review.distance > review.range + 1e-7 && " · out of range"}</span>
       </header>
+      {profile?.reminder && <small>{profile.reminder}</small>}
       {profile?.id === "moonbeam" && <small>Starts concentration. The GM tracks new saves under Areas. The beam stays private until shared.</small>}
       {locked ? <>
-        <p role="alert">{review.manualReason ?? "The map, caster or spell changed. Cancel this request and aim again."}</p>
+        <p role="alert">{review.manualReason ?? "The map, caster, spell or targets changed. Cancel this request and aim again."}</p>
         <button className="ghost-button" type="button" disabled={busy} onClick={() => send({ action: "cancel", ...version })}>Cancel spell</button>
       </> : review.result && !editing ? <>
+        <Shields {...props} />
         <SpellOutcome result={review.result} review={review} applied={false} name={name} />
         {review.rulings?.note && <p>GM note · <bdi>{review.rulings.note}</bdi></p>}
+        {needsShield && <small role="status">Check Shield choices before applying. To skip a player, record why under Adjust rulings.</small>}
         <button className="ghost-button" type="button" disabled={busy} onClick={() => setEditing(true)}>Adjust rulings</button>
         <div className="spell-buttons">
           <button className="ghost-button" type="button" disabled={busy} onClick={() => send({ action: "cancel", ...version })}>Cancel spell</button>
-          <button className="primary-button" type="button" disabled={busy} onClick={() => send({ action: "apply", ...version })}>Apply results</button>
+          <button className="primary-button" type="button" disabled={busy || needsShield} onClick={() => send({ action: "apply", ...version })}>Apply results</button>
         </div>
       </> : <Rulings {...props} back={review.result ? () => setEditing(false) : undefined} />}
     </div>

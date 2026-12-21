@@ -839,9 +839,8 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     stats: { hp: { current: 157, max: 157 }, armorClass: 17, challengeRating: "9", xp: 5000, skillProficiencies: ["perception"] },
     rolls: [
       ["monster-pincer-attack", "Pincer Attack", "1d20+9"],
-      ["monster-pincer-damage", "Pincer Damage", "2d10+5"],
-      ["monster-fist-attack", "Fist Attack", "1d20+9"],
-      ["monster-fist-damage", "Fist Damage", "2d4+5"],
+      ["monster-pincer-damage", "Pincer Damage", "2d10+5", { damageType: "slashing" }],
+      ["monster-pummel-damage", "Pummel Damage", "3d6+5", { save: { ability: "dexterity", dc: 17, success: "half" } }],
       ["monster-spellcasting-effect", "Spellcasting Effect", "0"],
     ]
   },
@@ -859,27 +858,29 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     threatId: "gnoll-warrior", name: "SRD Gnoll Warrior",
     stats: { hp: { current: 22, max: 22 }, armorClass: 15, challengeRating: "1/2", xp: 100 },
     rolls: [
-      ["monster-spear-attack", "Spear Attack", "1d20+4"],
-      ["monster-spear-damage", "Spear Damage", "1d8+2"],
-      ["monster-longbow-attack", "Longbow Attack", "1d20+3"],
-      ["monster-longbow-damage", "Longbow Damage", "1d8+1"],
+      ["monster-rend-attack", "Rend Attack", "1d20+4"],
+      ["monster-rend-damage", "Rend Damage", "1d6+2"],
+      ["monster-bone-bow-attack", "Bone Bow Attack", "1d20+3"],
+      ["monster-bone-bow-damage", "Bone Bow Damage", "1d10+1"],
     ]
   },
   {
     threatId: "gold-dragon-wyrmling", name: "SRD Gold Dragon Wyrmling",
     stats: { hp: { current: 60, max: 60 }, armorClass: 17, challengeRating: "3", xp: 700, skillProficiencies: ["perception", "stealth"] },
     rolls: [
-      ["monster-bite-attack", "Bite Attack", "1d20+6"],
-      ["monster-bite-damage", "Bite Damage", "1d10+4"],
-      ["monster-fire-breath-damage", "Fire Breath Damage", "7d6", { damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }],
+      ["monster-rend-attack", "Rend Attack", "1d20+6"],
+      ["monster-rend-damage", "Rend Damage", "1d10+4"],
+      ["monster-weakening-breath-effect", "Weakening Breath Effect", "0", { save: { ability: "strength", dc: 13 } }],
+      ["monster-fire-breath-damage", "Fire Breath Damage", "4d10", { damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }],
     ]
   },
   {
     threatId: "young-gold-dragon", name: "SRD Young Gold Dragon",
     stats: { hp: { current: 178, max: 178 }, armorClass: 18, challengeRating: "10", xp: 5900, skillProficiencies: ["insight", "perception", "persuasion", "stealth"] },
     rolls: [
-      ["monster-rend-attack", "Rend Attack", "1d20+11"],
-      ["monster-rend-damage", "Rend Damage", "2d10+7"],
+      ["monster-rend-attack", "Rend Attack", "1d20+10"],
+      ["monster-rend-damage", "Rend Damage", "2d10+6"],
+      ["monster-weakening-breath-effect", "Weakening Breath Effect", "0", { save: { ability: "strength", dc: 17 } }],
       ["monster-fire-breath-damage", "Fire Breath Damage", "10d6", { damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }],
     ]
   },
@@ -1598,9 +1599,22 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     ]
   },
   {
+    threatId: "hobgoblin-captain", name: "SRD Hobgoblin Captain",
+    stats: { hp: { current: 58, max: 58 }, armorClass: 17, challengeRating: "3", xp: 700 },
+    traits: ["Aura of Authority"],
+    rolls: [
+      ["monster-greatsword-attack", "Greatsword Attack", "1d20+4", { range: "reach 5 ft." }],
+      ["monster-greatsword-damage", "Greatsword Damage", "2d6+2+1d6", { damageType: "slashing/poison" }],
+      ["monster-longbow-attack", "Longbow Attack", "1d20+4", { range: "150/600 ft." }],
+      ["monster-longbow-damage", "Longbow Damage", "1d8+2+2d4", { damageType: "piercing/poison" }],
+    ]
+  },
+  {
     threatId: "lich", name: "SRD Lich",
     stats: { hp: { current: 315, max: 315 }, armorClass: 20, challengeRating: "21", xp: 33000 },
     rolls: [
+      ["monster-eldritch-burst-attack", "Eldritch Burst Attack", "1d20+12", { range: "reach 5 ft. or range 120 ft." }],
+      ["monster-eldritch-burst-damage", "Eldritch Burst Damage", "4d12+5", { damageType: "force" }],
       ["monster-paralyzing-touch-attack", "Paralyzing Touch Attack", "1d20+12"],
       ["monster-paralyzing-touch-damage", "Paralyzing Touch Damage", "3d6+5", { action: "action", range: "reach 5 ft.", damageType: "cold", condition: "Paralyzed" }],
       ["monster-deathly-teleport-damage", "Deathly Teleport Damage", "2d10"],

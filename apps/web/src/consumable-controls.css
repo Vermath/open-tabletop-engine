@@ -1,0 +1,21 @@
+.dose-controls,
+.dose-controls details[open],
+.dose-controls label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dose-controls {
+  padding: var(--space-2);
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.dose-controls strong { color: var(--accent-strong); }
+.dose-controls summary { cursor: pointer; padding-block: var(--space-1); }
+.dose-controls select { width: 100%; min-width: 0; }
+.dose-controls small { color: var(--muted); font-size: var(--type-small); }

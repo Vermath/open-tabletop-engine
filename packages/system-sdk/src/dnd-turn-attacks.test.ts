@@ -297,6 +297,7 @@ describe("Light weapons", () => {
     expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, round: 2 } }).blocked?.code).toBe("light_attack_required");
     expect(use(actor, "dagger-attack", { options: light, combat: { ...combat, turnIndex: 1 } }).blocked?.code).toBe("bonus_action_out_of_turn");
     const bonus = use(actor, "dagger-attack", { options: light, combat: shifted });
+    expect(bonus.action.metadata.lightDamage).toBe("1d4 piercing");
     expect(bonus.action).toMatchObject({ kind: "bonusAction", ledger: { lightExtraAttack: "bonus", actionsUsed: 1 } });
     const spent = after(actor, bonus);
     expect(use(spent, "dagger-attack", { options: nick }).blocked?.code).toBe("weapon_mastery_nick_already_used");

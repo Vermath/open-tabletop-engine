@@ -41,7 +41,7 @@ describe("level-one score methods", () => {
     expect(build.data).toEqual(result.proposedData);
     expect(build.data.origin).toMatchObject({ abilityScoreMethod: "point-buy", pointBuyCost: 27, abilityScores: base });
     expect(build.data.attributes).toEqual({ ...base, strength: 17, constitution: 14 });
-    expect(result.derived).toMatchObject({ hitPoints: { current: 13, max: 13 }, armorClass: 16, details: { initiative: "1d20+2" } });
+    expect(result.derived).toMatchObject({ hitPoints: { current: 13, max: 13 }, armorClass: 17, details: { armor: { base: 16, bonus: 1 }, initiative: "1d20+2" } });
     expect(result.derived?.details.equipment).toContainEqual(expect.objectContaining({ name: "Chain Mail" }));
     expect(result.derived?.details.actions).toContainEqual(expect.objectContaining({ label: expect.stringMatching(/Greatsword/i), formula: "1d20+5" }));
   });

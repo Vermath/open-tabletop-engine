@@ -1,7 +1,8 @@
 import type { AdvancementTraining, AdvancementTrainingSelection, ProgressionFeat } from "@open-tabletop/api-contracts/character-progression";
 import { CharacterPlanner } from "./character-planner.js";
 import type { PlannedStep } from "./advancement-plan.js";
-import { MulticlassTraining, missingTraining } from "./advancement-training.js";
+import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
+import { FightingStyleChoice, MulticlassTraining, missingTraining } from "./advancement-training.js";
 import { abilityAllocationStatus } from "./advancement-ability.js";
 export type { AdvancementAbilityAllocationStatus } from "./advancement-ability.js";
 import { browserUuid } from "./browser-uuid.js";
@@ -180,13 +181,14 @@ export function advancementAbilityAllocationStatus(actor: Actor, feat: Advanceme
   return abilityAllocationStatus(recordValue(actor.data.attributes), feat, allocations);
 }
 
-export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "cantrips";
+export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "fightingStyle" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "cantrips";
 
 export function advancementChoiceFieldForPath(path: string): AdvancementChoiceField | undefined {
   const normalized = path.toLowerCase();
   if (normalized.includes("classcantripchoices")) return "cantrips";
   if (normalized.includes("wizardspellbookadditions")) return "spellbookAdditions";
   if (normalized.includes("classpreparedspellchoices")) return "preparedSpells";
+  if (normalized.includes("fightingstyle")) return "fightingStyle";
   if (normalized.includes("weaponmastery")) return "weaponMastery";
   if (normalized.includes("abilitychoices") || normalized.includes("attributes")) return "abilityChoices";
   if (normalized.includes("hitpoint")) return "hitPoints";
@@ -229,7 +231,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const [selectedSubclassId, setSelectedSubclassId] = useState(initial?.step.subclassId ?? "");
   const [hitPointMode, setHitPointMode] = useState<AdvancementHitPointMode | "">(initial ? "fixed" : "");
   const [abilityAllocations, setAbilityAllocations] = useState<Record<string, number>>(initial?.step.abilityChoices ?? {});
-  const [trainingChoices, setTrainingChoices] = useState<AdvancementTrainingSelection>({});
+  const [trainingChoices, setTrainingChoices] = useState<AdvancementTrainingSelection>({ fightingStyle: initial?.step.fightingStyle });
   const [masteryChoices, setWeaponMasteryChoices] = useState<string[]>();
   const [spellChoicesByPath, setSpellChoicesByPath] = useState<Record<string, AdvancementSpellChoicesState>>({});
   const [advancementError, setAdvancementError] = useState("");
@@ -247,6 +249,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const hitPointsRef = useRef<HTMLInputElement | null>(null);
   const multiclassRef = useRef<HTMLSelectElement | null>(null);
   const subclassRef = useRef<HTMLSelectElement | null>(null);
+  const fightingStyleRef = useRef<HTMLSelectElement | null>(null);
   const weaponMasteryRef = useRef<HTMLInputElement | null>(null);
   const featRef = useRef<HTMLSelectElement | null>(null);
   const abilityChoicesRef = useRef<HTMLInputElement | null>(null);
@@ -277,7 +280,12 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const pathGrantsFeat = advancementMode === "multiclass" ? selectedMulticlassOption?.grantsFeat ?? false : props.advancementGrantsFeat;
   const weaponMastery = advancementMode === "multiclass" ? selectedMulticlassOption?.weaponMastery : props.weaponMastery;
   const training = advancementMode === "multiclass" ? selectedMulticlassOption?.training : undefined;
-  const trainingError = missingTraining(training, trainingChoices);
+  const styles = props.actor?.systemId === "dnd-5e-srd"
+    ? dnd5eFightingStyleChoices(activeClassName, activeNextClassLevel, stringValue(existingSubclass) ?? selectedSubclass?.id, dnd5eLearnedFightingStyles(props.actor.data))
+    : undefined;
+  const style = styles?.find(({ id }) => id === trainingChoices.fightingStyle);
+  const trainingError = missingTraining(training, trainingChoices)
+    ?? (styles && trainingChoices.fightingStyle && !style ? "Choose a new Fighting Style or review it with your GM." : undefined);
   const weaponMasteryChoices = masteryChoices ?? (weaponMastery?.requiresSelection ? weaponMastery.selectedWeaponIds : noMasteries);
   const weaponMasteryStatus = advancementWeaponMasterySelectionStatus(weaponMastery, weaponMasteryChoices);
   const activeFeats = advancementMode === "multiclass" ? selectedMulticlassOption?.feats ?? props.advancementFeats : props.advancementFeats;
@@ -396,7 +404,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
 
   const selectedChoices = (): AdvancementChoicePayload => ({
     ...(requiresHitPointMode && hitPointMode ? { hitPointMode } : {}),
-    ...(advancementMode === "multiclass" ? { multiclassInto: selectedMulticlass, ...trainingChoices } : {}),
+    ...(advancementMode === "multiclass" ? { multiclassInto: selectedMulticlass } : {}),
+    ...trainingChoices,
+    fightingStyle: style?.id,
     ...(selectedSubclass ? { subclassId: selectedSubclass.id } : {}),
     ...(weaponMastery?.requiresSelection ? { weaponMasteryChoices: [...weaponMasteryChoices] } : {}),
     ...(selectedFeat ? { featId: selectedFeat.id, abilityChoices: { ...abilityAllocations } } : {}),
@@ -408,6 +418,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
       : field === "hitPoints" ? hitPointsRef.current
         : field === "multiclass" ? multiclassRef.current
           : field === "subclass" ? subclassRef.current
+            : field === "fightingStyle" ? fightingStyleRef.current
             : field === "weaponMastery" ? weaponMasteryRef.current
               : field === "feat" ? featRef.current
                 : field === "abilityChoices" ? abilityChoicesRef.current
@@ -423,6 +434,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     if (fields.includes("hitPoints")) setHitPointMode("");
     if (fields.includes("multiclass")) choosePath("multiclass");
     if (fields.includes("subclass")) setSelectedSubclassId("");
+    if (fields.includes("fightingStyle")) setTrainingChoices((previous) => ({ ...previous, fightingStyle: undefined }));
     if (fields.includes("weaponMastery")) setWeaponMasteryChoices([]);
     if (fields.includes("feat")) setSelectedFeatId("");
     if (fields.includes("abilityChoices") || fields.includes("feat")) setAbilityAllocations({});
@@ -440,6 +452,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     const requestedTraining: AdvancementTrainingSelection = {
       multiclassSkillId: stringValue(request.multiclassSkillId),
       multiclassToolId: stringValue(request.multiclassToolId),
+      fightingStyle: stringValue(request.fightingStyle),
     };
     const requestedFeatId = stringValue(request.featId) ?? "";
     const requestedSubclassId = stringValue(request.subclassId) ?? "";
@@ -485,7 +498,8 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
       const preview = await props.onPreviewActor(requestedOptionId || undefined, {
         ...(requestedFeatId ? { featId: requestedFeatId } : {}),
         ...(Object.keys(requestedAbilityChoices).length > 0 ? { abilityChoices: requestedAbilityChoices } : {}),
-        ...(requestedClassName ? { multiclassInto: requestedClassName, ...requestedTraining } : {}),
+        ...(requestedClassName ? { multiclassInto: requestedClassName } : {}),
+        ...requestedTraining,
         ...(requestedSubclassId ? { subclassId: requestedSubclassId } : {}),
         ...(requestedWeaponMasteryChoices.length > 0 ? { weaponMasteryChoices: requestedWeaponMasteryChoices } : {}),
         ...(requestedHitPointMode ? { hitPointMode: requestedHitPointMode } : {}),
@@ -743,6 +757,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
               </div>
             )}
             {training && <MulticlassTraining training={training} selection={trainingChoices} disabled={!canEdit} onChange={setTrainingChoices} />}
+            {styles && <FightingStyleChoice className={activeClassName} styles={styles} disabled={!canEdit}
+              selectRef={fightingStyleRef} invalid={invalidFields.includes("fightingStyle")} value={trainingChoices.fightingStyle}
+              onChange={(fightingStyle) => { setTrainingChoices({ ...trainingChoices, fightingStyle }); setInvalidatedChoiceMessages([]); }} />}
             {pathRequiresSubclass && (
               <label className="advancement-subclass-choice">
                 <span>Subclass for {activeClassName}</span>
@@ -903,6 +920,10 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                     <strong>{hitPointMode === "roll" ? "Server roll" : "Fixed average"}</strong>
                   </div>
                 )}
+                {styles && <div className="operator-row tool-call-row">
+                  <span>Fighting Style</span>
+                  <strong>{style?.name ?? "Review with GM"}</strong>
+                </div>}
                 {training && (trainingChoices.multiclassSkillId || trainingChoices.multiclassToolId) && (
                   <div className="operator-row tool-call-row">
                     <span>New proficiencies</span>

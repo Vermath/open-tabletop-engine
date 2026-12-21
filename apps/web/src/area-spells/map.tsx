@@ -21,6 +21,7 @@ type Marker = {
   point?: VisionPoint;
   estimate?: ReturnType<typeof areaSpellMap>;
   choose?(point: VisionPoint): void;
+  assign?(point: VisionPoint): void;
 };
 
 function Shape({ scene, point, estimate, caster }: Marker & { scene: Scene }) {
@@ -78,11 +79,15 @@ export function SpellMap(props: MapSource & ReviewMarker) {
   function arrows(event: KeyboardEvent) {
     const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
     const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
-    if (!choose || (!dx && !dy)) return;
+    const point = props.point ?? props.origin ?? (props.caster && tokenCenter(props.caster));
+    const assign = props.assign && (event.key === "Enter" || event.key === " ");
+    if (!choose || !point || (!dx && !dy && !assign)) return;
     event.preventDefault();
     event.stopPropagation();
-    const point = props.point ?? props.origin ?? (props.caster && tokenCenter(props.caster));
-    if (!point) return;
+    if (assign) {
+      if (!event.repeat) props.assign!(point);
+      return;
+    }
     const step = event.shiftKey ? 1 : scene.gridSize;
     choose({
       x: Math.max(0, Math.min(scene.width, point.x + dx * step)),
@@ -106,7 +111,7 @@ export function SpellMap(props: MapSource & ReviewMarker) {
         const box = surface.current?.getBoundingClientRect();
         if (!box?.width || !box.height || event.clientX < box.left || event.clientX > box.right ||
             event.clientY < box.top || event.clientY > box.bottom) return;
-        choose({
+        (props.assign ?? choose)({
           x: Math.round((event.clientX - box.left) * scene.width / box.width),
           y: Math.round((event.clientY - box.top) * scene.height / box.height),
         });
@@ -115,13 +120,13 @@ export function SpellMap(props: MapSource & ReviewMarker) {
         actors={snapshot.actors} vision={vision} boardCurrentUserId={userId} currentTurnTokenIds={[]} nextTurnTokenIds={[]}
         onZoomBy={zoomBy} boardOverlay={<svg ref={surface} className="spell-burst" viewBox={"0 0 " + scene.width + " " + scene.height}
           preserveAspectRatio="none" role="group" tabIndex={choose ? 0 : undefined} onKeyDown={arrows}
-          aria-label={choose ? "Aim spell on map. Tap or use arrow keys. Shift moves one pixel." : "Spell area"}>
+          aria-label={props.assign ? "Assign spell targets on map. Tap or use arrows, then Enter." : choose ? "Aim spell on map. Tap or use arrow keys. Shift moves one pixel." : "Spell area"}>
           {props.caster && <Shape {...props} caster={props.caster} />}
           {props.overlay}
         </svg>} />
     </div>
     <div className="spell-map-footer">
-      <span>{choose ? "Tap to aim · Drag to pan · Arrows move one cell" : "Locked aim · Drag to pan"}</span>
+      <span>{props.assign ? "Tap a target · Drag to pan · Arrows then Enter" : choose ? "Tap to aim · Drag to pan · Arrows move one cell" : "Locked aim · Drag to pan"}</span>
       <button type="button" className="icon-button" aria-label="Zoom spell map out" onClick={() => zoomBy(-battleMapZoomStep)}><ZoomOut size={16} /></button>
       <button type="button" className="icon-button" aria-label="Fit spell map" onClick={() => setZoom(1)}><RefreshCw size={15} /></button>
       <button type="button" className="icon-button" aria-label="Zoom spell map in" onClick={() => zoomBy(battleMapZoomStep)}><ZoomIn size={16} /></button>

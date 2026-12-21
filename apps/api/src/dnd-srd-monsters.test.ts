@@ -39,13 +39,13 @@ async function checkMonster(app: Awaited<ReturnType<typeof buildApp>>, entry: Sr
 
 describe("D&D SRD monsters", () => {
   it("retains the full independent stat, trait and quick roll fixture coverage", () => {
-    expect(srdMonsterCases).toHaveLength(282);
-    expect(new Set(srdMonsterCases.map(({ threatId }) => threatId)).size).toBe(282);
-    expect(srdMonsterCases.filter(({ stats }) => stats)).toHaveLength(280);
-    expect(srdMonsterCases.flatMap(({ traits }) => traits ?? [])).toHaveLength(31);
+    expect(srdMonsterCases).toHaveLength(283);
+    expect(new Set(srdMonsterCases.map(({ threatId }) => threatId)).size).toBe(283);
+    expect(srdMonsterCases.filter(({ stats }) => stats)).toHaveLength(281);
+    expect(srdMonsterCases.flatMap(({ traits }) => traits ?? [])).toHaveLength(32);
     const rolls = srdMonsterCases.flatMap((entry) => entry.rolls);
-    expect(rolls).toHaveLength(783);
-    expect(rolls.filter(([, , , metadata]) => metadata)).toHaveLength(238);
+    expect(rolls).toHaveLength(790);
+    expect(rolls.filter(([, , , metadata]) => metadata)).toHaveLength(248);
   });
 
   it.each(batches)("creates $first through $last using the campaign API", async ({ cases }) => {

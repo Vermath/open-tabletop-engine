@@ -44,6 +44,8 @@ import { registerCharacterRoutes, registerCharacterImportRoutes } from "./charac
 import { registerCharacterManagementRoutes } from "./character-management-routes.js";
 import { detectionAccess, detectionSeat } from "./detection.js";
 import { detectionReplayAllowed, registerDetectionRoutes } from "./detection-routes.js";
+import { registerStrikeDefenseRoutes } from "./strike-defense-routes.js";
+import { canAnswerDefense, defenseParticipantsCurrent, offerStrikeDefense } from "./strike-defense.js";
 import { registerPartyRestRoutes } from "./party-rest-routes.js";
 import { partyRestForUser, partyRestReplayAllowed } from "./party-rest-scope.js";
 import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions, systemCastingRequestError, controlledCreatureSlotLevel } from "./actor-runtime.js";
@@ -5952,6 +5954,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const action = combat.actions?.find((item) => item.id === request.params.actionId);
     if (!action) return notFound(reply, "Combat action not found");
     if (action.status !== "pending_gm") return conflict(reply, "Combat action is not pending GM confirmation");
+    if (action.defense && !action.defense.choice) return conflict(reply, "The defender or GM must decide the reaction before confirming.");
+    if (!defenseParticipantsCurrent(store, action)) return conflict(reply, "The defender or attacker changed. Review the strike again.");
     if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !isStringRecord(action.expectedActorUpdatedAt) || !isStringRecord(action.expectedItemUpdatedAt)) return conflict(reply, "Legacy pending combat actions must be reviewed and prepared again");
     if (request.body.expectedUpdatedAt !== action.expectedCombatUpdatedAt) return conflict(reply, "Combat changed after the pending action was authored; review the action again");
     if (hashStableJson(request.body.expectedActorUpdatedAt) !== hashStableJson(action.expectedActorUpdatedAt) || hashStableJson(request.body.expectedItemUpdatedAt) !== hashStableJson(action.expectedItemUpdatedAt)) return conflict(reply, "Combat action revisions do not match the reviewed pending action");
@@ -8746,6 +8750,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerCharacterManagementRoutes(app, contentRoutes);
   registerDetectionRoutes(app, { ...contentRoutes, isTokenVisibleToUser, projectedSight: detectionOwnerSight, createCreatureSight });
   registerPartyRestRoutes(app, contentRoutes);
+  registerStrikeDefenseRoutes(app, { ...contentRoutes, combatPayloadForUser, combatActionPayloadForUser, sightForRequest });
 
   registerCompendiumRoutes(app, contentRoutes);
   registerDndMonsterVariantRoutes(app, contentRoutes);
@@ -9637,7 +9642,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           revisions: { actorUpdatedAt, itemUpdatedAt, ...(activeCombat ? { combatUpdatedAt: activeCombat.updatedAt } : {}) },
           rolledResults: proof, resolutionHash,
         };
-        const privateProof = Boolean(strike || targeting.target);
+        const readableActors = new Set([...involvedActorIds].filter((id) => canReadActorPrivateDataById(store, userId, actor.campaignId, id)));
+        const privateProof = Boolean(strike || targeting.target || readableActors.size !== involvedActorIds.size);
         if (privateProof) privateActorReviews.set(request, JSON.stringify(preparation));
         return {
           status: "ready", quickRoll: { ...resolvedRollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula },
@@ -9649,7 +9655,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           actor: actorPayloadForUser(store, userId, actor), sheet: systemSheetForStore(store, actor, items),
           preparation: privateProof ? {
             ...preparation,
-            revisions: { actorUpdatedAt: { [actor.id]: actor.updatedAt }, itemUpdatedAt: {}, combatUpdatedAt: activeCombat?.updatedAt },
+            revisions: {
+              actorUpdatedAt: Object.fromEntries(Object.entries(actorUpdatedAt).filter(([id]) => readableActors.has(id))),
+              itemUpdatedAt: Object.fromEntries(store.state.items
+                .filter((item) => item.campaignId === actor.campaignId && item.actorId && readableActors.has(item.actorId) && item.id in itemUpdatedAt)
+                .map((item) => [item.id, item.updatedAt])),
+              combatUpdatedAt: activeCombat?.updatedAt,
+            },
             rolledResults: rolledResults.map(({ rolled, fairness, resolutionRoll: { rollId, label, formula, targetActorId } }) =>
               ({ rolled, fairness, resolutionRoll: { rollId, label, formula, targetActorId } })),
           } : preparation,
@@ -9659,9 +9671,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         .map((actorUpdate) => store.state.actors.find((item) => item.id === actorUpdate.actorId && item.campaignId === request.params.campaignId))
         .filter((updateActor): updateActor is Actor => Boolean(updateActor))
         .find((updateActor) => !canUpdateActorForUser(store, userId, updateActor));
-      if (unauthorizedActorUpdate && activeCombat && effectRequested) {
+      const defense = strike && activeCombat && targetActorsForResolution[0]
+        ? offerStrikeDefense(store, activeCombat, actor, targetActorsForResolution[0], userId, resolution, targeting.target?.targetCanSeeSource)
+        : undefined;
+      if ((unauthorizedActorUpdate || defense) && activeCombat && effectRequested) {
         const combatBefore = structuredClone(activeCombat);
         const action = createPendingCombatAction({ combat: activeCombat, actor, currentActors: store.state.actors.filter((candidate) => candidate.campaignId === actor.campaignId), currentItems: store.state.items.filter((candidate) => candidate.campaignId === actor.campaignId), userId, rollId: rollDefinition.id, actionLabel: rollDefinition.label, consumeResources: Boolean(actionBody.consumeResources), applyEffect: effectRequested, targetActorIds: targetActorIdsForResolution, resolution, rolledResults, actorUpdates: resolution.actorUpdates, itemUpdates: resolution.itemUpdates, effects: resolution.effects as unknown as SystemRollEffectResult[], visibility: actionBody.visibility ?? "public", preparedPreviewKey: preparedAction!.preparedPreviewKey });
+        if (defense) action.defense = defense;
         activeCombat.actions = [...(activeCombat.actions ?? []), action];
         activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
         action.expectedCombatUpdatedAt = activeCombat.updatedAt;
@@ -9670,7 +9686,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           roots: { actors: [], items: [], combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } },
         });
         const rulesMutationId = rulesMutation.id;
-        appendServerAuditLog(store, userId, { campaignId: activeCombat.campaignId, action: "combat.actionPending", targetType: "combat", targetId: activeCombat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, blockedByPermission: unauthorizedActorUpdate.id, preparedPreviewKey: preparedAction?.preparedPreviewKey, rulesMutationId, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
+        appendServerAuditLog(store, userId, { campaignId: activeCombat.campaignId, action: "combat.actionPending", targetType: "combat", targetId: activeCombat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, blockedByPermission: unauthorizedActorUpdate?.id, preparedPreviewKey: preparedAction?.preparedPreviewKey, rulesMutationId, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
         store.save();
         broadcast(createEvent({ campaignId: activeCombat.campaignId, type: "combat.turnChanged", targetId: activeCombat.id, payload: activeCombat }));
         return { combatAction: combatActionPayloadForUser(store, userId, activeCombat.campaignId, action), rulesMutationId, undo: dndRulesMutationUndoDescriptor(rulesMutation), resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
@@ -17306,6 +17322,8 @@ function idempotencyPathIsEligible(path: string): boolean {
   // A read acknowledgement is a per-user set insertion. Always check the
   // current audience and return today's handout instead of a prior receipt.
   if (/^\/api\/v1\/handouts\/[^/]+\/read$/.test(pathname)) return false;
+  // Defense decisions use a digest on the action and always recheck seat and projection.
+  if (/^\/api\/v1\/combats\/[^/]+\/actions\/[^/]+\/defense$/.test(pathname)) return false;
   if (pathname.endsWith("/characters/import/preview")) return false;
   if (pathname.endsWith("/library-copy/preview")) return false;
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
@@ -18958,9 +18976,17 @@ function combatActionPayloadForUser(store: StateStore, userId: string, campaignI
     .filter((row) => !privateStrike || row.actorId === action.actorId || action.targetActorIds.includes(row.actorId))
     .map((update) => (canReadActorPrivateDataById(store, userId, campaignId, update.actorId) ? update : { ...update, before: {}, after: {} }));
   const itemUpdates = action.itemUpdates?.filter((update) => canReadItemPrivateDataById(store, userId, campaignId, update.itemId));
-  const filteredResolution = rulesResolutionPayloadForUser(store, userId, campaignId, action.resolution);
-  const resolution = filteredResolution && rolls.length !== action.rolls.length ? { ...filteredResolution, rolls: [] } : filteredResolution;
-  return { ...action, rolls, actorUpdates, ...(privateStrike && { expectedActorUpdatedAt: undefined, expectedItemUpdatedAt: undefined }), ...(action.itemUpdates ? { itemUpdates } : {}), ...(resolution === undefined ? { resolution: undefined } : { resolution }), ...(rolls.length === action.rolls.length ? {} : { resultSummary: undefined }) };
+  const hiddenRoll = rolls.length !== action.rolls.length;
+  const resolution = hiddenRoll ? undefined : rulesResolutionPayloadForUser(store, userId, campaignId, action.resolution);
+  const { defense, ...base } = action;
+  const visibleDefense = defense && canAnswerDefense(store, userId, action) && defenseParticipantsCurrent(store, action);
+  return {
+    ...base, ...(visibleDefense && { defense }), rolls, resolution,
+    actorUpdates: hiddenRoll ? [] : actorUpdates,
+    ...(privateStrike && { expectedActorUpdatedAt: undefined, expectedItemUpdatedAt: undefined }),
+    ...(action.itemUpdates && { itemUpdates: hiddenRoll ? [] : itemUpdates }),
+    ...(hiddenRoll && { resultSummary: undefined, effects: [], criticalOutcomes: undefined, continuationId: undefined }),
+  };
 }
 
 function rulesResolutionPayloadForUser(store: StateStore, userId: string, campaignId: string, value: unknown): RulesActionResolutionResult | undefined {
@@ -18987,9 +19013,10 @@ function rulesResolutionPayloadForUser(store: StateStore, userId: string, campai
     const hiddenTarget = auditEvent.targetActorId ? hiddenActorIds.has(auditEvent.targetActorId) : false;
     return hiddenActor || hiddenTarget ? { ...auditEvent, message: "Resolution event redacted", data: undefined } : auditEvent;
   });
+  const { defenseBinding: _binding, defenseReceipt: _receipt, ...metadata } = value.action.metadata ?? {};
   return {
     ...value,
-    action: sourceVisible ? value.action : { ...value.action, metadata: {}, ledger: undefined },
+    action: sourceVisible ? { ...value.action, metadata } : { ...value.action, metadata: {}, ledger: undefined },
     rolls,
     resourceConsumption: sourceVisible ? value.resourceConsumption : [],
     usage: sourceVisible ? value.usage : undefined,

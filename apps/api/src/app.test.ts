@@ -216,6 +216,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/combats/{combatId}/initiative")) return { tools: ["read_combat", "roll_dice"] };
   if (path.includes("/combats/{combatId}/rewards")) return { excluded: "human_reward_approval" };
   if (path.includes("/combats/{combatId}/environment-mechanics")) return { excluded: "human_confirmed_environment_mechanics" };
+  if (path.endsWith("/actions/{actionId}/defense")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/effects/")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/legendary-actions/")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.includes("/combats/{combatId}/combatants") || path === "/api/v1/combats/{combatId}") return method === "DELETE" ? { excluded: "direct_combat_end" } : { tools: ["read_combat", "create_proposal"] };
@@ -12408,6 +12409,9 @@ describe("api", () => {
           expectedItemUpdatedAt: {}
         }
       },
+      { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/actions/cact_auth_matrix_reject/defense",
+        headers: { "idempotency-key": "auth-matrix-combat-action-defense" },
+        payload: { choice: "pass", expectedUpdatedAt: authMatrixCombat.updatedAt, expectedUserId: "usr_demo_gm" } },
       { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/actions/cact_auth_matrix_reject/reject", payload: { reason: "missing auth" } },
       { method: "DELETE", url: "/api/v1/combats/cmb_auth_matrix" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/proposals" },
@@ -13184,6 +13188,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/opportunity-attacks", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
       ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
+      ["POST /api/v1/combats/{combatId}/actions/{actionId}/defense", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-rest", 409],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll", 404],
       ["POST /api/v1/campaigns/{campaignId}/character-plans", 409],
@@ -17360,13 +17365,13 @@ describe("api", () => {
         payload: { rollId: healingRollId, spellSlotLevel: 99999999 }
       });
       expect(clampedSpellSlotRoll.statusCode).toBe(200);
-      expect(clampedSpellSlotRoll.json().roll.formula).toBe("1d4+3+16d4");
-      expect(clampedSpellSlotRoll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+16d4" }));
+      expect(clampedSpellSlotRoll.json().roll.formula).toBe("2d4+3+16d4");
+      expect(clampedSpellSlotRoll.json().quickRoll).toEqual(expect.objectContaining({ formula: "2d4+3+16d4" }));
 
       const roll = await srd.roll(cleric.json().actor.id, { rollId: healingRollId, spellSlotLevel: 2, consumeResources: true, applyEffect: true, targetActorId: target.json().id }, authHeaders);
       expect(roll.statusCode).toBe(200);
-      expect(roll.json().roll.formula).toBe("1d4+3+2d4");
-      expect(roll.json().quickRoll).toEqual(expect.objectContaining({ formula: "1d4+3+2d4" }));
+      expect(roll.json().roll.formula).toBe("2d4+3+2d4");
+      expect(roll.json().quickRoll).toEqual(expect.objectContaining({ formula: "2d4+3+2d4" }));
       expect(roll.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 2 }));
       expect(roll.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 0 }]);
       expect(roll.json().effect).toEqual(expect.objectContaining({ type: "healing", targetActorId: target.json().id, pool: "hp", before: 4, max: 12 }));

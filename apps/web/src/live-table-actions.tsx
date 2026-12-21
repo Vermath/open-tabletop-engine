@@ -1,4 +1,6 @@
 import { useRef } from "react";
+import { ShieldCheck } from "lucide-react";
+import { pendingDefenseCount } from "./strike-defense-access.js";
 import { PendingAreaSpells } from "./area-spells/launcher.js";
 import { WatchedAreas } from "./combat-zones/launcher.js";
 import { PendingOpportunities } from "./opportunities/launcher.js";
@@ -41,8 +43,16 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
   const tools = snapshot.tableTools;
   const requests = partyRollsForSeat(snapshot, member, canManage, canRoll);
   const reactions = member.permissions.includes("chat.read");
-  if (!reactions && !canManage && !requests.length && !snapshot.areaSpells?.length && !snapshot.opportunityAttacks?.length && tools?.campaignId !== campaignId) return null;
+  const defenseCount = member.active && catchUp && pendingDefenseCount(
+    snapshot.combats.find(row => row.active && row.campaignId === campaignId),
+    snapshot.actors, member.userId, member.permissions.includes("combat.manage"));
+  if (!defenseCount && !reactions && !canManage && !requests.length && !snapshot.areaSpells?.length && !snapshot.opportunityAttacks?.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">
+    {Boolean(defenseCount) && catchUp && <button type="button" className="primary-button spell-inbox"
+      title="Review defense in Combat" aria-live="polite" aria-label={"Review defense · " + defenseCount}
+      onClick={() => catchUp.selectInspectorTab("combat")}>
+      <ShieldCheck size={15} aria-hidden="true" /><span>Defense</span>{defenseCount}
+    </button>}
     <WatchedAreas />
     <PendingAreaSpells />
     <PendingOpportunities />

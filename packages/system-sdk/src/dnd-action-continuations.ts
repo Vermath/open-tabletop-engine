@@ -4,7 +4,7 @@ import type { Dnd5eSrdContinuationGrant, Dnd5eSrdCriticalOutcome } from "./dnd-a
 
 type JsonRecord = Record<string, unknown>;
 type Roll = { id: string; label: string; formula: string; metadata?: JsonRecord };
-type Target = { actorId: string; d20Mode?: string; rollTotal?: number; naturalD20?: number; armorClass: number; criticalHitsBecomeNormalHits?: boolean };
+type Target = { actorId: string; d20Mode?: string; rollTotal?: number; naturalD20?: number; armorClass: number; criticalOnHit?: boolean; criticalHitsBecomeNormalHits?: boolean };
 
 export type Dnd5eSrdRollEffectKind = "attack" | "damage" | "healing" | "effect";
 export type Dnd5eSrdContinuationRollRole = "attack" | "primary" | "versatile" | "secondary" | "effect" | "feature" | "species";
@@ -191,7 +191,8 @@ function attackOutcome(target: Target, criticalMinimum: number): "miss" | "hit" 
   if (!Number.isFinite(total)) return undefined;
   if (target.naturalD20 === 1) return "miss";
   if (target.naturalD20 !== undefined && target.naturalD20 >= criticalMinimum) return "critical-hit";
-  return total >= target.armorClass ? "hit" : "miss";
+  if (total >= target.armorClass) return target.criticalOnHit ? "critical-hit" : "hit";
+  return "miss";
 }
 
 /** Misses and attacks without a second roll are outcomes too, even though they grant no continuation. */

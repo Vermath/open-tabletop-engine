@@ -1,6 +1,6 @@
 import { createTimestamped, type Actor } from "@open-tabletop/core";
 import type { CharacterProgression } from "@open-tabletop/api-contracts";
-import { dnd5eSrdActionRolls, dnd5eSrdAdvancementSpells } from "@open-tabletop/system-sdk";
+import { dnd5eSrdActionRolls, dnd5eSrdAdvancementSpells, dnd5eSrdWeaponMasteryEligibleWeaponIds } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
@@ -65,6 +65,50 @@ describe("D&D class-aware planning and reviewed advancement", () => {
       expect(maximum.statusCode, maximum.body).toBe(200);
       expect(maximum.json()).toMatchObject({ options: [], xp: { level: 20 } });
       expect(maximum.json()).not.toHaveProperty("nextClassLevel");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reviews and learns a distinct Champion style once without replacing a creation style", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store, {
+      level: 6, classes: [{ className: "Fighter", level: 6 }], subclasses: { Fighter: "champion" },
+      hitDice: { current: 6, max: 6, size: "d10" }, levelOneChoices: { fightingStyle: { id: "defense" } },
+    });
+    const app = await buildApp({ store });
+    try {
+      const learned = async () => {
+        const read = await app.inject({ method: "GET", url: base + "/advancement?include=progression", headers: gm });
+        expect(read.statusCode, read.body).toBe(200);
+        return read.json().progression.learnedFightingStyles;
+      };
+      const preview = (fightingStyle: string) => app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers("review-" + fightingStyle),
+        payload: { operation: "advancement", prepare: true, hitPointMode: "fixed", fightingStyle,
+          weaponMasteryChoices: dnd5eSrdWeaponMasteryEligibleWeaponIds("Fighter").slice(0, 4) },
+      });
+      expect(await learned()).toEqual(["defense"]);
+      const repeat = await preview("defense");
+      expect(repeat.statusCode, repeat.body).toBe(200);
+      expect(repeat.json().blockers).toContainEqual(expect.objectContaining({ path: "/fightingStyle", message: expect.stringContaining("Archery") }));
+      expect(store.state.pendingAdvancements).toHaveLength(0);
+      const review = await preview("archery");
+      expect(review.json(), review.body).toMatchObject({
+        status: "ready", details: { fightingStyle: "archery" }, preparation: { request: { fightingStyle: "archery" } },
+      });
+      expect(actor.data.feats).toBeUndefined();
+      const payload = { preparedPreviewKey: "review-archery", expectedUpdatedAt: actor.updatedAt };
+      const commit = () => app.inject({ method: "POST", url: base + "/advance", headers: headers("commit-archery"), payload });
+      const result = await commit();
+      expect(result.statusCode, result.body).toBe(200);
+      expect((await commit()).json()).toEqual(result.json());
+      expect(actor.data.feats).toEqual(["fighting-style-archery"]);
+      expect(actor.data.features).toContain("Fighting Style: Archery");
+      const history = store.state.characterHistories.find(({ actorId }) => actorId === actor.id);
+      expect(history?.entries).toHaveLength(1);
+      expect(history?.entries[0]?.choices.filter((label) => label.includes("Archery"))).toEqual(["Fighting Style: Archery"]);
+      expect(await learned()).toEqual(["archery", "defense"]);
     } finally {
       await app.close();
     }

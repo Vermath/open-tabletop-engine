@@ -2,6 +2,7 @@ import type { Scene, SceneAnnotationKind } from "@open-tabletop/core";
 import type { ArchiveImportCollection, ArchiveImportScope } from "./content-import-data.js";
 import type { Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";
+import type { ConsumableCheck } from "./consumable-review.js";
 
 /** Shared, state-free types and helpers for the workspace shell. */
 export interface FailedArchiveImport {
@@ -44,6 +45,8 @@ export interface ActorActionCommitOptions extends ActorActionResourceInput {
   weaponMastery?: Dnd5eSrdWeaponMasteryUse;
   continuationId?: string;
   reviewActorNames?: Record<string, string>;
+  /** Compare a Loadout shortcut with the prepared receipt locally. */
+  consumable?: ConsumableCheck;
   /** Request review of a companion token as part of the spell. */
   reviewFamiliar?: boolean;
   /** Commit a routine result without the review dialog. It can be undone. */

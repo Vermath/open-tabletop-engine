@@ -1,4 +1,4 @@
-import type { AreaSpellSlot } from "@open-tabletop/api-contracts";
+import type { AreaSpellImpact, AreaSpellSlot } from "@open-tabletop/api-contracts";
 import type { Actor, AreaSpellProfile, Combat, Item } from "@open-tabletop/core";
 import {
   applyDnd5eSrdCalculationOverridesToRolls, combineDnd5eSrdD20RollMode, dnd5eSrdActorClassLevels, dnd5eSrdActorConditions,
@@ -8,6 +8,7 @@ import {
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
 import { spellCompendiumId } from "./actor-spells.js";
 import { isRecord } from "./route-input.js";
+import type { DamageBatchOutcome } from "./dnd-damage-batch.js";
 import type { StateStore } from "./store.js";
 import { systemActionFormula, systemQuickRolls } from "./system-catalog.js";
 
@@ -139,4 +140,14 @@ export function spellSave(store: StateStore, actor: Actor, items: Item[], abilit
   }
   const mode = combineDnd5eSrdD20RollMode(advantage, disadvantage);
   return { ...base, formula: base.formula.replace(/^(1d20|2d20k[hl]1)/, mode.d20) };
+}
+
+export function spellImpact(hit: DamageBatchOutcome, detail: Pick<AreaSpellImpact, "save" | "cover" | "incoming" | "strikeIndex">): AreaSpellImpact {
+  return {
+    actorId: hit.actorId, ...detail, damage: hit.totalDamage, defense: hit.components[0]!.defense,
+    hpBefore: hit.hitPointsBefore, hpAfter: hit.hitPointsAfter, absorbed: hit.absorbedByTemporaryHitPoints,
+    ...(hit.lifecycle && { lifeState: hit.lifecycle.state, deathSaveFailures: hit.lifecycle.deathSaveFailures, massiveDamage: hit.lifecycle.massiveDamage }),
+    ...(hit.concentration && { concentration: hit.concentration }),
+    ...(hit.linkedActorIds && { linkedActorIds: hit.linkedActorIds }),
+  };
 }

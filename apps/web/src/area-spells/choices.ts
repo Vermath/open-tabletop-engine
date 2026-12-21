@@ -21,7 +21,7 @@ export function slotLabel(slot: AreaSpellSlot) {
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
-  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + "-damage", true, undefined, undefined, launch.quickRoll);
+  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + (spell.data.spellAttack ? "-attack" : "-damage"), true, undefined, undefined, launch.quickRoll);
   if (plan.control?.kind !== "cast") return [];
   return plan.control.choices.flatMap(({ value, label, pool }): Array<{ slot: AreaSpellSlot; label: string; empty: boolean }> => {
     if (value !== "pact" && !/^[1-9]$/.test(value)) return [];
@@ -45,6 +45,7 @@ export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellT
   const next = { actorId, ...current.targets?.find(row => row.actorId === actorId), ...change };
   const targets = current.targets?.filter(row => row.actorId !== actorId) ?? [];
   if (skippedTarget(target, next)) {
+    delete next.strikes;
     delete next.damage;
     delete next.save;
     delete next.concentration;
@@ -53,7 +54,7 @@ export function replaceTarget(current: AreaSpellRulings, target: Pick<AreaSpellT
     delete next.damage;
     delete next.concentration;
   }
-  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.concentration) targets.push(next);
+  if (next.exclude || next.cover || next.save || next.damage !== undefined || next.concentration || next.strikes?.length) targets.push(next);
   return { ...current, targets };
 }
 
@@ -79,9 +80,26 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
   if (targets.filter(row => row.save === "sculpt").length > review.level + 1) {
     return "Sculpt Spells can protect up to " + (review.level + 1) + " creatures.";
   }
+  if (targets.some(row => row.strikes?.some(shot => (shot.natural === undefined) !== (shot.total === undefined)))) {
+    return "Enter both the natural d20 and total for each manual attack.";
+  }
   if (mode === "manual") {
     if (counters.some(row => !row.save)) return "Enter the caster’s Constitution save against each chosen reaction.";
-    if (!counters.some(row => row.save === "failure")) {
+    const interrupted = counters.some(row => row.save === "failure");
+    if (!interrupted && review.directed) {
+      const darts = review.directed.unit === "dart";
+      for (const target of review.targets) {
+        const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
+        if (skippedTarget(target, row) || (darts && (target.strike?.immune || target.strike?.shielded))) continue;
+        const count = darts && !rulings.separateDarts ? 1 : target.strike?.count ?? 1;
+        for (let index = 1; index <= count; index++) {
+          const shot = row.strikes?.find(choice => choice.index === index);
+          if (darts && shot?.damage === undefined) return "Enter the damage from your dice for each dart allocation.";
+          if (!darts && shot?.natural === undefined) return "Enter a d20 and total for each attack.";
+        }
+      }
+    }
+    if (!interrupted && !review.directed) {
       if (rulings.damage === undefined) return "Enter shared damage from your dice.";
       if (review.targets.some(target => {
         const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
@@ -100,7 +118,7 @@ export function rulingProblem(rulings: AreaSpellRulings) {
   if (rulings.note?.trim()) return;
   const targets = rulings.targets ?? [];
   if (rulings.allowPosition || rulings.damage !== undefined || rulings.counters?.some(choice => choice.save) ||
-      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration)) {
+      targets.some(row => row.exclude || row.cover || (row.save && row.save !== "sculpt") || row.damage !== undefined || row.concentration || row.strikes?.length)) {
     return "Record a short GM note for manual rolls or rulings.";
   }
 }

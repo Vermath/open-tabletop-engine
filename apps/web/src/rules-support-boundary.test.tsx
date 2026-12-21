@@ -22,6 +22,26 @@ describe("shared rules support boundary", () => {
     expect(rulesBoundaryFromAction(undefined, false, true).status).toBe("unsupported");
   });
 
+  it("states whether HP and resources change on an unapplied healing or damage roll", () => {
+    const resolution = { rollId: "feature-lay-on-hands-healing", resourceConsumption: [{ amount: 3 }] };
+    expect(rulesBoundaryFromAction(resolution, true, false).explanation).toContain("spends the listed resources without changing HP");
+    expect(rulesBoundaryFromAction({ rolls: [{ rollId: "weapon-longsword-damage" }] }, true, false).explanation)
+      .toContain("records the result without changing HP");
+    expect(rulesBoundaryFromAction(resolution, true, true).explanation).not.toContain("without changing HP");
+    for (const other of [{ ...resolution, rollId: "spell-guiding-bolt-attack" },
+      { ...resolution, effects: [{ type: "healing" }] }, { ...resolution, pendingChoice: { reason: "Choose a target" } }]) {
+      expect(rulesBoundaryFromAction(other, true, false).explanation).not.toContain("without changing HP");
+    }
+  });
+
+  it("marks a blocked action without presenting a green automation label as readiness", () => {
+    const boundary = rulesBoundaryFromAction({ blocked: { code: "spent", reason: "Action already used this turn." } }, true, false);
+    const html = renderToStaticMarkup(<RulesSupportBoundaryNotice boundary={boundary} blocked />);
+    expect(html).toContain('aria-label="Rules support: Blocked"');
+    expect(html).toContain("Action already used this turn.");
+    expect(html).not.toContain("Automated");
+  });
+
   it("maps spell helper automation and renders text plus an accessible name", () => {
     const automated = rulesBoundaryFromSpell({ supported: true, automation: "schedule_template", manualSteps: [], warnings: [], source: "compendium:dnd:fireball" });
     const manual = rulesBoundaryFromSpell({ supported: true, automation: "preview_only", manualSteps: ["GM places the template."], warnings: [], source: "compendium:dnd:wall" });

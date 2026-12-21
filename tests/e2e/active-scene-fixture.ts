@@ -39,7 +39,8 @@ export async function openTable(page: Page, sceneName: string, player = false) {
   if (await show.isVisible()) await show.click();
   if (!player) await page.locator(".scene-tab").filter({ hasText: sceneName }).click();
   const map = page.getByRole("group", { name: sceneName + " interactive battle map", exact: true });
-  await expect(map).toBeVisible();
+  // The previous board can still be mounted while the selected scene loads.
+  await expect(map).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
   return map;
 }

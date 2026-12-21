@@ -626,6 +626,25 @@ describe("dnd 5.5e srd rules", () => {
     expect(missingReferences).toEqual([]);
   });
 
+  it("keeps SRD healing dice separate from Generic Fantasy and saved spell formulas", () => {
+    for (const [id, die] of [["healing-word", 4], ["cure-wounds", 8]] as const) {
+      const entry = dnd5eSrdCompendiumEntry(id)!;
+      expect(entry.data).toMatchObject({
+        school: "abjuration", duration: "instantaneous", healingFormula: `2d${die}+@spellcasting`, upcastFormula: `2d${die}`
+      });
+      expect(genericFantasyCompendiumEntry(id)!.data).toMatchObject({ school: "evocation", upcastFormula: `1d${die}` });
+      const item: Item = {
+        id: "known", campaignId: srdActor.campaignId, actorId: srdActor.id, systemId: srdActor.systemId,
+        type: "spell", name: entry.name, data: { ...entry.data, compendiumId: id },
+        createdAt: srdActor.createdAt, updatedAt: srdActor.updatedAt
+      };
+      const cast = (spell: Item, spellSlotLevel: number) => dnd5eSrdActionFormula(srdActor, [spell], "spell-known-healing", { spellSlotLevel });
+      expect(cast(item, 1)).toBe(`2d${die}+3`);
+      expect(cast(item, 2)).toBe(`2d${die}+3+2d${die}`);
+      expect(cast({ ...item, data: { ...item.data, healingFormula: `1d${die}+@spellcasting` } }, 1)).toBe(`1d${die}+3`);
+    }
+  });
+
   it("exposes first-class SRD templates, compendium entries, and quick rolls", () => {
     const cleric = dnd5eSrdCharacterTemplate("cleric");
     const fighter = dnd5eSrdCharacterTemplate("fighter");
@@ -3056,7 +3075,7 @@ describe("dnd 5.5e srd rules", () => {
         { id: "save-dexterity", label: "Dexterity Save", formula: "1d20+4" },
         { id: "skill-performance", label: "Performance Check", formula: "1d20+5" },
         expect.objectContaining({ id: "feature-bardic-inspiration", label: "Bardic Inspiration", formula: "1d6", metadata: expect.objectContaining({ resource: "bardicInspiration", die: "d6", recovery: "long" }) }),
-        expect.objectContaining({ id: "spell-itm_bard_healing_word-healing", label: "Healing Word Healing", formula: "1d4+3", metadata: expect.objectContaining({ action: "bonus" }) }),
+        expect.objectContaining({ id: "spell-itm_bard_healing_word-healing", label: "Healing Word Healing", formula: "2d4+3", metadata: expect.objectContaining({ action: "bonus" }) }),
         expect.objectContaining({ id: "item-itm_bard_dagger-damage", label: "Dagger Damage", formula: "1d4+2", metadata: expect.objectContaining({ activation: "on-hit" }) })
       ])
     );
@@ -4735,9 +4754,9 @@ describe("dnd 5.5e srd rules", () => {
         expect.objectContaining({ id: "lizard", budget: 10, challengeRating: "0", data: expect.objectContaining({ armorClass: 10, hitPoints: 2, speed: "20 ft., Climb 20 ft.", senses: expect.arrayContaining(["Darkvision 30 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Spider Climb" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", attackBonus: 2, damageFormula: "1" })]) }) }),
         expect.objectContaining({ id: "ghost", budget: 1100, challengeRating: "4", data: expect.objectContaining({ armorClass: 11, hitPoints: 45, traits: expect.arrayContaining([expect.objectContaining({ name: "Damage Resistances" }), expect.objectContaining({ name: "Incorporeal Movement" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Withering Touch", attackBonus: 5, damageFormula: "3d10+3" }), expect.objectContaining({ name: "Horrific Visage", damageFormula: "2d6+3", save: { ability: "wisdom", dc: 13 }, condition: "Frightened" }), expect.objectContaining({ name: "Possession", save: { ability: "charisma", dc: 13 }, condition: "Incapacitated/Possessed" })]) }) }),
         expect.objectContaining({ id: "gibbering-mouther", budget: 450, challengeRating: "2", data: expect.objectContaining({ armorClass: 9, hitPoints: 67, speed: "20 ft., Swim 20 ft.", senses: expect.arrayContaining(["Darkvision 60 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Aberrant Ground" }), expect.objectContaining({ name: "Gibbering" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", attackBonus: 2, damageFormula: "4d6" }), expect.objectContaining({ name: "Blinding Spittle", save: { ability: "dexterity", dc: 13 }, condition: "Blinded", recharge: "5-6" })]) }) }),
-        expect.objectContaining({ id: "glabrezu", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 17, hitPoints: 157, skills: expect.objectContaining({ perception: 7 }), senses: expect.arrayContaining(["Truesight 120 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pincer", attackBonus: 9, damageFormula: "2d10+5", condition: "Grappled" }), expect.objectContaining({ name: "Fist", attackBonus: 9, damageFormula: "2d4+5" }), expect.objectContaining({ name: "Spellcasting" })]) }) }),
+        expect.objectContaining({ id: "glabrezu", budget: 5000, challengeRating: "9", data: expect.objectContaining({ armorClass: 17, hitPoints: 157, skills: expect.objectContaining({ perception: 7 }), senses: expect.arrayContaining(["Truesight 120 ft."]), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Magic Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Pincer", attackBonus: 9, damageFormula: "2d10+5", condition: "Grappled" }), expect.objectContaining({ name: "Pummel", damageFormula: "3d6+5", save: { ability: "dexterity", dc: 17, success: "half" } }), expect.objectContaining({ name: "Spellcasting" })]) }) }),
         expect.objectContaining({ id: "gladiator", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 16, hitPoints: 112, skills: expect.objectContaining({ athletics: 7, intimidation: 5 }), actions: expect.arrayContaining([expect.objectContaining({ name: "Spear", attackBonus: 7, damageFormula: "2d6+4" }), expect.objectContaining({ name: "Shield Bash", damageFormula: "2d4+4", condition: "Prone" }), expect.objectContaining({ name: "Parry", kind: "reaction" })]) }) }),
-        expect.objectContaining({ id: "gnoll-warrior", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 15, hitPoints: 22, senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Spear", attackBonus: 4, damageFormula: "1d8+2" }), expect.objectContaining({ name: "Longbow", attackBonus: 3, damageFormula: "1d8+1" })]) }) }),
+        expect.objectContaining({ id: "gnoll-warrior", budget: 100, challengeRating: "1/2", data: expect.objectContaining({ armorClass: 15, hitPoints: 22, senses: expect.arrayContaining(["Darkvision 60 ft."]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 4, damageFormula: "1d6+2" }), expect.objectContaining({ name: "Bone Bow", attackBonus: 3, damageFormula: "1d10+1" })]) }) }),
         expect.objectContaining({ id: "brass-dragon-wyrmling", budget: 200, challengeRating: "1", data: expect.objectContaining({ armorClass: 15, hitPoints: 22, speed: "30 ft., Burrow 15 ft., Fly 60 ft.", skills: expect.objectContaining({ perception: 4, stealth: 2 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 4, damageFormula: "1d10+2" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "4d6", save: { ability: "dexterity", dc: 11, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" })]) }) }),
         expect.objectContaining({ id: "young-brass-dragon", budget: 2300, challengeRating: "6", data: expect.objectContaining({ armorClass: 17, hitPoints: 110, skills: expect.objectContaining({ perception: 6, persuasion: 5, stealth: 3 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 7, damageFormula: "2d10+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "11d6", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" })]) }) }),
         expect.objectContaining({ id: "adult-brass-dragon", budget: 10000, challengeRating: "13", data: expect.objectContaining({ armorClass: 18, hitPoints: 172, skills: expect.objectContaining({ history: 7, perception: 11, persuasion: 8, stealth: 5 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 11, damageFormula: "2d10+6+1d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "10d8", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Sleep Breath", condition: "Incapacitated/Unconscious" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Legendary Actions" })]) }) }),
@@ -4750,8 +4769,8 @@ describe("dnd 5.5e srd rules", () => {
         expect.objectContaining({ id: "young-copper-dragon", budget: 2900, challengeRating: "7", data: expect.objectContaining({ armorClass: 17, hitPoints: 119, skills: expect.objectContaining({ deception: 5, perception: 7, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 7, damageFormula: "2d10+4" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "9d8", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" })]) }) }),
         expect.objectContaining({ id: "adult-copper-dragon", budget: 11500, challengeRating: "14", data: expect.objectContaining({ armorClass: 18, hitPoints: 184, skills: expect.objectContaining({ deception: 9, perception: 12, stealth: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" }), expect.objectContaining({ name: "Legendary Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 11, damageFormula: "2d10+6+1d8" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "12d8", save: { ability: "dexterity", dc: 18, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" }), expect.objectContaining({ name: "Spellcasting" }), expect.objectContaining({ name: "Legendary Actions" })]) }) }),
         expect.objectContaining({ id: "ancient-copper-dragon", budget: 33000, challengeRating: "21", data: expect.objectContaining({ armorClass: 21, hitPoints: 367, skills: expect.objectContaining({ deception: 13, perception: 17, stealth: 8 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Acid Immunity" }), expect.objectContaining({ name: "Legendary Resistance" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 15, damageFormula: "2d10+8+2d8" }), expect.objectContaining({ name: "Acid Breath", damageFormula: "14d8", save: { ability: "dexterity", dc: 22, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Slowing Breath", condition: "Slowed" }), expect.objectContaining({ name: "Legendary Actions" })]) }) }),
-        expect.objectContaining({ id: "gold-dragon-wyrmling", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 17, hitPoints: 60, creatureType: "Dragon (Metallic)", skills: expect.objectContaining({ perception: 4, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Bite", attackBonus: 6, damageFormula: "1d10+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "7d6", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" })]) }) }),
-        expect.objectContaining({ id: "young-gold-dragon", budget: 5900, challengeRating: "10", data: expect.objectContaining({ armorClass: 18, hitPoints: 178, skills: expect.objectContaining({ insight: 5, perception: 9, persuasion: 9, stealth: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 11, damageFormula: "2d10+7" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "10d6", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" })]) }) }),
+        expect.objectContaining({ id: "gold-dragon-wyrmling", budget: 700, challengeRating: "3", data: expect.objectContaining({ armorClass: 17, hitPoints: 60, creatureType: "Dragon (Metallic)", skills: expect.objectContaining({ perception: 4, stealth: 4 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 6, damageFormula: "1d10+4" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "4d10", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" })]) }) }),
+        expect.objectContaining({ id: "young-gold-dragon", budget: 5900, challengeRating: "10", data: expect.objectContaining({ armorClass: 18, hitPoints: 178, skills: expect.objectContaining({ insight: 5, perception: 9, persuasion: 9, stealth: 6 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 10, damageFormula: "2d10+6" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "10d6", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" })]) }) }),
         expect.objectContaining({ id: "adult-gold-dragon", budget: 18000, challengeRating: "17", data: expect.objectContaining({ armorClass: 19, hitPoints: 243, skills: expect.objectContaining({ insight: 8, perception: 14, persuasion: 13, stealth: 8 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 14, damageFormula: "2d8+8+1d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "12d10", save: { ability: "dexterity", dc: 21, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Weakening Breath", condition: "Weakened" }), expect.objectContaining({ name: "Legendary Actions" })]) }) }),
         expect.objectContaining({ id: "ancient-gold-dragon", budget: 62000, challengeRating: "24", data: expect.objectContaining({ armorClass: 22, hitPoints: 546, skills: expect.objectContaining({ insight: 10, perception: 17, persuasion: 16, stealth: 9 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Legendary Resistance" }), expect.objectContaining({ name: "Fire Immunity" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Rend", attackBonus: 17, damageFormula: "2d8+10+2d8" }), expect.objectContaining({ name: "Fire Breath", damageFormula: "13d10", save: { ability: "dexterity", dc: 24, success: "half" }, recharge: "5-6" }), expect.objectContaining({ name: "Weakening Breath", condition: "Weakened" }), expect.objectContaining({ name: "Legendary Actions" })]) }) }),
         expect.objectContaining({ id: "gorgon", budget: 1800, challengeRating: "5", data: expect.objectContaining({ armorClass: 19, hitPoints: 114, creatureType: "Construct", skills: expect.objectContaining({ perception: 7 }), traits: expect.arrayContaining([expect.objectContaining({ name: "Condition Immunities" })]), actions: expect.arrayContaining([expect.objectContaining({ name: "Gore", attackBonus: 8, damageFormula: "2d12+5", condition: "Prone" }), expect.objectContaining({ name: "Petrifying Breath", condition: "Restrained/Petrified", recharge: "5-6" }), expect.objectContaining({ name: "Trample", kind: "bonusAction", damageFormula: "2d10+5" })]) }) }),
@@ -6335,9 +6354,8 @@ describe("dnd 5.5e srd rules", () => {
     expect(dnd5eSrdSheet(glabrezuActor, []).quickRolls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "monster-pincer-attack", label: "Pincer Attack", formula: "1d20+9" }),
-        expect.objectContaining({ id: "monster-pincer-damage", label: "Pincer Damage", formula: "2d10+5" }),
-        expect.objectContaining({ id: "monster-fist-attack", label: "Fist Attack", formula: "1d20+9" }),
-        expect.objectContaining({ id: "monster-fist-damage", label: "Fist Damage", formula: "2d4+5" }),
+        expect.objectContaining({ id: "monster-pincer-damage", label: "Pincer Damage", formula: "2d10+5", metadata: expect.objectContaining({ damageType: "slashing" }) }),
+        expect.objectContaining({ id: "monster-pummel-damage", label: "Pummel Damage", formula: "3d6+5", metadata: expect.objectContaining({ save: { ability: "dexterity", dc: 17, success: "half" } }) }),
         expect.objectContaining({ id: "monster-spellcasting-effect", label: "Spellcasting Effect", formula: "0", metadata: expect.objectContaining({ action: "action", effectType: "utility" }) })
       ])
     );
@@ -6365,10 +6383,10 @@ describe("dnd 5.5e srd rules", () => {
     expect(gnollWarriorActor.data).toEqual(expect.objectContaining({ hp: { current: 22, max: 22 }, armorClass: 15, challengeRating: "1/2", xp: 100 }));
     expect(dnd5eSrdSheet(gnollWarriorActor, []).quickRolls).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "monster-spear-attack", label: "Spear Attack", formula: "1d20+4" }),
-        expect.objectContaining({ id: "monster-spear-damage", label: "Spear Damage", formula: "1d8+2" }),
-        expect.objectContaining({ id: "monster-longbow-attack", label: "Longbow Attack", formula: "1d20+3" }),
-        expect.objectContaining({ id: "monster-longbow-damage", label: "Longbow Damage", formula: "1d8+1" })
+        expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+4" }),
+        expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d6+2" }),
+        expect.objectContaining({ id: "monster-bone-bow-attack", label: "Bone Bow Attack", formula: "1d20+3" }),
+        expect.objectContaining({ id: "monster-bone-bow-damage", label: "Bone Bow Damage", formula: "1d10+1" })
       ])
     );
     const goldDragonWyrmlingActor: Actor = {
@@ -6381,9 +6399,9 @@ describe("dnd 5.5e srd rules", () => {
     expect((goldDragonWyrmlingActor.data.monster as { statBlock: { traits: Array<{ name: string }> } }).statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]));
     expect(dnd5eSrdSheet(goldDragonWyrmlingActor, []).quickRolls).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "monster-bite-attack", label: "Bite Attack", formula: "1d20+6" }),
-        expect.objectContaining({ id: "monster-bite-damage", label: "Bite Damage", formula: "1d10+4" }),
-        expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "7d6", metadata: expect.objectContaining({ action: "action", damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }) })
+        expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+6" }),
+        expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "1d10+4" }),
+        expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "4d10", metadata: expect.objectContaining({ action: "action", damageType: "fire", save: { ability: "dexterity", dc: 13, success: "half" }, recharge: "5-6" }) })
       ])
     );
     const youngGoldDragonActor: Actor = {
@@ -6396,8 +6414,8 @@ describe("dnd 5.5e srd rules", () => {
     expect((youngGoldDragonActor.data.monster as { statBlock: { traits: Array<{ name: string }> } }).statBlock.traits).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Amphibious" }), expect.objectContaining({ name: "Fire Immunity" })]));
     expect(dnd5eSrdSheet(youngGoldDragonActor, []).quickRolls).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+11" }),
-        expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d10+7" }),
+        expect.objectContaining({ id: "monster-rend-attack", label: "Rend Attack", formula: "1d20+10" }),
+        expect.objectContaining({ id: "monster-rend-damage", label: "Rend Damage", formula: "2d10+6" }),
         expect.objectContaining({ id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "10d6", metadata: expect.objectContaining({ action: "action", damageType: "fire", save: { ability: "dexterity", dc: 17, success: "half" }, recharge: "5-6" }) })
       ])
     );

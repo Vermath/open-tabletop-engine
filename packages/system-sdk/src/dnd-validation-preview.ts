@@ -1,3 +1,4 @@
+import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
 import type { AdvancementTrainingSelection } from "@open-tabletop/api-contracts/character-progression";
 import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
@@ -1120,6 +1121,13 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   const nextCharacterLevel = dnd5eSrdCharacterLevel(request.actor) + 1;
   const featGrant = dnd5eSrdAdvancementFeatGrant(className, nextClassLevel, request.actor);
   const grantsFeat = featGrant !== undefined;
+  const styles = dnd5eFightingStyleChoices(className, nextClassLevel, dnd5eSrdStoredSubclassId(request.actor, className) ?? request.subclassId, dnd5eLearnedFightingStyles(request.actor.data));
+  const style = styles?.find(({ id }) => id === request.fightingStyle);
+  if (request.fightingStyle !== undefined && !style) {
+    block(envelope, "/fightingStyle", "rules.choice_not_available", styles?.length
+      ? "Choose a new Fighting Style: " + styles.map(({ name }) => name).join(", ") + "."
+      : `${className} level ${nextClassLevel} has no new Fighting Style available.`);
+  }
   const training = dnd5eSrdMulticlassTraining(request.actor, className);
   for (const [field, options, label] of [
     ["multiclassSkillId", training?.skillChoices, "skill"],
@@ -1173,6 +1181,7 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
       ...(request.hitPointMode === "roll" ? { hitPointRoll: request.hitPointRoll } : {}),
       ...(request.subclassId ? { subclassId: request.subclassId } : {}),
       ...(request.multiclassSkillId ? { multiclassSkillId: request.multiclassSkillId } : {}),
+      ...(style ? { fightingStyle: style.id } : {}),
       ...(request.multiclassToolId ? { multiclassToolId: request.multiclassToolId } : {}),
       ...(request.weaponMasteryChoices ? { weaponMasteryChoices: [...request.weaponMasteryChoices] } : {})
     };
@@ -1236,7 +1245,7 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
     }
     envelope.proposedData = cloneValue(proposedData);
     envelope.changes = diffData(request.actor.data, proposedData, "advancement");
-    envelope.details = { optionId, className, nextClassLevel, grantsFeat, featGrant, hitPointMode: request.hitPointMode, ...(request.subclassId ? { subclassId: request.subclassId } : {}), ...(request.weaponMasteryChoices ? { weaponMasteryChoices: [...request.weaponMasteryChoices] } : {}), ...(request.featId ? { featId: request.featId } : {}), ...(spellPlan ? { spellAdvancement: cloneValue(spellPlan) } : {}) };
+    envelope.details = { optionId, className, nextClassLevel, grantsFeat, featGrant, hitPointMode: request.hitPointMode, ...(style ? { fightingStyle: style.id } : {}), ...(request.subclassId ? { subclassId: request.subclassId } : {}), ...(request.weaponMasteryChoices ? { weaponMasteryChoices: [...request.weaponMasteryChoices] } : {}), ...(request.featId ? { featId: request.featId } : {}), ...(spellPlan ? { spellAdvancement: cloneValue(spellPlan) } : {}) };
   } catch (error) {
     block(envelope, "", "rules.preview_rejected", error instanceof Error ? error.message : "Advancement preview failed.");
   }

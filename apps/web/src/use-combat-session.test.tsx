@@ -1,4 +1,4 @@
-import type { Combat } from "@open-tabletop/core";
+import type { Combat, CombatAction } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
@@ -58,6 +58,59 @@ function sessionFixture(starting = false) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("combat session commands", () => {
+  function pendingDefense(combat: Combat) {
+    const action: CombatAction = {
+      id: "incoming", campaignId: combat.campaignId, combatId: combat.id, actorId: "archer", actorName: "Archer",
+      rollId: "sword", actionLabel: "Sword", targetActorIds: ["hero"], applyEffect: true, consumeResources: true,
+      status: "pending_gm", requestedByUserId: "gm", createdAt: timestamp, updatedAt: timestamp, expectedCombatUpdatedAt: timestamp,
+      actorUpdates: [], rolls: [], defense: { actorId: "hero", actorName: "Hero", shieldSlots: [1], uncannyDodge: false },
+    };
+    combat.actions = [action];
+    return action;
+  }
+
+  it("uses one seat-bound defense intent across retries and reloads current combat after a replay", async () => {
+    const { session, combat, records, refresh } = sessionFixture();
+    const action = pendingDefense(combat);
+    const post = vi.spyOn(api, "apiPost").mockRejectedValueOnce(new Error("Lost receipt")).mockResolvedValue({ combat });
+    const answer = { expectedUpdatedAt: timestamp, expectedUserId: "gm", choice: "shield", slot: 1 } as const;
+    await expect(session.defendCombatAction(combat, action, answer)).rejects.toThrow("Lost receipt");
+    await session.defendCombatAction(combat, action, answer);
+    expect(post.mock.calls[0]).toEqual(["/api/v1/combats/fight/actions/incoming/defense", answer, { idempotencyKey: expect.any(String) }]);
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(records.applyCombatToSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("never rebases a defense onto a new combat revision or sends an old seat's answer", async () => {
+    const { session, combat, realtimeSelectionRef, refresh, snapshot } = sessionFixture();
+    const action = pendingDefense(combat);
+    const answer = { expectedUpdatedAt: timestamp, expectedUserId: "gm", choice: "pass" } as const;
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ combat });
+    snapshot.combats = [{ ...combat, updatedAt: later }];
+    await session.defendCombatAction(combat, action, answer);
+    await session.defendCombatAction(snapshot.combats[0]!, action, { ...answer, expectedUpdatedAt: later });
+    snapshot.combats = [combat];
+    realtimeSelectionRef.current.userId = "player";
+    await session.defendCombatAction(combat, action, answer);
+    expect(post).not.toHaveBeenCalled();
+    realtimeSelectionRef.current.userId = "gm";
+    const late = session.defendCombatAction(combat, action, answer);
+    realtimeSelectionRef.current.userId = "player";
+    await late;
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("rechecks a competing GM answer instead of spending a second reaction", async () => {
+    const { session, combat, refresh } = sessionFixture();
+    const action = pendingDefense(combat);
+    const post = vi.spyOn(api, "apiPost").mockRejectedValue(new api.ApiError("Already answered", 409, {}, ""));
+    await session.defendCombatAction(combat, action, { expectedUpdatedAt: timestamp, expectedUserId: "gm", choice: "pass" });
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("keeps reviewed ordering, individual surprise and the encounter reference in a single start request", async () => {
     const { session, combat, refresh, showCombatTracker, records, get, snapshot } = sessionFixture(true);
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ combat, rolls: [], chatMessages: [] });
