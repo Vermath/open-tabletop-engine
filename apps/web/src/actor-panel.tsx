@@ -1168,6 +1168,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     );
   };
   const sheetActor = props.actor;
+  // A sheet can be open without a board selection, for example just after import.
+  // Use an unambiguous portrait without selecting a piece for actions or edits.
+  const linkedTokens = props.token ? [] : sceneTargetTokens.filter(token => token.actorId === sheetActor.id);
+  const portraitToken = props.token ?? (linkedTokens.length === 1 ? linkedTokens[0] : undefined);
   const statisticRows = coreStatistics?.actorId === sheetActor.id
     ? <CoreStatisticsSection stats={coreStatistics.stats} canRoll={props.canUseAction} onRoll={rollStatistic} />
     : sheetError ? null
@@ -1176,14 +1180,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   return (
     <div className="panel-stack actor-sidebar-summary">
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
-        <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
+        <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} />
         <div className="actor-identity-copy">
           <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
           <h2>{props.actor.name}</h2>
           <div className="admin-meta">
             <span title="Rules system">{props.systemLabel ?? props.actor.systemId}</span>
             {props.token && props.token.name !== props.actor.name && <span title="Linked token">{props.token.name}</span>}
-            {!props.token && <span>No linked token</span>}
+            {!props.token && props.scene && <span>{linkedTokens.length === 0 ? "No token on this map"
+              : linkedTokens.length === 1 ? "1 token on this map" : `${linkedTokens.length} tokens on this map`}</span>}
           </div>
         </div>
         <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? "Copy NPC link" : "Copy character link"} />
@@ -1240,7 +1245,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         <aside className={`actor-sheet-popout movable-panel actor-tone-${sheetTone}`} data-interface-exit={closing || undefined} inert={closing} role="dialog" aria-labelledby={`actor-full-sheet-title-${sheetActor.id}`} style={sheetPanel.style} {...sheetPanel.panelProps}>
           <header className="actor-sheet-header floating-panel-header" title="Drag panel" {...sheetPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-            <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
+            <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} />
             <div className="actor-sheet-title">
               <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
               <h2 id={`actor-full-sheet-title-${sheetActor.id}`}>{sheetActor.name}</h2>
