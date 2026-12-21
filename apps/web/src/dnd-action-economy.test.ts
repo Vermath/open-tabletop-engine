@@ -81,8 +81,20 @@ describe("D&D standard Action economy UI", () => {
       }
     });
 
-    expect(review.sections.find((section) => section.id === "action")?.items).toContainEqual({ label: "Turn ledger", value: "1 used; 0 Action Surge grants" });
+    const actions = review.sections.find((section) => section.id === "action")!.items;
+    expect(actions).toContainEqual({ label: "Actions used", value: "1 of 1" });
+    expect(JSON.stringify(actions)).not.toContain("Action Surge");
     expect(review.source).toBe("D&D 5e SRD server resolver");
+
+    const surged = actorActionConsequenceReview("Ari", {
+      resolution: {
+        commitMode: "preview",
+        action: { label: "Longsword", kind: "action", ledger: { actionsUsed: 1, actionSurgeGrants: 1 } }
+      }
+    });
+    const remaining = surged.sections.find((section) => section.id === "action")!.items;
+    expect(remaining).toContainEqual({ label: "Actions used", value: "1 of 2 · Action Surge" });
+    expect(remaining).toContainEqual({ label: "After this action", value: "1 Action left" });
   });
 
   it("surfaces a spell attack separately from its on-hit damage", () => {

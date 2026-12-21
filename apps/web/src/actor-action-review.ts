@@ -245,6 +245,8 @@ export function actorActionConsequenceReview(
   const strike = weaponStrikeReceipt(resolution);
   const boundary = options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false);
   const actorNameFor = (actorId: string) => options.actorNames?.get(actorId) ?? resolution.effects?.find((effect) => effect.targetActorId === actorId)?.targetActorName ?? actorId;
+  const ledger = resolution.action?.ledger;
+  const allowance = ledger && turnAllowance(ledger);
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
     ...(strike ? [{ label: "Attack result", value: strike.outcome }] : []),
@@ -255,9 +257,9 @@ export function actorActionConsequenceReview(
         : { label: "Ritual Adept", value: "Spellbook ritual · no slot" }
     ] : []),
     ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
-    ...(resolution.action.ledger ? [
-      { label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` },
-      { label: "After this action", value: turnAllowance(resolution.action.ledger).after }
+    ...(ledger && allowance ? [
+      { label: "Actions used", value: `${ledger.actionsUsed} of ${allowance.maximum}${ledger.actionSurgeGrants ? " · Action Surge" : ""}` },
+      { label: "After this action", value: allowance.after }
     ] : [])
   ] : [];
   const rollItems: ConsequenceReviewItem[] = (prepared.rolls ?? []).map((roll, index) => ({
@@ -324,9 +326,7 @@ export function actorActionConsequenceReview(
   const stateItems: ConsequenceReviewItem[] = [
     ...(resolution.actorUpdates ?? []).map((update) => ({
       label: actorNameFor(update.actorId),
-      value: update.reason === "action-resolution" ? "Update this character’s sheet"
-        : update.reason === "target-effect" ? "Apply the target effect"
-        : update.reason === "concentration-damage" ? "Check concentration after damage" : update.reason
+      value: describeSheetChange(update.reason, Boolean(savage))
     })),
     ...(resolution.deathSave ? [{ label: "Death save", value: `${resolution.deathSave.outcome}; ${resolution.deathSave.successes} successes, ${resolution.deathSave.failures} failures${resolution.deathSave.result ? `; ${resolution.deathSave.result}` : ""}` }] : [])
   ];
@@ -441,6 +441,18 @@ function displayValue(value: unknown): string {
   if (Array.isArray(value)) return value.map((entry) => String(entry)).join(", ") || "none";
   if (typeof value === "object") return "structured server state";
   return String(value);
+}
+
+// A strike can update the same sheet during both attack and damage.
+function describeSheetChange(reasons: string, savage: boolean) {
+  return unique(reasons.split(". ")).map(reason => {
+    switch (reason) {
+      case "action-resolution": return savage ? "Use Savage Attacker for this turn" : "Update this character’s sheet";
+      case "target-effect": return "Apply the target effect";
+      case "concentration-damage": return "Check concentration after damage";
+      default: return reason;
+    }
+  }).join(". ");
 }
 
 function unique(values: string[]): string[] {

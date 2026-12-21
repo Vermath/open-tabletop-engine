@@ -92,6 +92,23 @@ describe("Savage Attacker", () => {
     expect(actorActionRequest(attack.id, updatedAt, input, "public")).not.toHaveProperty("savageAttacker");
   });
 
+  it("summarizes both parts of a strike once and states when the feat will be spent", () => {
+    const state = (metadata: Record<string, unknown>) => actorActionConsequenceReview(actor.name, {
+      resolution: {
+        commitMode: "preview", rollId: attack.id,
+        action: { kind: "action", label: "Longsword", metadata },
+        actorUpdates: [
+          { actorId: actor.id, reason: "action-resolution. action-resolution" },
+          { actorId: target.id, reason: "target-effect. concentration-damage" },
+        ]
+      }
+    }).sections.find(row => row.id === "state")!.items.map(item => item.value);
+    expect(state({ strike: true, savageAttacker: { totals: [9, 11], kept: 1 } })).toEqual([
+      "Use Savage Attacker for this turn", "Apply the target effect. Check concentration after damage",
+    ]);
+    expect(state({ strike: true })[0]).toBe("Update this character’s sheet");
+  });
+
   it("shows both adjusted totals as reported and never reconstructs a missing comparison", () => {
     const review = (savageAttacker?: unknown) => actorActionConsequenceReview(actor.name, {
       resolution: { commitMode: "preview", rollId: attack.id,

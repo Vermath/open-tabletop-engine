@@ -95,6 +95,8 @@ test("a Soldier keeps the higher Savage Attacker roll and spends the feat on one
       expect(rolls[1].total).toBe(damage);
       const receipt = review.locator('dt:text-is("Savage Attacker") + dd');
       await expect(receipt).toContainText(totals.join(" or ") + " · kept " + damage);
+      await expect(review).toContainText("Use Savage Attacker for this turn");
+      await expect(review).not.toContainText("action-resolution");
       await receipt.scrollIntoViewIfNeeded();
       await capture(page, info, "savage-attacker");
       expect((await saved(foe.id)).data.hp).toMatchObject({ current: 50 });

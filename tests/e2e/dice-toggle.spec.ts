@@ -148,6 +148,8 @@ test("the layered dice cast reveals one result without progress or fallback toas
   const diceToasts = page.locator(".toast").filter({ hasText: /Rolling dice|3D dice engine unavailable|Rolled/ });
   await expect(diceToasts).toHaveCount(0);
 
+  // Run the queued overlay update without consuming any of the settle delay.
+  await page.clock.runFor(0);
   await expect(page.locator(".dice-cast-die")).toHaveCount(1);
   const callout = page.locator(".dice-cast-label");
   const settleMs = await callout.evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--cast-label-delay")));
