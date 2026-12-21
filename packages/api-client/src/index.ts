@@ -1279,9 +1279,14 @@ export interface CombatInitiativeRollNpcsResult {
   chatMessages: ChatMessage[];
 }
 
-export type ReviewedCombatParticipantInput =
-  | { tokenId: string; initiativeMode: "server" }
-  | { tokenId: string; initiativeMode: "manual"; initiative: number };
+export type ReviewedCombatParticipantInput = {
+  tokenId: string;
+  expectedTokenUpdatedAt?: string;
+  surprised?: boolean;
+} & (
+  | { initiativeMode: "server" | "character"; initiative?: never }
+  | { initiativeMode: "manual"; initiative: number }
+);
 
 export interface ReviewedCombatStartInput {
   sceneId: string;

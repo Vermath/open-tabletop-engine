@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { validateCombatSetup } from "./combat-setup.js";
 import { useCombatSession } from "./use-combat-session.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -63,6 +64,25 @@ function sessionFixture(starting = false) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+function characterSetup() {
+  const fixture = sessionFixture(true);
+  const { snapshot, combat } = fixture;
+  for (const token of snapshot.tokens) {
+    token.actorId = "actor-" + token.id;
+    snapshot.actors.push({
+      id: token.actorId, name: token.name, campaignId: combat.campaignId,
+      systemId: "dnd-5e-srd", type: "character", data: {}, permissions: {}, createdAt: timestamp, updatedAt: timestamp
+    });
+  }
+  const selection = validateCombatSetup({
+    seat: snapshot.members[0], actors: snapshot.actors, tokens: snapshot.tokens, selectedTokenIds: setup.tokenIds,
+    initiativeDrafts: { a: "0" }, rollCharacterInitiative: true, rollNpcInitiative: false,
+    surprisedTokenIds: ["a", "b"]
+  }).submission!;
+  expect(selection.characterRolls).toEqual({ b: { actorId: "actor-b", hidden: false } });
+  return { ...fixture, input: { ...selection, idempotencyKey: "characters" } };
+}
 
 describe("combat session commands", () => {
   function pendingAction(combat: Combat) {
@@ -295,6 +315,32 @@ describe("combat session commands", () => {
     expect(post).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(showCombatTracker).not.toHaveBeenCalled();
+  });
+
+  it("submits only the opted-in blank character for a roll, preserving a zero total and both surprise choices", async () => {
+    const { session, input, combat, snapshot } = characterSetup();
+    snapshot.tokens[1]!.updatedAt = later;
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ combat, rolls: [], chatMessages: [] });
+    await session.startCombat(input);
+    expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/campaigns/${combat.campaignId}/combats/start`, expect.objectContaining({
+      participants: [
+        { tokenId: "b", initiativeMode: "character", expectedTokenUpdatedAt: later, surprised: true },
+        { tokenId: "a", initiativeMode: "manual", initiative: 0, surprised: true }
+      ]
+    }), { idempotencyKey: input.idempotencyKey });
+  });
+
+  it.each(["actor", "visibility", "type", "access", "campaign"])("cancels a character roll if %s changes while starting", async (change) => {
+    const { session, input, snapshot, realtimeSelectionRef } = characterSetup();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(undefined);
+    const pending = session.startCombat({ ...input, rollNpcInitiative: true });
+    if (change === "actor") snapshot.tokens[1]!.actorId = snapshot.actors[0]!.id;
+    if (change === "visibility") snapshot.tokens[1]!.layer = "gm";
+    if (change === "type") snapshot.actors[1]!.type = "npc";
+    if (change === "access") snapshot.members[0]!.role = "player";
+    if (change === "campaign") realtimeSelectionRef.current.campaignId = "other-dnd-campaign";
+    await expect(pending).rejects.toThrow("Review combatants again");
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("leaves the new workspace alone if a start response arrives after changing maps", async () => {

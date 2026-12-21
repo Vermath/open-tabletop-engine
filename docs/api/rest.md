@@ -170,6 +170,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `GET|POST /api/v1/campaigns/{campaignId}/encounters`
 - `GET|PATCH|DELETE /api/v1/encounters/{encounterId}`
 - `GET|POST /api/v1/campaigns/{campaignId}/combats`
+- `POST /api/v1/campaigns/{campaignId}/combats/start` starts combat and records [initiative](dnd-gm-combat.md#start-with-initiative) together. Use a fresh `Idempotency-Key`, the campaign’s `expectedUpdatedAt`, a `sceneId` and a `participants` array. Each participant names a `tokenId` and an `initiativeMode`. Use `manual` with a numeric `initiative`, `server` for a linked NPC or monster, or `character` for a linked D&D SRD character. Omit the total for character rolls. Set `surprised` per participant when the campaign allows it. Include the token’s `expectedTokenUpdatedAt` to reject a changed link or visibility before rolling. Retry a lost reply with the same key and body.
 - `GET /api/v1/combats/{combatId}/audit`
 - `POST /api/v1/combats/{combatId}/dnd/settlement` previews and [distributes XP, gold and treasure](./encounter-rewards.md).
 - `PATCH|DELETE /api/v1/combats/{combatId}`

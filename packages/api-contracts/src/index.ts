@@ -9244,7 +9244,12 @@ const componentSchemas = {
     required: ["tokenId", "initiativeMode"],
     properties: {
       tokenId: idSchema,
-      initiativeMode: { type: "string", enum: ["manual", "server"] },
+      expectedTokenUpdatedAt: { type: "string", format: "date-time" },
+      initiativeMode: {
+        type: "string",
+        enum: ["manual", "server", "character"],
+        description: "Choose manual with a final total, server for an NPC or monster, or character to roll a linked D&D SRD character from the sheet.",
+      },
       initiative: { type: "number" },
       surprised: { type: "boolean" },
     },
@@ -16699,6 +16704,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Atomically started reviewed combat", schemaRef("CombatStartResponse")),
       "400": jsonResponse("Invalid scene, participant, or initiative selection", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Missing combat, sheet or dice permissions", schemaRef("ErrorResponse")),
       "409": jsonResponse("A combat is already active or the idempotency key conflicts", schemaRef("ErrorResponse")),
     },
   },

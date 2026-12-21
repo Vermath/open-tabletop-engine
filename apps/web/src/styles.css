@@ -13071,12 +13071,32 @@ a:focus-visible {
 /* -------------------------------------------------------------------------
    Combat setup: explicit participants plus real/manual initiative
    ------------------------------------------------------------------------- */
+.modal-backdrop.combat-setup-backdrop {
+  padding: 10px;
+}
+
 .modal-dialog.combat-setup-dialog {
   display: flex;
   flex-direction: column;
   width: min(720px, calc(100vw - 40px));
-  max-height: min(86svh, 760px);
-  overflow: hidden;
+  max-height: min(calc(100dvh - 24px), 760px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.combat-setup-dialog > :not(.combat-setup-list) {
+  flex-shrink: 0;
+}
+
+.combat-setup-dialog .inline-check {
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.combat-setup-dialog .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .combat-setup-toolbar,
@@ -13090,17 +13110,39 @@ a:focus-visible {
 
 .combat-setup-toolbar {
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px;
   color: var(--muted);
+  font-size: var(--type-small);
+}
+
+.combat-setup-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 6px 8px;
+}
+
+.combat-setup-manual-order,
+.combat-setup-rule-note {
+  grid-column: 1 / -1;
+}
+
+.combat-setup-rule-note {
   font-size: var(--type-small);
 }
 
 .combat-setup-roll-option {
   gap: 8px;
-  padding: 9px 10px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: var(--surface-2);
+}
+
+.combat-setup-roll-option:has(:checked) {
+  color: var(--paper);
+  border-color: var(--accent-muted);
+  background: var(--accent-soft);
 }
 
 .combat-setup-roll-option > span {
@@ -13109,18 +13151,22 @@ a:focus-visible {
   gap: 7px;
 }
 
+.combat-setup-roll-option svg {
+  flex: none;
+}
+
 .combat-setup-list {
   display: grid;
   gap: 7px;
-  min-height: 0;
+  min-height: min(132px, 22dvh);
   overflow-y: auto;
   padding: 1px;
 }
 
 .combat-setup-participant {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(110px, auto);
-  gap: 10px;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
+  gap: 6px 8px;
   min-height: 58px;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -13135,6 +13181,7 @@ a:focus-visible {
 
 .combat-setup-identity {
   gap: 9px;
+  min-height: 36px;
   min-width: 0;
   cursor: pointer;
 }
@@ -13142,13 +13189,6 @@ a:focus-visible {
 .combat-setup-identity > span:last-child {
   display: grid;
   min-width: 0;
-}
-
-.combat-setup-identity strong,
-.combat-setup-identity small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .combat-setup-identity small,
@@ -13164,8 +13204,9 @@ a:focus-visible {
 }
 
 .combat-setup-initiative input {
-  width: 92px;
-  min-height: 34px;
+  width: 7.5em;
+  min-height: 36px;
+  padding-inline: 6px;
 }
 
 .combat-setup-server-roll {
@@ -13183,34 +13224,87 @@ a:focus-visible {
   color: var(--red);
 }
 
+/* Keep every row reachable when larger text or a short screen leaves
+   little space below the roll choices. Use one scroll surface on phones. */
+@media (max-height: 640px), (max-width: 620px) {
+  .combat-setup-list {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+}
+
+@media (pointer: coarse), (max-width: 620px) {
+  .combat-setup-dialog :is(button, .inline-check, .combat-setup-identity, .combat-setup-initiative input) {
+    min-height: 44px;
+  }
+
+  .combat-setup-dialog .icon-button {
+    min-width: 44px;
+  }
+}
+
 @media (max-width: 620px) {
   .modal-dialog.combat-setup-dialog {
     width: min(100%, calc(100vw - 20px));
-    max-height: 92svh;
-    padding: 14px;
+    padding: 10px;
+    gap: 6px;
   }
 
-  .combat-setup-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
+  /* Keep the full label as the 44px touch target, including its padding. */
+  .combat-setup-dialog input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    min-height: 0;
+    height: 18px;
+    margin: 0;
+  }
+
+  .combat-setup-roll-option {
+    padding: 4px 8px;
+  }
+
+  .combat-setup-dialog .encounter-builder-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .combat-setup-dialog .encounter-builder-footer .primary-button {
+    padding-inline: 6px;
   }
 
   .combat-setup-participant {
-    grid-template-columns: 20px minmax(0, 1fr);
+    grid-template-columns: 18px minmax(0, 1fr) minmax(96px, min(8em, 38vw));
+    gap: 3px 6px;
+    padding: 5px 8px;
   }
 
-  .combat-setup-initiative,
-  .combat-setup-server-roll {
-    grid-column: 2;
-    justify-self: stretch;
+  .combat-setup-surprise {
+    grid-column: 1 / 3;
+  }
+
+  .combat-setup-order-controls {
+    grid-column: 3;
   }
 
   .combat-setup-initiative {
-    justify-content: space-between;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
   }
 
   .combat-setup-initiative input {
-    width: min(130px, 45vw);
+    width: 100%;
+  }
+
+  .combat-setup-server-roll {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 360px) {
+  .combat-setup-identity .party-avatar {
+    display: none;
   }
 }
 

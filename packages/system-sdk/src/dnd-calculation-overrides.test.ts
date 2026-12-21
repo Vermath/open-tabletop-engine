@@ -7,6 +7,8 @@ import {
   buildDnd5eSrdCalculationOverrideContext,
   dnd5eSrdCalculationExplanation,
   dnd5eSrdCompendiumEntry,
+  dnd5eSrdInitiativeFormula,
+  dnd5eSrdInitiativeRoll,
   dnd5eSrdQuickRolls,
   dnd5eSrdSheet,
   resolveDnd5eSrdAction,
@@ -71,6 +73,22 @@ function override(explanation: ReturnType<typeof dnd5eSrdCalculationExplanation>
 }
 
 describe("D&D effective calculation overrides", () => {
+  it("applies surprise to the effective initiative die without restoring overridden sources", () => {
+    const source = actor({ class: "Barbarian", level: 7, feats: ["Alert"] });
+    const explanation = dnd5eSrdCalculationExplanation(source);
+    const base = dnd5eSrdInitiativeRoll(source);
+    expect(base.formula).toBe("2d20kh1+5");
+    for (const [formula, surprised] of [
+      ["1d20+9", "2d20kl1+9"], ["d20 - 1", "2d20kl1 - 1"], ["2d20kh1+8", "1d20+8"],
+      ["1d200+1", "1d200+1"], ["17", "17"]
+    ] as const) {
+      const context = buildDnd5eSrdCalculationOverrideContext(explanation, [override(explanation, "initiative", formula)]);
+      const effective = applyDnd5eSrdCalculationOverridesToRolls([base], context)[0]!;
+      expect(dnd5eSrdInitiativeFormula(effective)).toBe(formula);
+      expect(dnd5eSrdInitiativeFormula(effective, true)).toBe(surprised);
+    }
+  });
+
   it("uses one context for sheet defenses, explanations, action formulas, resolution, consumption, and audit", () => {
     const source = actor();
     const item = spell(source);

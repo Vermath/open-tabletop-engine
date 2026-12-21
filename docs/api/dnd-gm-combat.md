@@ -1,5 +1,15 @@
 # D&D combat at the GM seat
 
+## Start with initiative
+
+Place linked tokens on the scene. Open **Combat → Review combatants**, select the participants and choose **Roll for characters without totals** to roll the blank D&D character entries. Enter a final number to keep a player’s own roll, including zero. The separate server roll option covers NPCs and monsters. Unlinked pieces need a total. **Use the reviewed order** keeps the list in your chosen order instead of sorting it by initiative.
+
+Try a level 1 Rogue with Dexterity 17 and the Criminal background. Alert adds proficiency (+2) to Dexterity (+3), so the sheet and host both use `1d20+5`. Mark **Surprised** to take the lower of two d20s. A level 7 Barbarian with Feral Instinct would cancel that disadvantage. Having several sources on one side never breaks a tie between advantage and disadvantage.
+
+- The calculation includes eligible equipped items on the bearer. The GM still checks who is nearby for an allied benefit. Agree on any Alert initiative swap with the other player and enter the exchanged totals manually.
+- The host posts the dice and total in chat. Rolls for hidden tokens, the GM layer and scenes with linked floors stay GM-only. The tracker continues to respect each seat’s view of the floor. Rolling NPC initiative again leaves character totals unchanged.
+- Starting a combat still requires any character approvals configured for this campaign. A GM rolling for a character needs sheet access and permission to roll dice.
+
 ## Multiattack
 
 Select a monster token during its turn and open **Actors → Actions**. **Multiattack** shows the creature’s routine and lets you choose one part at a time. Check the target before each review. The first committed choice spends one Action. A miss still counts. You may change targets, use a Bonus Action or move between choices.

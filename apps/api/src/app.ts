@@ -356,7 +356,6 @@ import {
   dnd5eSrdCompendiumEntry,
   dnd5eSrdEncounterThreat,
   dnd5eSrdEncounterThreats,
-  dnd5eSrdInitiativeRoll,
   dnd5eSrdMonsterActorData,
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
@@ -378,7 +377,7 @@ import {
   type Dnd5eSrdManagedDataParseResult,
   type Dnd5eSrdRestPreviewRequest,
 } from "@open-tabletop/system-sdk";
-import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
+import { canRollCharacterInitiative, combatInitiativeResult, isHiddenParticipant, isNpcInitiativeActor } from "./combat-initiative.js";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
@@ -449,7 +448,7 @@ import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
 import { calculationOverrideReplayAllowed, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
-import { applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdActionKind, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
+import { dnd5eSrdActionKind } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, contentImportAliases, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
@@ -775,6 +774,7 @@ interface Dnd5eSrdConcentrationEndBody {
 
 interface CombatStartParticipantBody {
   tokenId?: unknown;
+  expectedTokenUpdatedAt?: unknown;
   initiativeMode?: unknown;
   initiative?: unknown;
   surprised?: unknown;
@@ -6103,6 +6103,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const token = store.state.tokens.find((item) => item.id === tokenId && item.sceneId === scene.id);
       if (!token) return badRequest(reply, `Token ${tokenId} was not found in scene ${scene.name}`);
       if (token.layer === "map") return badRequest(reply, `Map-layer token ${token.name} cannot join combat`);
+      if (participant.expectedTokenUpdatedAt !== undefined && participant.expectedTokenUpdatedAt !== token.updatedAt) {
+        return conflict(reply, "A token changed during initiative setup. Review the combatants again.");
+      }
       const actor = token.actorId ? store.state.actors.find((item) => item.id === token.actorId && item.campaignId === campaign.id) : undefined;
       if (token.actorId && !actor) return badRequest(reply, `Linked actor for ${token.name} was not found in this campaign`);
       if (actor && !dndCharacterIsApproved(campaign, actor, actorItems(store, actor))) {
@@ -6118,18 +6121,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
       const initiativeMode = participant.initiativeMode;
       let initiative: number;
-      if (initiativeMode === "server") {
-        if (!actor || !isNpcInitiativeActor(actor)) {
+      const hidden = isHiddenParticipant(token);
+      if (initiativeMode === "server" || initiativeMode === "character") {
+        if (initiativeMode === "character") {
+          if (!actor || actor.type !== "character" || actor.systemId !== DND_5E_SRD_SYSTEM_ID) {
+            return badRequest(reply, `Character initiative requires a linked D&D SRD character: ${token.name}`);
+          }
+          if (participant.initiative !== undefined) return badRequest(reply, "Select manual initiative to supply a total.");
+          if (!canRollCharacterInitiative(store, userId, actor)) {
+            return forbidden(reply, "Character initiative requires a GM with sheet access and permission to roll dice.");
+          }
+        } else if (!actor || !isNpcInitiativeActor(actor)) {
           return badRequest(reply, `Server initiative is only available for linked NPCs and monsters: ${token.name}`);
         }
-        const quickRoll = initiativeRollForActor(actor, surprised, calculationOverrideContextForActor(store, actor, actorItems(store, actor)));
-        const fairRoll = rollFormulaWithFairness(quickRoll.formula);
-        const rolled = fairRoll.rolled;
-        initiative = rolled.total;
-        const label = `${token.name} ${quickRoll.label}`;
-        const initiativeVisibility: DiceRoll["visibility"] = token.hidden ? "gm_only" : "public";
-        const roll = createTimestamped("roll", { campaignId: campaign.id, userId, actorId: actor.id, formula: quickRoll.formula, label, visibility: initiativeVisibility, terms: rolled.terms, total: rolled.total, fairness: fairRoll.fairness }) satisfies DiceRoll;
-        const message = createTimestamped("msg", { campaignId: campaign.id, userId, type: "roll" as const, body: `${label}: ${quickRoll.formula} = ${rolled.total}`, visibility: initiativeVisibility, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage;
+        // Chat and roll history reach the whole campaign. Other floors may
+        // have a smaller audience, even when this token isn't marked hidden.
+        const { roll, message } = combatInitiativeResult(store, userId, actor, {
+          name: token.name, surprised, privateRoll: hidden || Boolean(scene.levels),
+        });
+        initiative = roll.total;
         rolls.push(roll);
         chatMessages.push(message);
       } else if (initiativeMode === "manual") {
@@ -6138,11 +6148,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
         initiative = participant.initiative;
       } else {
-        return badRequest(reply, `initiativeMode must be manual or server for ${token.name}`);
+        return badRequest(reply, `initiativeMode must be manual, server or character for ${token.name}`);
       }
 
       const resource = actor ? combatStartResourceForActor(actor) : undefined;
-      combatants.push(applyCombatantRulesAutomation({ id: `cmbt_${token.id}`, tokenId: token.id, ...(token.actorId ? { actorId: token.actorId } : {}), ...(token.hidden ? { hidden: true } : {}), ...(surprised ? { surprised: true } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: token.conditions?.map((condition) => condition.name) ?? [], deathSaveSuccesses: 0, deathSaveFailures: 0, ...(resource ? { resourceKey: resource.key, resourceLabel: resource.label } : {}), resourceUsed: false }));
+      combatants.push(applyCombatantRulesAutomation({ id: `cmbt_${token.id}`, tokenId: token.id, ...(token.actorId ? { actorId: token.actorId } : {}), ...(hidden ? { hidden: true } : {}), ...(surprised ? { surprised: true } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: token.conditions?.map((condition) => condition.name) ?? [], deathSaveSuccesses: 0, deathSaveFailures: 0, ...(resource ? { resourceKey: resource.key, resourceLabel: resource.label } : {}), resourceUsed: false }));
     }
 
     const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
@@ -6589,13 +6599,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     for (const combatant of combat.combatants) {
       const actor = combatant.actorId ? store.state.actors.find((item) => item.id === combatant.actorId && item.campaignId === combat.campaignId) : undefined;
       if (!actor || !isNpcInitiativeActor(actor)) continue;
-      const quickRoll = initiativeRollForActor(actor, surpriseInitiativeEnabled && combatant.surprised === true, calculationOverrideContextForActor(store, actor, actorItems(store, actor)));
-      const fairRoll = rollFormulaWithFairness(quickRoll.formula);
-      const rolled = fairRoll.rolled;
-      combatant.initiative = rolled.total;
-      const label = `${combatant.name} ${quickRoll.label}`;
-      const roll = createTimestamped("roll", { campaignId: combat.campaignId, userId, actorId: actor.id, formula: quickRoll.formula, label, visibility: "public" as const, terms: rolled.terms, total: rolled.total, fairness: fairRoll.fairness }) satisfies DiceRoll;
-      const message = createTimestamped("msg", { campaignId: combat.campaignId, userId, type: "roll" as const, body: `${label}: ${quickRoll.formula} = ${rolled.total}`, visibility: "public" as const, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage;
+      const token = store.state.tokens.find((row) => row.id === combatant.tokenId);
+      const levels = token && store.state.scenes.find((scene) => scene.id === token.sceneId && scene.campaignId === combat.campaignId)?.levels;
+      const { roll, message } = combatInitiativeResult(store, userId, actor, {
+        name: combatant.name,
+        surprised: surpriseInitiativeEnabled && combatant.surprised === true,
+        privateRoll: combatant.hidden === true || isHiddenParticipant(token) || Boolean(levels),
+      });
+      combatant.initiative = roll.total;
       rolls.push(roll);
       chatMessages.push(message);
     }
@@ -21061,47 +21072,6 @@ function combatStartResourceForActor(actor: Actor): { key: string; label: string
     if (current !== undefined && max !== undefined) return { key, label: `${label} ${current}/${max}` };
   }
   return undefined;
-}
-
-function isNpcInitiativeActor(actor: Actor): boolean {
-  return actor.type === "npc" || actor.type === "monster";
-}
-
-function initiativeRollForActor(actor: Actor, surprised = false, calculationContext?: Dnd5eSrdCalculationOverrideContext): { label: string; formula: string } {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-    const baseRoll = dnd5eSrdInitiativeRoll(actor);
-    const roll = calculationContext ? applyDnd5eSrdCalculationOverridesToRolls([baseRoll], calculationContext)[0]! : baseRoll;
-    const mode = dnd5eSrdInitiativeMode({ surprised, advantage: roll.formula.startsWith("2d20kh1"), disadvantage: roll.formula.startsWith("2d20kl1") });
-    const d20 = mode === "advantage" ? "2d20kh1" : mode === "disadvantage" ? "2d20kl1" : "1d20";
-    return { ...roll, formula: roll.formula.replace(/^(?:1d20|2d20k[hl]1)/, d20) };
-  }
-  return { label: "Initiative", formula: `1d20${formatSignedFormulaNumber(genericActorInitiativeModifier(actor))}` };
-}
-
-function genericActorInitiativeModifier(actor: Actor): number {
-  const direct = numericRecordValue(actor.data, "initiative");
-  if (direct !== undefined) return Math.round(direct);
-  const attributes = recordFromRecord(actor.data, "attributes") ?? recordFromRecord(actor.data, "abilities");
-  if (!attributes) return 0;
-  const dexterity = attributes.dexterity;
-  if (typeof dexterity === "number") return Math.floor((dexterity - 10) / 2);
-  if (isRecord(dexterity)) {
-    const modifier = numericRecordValue(dexterity, "modifier") ?? numericRecordValue(dexterity, "mod");
-    if (modifier !== undefined) return Math.round(modifier);
-    const score = numericRecordValue(dexterity, "score") ?? numericRecordValue(dexterity, "value");
-    if (score !== undefined) return Math.floor((score - 10) / 2);
-  }
-  return 0;
-}
-
-function numericRecordValue(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function formatSignedFormulaNumber(value: number): string {
-  if (value === 0) return "";
-  return value > 0 ? `+${value}` : String(value);
 }
 
 function nestedValueContainsExactString(value: unknown, expected: string, seen = new Set<object>()): boolean {

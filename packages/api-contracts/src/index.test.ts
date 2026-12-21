@@ -596,6 +596,13 @@ describe("api contracts", () => {
     ]));
   });
 
+  it("keeps sheet initiative distinct from NPC and manual combat totals", () => {
+    const participant = openApiSpec.components.schemas.CombatStartParticipantRequest;
+    expect(participant.properties.initiativeMode.enum).toEqual(["manual", "server", "character"]);
+    expect(participant.properties.surprised.type).toBe("boolean");
+    expect(participant.required).toEqual(["tokenId", "initiativeMode"]);
+  });
+
   it("documents atomic combat rewards and their durable ledger shape", () => {
     expect(routes.combatRewards("combat/one")).toBe("/api/v1/combats/combat%2Fone/rewards");
     expect(openApiSpec.components.schemas.Combat.properties.rewards).toEqual({

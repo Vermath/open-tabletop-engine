@@ -1,4 +1,5 @@
 import type { Actor } from "@open-tabletop/api-contracts";
+import { dnd5eSrdFormulaD20Mode } from "./dnd-roll-mode.js";
 
 export type Dnd5eSrdFeatGrant = "general" | "epic-boon";
 
@@ -271,6 +272,19 @@ export function dnd5eSrdInitiativeMode(input: { surprised: boolean; advantage?: 
   const disadvantage = input.disadvantage === true || input.surprised;
   if (advantage === disadvantage) return "normal";
   return advantage ? "advantage" : "disadvantage";
+}
+
+/** Apply surprise after sheet overrides. A normal d20 may already include opposing sources. */
+export function dnd5eSrdInitiativeFormula(roll: { formula: string; metadata?: Record<string, unknown> }, surprised = false): string {
+  if (!surprised) return roll.formula;
+  const base = dnd5eSrdFormulaD20Mode(roll.formula);
+  const sources = roll.metadata?.calculationOverride ? undefined : roll.metadata;
+  const mode = dnd5eSrdInitiativeMode({
+    surprised,
+    advantage: base === "advantage" || (Array.isArray(sources?.advantageSources) && sources.advantageSources.length > 0),
+    disadvantage: base === "disadvantage" || (Array.isArray(sources?.disadvantageSources) && sources.disadvantageSources.length > 0)
+  });
+  return roll.formula.replace(/^(?:1?d20|2d20k[hl]1)(?=$|\s*[+*/-])/i, mode === "disadvantage" ? "2d20kl1" : "1d20");
 }
 
 export interface Dnd5eSrdHeroicInspirationGrant {

@@ -14,7 +14,7 @@ Give the character a name. On **Finish**, choose **Send to GM**. Until you send 
 
 ## 2. Resolve a hit
 
-**GM** — Place the Fighter and a monster on a gridded scene using tokens linked to their sheets. Put the two within reach. Start combat with both on the tracker. Advance to the Fighter’s turn.
+**GM** — Place the Fighter and a monster on a gridded scene using tokens linked to their sheets. Put the two within reach. Open **Combat → Review combatants**. Select both tokens. Enter the Fighter’s initiative or choose **Roll for characters without totals**. Leave server rolls enabled for the monster and start combat. Advance to the Fighter’s turn.
 
 **Player** — In **Actors → Actions**, choose the equipped weapon’s attack and select the monster under **Target actor**. Choose **Check range and cover** to use the map. Turn on **On-hit damage** to roll damage only if the attack hits. Review the target, roll and cost before committing.
 

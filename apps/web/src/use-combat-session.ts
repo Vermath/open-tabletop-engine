@@ -11,7 +11,7 @@ import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
 import { recordLegendaryActionSpend, type LegendaryChoices } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, hasCurrentCombatReview, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
-import type { CombatSetupSubmission } from "./combat-setup.js";
+import { canRollCharacterInitiative, hiddenInitiative, type CombatSetupSubmission } from "./combat-setup.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { CommittedActorActionResponse } from "./actor-action-review.js";
@@ -127,12 +127,25 @@ export function useCombatSession(options: CombatSessionOptions) {
       throw new Error("One or more selected tokens changed. Review combatants again.");
     }
     const tokenById = new Map(participantTokens.map((token) => [token.id, token]));
+    const current = snapshotRef.current;
+    const seat = input.characterRolls && activeTableSeat(current, request.campaignId, request.userId, getSessionTransportEpoch());
+    const actors = seat && new Map(current.actors.map((actor) => [actor.id, actor]));
     const surprisedTokenIds = new Set(input.surprisedTokenIds);
     const participants = input.tokenIds.map((tokenId) => {
+      const participant = { tokenId, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
       const initiative = input.manualInitiatives[tokenId];
-      if (Number.isFinite(initiative)) return { tokenId, initiativeMode: "manual" as const, initiative, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
+      if (Number.isFinite(initiative)) return { ...participant, initiativeMode: "manual" as const, initiative };
+      const character = input.characterRolls?.[tokenId];
+      if (character) {
+        const token = tokenById.get(tokenId);
+        if (!token || token.actorId !== character.actorId || hiddenInitiative(token) !== character.hidden ||
+            !canRollCharacterInitiative(actors?.get(character.actorId), seat)) {
+          throw new Error("A character, its visibility or your access changed. Review combatants again.");
+        }
+        return { ...participant, initiativeMode: "character" as const, expectedTokenUpdatedAt: token.updatedAt };
+      }
       if (!input.rollNpcInitiative) throw new Error(`Initiative is required for ${tokenById.get(tokenId)?.name ?? tokenId}.`);
-      return { tokenId, initiativeMode: "server" as const, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
+      return { ...participant, initiativeMode: "server" as const };
     });
     if (campaign.id !== request.campaignId) throw new Error("Campaign changed while combat setup was open. Review and retry.");
     const combatPayload = {
